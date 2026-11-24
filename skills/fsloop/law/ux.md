@@ -1,10 +1,27 @@
 # UX Law
 
-Flow, cognition and words — fsloop's base law for every surface a run builds or judges. Form — components, sizes, spacing, density, color tokens — is `law/ui.md`, `law/table.md` and the product's `DESIGN.md`; users, voice and volume — `PRODUCT.md`; precedence — `law/ui.md` → Precedence. Cite a law by its number: `ux 0`.
+Flow, cognition and words — fsloop's base law for every surface a run builds or judges. Form — components, sizes, spacing, density, color tokens — is `law/ui.md`, `law/table.md` and the product's `DESIGN.md`; users, voice and volume — `PRODUCT.md`; precedence — `law/ui.md` → Precedence. Cite a law by its number: `ux 0`; the goal below as `ux goal`.
+
+## The Goal: Readable, Compact, Clear
+
+The owner's words: «главное свойство интерфейса — это золотая середина между динамичностью (кастомизацией layout и дизайна) и выверенно выбранных дефолтных настроек (layout и дизайна)»; «читабельность, компактность, удобство/понятность интерфейса».
+
+The goal of UX is an interface that is **readable**, **compact** and **clear and convenient** to its user. Every law below serves this goal; `ux 0` is its first measure.
+
+- **Readable** — the content reads whole, at a size and contrast that holds, and what leads stands first.
+- **Compact** — the screen spends its room on the content: no chrome the task does not need, and as much of the product as reads in comfort in the first viewport.
+- **Clear and convenient** — the user knows at once what he sees and what to do (`ux 0`), and does it in the fewest steps.
+
+The interface strikes the golden mean between two forces:
+
+- **Defaults chosen with care.** Layout, columns, density and design that serve most users without a single change. The default is the product: a user who never opens a setting gets the best reading of his data.
+- **Customization** of layout and design. Columns, widths, order, grouping, density, panels — where users' tasks really differ, kept by the product as last left.
+
+A default that most users have to change is a defect of the default, not a reason for another setting. A setting that answers no real difference between users is noise (`ux 0` rung 2). A customization never breaks the defaults' readability, and the user can always return to them in one step.
 
 ## 0. No Questions at First Sight
 
-The interface and the whole experience are as simple, convenient and clear as they can be: a new user has no questions about what is happening and what is asked of them. Every other law serves this one and loses to it.
+The interface and the whole experience are as simple, convenient and clear as they can be: a new user has no questions about what is happening and what is asked of them. Every numbered law below serves this one and loses to it; together they serve `ux goal`.
 
 Judge every element by the question a new user would ask about it, and close it in this order:
 
