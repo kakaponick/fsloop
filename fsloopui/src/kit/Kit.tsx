@@ -1,17 +1,16 @@
 // The kit page, /kit in dev: every shared component of src/ui in its states, over fixture data at production's
 // sizes, for frames and review. A unit that adds a shared part adds its section to SECTIONS.
+import { Input, InputGroup } from "@ui-sdk/react/input";
+import { Separator } from "@ui-sdk/react/separator";
 import { CopyIcon, EllipsisIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { LIVENESS } from "../../shared/liveness.ts";
 import { DECISION, FINDING_STATUS, LAUNCH_STATE, SEVERITY, UNIT_STATE, VERDICT, type StateEntry } from "../../shared/states.ts";
 import { NOUNS } from "../../shared/text.ts";
-import { Button } from "@/components/ui/button";
-import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
-import { Separator } from "@/components/ui/separator";
 import {
-  AddressLink,
   AddressMenu,
   AppDialog,
+  Button,
   ChoiceToggles,
   Clamp,
   copyItem,
@@ -23,6 +22,7 @@ import {
   CountTabsContent,
   Dash,
   EmptyState,
+  ExpandRow,
   FactList,
   FieldCap,
   flatItem,
@@ -30,11 +30,17 @@ import {
   FrameStrip,
   GlossaryTooltip,
   glossaryFrom,
+  GROUP_HEADING,
+  GroupHeading,
   HeldStrip,
   Hint,
   InView,
+  itemName,
   Keys,
+  LINK_LOOK,
   LinkButton,
+  ListCaption,
+  ListRow,
   Loading,
   markProps,
   Menu,
@@ -47,6 +53,7 @@ import {
   useOverflowCue,
   PartFailed,
   PLACE_WHAT,
+  REVEAL_GAP,
   RunningText,
   SCROLLER,
   StatusDot,
@@ -55,7 +62,7 @@ import {
   type HeldCounts,
 } from "@/ui";
 import { Highlight } from "@/table";
-import { FINDING_TEXT, frames, GOAL, REPORT_TEXT, RUNS } from "./fixtures.ts";
+import { FINDING_TEXT, frames, GOAL, REPORT_TEXT, RUNS, type KitRun } from "./fixtures.ts";
 import { TableSection } from "./table.tsx";
 
 function Section({ id, title, rule, children }: { id: string; title: string; rule: string; children: ReactNode }) {
@@ -180,7 +187,7 @@ function CountsSection() {
     <Section id="counts" title="Счётчики и вкладки" rule="Ссылка — только выше нуля и когда список покажет то же число; ноль — приглушённый «0» (Conventions 7, Layout 4)">
       <CountTabs value={view} onValueChange={setView} tabs={tabs} label="Разделы прогона" />
       <Case label="Закреплённая полоса вкладок: при прокрутке разделов остаётся вверху на фоне страницы; если вкладки не помещаются, полоса листается вбок">
-        <div className="h-48 max-w-md overflow-y-auto rounded-lg border [scrollbar-gutter:stable]">
+        <div className="h-48 max-w-md overflow-y-auto rounded-md border [scrollbar-gutter:stable]">
           <CountTabs sticky value={view} onValueChange={setView} tabs={tabs} label="Разделы прогона — закреплённая полоса" className="px-3">
             {tabs.map((t) => (
               <CountTabsContent key={t.value} value={t.value} className="px-3 pt-3">
@@ -191,7 +198,7 @@ function CountsSection() {
         </div>
       </Case>
       <Case label="Полоса шире своего места: не влезшие вкладки — в меню «Ещё N»; выбранная вкладка и «Файл отчёта» остаются в полосе">
-        <div className="flex max-w-md flex-wrap items-start rounded-lg border">
+        <div className="flex max-w-md flex-wrap items-start rounded-md border">
           <CountTabs sticky value={part} onValueChange={setPart} tabs={PARTS} label="Части отчёта — свёрнутая полоса" overflow={{ label: "Другие части отчёта", keep: ["file"], noun: NOUNS.reportPart }} className="w-auto min-w-0 flex-1 px-1" />
         </div>
       </Case>
@@ -213,17 +220,16 @@ function FactsSection() {
         foldKey="kit"
         label="Прогон tga · a098a7d4"
         className="max-w-xl"
+        lead={{ label: "Ждёт вас", value: "проверка этапа не пройдена", detail: "u7 — tsc упал на fsloopui/src/app" }}
         facts={[
-          { label: "Режим", value: "worktree" },
           { label: "Этап", value: <StatusDot state={{ tone: "neutral", label: "проход 1 · юниты в работе" }} detail="с 03:04 МСК" />, outcome: true },
           { label: "Активность", glossary: glossaryFrom(LIVENESS, ["working", "quiet", "silent"]), value: <StatusDot state={LIVENESS.working} />, outcome: true },
-          { label: "Гейт", value: <StatusDot state={{ tone: "warning", label: "красный гейт: типы" }} detail="u7 — tsc упал на fsloopui/src/app" />, outcome: true },
           { label: "Юниты", value: "2 из 20 закоммичено · 3 пишутся", outcome: true },
-          { label: "Модели", value: "claude-opus-5-5" },
-          { label: "Начат", value: "16.11 03:04 МСК" },
-          { label: "Запуски агентов", value: <CountLink count={34} noun={NOUNS.launch} href="#facts" /> },
         ]}
         more={[
+          { label: "Настройки", value: "worktree · 4 прохода · по 3 юнита · claude-opus-5-5" },
+          { label: "Начат", value: "16.11 03:04 МСК" },
+          { label: "Запуски агентов", value: <CountLink count={34} noun={NOUNS.launch} href="#facts" /> },
           { label: "Рабочая копия", value: <span className="font-mono text-xs">C:/Users/kakaponick/Desktop/dev/fsl/a098a7d4</span> },
           { label: "Сессии", value: "3" },
           { label: "Версия run.json", value: "4" },
@@ -277,9 +283,15 @@ function TextSection() {
           text={"Пример: `src/web/shared/part-2.tsx:4` и `ux 1`."}
           renderCode={(body, code) =>
             body.startsWith("src/") ? (
-              <Button variant="ghost" size="xs" aria-label={`${copyLabel(PLACE_WHAT)} ${body}`} className="h-auto min-h-5 gap-1 px-0.5 align-baseline font-mono text-xs font-normal" onClick={() => void copyText(body, body)}>
+              <Button
+                variant="ghost"
+                size="none"
+                aria-label={`${copyLabel(PLACE_WHAT)} ${body}`}
+                className="inline max-w-full rounded-sm px-0.5 text-left align-baseline whitespace-normal [overflow-wrap:anywhere] [&_svg]:ml-1 [&_svg]:inline [&_svg]:size-3.5 [&_svg]:align-[-0.125em]"
+                onClick={() => void copyText(body, body)}
+              >
                 {code}
-                <CopyIcon aria-hidden="true" data-icon="inline-end" className="text-muted-foreground" />
+                <CopyIcon aria-hidden="true" className="text-muted-foreground" />
               </Button>
             ) : null
           }
@@ -292,37 +304,87 @@ function TextSection() {
   );
 }
 
+/** The sidebar's groups over the kit's runs, in its order (DESIGN.md → Sidebar). */
+const RUN_GROUPS: { label: string; runs: KitRun[] }[] = [
+  { label: "Ждут вас", runs: RUNS.filter((r) => r.wait) },
+  { label: "Открытые", runs: RUNS.filter((r) => !r.closed && !r.wait) },
+  { label: "Закрытые", runs: RUNS.filter((r) => r.closed) },
+];
+
+/** A run's row as the sidebar draws it: an open run in three lines (60 px), a closed one in two (44 px). */
+function KitRunRow({ run, current, edge, onPick }: { run: KitRun; current: boolean; edge: boolean; onPick: () => void }) {
+  const name = {
+    text: (
+      <>
+        {run.project} <span className="font-mono font-normal text-muted-foreground">{run.id}</span>
+      </>
+    ),
+    title: `${run.project} · ${run.id}`,
+  };
+  const open = !run.closed;
+  return (
+    <ListRow
+      {...flatItem(run.key)}
+      {...markProps({ edge, target: current })}
+      aria-current={current ? "page" : undefined}
+      name={name}
+      fact={open ? run.liveness.label : run.age}
+      second={open ? (run.wait ?? run.stage) : `${run.outcome} · ${run.settings}`}
+      third={open ? run.settings : undefined}
+      tone={run.wait ? "warning" : open ? run.liveness.tone : run.met ? "success" : "neutral"}
+      render={
+        <a
+          href="#lists"
+          onClick={(event) => {
+            event.preventDefault();
+            onPick();
+          }}
+        />
+      }
+    />
+  );
+}
+
+/** One stage's reports, the rail's idiom: a group heading with its shared result line (48 px), rows of one line. */
+const STAGE_REPORTS = [
+  { id: "u3", name: "u3 · исполнитель", fact: "осталось 0" },
+  { id: "u4", name: "u4 · исполнитель", fact: "осталось 2" },
+  { id: "u5", name: "u5 · исполнитель", fact: "осталось 0" },
+];
+
 function ListsSection() {
   const [held, setHeld] = useState<HeldCounts>({ fresh: 2, moved: 1, left: 0 });
   const [current, setCurrent] = useState(RUNS[0].key);
   return (
-    <Section id="lists" title="Плоский список и удержанный порядок" rule="Одна остановка Tab, ↑/↓ и Enter; новое ждёт в строке внизу (Conventions 8, Live data 1–2)">
-      <div className="grid gap-6 @3xl:grid-cols-[19.75rem_minmax(0,1fr)]">
-        <div className="flex h-96 flex-col overflow-hidden rounded-lg border">
-          <div className="min-h-0 flex-1 overflow-y-auto p-1 [scrollbar-gutter:stable]">
+    <Section id="lists" title="Плоский список и удержанный порядок" rule="Слева у каждой строки — узкое поле с точкой её состояния; группы под закреплёнными заголовками; одна остановка Tab, ↑/↓ и Enter; новые и сдвинутые прогоны ждут в строке внизу (Conventions 8, Live data 1–2)">
+      <div className="grid gap-6 @3xl:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)]">
+        <div className="flex h-96 flex-col overflow-hidden rounded-md border bg-shell">
+          <div className={`${SCROLLER} min-h-0 flex-1 ${GROUP_HEADING.scrollPad.plain}`}>
+            <ListCaption>Прогоны всех проектов: сначала ждущие вас</ListCaption>
             <FlatList label="Прогоны">
-              {RUNS.map((run, i) => (
-                <a
-                  key={run.key}
-                  href={`#lists`}
-                  aria-current={run.key === current ? "page" : undefined}
-                  onClick={(event) => {
-                    event.preventDefault();
-                    setCurrent(run.key);
-                  }}
-                  {...flatItem(run.key)}
-                  {...markProps({ edge: i === 2, target: run.key === current }, "grid grid-cols-[auto_minmax(0,1fr)_auto] items-baseline gap-2 rounded-md px-2 py-1 text-foreground no-underline outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50")}
-                >
-                  <span className="font-medium">{run.project}</span>
-                  <span className="truncate font-mono text-xs text-muted-foreground">{run.id}</span>
-                  <StatusDot state={run.liveness} />
-                </a>
+              {RUN_GROUPS.map((group) => (
+                <section key={group.label} aria-label={group.label} className="flex flex-col">
+                  <GroupHeading label={group.label} count={group.runs.length} noun={NOUNS.run} ground="shell" level={3} />
+                  {group.runs.map((run) => (
+                    <KitRunRow key={run.key} run={run} current={run.key === current} edge={run.key === RUNS[2].key} onPick={() => setCurrent(run.key)} />
+                  ))}
+                </section>
               ))}
             </FlatList>
           </div>
           <HeldStrip counts={held} noun={{ forms: NOUNS.run, gender: "m" }} onApply={() => setHeld({ fresh: 0, moved: 0, left: 0 })} />
         </div>
         <div className="flex flex-col gap-3">
+          <Case label="Строки в одну строку — 32 px; заголовок группы с общей строкой итога — 48 px">
+            <div className="max-w-xl">
+              <FlatList label="Отчёты этапа">
+                <GroupHeading label="исполнители · проход 1" count={STAGE_REPORTS.length} noun={NOUNS.report} fact="итог: done — у 3 из 3 отчётов" level={3} />
+                {STAGE_REPORTS.map((r) => (
+                  <ListRow key={r.id} {...flatItem(r.id)} name={r.name} fact={r.fact} />
+                ))}
+              </FlatList>
+            </div>
+          </Case>
           <Case label="Строка удержанного порядка: три глагола">
             <div className="flex max-w-xl flex-col gap-2">
               <HeldStrip className="rounded-md border" counts={{ fresh: 12, moved: 0, left: 0 }} noun={{ forms: NOUNS.finding, gender: "f" }} onApply={() => {}} />
@@ -363,8 +425,6 @@ function ListsSection() {
   );
 }
 
-/** The one form of an object on its list: its number a link to its address, its menu copying it, the list one Tab
- * stop with each item's own links gated, the reveal moving the list's own scroller and nothing above it. */
 /** The cue of content past a box (`OverflowCue`): a hairline at the edge the rows run past, gone at the scroll's end. */
 function OverflowCueCase() {
   const box = useRef<HTMLDivElement | null>(null);
@@ -385,46 +445,65 @@ function OverflowCueCase() {
   );
 }
 
+const QUESTION = "Какой путь выбрать?";
+const DECISION_TEXT = "Общий компонент в src/ui";
+const WHY = "Путь через общий компонент: одна часть на все списки прогона.";
+
+/** An object a list holds by its number, the journal's idiom: each row opens in place (`ExpandRow`) — a click or Enter —,
+ * its menu copies its address (right click, the ContextMenu key, Shift+F10), and an address brings its row under the
+ * group's sticky heading, moving the list's own scroller and nothing above it. */
 function AddressCase() {
   const [target, setTarget] = useState<string | null>(null);
-  const { scroller, hold } = useReveal(target, (box, n) => box.querySelector<HTMLElement>(`article[data-kit-entry="${n}"]`));
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const { scroller } = useReveal(target, (box, n) => box.querySelector<HTMLElement>(`[data-kit-entry="${n}"]`), { gap: GROUP_HEADING.height + REVEAL_GAP, head: GROUP_HEADING.height });
   const entries = Array.from({ length: 12 }, (_, i) => String(i + 1));
   const href = (n: string) => `/kit?entry=${n}#lists`;
+  const toggle = (n: string, next: boolean) =>
+    setOpen((was) => {
+      const now = new Set(was);
+      if (next) now.add(n);
+      else now.delete(n);
+      return now;
+    });
   return (
-    <Case label="Объект в списке: номер — ссылка на его адрес, меню копирует адрес; одна остановка Tab, ссылки записи — по Tab изнутри; переход двигает только список">
+    <Case label="Строка решения раскрывается на месте — под ней решение целиком; меню строки копирует ссылку на решение; «Открыть решение» прокручивает только этот список">
       <div className="flex max-w-xl flex-col gap-2">
         <div className="flex gap-2">
           {["7", "12"].map((n) => (
-            <Button key={n} variant="outline" size="sm" onClick={() => setTarget(n)}>
-              Открыть #{n}
+            <Button
+              key={n}
+              variant="outline"
+              onClick={() => {
+                setTarget(n);
+                toggle(n, true);
+              }}
+            >
+              Открыть решение #{n}
             </Button>
           ))}
         </div>
-        <div ref={scroller} className={`${SCROLLER} h-48 rounded-lg border`}>
-          <FlatList label="Решения" gate>
+        <div ref={scroller} className={`${SCROLLER} h-60 rounded-md border ${GROUP_HEADING.scrollPad.plain}`}>
+          <FlatList label="Решения">
+            <GroupHeading label="проход 1 · карта" count={entries.length} noun={NOUNS.decision} level={3} />
             {entries.map((n) => (
-              <AddressMenu key={n} kind="entry" href={href(n)} header={{ text: `#${n} · Какой путь выбрать?` }}>
-                <article
-                  tabIndex={-1}
-                  data-kit-entry={n}
-                  {...flatItem(n)}
-                  {...markProps({ target: n === target }, "flex flex-col gap-0.5 rounded-md px-3 py-2 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset")}
-                >
-                  <p className="m-0 text-xs text-muted-foreground">
-                    <AddressLink
-                      kind="entry"
-                      id={n}
-                      href={href(n)}
-                      onOpen={() => {
-                        hold(n);
-                        setTarget(n);
-                      }}
-                    />{" "}
-                    · проход 1 · карта
-                  </p>
-                  <span>Какой путь выбрать?</span>
-                </article>
-              </AddressMenu>
+              <ExpandRow
+                key={n}
+                {...flatItem(n)}
+                data-kit-entry={n}
+                aria-label={itemName("entry", n, QUESTION)}
+                name={QUESTION}
+                second={DECISION_TEXT}
+                fact={`#${n}`}
+                open={open.has(n)}
+                onOpenChange={(next) => toggle(n, next)}
+                marks={{ target: n === target }}
+                menu={(row) => (
+                  <AddressMenu kind="entry" href={href(n)} header={{ text: `#${n} · ${QUESTION}`, title: QUESTION }}>
+                    {row}
+                  </AddressMenu>
+                )}
+                detail={WHY}
+              />
             ))}
           </FlatList>
         </div>
@@ -530,10 +609,12 @@ function OverlaysSection() {
           description="Одна оценка и одна заметка лягут на каждую выбранную находку."
           footer={
             <>
-              <Button variant="outline" onClick={() => setOpen(false)}>
+              <Button variant="outline" size="md" onClick={() => setOpen(false)}>
                 Отмена
               </Button>
-              <Button onClick={() => setOpen(false)}>Сохранить оценку</Button>
+              <Button variant="primary" size="md" onClick={() => setOpen(false)}>
+                Сохранить оценку
+              </Button>
             </>
           }
         >
@@ -550,20 +631,25 @@ function OverlaysSection() {
   );
 }
 
-/** The in-field cap of a key that focuses a field (`FieldCap`): G focuses the field; the cap steps aside while the
- * field is focused or filled, its box kept. */
+/** The in-field cap of a key that focuses a field (`FieldCap`), on the journal's jump field: G focuses the field; the
+ * cap steps aside while the field is focused or filled, its box kept. Focused, the field's border turns pencil. */
 function FieldCapCase() {
   const field = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   return (
-    <InputGroup className="h-7 w-56">
-      <InputGroupAddon align="inline-start">
-        <InputGroupText>Перейти к #</InputGroupText>
-      </InputGroupAddon>
-      <InputGroupInput ref={field} aria-label="Перейти к #: номер решения" inputMode="numeric" autoComplete="off" placeholder="#1–#143" value={value} onChange={(event) => setValue(event.target.value)} />
-      <InputGroupAddon align="inline-end">
-        <FieldCap field={field} code="KeyG" filled={Boolean(value)} />
-      </InputGroupAddon>
+    <InputGroup className="flex h-7 w-56 items-center gap-2 rounded-md border border-input px-2 text-sm transition-colors has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring/40">
+      <span className="shrink-0 text-muted-foreground">К решению</span>
+      <Input
+        ref={field}
+        aria-label="К решению по номеру"
+        inputMode="numeric"
+        autoComplete="off"
+        placeholder="#1–#143"
+        value={value}
+        onValueChange={setValue}
+        className="h-full min-w-0 flex-1 bg-transparent tabular-nums outline-none placeholder:text-muted-foreground"
+      />
+      <FieldCap field={field} code="KeyG" filled={Boolean(value)} />
     </InputGroup>
   );
 }
@@ -606,7 +692,7 @@ export function Kit() {
         <p className="m-0 max-w-measure text-muted-foreground">Общие части интерфейса в их состояниях, на данных размера настоящих прогонов. Светлая и тёмная тема — по системе.</p>
         <nav aria-label="Разделы набора" className="flex flex-wrap gap-x-4 gap-y-1">
           {SECTIONS.map((s) => (
-            <a key={s.id} href={`#${s.id}`} className="text-muted-foreground underline decoration-foreground/30 underline-offset-2 hover:text-foreground">
+            <a key={s.id} href={`#${s.id}`} className={LINK_LOOK}>
               {s.title}
             </a>
           ))}
@@ -614,7 +700,7 @@ export function Kit() {
       </header>
       {SECTIONS.map(({ id, Body }, i) => (
         <div key={id} className="flex flex-col gap-8">
-          {i > 0 && <Separator />}
+          {i > 0 && <Separator className="h-px shrink-0 bg-border" />}
           <Body />
         </div>
       ))}

@@ -6,12 +6,42 @@ const NOW = "2026-11-16T07:00:00Z";
 
 const PROJECTS = ["db.ren.net", "max-auto", "tga", "tgtrigger", "fsloop"];
 
-export const RUNS: { key: string; project: string; id: string; liveness: LivenessValue }[] = Array.from({ length: 63 }, (_, i) => {
+/** A run as the sidebar's rows read it (DESIGN.md → Sidebar): the first waits on the operator, nine more are open, the
+ * rest closed — an open run's stage and settings, a closed run's outcome and its age since close. */
+export interface KitRun {
+  key: string;
+  project: string;
+  id: string;
+  liveness: LivenessValue;
+  closed: boolean;
+  wait: string | null;
+  stage: string;
+  settings: string;
+  outcome: string;
+  met: boolean;
+  age: string;
+}
+
+export const RUNS: KitRun[] = Array.from({ length: 63 }, (_, i) => {
   const project = PROJECTS[i % PROJECTS.length];
   const id = ((0x9e3779b1 * (i + 1)) >>> 0).toString(16).padStart(8, "0").slice(0, 8);
   const minutesAgo = [1, 12, 47, 300, 9000][i % 5];
   const last = new Date(Date.parse(NOW) - minutesAgo * 60_000).toISOString();
-  return { key: `${project}/${id}`, project, id, liveness: livenessOf(last, NOW, { closed: i > 9 }) };
+  const closed = i > 9;
+  const met = i % 3 !== 0;
+  return {
+    key: `${project}/${id}`,
+    project,
+    id,
+    liveness: livenessOf(last, NOW, { closed }),
+    closed,
+    wait: i === 0 ? "проверка этапа не пройдена" : null,
+    stage: `ревью · проход ${(i % 3) + 1} из 3 · ${12 + i}/25 юнитов`,
+    settings: "worktree · 4 прохода · по 3 юнита · opus",
+    outcome: met ? "цель достигнута · коммиты отправлены" : "цель не достигнута",
+    met,
+    age: `${(i % 9) + 1} д`,
+  };
 });
 
 const GOAL_LINE =

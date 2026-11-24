@@ -5,8 +5,6 @@
    token contract. */
 @layer ui-sdk;
 @import "tailwindcss";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
@@ -16,7 +14,6 @@
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --font-mono: "Cascadia Mono", ui-monospace, Consolas, monospace;
-  --font-heading: var(--font-sans);
 
   /* 12 → 13 → 15 → 18 → 22: the top step stands 9 px above the body, not 4. Weights 400 and 600 only. */
   --text-xs: 0.75rem;
@@ -97,18 +94,14 @@
   --color-foreground: var(--foreground);
   --color-ink-2: var(--ink-2);
   --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
   --color-pencil: var(--pencil);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
@@ -119,29 +112,10 @@
   --color-info: var(--info);
   --color-code: var(--code);
   --color-overlay: var(--overlay);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
-  --radius-xl: calc(var(--radius) * 1.25);
-  --radius-2xl: calc(var(--radius) * 1.5);
-  --radius-3xl: calc(var(--radius) * 2);
-  --radius-4xl: calc(var(--radius) * 2.5);
 }
 
-/* Light — never framed (rules/ui → Strict 3), held by the tests. The shadcn tokens (card-, popover-, secondary-,
-   accent-foreground, chart-*, sidebar-*, --radius) take the world's values until the last shadcn source goes. */
+/* Light — never framed (rules/ui → Strict 3), held by the tests. */
 :root {
-  --radius: 8px;
   --shell: #e9e8ef;
   --background: #f6f5f9;
   --card: #f6f5f9;
@@ -156,10 +130,6 @@
   --foreground: #18171f;
   --ink-2: #47445a;
   --muted-foreground: #625f78;
-  --card-foreground: #18171f;
-  --popover-foreground: #18171f;
-  --secondary-foreground: #18171f;
-  --accent-foreground: #18171f;
   --pencil: #3552d4;
   --primary: #3552d4;
   --ring: #3552d4;
@@ -169,19 +139,6 @@
   --success: #2a8547;
   --info: #2b7fa8;
   --overlay: #18171f99;
-  --chart-1: #2b7fa8;
-  --chart-2: #a36a0d;
-  --chart-3: #2a8547;
-  --chart-4: #c4372c;
-  --chart-5: #625f78;
-  --sidebar: #e9e8ef;
-  --sidebar-foreground: #18171f;
-  --sidebar-primary: #3552d4;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #ecebf2;
-  --sidebar-accent-foreground: #18171f;
-  --sidebar-border: #dddbe6;
-  --sidebar-ring: #3552d4;
 }
 
 /* Dark — the product as it is framed: the shell darker than the sheet, overlays raised above it. */
@@ -201,10 +158,6 @@
     --foreground: #eceaf3;
     --ink-2: #bcb9cc;
     --muted-foreground: #908da6;
-    --card-foreground: #eceaf3;
-    --popover-foreground: #eceaf3;
-    --secondary-foreground: #eceaf3;
-    --accent-foreground: #eceaf3;
     --pencil: #8ea7ff;
     --primary: #8ea7ff;
     --ring: #8ea7ff;
@@ -214,19 +167,6 @@
     --success: #4fa874;
     --info: #6db3d6;
     --overlay: #08070cb8;
-    --chart-1: #6db3d6;
-    --chart-2: #e0a640;
-    --chart-3: #4fa874;
-    --chart-4: #f0675e;
-    --chart-5: #908da6;
-    --sidebar: #0d0c12;
-    --sidebar-foreground: #eceaf3;
-    --sidebar-primary: #8ea7ff;
-    --sidebar-primary-foreground: #0d0c12;
-    --sidebar-accent: #22212e;
-    --sidebar-accent-foreground: #eceaf3;
-    --sidebar-border: #2e2c3c;
-    --sidebar-ring: #8ea7ff;
   }
 }
 

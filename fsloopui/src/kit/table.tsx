@@ -7,8 +7,7 @@ import { useState, type ReactNode } from "react";
 import type { Finding, Unit } from "../../shared/model.ts";
 import { FINDING_STATUS, SEVERITY, UNIT_STATE, VERDICT, type FindingStatus, type UnitState } from "../../shared/states.ts";
 import { NOUNS } from "../../shared/text.ts";
-import { Button } from "@/components/ui/button";
-import { Dash, glossaryFrom, notify, RunningText, StatusDot } from "@/ui";
+import { Button, Dash, glossaryFrom, notify, RunningText, StatusDot } from "@/ui";
 import { copyAction, DataTable, type BarOrder, type FilterDef, type Preset, type RowAction, type SearchDef, type TableColumn } from "@/table";
 import { unitStrip } from "../views/units/query.ts";
 
@@ -236,7 +235,7 @@ export function TableSection() {
             now={NOW}
           />
         </div>
-        <Button variant="outline" size="sm" className="mt-2" onClick={live}>
+        <Button variant="outline" className="mt-2" onClick={live}>
           Показать живое обновление данных
         </Button>
       </div>

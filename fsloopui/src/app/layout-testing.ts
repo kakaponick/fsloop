@@ -16,8 +16,6 @@ const at = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
 /** The stylesheets index.css imports, as the build resolves them. */
 const IMPORTS: Record<string, string> = {
   tailwindcss: "../../node_modules/tailwindcss/index.css",
-  "tw-animate-css": "../../node_modules/tw-animate-css/dist/tw-animate.css",
-  "shadcn/tailwind.css": "../../node_modules/shadcn/dist/tailwind.css",
 };
 
 let compiler: ReturnType<typeof compile> | null = null;
