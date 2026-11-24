@@ -2,7 +2,8 @@
 // typed readers (code-review cand-1). Every field the server reads is named in a type here, so a mistyped name fails
 // at compile time; a field of another type than fsl.mjs writes reads as absent (rules/ui → Conventions 4), never
 // passed on to the client.
-import { isLensKey, LOCK_REASONS, NEVER_REASONS, type CriticLocks, type LensKey } from "../shared/critics.ts";
+import { LOCK_REASONS, NEVER_REASONS } from "../../skills/fsloop/fsl.mjs";
+import { isLensKey, type CriticLocks, type LensKey } from "../shared/critics.ts";
 import type { Pass, SurfaceScore, UnitCheck, UnparsedLine } from "../shared/model.ts";
 import type { Spend } from "../shared/text.ts";
 

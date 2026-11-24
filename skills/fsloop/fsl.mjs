@@ -549,8 +549,9 @@ export function childSpend(transcript) {
     const t = readTranscript(join(dir, `agent-${child}.jsonl`));
     sum.launches++;
     for (const k of Object.keys(t.spend)) sum[k] += t.spend[k];
-    if (t.model) started.push({ at: t.startedAt ?? "", model: t.model });
+    started.push({ at: t.startedAt ?? "", model: t.model });
   }
+  // One entry per child, null for one with no recorded model, so the list stays aligned with the count.
   sum.models = started.sort((a, b) => a.at.localeCompare(b.at)).map((s) => s.model);
   return sum;
 }
@@ -1771,6 +1772,10 @@ const parityDue = (run) => Boolean(run.source);
 const passesDue = (run) => Boolean(run.common.N);
 /** Pass `pass` hands the next one its work, built from the improvement search (`assess.md` → Passes). */
 const improveDue = (run, pass) => Boolean(run.common.N) && pass < run.common.N;
+/** Pass 1 leaves findings: pass 2 carries them, and its improvement search waits for pass 2's Assess. */
+const firstPassCarries = (run) => leftByFirstPass(run).length > 0 || carriedTo(run, 2).length > 0;
+/** Pass `pass`'s Assess must run the improvement search — never pass 1's when it carries findings. */
+const searchDue = (run, pass) => improveDue(run, pass) && !(pass === 1 && firstPassCarries(run));
 
 function checkParityCritics(run, stage) {
   if (!parityDue(run)) return [];
@@ -2017,7 +2022,7 @@ export function gate(run, stage, { commitMessage = defaultCommitMessage, exists 
       const left = leftByFirstPass(run);
       for (const { f, status } of left)
         problems.push(`${f.id}: pass 1 left it ${status} — pass 2 takes every finding pass 1 left: fix ref p2, or dropped, declined or duplicate`);
-      const carries = left.length > 0 || carriedTo(run, 2).length > 0;
+      const carries = firstPassCarries(run);
       if (carries && searched) problems.push(`${stage}: pass 1 left findings — pass 2 carries them; the improvement search runs from pass 2's Assess`);
       if (!carries && !searched) problems.push(missing);
     } else if (improveDue(run, pass) && !searched) problems.push(missing);
@@ -2441,10 +2446,13 @@ function outcomeOf(run, findings, closed) {
   return { pushed, pushLine, skippedBy, held, deploy, goal, goalMet };
 }
 
-/** The goal's own measure as the last Assess judged it: `goal.md`'s first line, `met — …` or `not met — …`; null when
- * the run judged none (its `## Reading` sets no measurable bar) or the line keeps neither form. */
-/** fsloopUI's 13 critic launches, by stage (fsloopui/shared/critics.ts → LENSES; surfaces/critics.md → CONTRACT). */
+/** fsloopUI's 13 critic launches, by stage (fsloopui/shared/critics.ts → LENSES; surfaces/critics.md → CONTRACT).
+ * fsloopui/server/record.test.ts holds the two lists equal. */
 export const CRITIC_KEYS = ["map.craft-assess", "decompose.shape", "decompose.design", "review.code", "review.runtime", "review.craft", "review.parity", "verdict.craft-verdict", "verdict.code-verdict", "assess.craft-assess", "assess.parity-assess", "assess.improve", "integrate.craft-verdict"];
+/** Why `criticLocks` locks a critic launch on, and why one never runs in this run — the reasons run.json → `critics`
+ * carries; fsloopUI reads them through these lists (fsloopui/server/record.ts). */
+export const LOCK_REASONS = /** @type {const} */ (["review-gate", "verdict-gate", "source", "next-pass", "bar"]);
+export const NEVER_REASONS = /** @type {const} */ (["no-source", "no-passes", "no-next-pass", "stage-passed"]);
 
 /** run.json → `critics`: the critic launches a setting in `critics.json` may not turn off, and those that no longer run
  * in this run, each with its reason — from the rules the gates check (surfaces/critics.md → LAW). `stage` is where the
@@ -2480,12 +2488,15 @@ export function criticLocks(run, stage, closed) {
     lock("review.parity", "source");
     lock("assess.parity-assess", "source");
   }
-  if (improveDue(run, pass)) lock("assess.improve", "next-pass");
+  // gate p<p>-assess asks for the search the next pass is built from; pass 1's that carries findings neither asks nor allows it
+  if (searchDue(run, pass)) lock("assess.improve", "next-pass");
   // the Assess that ends the passes judges the goal's bar (assess.md → Passes), read from common.md's `Bar:` line
   if (run.common.bar) lock("assess.craft-assess", "bar");
   return { locked, never };
 }
 
+/** The goal's own measure as the last Assess judged it: `goal.md`'s first line, `met — …` or `not met — …`; null when
+ * the run judged none (its `## Reading` sets no measurable bar) or the line keeps neither form. */
 export function goalMeasure(runDir) {
   const line = read(join(runDir, "goal.md")).split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
   const m = /^(not met|met)\b\s*(?:[—–:-]+\s*)?(.*)$/i.exec(line.replace(/^[*_`]+(not met|met)[*_`]+/i, "$1"));
@@ -2822,7 +2833,7 @@ export function save(runDir, stage, ref, descriptionGiven) {
     "children cache write": delta("children cache write", c.cacheWrite),
     "children cache read": delta("children cache read", c.cacheRead),
     // A continuation's own sub-agents: the ones its earlier rows did not count.
-    "children models": (continued ? c.models.slice(prior("children")) : c.models).join(", ") || "—",
+    "children models": (continued ? c.models.slice(prior("children")) : c.models).filter(Boolean).join(", ") || "—",
     "agent id": t.agentId,
     transcript,
     report,

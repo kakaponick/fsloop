@@ -1397,6 +1397,29 @@ describe("the critics' locks in run.json (surfaces/critics.md → LAW, CONTRACT 
     assert.ok(has(gate(run, "p1-assess"), 'no "critic improve" report'));
     assert.ok(!has(gate(run, "p1-review"), "LENS: parity"));
   });
+
+  test("pass 1 that carries findings to pass 2 leaves the search free, as its gate neither asks for it nor refuses; nothing carried, the lock stays and the gate asks", () => {
+    const PASS1 = ["p1-map", "p1-spike", "p1-decompose", "p1-units", "p1-review", "p1-fix", "p1-verdict"];
+    const CODE = "- code-1 [standards] minor high local src/a.ts:3 — code.md Names — rename it";
+    const atAssess = (rows) => {
+      const codeCritic = { ...critic("p1-review", "critic code"), report: criticReport("code").replace("FINDINGS (ranked):\n- —", `FINDINGS (ranked):\n${CODE}`) };
+      const { dir } = runFolder({ source: false, N: 4, head: [BAR], journal: [], gates: PASS1, launches: [codeCritic] });
+      mkdirSync(join(dir, "findings"), { recursive: true });
+      writeFileSync(join(dir, "findings", "p1-review.md"), ["| finding | decision | ref | repeat | why | severity | evidence |", "|---|---|---|---|---|---|---|", ...rows, ""].join("\n"));
+      return reload(dir);
+    };
+    const carries = atAssess(["| p1-review-critic-code#code-1 | fix | p2 | — | pass 2 takes it | | |"]);
+    const free = build(carries).critics;
+    assert.equal(free.locked["assess.improve"], undefined);
+    assert.equal(free.never["assess.improve"], undefined);
+    const asked = gate(carries, "p1-assess");
+    assert.ok(!has(asked, 'no "critic improve" report'), asked.join("\n"));
+    assert.ok(!has(asked, "the improvement search runs from pass 2's Assess"), asked.join("\n"));
+
+    const none = atAssess(["| p1-review-critic-code#code-1 | dropped | — | — | a rename nobody reads | | |"]);
+    assert.equal(build(none).critics.locked["assess.improve"], "next-pass");
+    assert.ok(has(gate(none, "p1-assess"), 'no "critic improve" report'));
+  });
 });
 
 describe("save — the sub-agents' models", () => {
@@ -1422,6 +1445,36 @@ describe("save — the sub-agents' models", () => {
       assert.equal(row["children models"], "claude-sonnet-5-5, claude-haiku-4-5");
       const [launch] = collect(dir, { git: () => null }).launches;
       assert.deepEqual(launch.spend.children.models, ["claude-sonnet-5-5", "claude-haiku-4-5"]);
+    } finally {
+      if (saved === undefined) delete process.env.FSL_PROJECTS_ROOT;
+      else process.env.FSL_PROJECTS_ROOT = saved;
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("a continuation records its own sub-agents' models, after an earlier sub-agent that recorded none", () => {
+    const home = mkdtempSync(join(tmpdir(), "fsl-save-"));
+    const saved = process.env.FSL_PROJECTS_ROOT;
+    try {
+      const sub = join(home, "projects", "proj", "sess", "subagents");
+      mkdirSync(sub, { recursive: true });
+      const line = (model, at, text) => JSON.stringify({ type: "assistant", timestamp: at, agentId: "x", message: { id: `${model}-${at}`, ...(model ? { model } : {}), content: [{ type: "text", text }], usage: { input_tokens: 10, output_tokens: 5 } } });
+      const parent = join(sub, "agent-c1.jsonl");
+      writeFileSync(parent, line("claude-opus-5-5", "2026-11-24T10:00:00Z", "LENS: craft assess") + "\n");
+      writeFileSync(join(sub, "agent-c1.meta.json"), JSON.stringify({ agentType: "fsloop-critic", description: "craft shell" }));
+      writeFileSync(join(sub, "agent-a1.jsonl"), line(null, "2026-11-24T09:59:00Z", "A") + "\n");
+      writeFileSync(join(sub, "agent-a1.meta.json"), JSON.stringify({ parentAgentId: "c1", agentType: "general-purpose" }));
+      process.env.FSL_PROJECTS_ROOT = join(home, "projects");
+      const { dir } = runFolder({ source: false, journal: [], gates: [] });
+      rmSync(join(dir, "launches.md"));
+      save(dir, "p1-map", "c1");
+      writeFileSync(join(sub, "agent-b1.jsonl"), line("claude-haiku-4-5", "2026-11-24T10:05:00Z", "B") + "\n");
+      writeFileSync(join(sub, "agent-b1.meta.json"), JSON.stringify({ parentAgentId: "c1", agentType: "general-purpose" }));
+      writeFileSync(parent, readFileSync(parent, "utf8") + line("claude-opus-5-5", "2026-11-24T10:10:00Z", "LENS: craft assess, continued") + "\n");
+      save(dir, "p1-map", "c1");
+      const [first, continuation] = parseTable(readFileSync(join(dir, "launches.md"), "utf8"));
+      assert.deepEqual([first.children, first["children models"]], ["1", "—"]);
+      assert.deepEqual([continuation.children, continuation["children models"]], ["1", "claude-haiku-4-5"]);
     } finally {
       if (saved === undefined) delete process.env.FSL_PROJECTS_ROOT;
       else process.env.FSL_PROJECTS_ROOT = saved;
