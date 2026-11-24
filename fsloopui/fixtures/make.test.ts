@@ -220,7 +220,8 @@ describe("makeFixtureRoot", () => {
     expect(open.error).toBeNull();
     expect(open.roles.filter((r) => r.choice).map((r) => [r.key, r.choice?.model, r.applied?.name ?? null, r.missed?.family ?? null])).toEqual([
       ["fsloop-implement", "opus", "u1 · исполнитель", null],
-      ["fsloop-critic", "haiku", "craft · dialogs", "opus"],
+      // verdict craft-1 (f19): «craft · dialogs» is the launch that went on opus, so the haiku choice applies from none yet
+      ["fsloop-critic", "haiku", null, "opus"],
     ]);
     const closed = at(`shop/${runId(0)}`);
     expect(closed.closed).toBe(true);

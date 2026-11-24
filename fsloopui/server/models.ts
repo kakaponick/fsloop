@@ -2,11 +2,10 @@
 // a running run, in the run folder's models.json, which the orchestrator reads before each launch (run.md → Models).
 // Written by the one path of a run setting (run-settings.ts); read as the orchestrator reads it — a role it does not
 // know is skipped, an entry with no time is the file's.
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defaultsFrom, isModelWord, isRoleKey, MODEL_WORDS, ROLES, type Choice, type Choices, type ModelWord, type RoleKey } from "../shared/models.ts";
-import { objOf, readRunSetting, timeOf, writeRunSetting, type Refusal, type RunSetting } from "./run-settings.ts";
+import { entryOf, objOf, readRunSetting, repoFile, timeOf, writeRunSetting, type Refusal, type RunSetting, type SettingRun } from "./run-settings.ts";
 
 export const MODELS_FILE = "models.json";
 
@@ -22,7 +21,7 @@ function parseModels(json: unknown, mtime: string): Choices {
   const out: Choices = {};
   for (const [role, entry] of Object.entries(roles)) {
     if (!isRoleKey(role)) continue;
-    const e = objOf(entry) ?? {};
+    const e = entryOf(entry, `у роли ${role}`, "{model, at}");
     if (e.model !== null && !isModelWord(e.model)) throw new Error(`у роли ${role} модель ${String(e.model)} неизвестна`);
     out[role] = { model: e.model, at: timeOf(e.at, mtime) };
   }
@@ -52,8 +51,8 @@ function changeOf(models: unknown): Partial<Record<RoleKey, ModelWord | null>> |
 }
 
 /** Sets the roles the request names, `at` the time of each; the other roles keep theirs. Answers with the whole roles map. */
-export function writeModels(runDir: string, models: unknown, at: string, { key }: { key: string }): { status: 200; answer: { models: Choices; at: string } } | Refusal {
-  const saved = writeRunSetting(runDir, MODELS, key, (prev) => {
+export function writeModels(runDir: string, models: unknown, at: string, run: SettingRun): { status: 200; answer: { models: Choices; at: string } } | Refusal {
+  const saved = writeRunSetting(runDir, MODELS, run, (prev) => {
     const change = changeOf(models);
     if ("error" in change) return change as Refusal;
     const next: Choices = { ...prev };
@@ -63,19 +62,11 @@ export function writeModels(runDir: string, models: unknown, at: string, { key }
   return "error" in saved ? saved : { status: 200, answer: { models: saved.value, at } };
 }
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-let defaults: Record<RoleKey, ModelWord | null> | null = null;
+const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** Each role's default model, read once from this repo's agent definitions and run.md → Models (never copied). */
-export function agentDefaults(): Record<RoleKey, ModelWord | null> {
-  if (defaults) return defaults;
-  const text = (rel: string) => {
-    try {
-      return readFileSync(join(repo, rel), "utf8");
-    } catch {
-      return "";
-    }
-  };
-  defaults = defaultsFrom(Object.fromEntries(ROLES.map(({ key }) => [key, text(`agents/${key}.md`)])), text("skills/fsloop/run.md"));
-  return defaults;
+/** Each role's default model, from this repo's agent definitions and run.md → Models (never copied) — each file read
+ * again once it changes, so an edit shows without a restart. */
+export function agentDefaults(repo = REPO): Record<RoleKey, ModelWord | null> {
+  const text = (rel: string) => repoFile(join(repo, rel));
+  return defaultsFrom(Object.fromEntries(ROLES.map(({ key }) => [key, text(`agents/${key}.md`)])), text("skills/fsloop/run.md"));
 }

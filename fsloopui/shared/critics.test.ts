@@ -138,8 +138,12 @@ describe("the run's critics, on a launch list of the real shape", () => {
   test("A/B: the mode mismatch by the recorded sub-agents — «in context» yet 3 ran; isolated yet none; the model by the recorded models", () => {
     const later = [critic("p2-map-craft-shell", "p2-map", "craft shell", "craft assess", at(12), child(3)), critic("p2-review-critic-craft", "p2-review", "critic craft", "craft", at(13), child(0))];
     const inline = runCritics({ ...base, launches: [...MAP, later[0]], choices: { lenses: {}, assessments: { A: { mode: "inline", model: null, at: at(11) }, B: { mode: "off", model: null, at: at(11) } } } });
-    expect(inline.assessments[0]).toMatchObject({ key: "A", applied: { id: "p2-map-craft-shell", name: "craft shell", startedAt: at(12) }, missed: { id: "p2-map-craft-shell", name: "craft shell", reason: "mode", children: 3 } });
+    // verdict craft-1: the one launch since the choice went against it, so the choice applies from none yet
+    expect(inline.assessments[0]).toMatchObject({ key: "A", applied: null, missed: { id: "p2-map-craft-shell", name: "craft shell", reason: "mode", children: 3 } });
     expect(criticsFact(inline)).toEqual({ changed: 2, missed: 2, error: null });
+    // a later launch that ran in context, as chosen, is the one the choice applies from
+    const complied = runCritics({ ...base, launches: [...MAP, ...later], choices: { lenses: {}, assessments: { A: { mode: "inline", model: null, at: at(11) }, B: { mode: "off", model: null, at: at(11) } } } });
+    expect(complied.assessments[0].applied).toEqual({ id: "p2-review-critic-craft", name: "critic craft", startedAt: at(13) });
     const isolated = runCritics({ ...base, launches: [...MAP, later[1]], choices: { lenses: {}, assessments: { B: { mode: null, model: "haiku", at: at(11) } } } });
     expect(isolated.assessments[1].missed).toMatchObject({ reason: "mode", children: 0 });
     const recorded = [critic("p2-map-craft-shell", "p2-map", "craft shell", "craft assess", at(12), child(2, ["claude-sonnet-5-5", "claude-opus-5-5"]))];

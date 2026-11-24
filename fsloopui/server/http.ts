@@ -88,9 +88,10 @@ const notFound = (key: string) => json(404, { error: `Прогон ${key} не �
 /** A report's file name: no folder, no traversal — looked up among the run's own launches, never joined into a path. */
 export const REPORT_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*\.md$/;
 
-/** The largest run-settings body read: the nine roles, or the 13 lenses and two assessments, stay far under it. */
-const MODELS_BODY_MAX = 16 * 1024;
-const MODELS_TOO_LARGE = "Тело запроса больше 16 КБ";
+/** The largest run-settings body read, the models' and the critics' alike: the nine roles, or the 13 lenses and two
+ * assessments, stay far under it. */
+const SETTINGS_BODY_MAX = 16 * 1024;
+const SETTINGS_TOO_LARGE = "Тело запроса больше 16 КБ";
 
 const ROUTES: Record<string, string> = { "/api/runs": "GET", "/api/run": "GET", "/api/events": "GET", "/api/frame": "GET", "/api/report": "GET", "/api/verdict": "POST", "/api/models": "POST", "/api/critics": "POST", "/api/env": "GET", "/api/env/dir": "GET", "/api/env/file": "GET" };
 
@@ -275,7 +276,7 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
   /** A run setting's route (surfaces/models.md, surfaces/critics.md → CONTRACT): the body read, then — after the tick in
    * flight — the run looked up, the setting written against the model that tick leaves, and the run re-read. */
   async function runSetting(req: Request, what: string, save: (run: ServedRun, body: Record<string, unknown>, at: string) => { status: 200; answer: unknown } | Refusal): Promise<Response> {
-    const body = await jsonBody(req, MODELS_BODY_MAX, MODELS_TOO_LARGE);
+    const body = await jsonBody(req, SETTINGS_BODY_MAX, SETTINGS_TOO_LARGE);
     if (body instanceof Response) return body;
     return serial(async () => {
       const key = String(body.run ?? "");
@@ -289,10 +290,10 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
   }
 
   /** The operator's models for the run's agent roles. */
-  const models = (req: Request) => runSetting(req, "a models write", (run, body, at) => writeModels(run.dir, body.models, at, { key: run.key }));
+  const models = (req: Request) => runSetting(req, "a models write", (run, body, at) => writeModels(run.dir, body.models, at, { key: run.key, closed: run.closed === true }));
 
   /** The operator's critics for the run, checked against the locks of the model the tick in flight leaves. */
-  const critics = (req: Request) => runSetting(req, "a critics write", (run, body, at) => writeCritics(run.dir, body, at, { key: run.key, locks: locksOf(run.critics) }));
+  const critics = (req: Request) => runSetting(req, "a critics write", (run, body, at) => writeCritics(run.dir, body, at, { key: run.key, closed: run.closed === true, locks: locksOf(run.critics) }));
 
   /** The verdict written, after the tick in flight: checked against the model that tick leaves. */
   async function write(body: Record<string, unknown>): Promise<Response> {

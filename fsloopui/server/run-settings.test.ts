@@ -35,22 +35,24 @@ const COUNT: RunSetting<{ n: number; at: string }> = {
   closed: "счёт не меняется",
   failed: "Счёт не сохранился",
 };
-const plusOne = (prev: { n: number } | null) => ({ next: { n: (prev?.n ?? 0) + 1, at: AT } });
+/** The run as the store's live build has it: its key, and whether it is closed (runtime cand-4). */
+const OPEN = { key: "app/x", closed: false };
+const plusOne =(prev: { n: number } | null) => ({ next: { n: (prev?.n ?? 0) + 1, at: AT } });
 
 describe("writeRunSetting", () => {
   test("applied to the file as it stands, written whole through a temp file and a rename, then read back", () => {
     const dir = runDir();
-    expect(writeRunSetting(dir, COUNT, "app/x", plusOne)).toEqual({ status: 200, value: { n: 1, at: AT } });
-    expect(writeRunSetting(dir, COUNT, "app/x", plusOne)).toEqual({ status: 200, value: { n: 2, at: AT } });
+    expect(writeRunSetting(dir, COUNT, OPEN,plusOne)).toEqual({ status: 200, value: { n: 1, at: AT } });
+    expect(writeRunSetting(dir, COUNT, OPEN,plusOne)).toEqual({ status: 200, value: { n: 2, at: AT } });
     expect(readFileSync(join(dir, "count.json"), "utf8")).toBe(`{\n  "version": 1,\n  "n": 2,\n  "at": "${AT}"\n}\n`);
     expect(readdirSync(dir).sort()).toEqual(["count.json", "run.json"]);
     expect(readRunSetting(dir, COUNT)).toEqual({ value: { n: 2, at: AT } });
   });
 
-  test("a closed run is refused before the change is made, the file untouched", () => {
-    const dir = runDir({ closed: true, count: '{"version":1,"n":7}' });
+  test("a run the live build has closed is refused before the change is made, the file untouched — whatever run.json still says", () => {
+    const dir = runDir({ closed: false, count: '{"version":1,"n":7}' });
     let asked = false;
-    const refused = writeRunSetting(dir, COUNT, "app/run9", (prev) => ((asked = true), plusOne(prev)));
+    const refused = writeRunSetting(dir, COUNT, { key: "app/run9", closed: true }, (prev) => ((asked = true), plusOne(prev)));
     expect(refused).toEqual({ status: 409, error: "Прогон app/run9 закрыт — счёт не меняется" });
     expect(asked).toBe(false);
     expect(readFileSync(join(dir, "count.json"), "utf8")).toBe('{"version":1,"n":7}');
@@ -58,13 +60,13 @@ describe("writeRunSetting", () => {
 
   test("a file that cannot be read is refused with its cause and never written over — it may be a hand edit", () => {
     const dir = runDir({ count: '{"version":2,"n":7}' });
-    expect(writeRunSetting(dir, COUNT, "app/x", plusOne)).toEqual({ status: 409, error: "count.json не прочитан: нужен формат {version: 1, n: …} — исправьте или удалите файл" });
+    expect(writeRunSetting(dir, COUNT, OPEN,plusOne)).toEqual({ status: 409, error: "count.json не прочитан: нужен формат {version: 1, n: …} — исправьте или удалите файл" });
     expect(readFileSync(join(dir, "count.json"), "utf8")).toBe('{"version":2,"n":7}');
   });
 
   test("the change's own refusal is the answer, and nothing is written", () => {
     const dir = runDir();
-    expect(writeRunSetting(dir, COUNT, "app/x", () => ({ status: 400, error: "Не выбрано ни одной настройки" }))).toEqual({ status: 400, error: "Не выбрано ни одной настройки" });
+    expect(writeRunSetting(dir, COUNT, OPEN,() => ({ status: 400, error: "Не выбрано ни одной настройки" }))).toEqual({ status: 400, error: "Не выбрано ни одной настройки" });
     expect(existsSync(join(dir, "count.json"))).toBe(false);
   });
 });

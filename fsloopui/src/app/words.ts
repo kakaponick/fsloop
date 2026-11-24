@@ -504,29 +504,38 @@ export function settingsSummary(changed: number, missed: number, noun: Forms, mi
   return { text: "все по умолчанию", tone: null };
 }
 
-/** The dialog's one description line: when a choice acts, why nothing changes on a closed run or an unread file. */
-export const MODELS_DESCRIPTION = "Выбор действует со следующего запуска роли; запуск, который уже идёт, доработает на прежней модели";
+/** The dialog's one description line: what a default is — the row says which roles are at it, and from which launch
+ * a choice acts —, and that a running launch keeps its model; why nothing changes on a closed run or an unread file. */
+export const MODELS_DESCRIPTION = "По умолчанию роль идёт на модели своего агента, если прогон не выберет для запуска другую; запуск, который уже идёт, доработает на прежней модели";
 export const MODELS_CLOSED = "Прогон закрыт — модели больше не меняются";
 export const modelsUnread = (cause: string): string => `models.json в папке прогона не прочитан: ${cause} — исправьте или удалите файл, чтобы выбирать модели`;
 
-/** A role's launches in the run by model: «16 запусков на opus · 1 работает», «17 запусков: 16 на opus, 1 на sonnet»;
- * none — «запусков не было». */
-export function launchesByModel(r: Pick<RoleModels, "launches" | "byModel" | "running">): string {
-  const by = MODEL_WORDS.filter((w) => r.byModel[w]).map((w) => [w, r.byModel[w] as number] as const);
-  const other = r.launches - by.reduce((sum, [, n]) => sum + n, 0);
-  const parts = [...by.map(([w, n]) => [n, `на ${w}`] as const), ...(other ? [[other, "на другой модели"] as const] : [])];
-  const total = count(r.launches, RUN_FORMS);
-  const recorded = !parts.length ? "" : parts.length === 1 ? `${total} ${parts[0][1]}` : `${total}: ${parts.map(([n, on]) => `${num(n)} ${on}`).join(", ")}`;
-  const running = r.running.length ? `${num(r.running.length)} ${plural(r.running.length, ["работает", "работают", "работают"])}` : "";
-  return [recorded, running].filter(Boolean).join(" · ") || "запусков не было";
+/** A role's launches on another model than the one its row shows — the run chose another for them: «1 запуск на opus»,
+ * «4 запуска: 3 на sonnet, 1 на haiku»; null when every launch went on it (the open list counts them, ux 2). */
+export function otherLaunches(r: Pick<RoleModels, "launches" | "byModel">, shown: string | null): string | null {
+  const by = MODEL_WORDS.filter((w) => w !== shown && r.byModel[w]).map((w) => [w, r.byModel[w] as number] as const);
+  const unknown = r.launches - MODEL_WORDS.reduce((sum, w) => sum + (r.byModel[w] ?? 0), 0);
+  const parts = [...by.map(([w, n]) => [n, `на ${w}`] as const), ...(unknown ? [[unknown, "на другой модели"] as const] : [])];
+  if (!parts.length) return null;
+  const total = parts.reduce((sum, [n]) => sum + n, 0);
+  return parts.length === 1 ? `${count(total, RUN_FORMS)} ${parts[0][1]}` : `${count(total, RUN_FORMS)}: ${parts.map(([n, on]) => `${num(n)} ${on}`).join(", ")}`;
 }
 
-/** The default option's second part, against a model pinned: «opus, если прогон не выберет другую» — a pinned model
- * goes on every launch of the role, the default lets the run choose another for one. */
-export const defaultDetail = (model: string | null): string => (model ? `${model}, если прогон не выберет другую` : "как выберет прогон");
+/** The default option's second part: the model the role's agent names, or — none named — the run's own choice. */
+export const defaultDetail = (model: string | null): string => model ?? "как выберет прогон";
 
 /** A choice no launch of the role has started on yet. */
 export const PENDING = "со следующего запуска";
+
+/** The pencil square's meaning, as its title and to a screen reader (craft-1). */
+export const OWN_CHOICE = "ваш выбор";
+
+/** Line 2 of a role past «настройка проекта», where only it launches (init.md). */
+export const SETUP_LINE = "после настройки проекта не запускается";
+
+/** «по умолчанию» before what follows on a row at its default: «по умолчанию · 1 запуск на opus», «по умолчанию со
+ * следующего запуска». */
+export const atDefault = (rest: string | null, sep = " · "): string => (rest ? `${DEFAULT_MODEL}${sep}${rest}` : DEFAULT_MODEL);
 
 /** A launch's name in its role's own row: the role word goes, the row says it — «u4 · исполнитель» → «u4»; a name
  * that is the word alone («карта») stays. */
@@ -535,9 +544,12 @@ export function inRoleRow(name: string, word: string): string {
   return parts.length ? parts.join(" · ") : name;
 }
 
-/** The role's launches already running when the choice was made — the description says they keep their model: «запуск
- * u4 уже работает», «запуск u4 и ещё 2 уже работают». */
-export const runningOn = (names: readonly string[]): string => (names.length === 1 ? `запуск ${names[0]} уже работает` : `запуск ${names[0]} и ещё ${num(names.length - 1)} уже работают`);
+/** The role's launches running now: «запуск u4 работает», «запуск u4 и ещё 2 работают»; already running when the
+ * choice was made — the description says they keep their model —, «… уже работает». */
+export const runningOn = (names: readonly string[], { already = true } = {}): string => {
+  const verb = `${already ? "уже " : ""}${names.length === 1 ? "работает" : "работают"}`;
+  return names.length === 1 ? `запуск ${names[0]} ${verb}` : `запуск ${names[0]} и ещё ${num(names.length - 1)} ${verb}`;
+};
 
 /** The words around a launch's name in a line, the name being the link to its report. */
 export interface AroundLaunch {
@@ -545,14 +557,14 @@ export interface AroundLaunch {
   after: string;
 }
 
-/** The mismatch, the chosen model being the trigger's: «запуск » + «u14» + « ушёл на opus». */
-export const missedLaunch = (family: string): AroundLaunch => ({ before: "запуск ", after: ` ушёл на ${family}` });
+/** The mismatch, the chosen model being the trigger's: «запуск «» + «u14» + «» ушёл на opus — сообщите в сессии
+ * прогона» — the name in quotes, so its own « · » never reads as the line's; the run reads models.json before each
+ * launch, so a launch that went elsewhere is the run's to answer for, told in its session (craft-7). */
+export const missedLaunch = (family: string): AroundLaunch => ({ before: "запуск «", after: `» ушёл на ${family} — сообщите в сессии прогона` });
 
 export const RESET_ALL = "Вернуть все по умолчанию";
 /** The reset's reason while it cannot run (ui → Blocked action). */
 export const RESET_ALL_BLOCKED = "Все роли уже по умолчанию — менять нечего";
-/** A setup role past its stage (init.md: fsloop-shots and shots-proof launch only there). */
-export const SETUP_PASSED = "Этап «настройка проекта» пройден — роль в прогоне больше не запускается";
 
 /** The failed save's toast title; its cause without the server's own repeat of it. */
 export const MODEL_SAVE_FAILED = "Модель не сохранилась";
@@ -622,9 +634,9 @@ export const offSince = (from: string, pass: number | null, at: string, now: num
  * « · проход 2». */
 export const offMissed = (pass: number | null): AroundLaunch => ({ before: "выключен, но прогон запустил его: ", after: pass === null ? "" : ` · проход ${num(pass)}` });
 
-/** Applied: «с запуска » + the launch + « · 10:42 МСК», after the model chosen when one is: «sonnet с запуска …». */
-export const sinceLaunch = (startedAt: string | null, now: number, prefix?: string | null): AroundLaunch => ({
-  before: `${prefix ? `${prefix} ` : ""}с запуска `,
+/** Applied: «с запуска » + the launch + « · 10:42 МСК» — the choice itself is the trigger's beside it (ux 2). */
+export const sinceLaunch = (startedAt: string | null, now: number): AroundLaunch => ({
+  before: "с запуска ",
   after: startedAt ? ` · ${mskTime(startedAt, now)}` : "",
 });
 

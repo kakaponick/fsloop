@@ -182,6 +182,20 @@ const UNIT_DESCRIPTION = /^([uf]\d+)\b/;
 type Kind = "critic" | "implement" | "map" | "spike";
 const KIND_WORDS: Record<Kind, string> = { critic: "критик", implement: "исполнитель", map: "карта", spike: "разведка" };
 
+/** The word of every agent role a run launches, by the agent type exactly as launched (shared/models.ts → ROLES): the
+ * four kinds' own, and the roles no launch name carries. */
+export const ROLE_WORDS = {
+  "fsloop-implement": KIND_WORDS.implement,
+  "fsloop-critic": KIND_WORDS.critic,
+  "fsloop-debug": "отладчик",
+  Explore: KIND_WORDS.map,
+  "spike-researcher": KIND_WORDS.spike,
+  "cold-read": "проверка текстов интерфейса",
+  "prod-check": "проверка продакшена",
+  "fsloop-shots": "рецепт съёмки кадров",
+  "shots-proof": "проверка снятых кадров",
+} as const;
+
 function kindOf(l: LaunchLike): Kind | null {
   if (l.agent === "fsloop-critic") return "critic";
   if (l.agent === "fsloop-implement") return "implement";

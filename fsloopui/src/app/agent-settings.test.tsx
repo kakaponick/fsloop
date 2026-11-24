@@ -23,9 +23,9 @@ const iso = (seconds: number) => new Date(T + seconds * 1000).toISOString();
 
 /** A write that waits for the test to answer it. */
 function deferredWrite() {
-  const calls: { changes: Record<string, string | null>; resolve: (saved: Record<string, Choice>) => void; reject: (e: Error) => void }[] = [];
+  const calls: { changes: Partial<Record<string, string | null>>; resolve: (saved: Record<string, Choice>) => void; reject: (e: Error) => void }[] = [];
   const write = vi.fn(
-    (changes: Record<string, string | null>) =>
+    (changes: Partial<Record<string, string | null>>) =>
       new Promise<Record<string, Choice>>((resolve, reject) => {
         calls.push({ changes, resolve, reject });
       }),

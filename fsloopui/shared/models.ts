@@ -1,10 +1,10 @@
 // The models of a run's agents (surfaces/models.md → CONTRACT): the one map of the nine fsloop agent roles — their
 // words, their defaults, a recorded model id → its family word — and the facts the page shows for each role: its
 // launches by model, «applied from» (the first launch of the role that started after the operator's choice) and the
-// mismatch (the role's latest launch since the choice, while it went on another model). The server computes them once from the run folder (rules/ui →
-// Conventions 3); the client reads them. The words of the four kinds `agentKind` knows are its own; the other five live
-// here while `shared/states.ts` is closed (j16).
-import { agentKind } from "./states.ts";
+// mismatch (the role's latest launch since the choice, while it went on another model). The server computes them once
+// from the run folder (rules/ui → Conventions 3); the client reads them. The roles' words live in `shared/states.ts`
+// (`ROLE_WORDS`), beside the launch names that carry four of them.
+import { ROLE_WORDS } from "./states.ts";
 
 export const MODEL_WORDS = ["opus", "sonnet", "haiku", "fable"] as const;
 export type ModelWord = (typeof MODEL_WORDS)[number];
@@ -12,18 +12,9 @@ export const isModelWord = (v: unknown): v is ModelWord => typeof v === "string"
 
 /** The roles in a fixed order, by how often a role launches; never re-sorted live (rules/ui → Strict 1). The key is the
  * agent type exactly as launched, `Explore` included. */
-export const ROLES = [
-  { key: "fsloop-implement", word: agentKind({ agent: "fsloop-implement", description: null }) },
-  { key: "fsloop-critic", word: agentKind({ agent: "fsloop-critic", description: null }) },
-  { key: "fsloop-debug", word: "отладчик" },
-  { key: "Explore", word: agentKind({ agent: "Explore", description: "map" }) },
-  { key: "spike-researcher", word: agentKind({ agent: "spike-researcher", description: null }) },
-  { key: "cold-read", word: "проверка текстов интерфейса" },
-  { key: "prod-check", word: "проверка продакшена" },
-  { key: "fsloop-shots", word: "рецепт съёмки кадров" },
-  { key: "shots-proof", word: "проверка снятых кадров" },
-] as const;
-export type RoleKey = (typeof ROLES)[number]["key"];
+const ROLE_KEYS = ["fsloop-implement", "fsloop-critic", "fsloop-debug", "Explore", "spike-researcher", "cold-read", "prod-check", "fsloop-shots", "shots-proof"] as const;
+export const ROLES = ROLE_KEYS.map((key) => ({ key, word: ROLE_WORDS[key] }));
+export type RoleKey = (typeof ROLE_KEYS)[number];
 export const isRoleKey = (v: unknown): v is RoleKey => typeof v === "string" && ROLES.some((r) => r.key === v);
 
 /** The roles that launch only at «настройка проекта» (init.md): past that stage they no longer launch in the run. */
@@ -83,7 +74,8 @@ export interface RoleModels {
   byModel: Partial<Record<ModelWord, number>>;
   /** The role's launches running now: each keeps the model it started on. */
   running: { name: string; startedAt: string | null }[];
-  /** The first launch of the role that started after the choice. */
+  /** The first launch of the role that started after the choice on the chosen family — after a choice of the default,
+   * the first at all. */
   applied: RoleLaunch | null;
   /** The role's latest launch since an explicit choice, when it went on another model; a later complying launch clears
    * it, and one with no model recorded says nothing. */
@@ -124,6 +116,8 @@ export function roleModels({
     const since = choice ? mine.filter((l) => after(l, choice.at)) : [];
     const latest = since.filter((l) => familyOf(l.model) !== null).at(-1);
     const wrong = choice?.model && latest && familyOf(latest.model) !== choice.model ? latest : undefined;
+    // a model chosen applies from the first launch on it; back to the default, from the first launch at all
+    const first = choice?.model ? since.find((l) => familyOf(l.model) === choice.model) : since[0];
     return {
       key,
       word,
@@ -132,7 +126,7 @@ export function roleModels({
       launches: mine.length,
       byModel,
       running: running.filter((r) => r.agent === key).map((r) => ({ name: r.name, startedAt: r.startedAt })),
-      applied: since[0] ? own(since[0]) : null,
+      applied: first ? own(first) : null,
       missed: wrong ? { ...own(wrong), family: familyOf(wrong.model) as ModelWord } : null,
     };
   });

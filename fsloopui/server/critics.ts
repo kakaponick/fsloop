@@ -3,12 +3,11 @@
 // folder's critics.json, which the orchestrator reads before each critic launch (run.md → Critics). Written by the one
 // path of a run setting (run-settings.ts), the change checked whole — a lens a gate needs and one that never runs here
 // refused —; read as the orchestrator reads it — a key it does not know is skipped, an entry with no time is the file's.
-import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { abDefaultFrom, isLensKey, isMode, LENSES, lensOf, lockText, neverText, stageOf, type AssessmentChoice, type AssessmentKey, type CriticChoices, type CriticLocks, type LensChoice, type LensKey } from "../shared/critics.ts";
 import { isModelWord, MODEL_WORDS, type ModelWord } from "../shared/models.ts";
-import { objOf, readRunSetting, timeOf, writeRunSetting, type Refusal, type RunSetting } from "./run-settings.ts";
+import { entryOf, objOf, readRunSetting, repoFile, shown, timeOf, writeRunSetting, type Refusal, type RunSetting, type SettingRun } from "./run-settings.ts";
 
 export const CRITICS_FILE = "critics.json";
 
@@ -26,13 +25,13 @@ function parseCritics(json: unknown, mtime: string): CriticChoices {
   const out: CriticChoices = { lenses: {}, assessments: {} };
   for (const [key, entry] of Object.entries(lenses)) {
     if (!isLensKey(key)) continue;
-    const e = objOf(entry) ?? {};
+    const e = entryOf(entry, `у ${key}`, "{run, at}");
     if (e.run !== false && e.run !== null) throw new Error(`у ${key} значение ${String(e.run)} неизвестно`);
     out.lenses[key] = { run: e.run, at: timeOf(e.at, mtime) };
   }
   for (const [key, entry] of Object.entries(assessments)) {
     if (!isAssessment(key)) continue;
-    const e = objOf(entry) ?? {};
+    const e = entryOf(entry, `у оценки ${key}`, "{mode, model, at}");
     if (e.mode !== null && !(isMode(e.mode) && modesOf(key).includes(e.mode))) throw new Error(`у оценки ${key} режим ${String(e.mode)} невозможен`);
     if (e.model !== null && !isModelWord(e.model)) throw new Error(`у оценки ${key} модель ${String(e.model)} неизвестна`);
     out.assessments[key] = { mode: e.mode, model: e.model, at: timeOf(e.at, mtime) };
@@ -51,7 +50,6 @@ export function readCritics(runDir: string): { choices: CriticChoices; error: st
 
 type Change = { lenses: Partial<Record<LensKey, false | null>>; assessments: Partial<Record<AssessmentKey, { mode?: AssessmentChoice["mode"]; model?: ModelWord | null }>> };
 
-const shown = (v: unknown) => (Array.isArray(v) ? JSON.stringify(v) : String(v));
 const unknownValue = (v: unknown, key: string, allowed: readonly string[]): Refusal => ({ status: 400, error: `Значение ${shown(v)} для ${key} неизвестно: ${[...allowed, "null"].join(", ")}` });
 const notObject = (v: unknown, key: string, shape: string): Refusal => ({ status: 400, error: `Значение ${shown(v)} для ${key} неизвестно: нужен объект ${shape}` });
 
@@ -91,8 +89,8 @@ function changeOf(body: unknown, locks: CriticLocks): Change | Refusal {
 }
 
 /** Sets what the request names, `at` the time of each; the rest keeps its choice. Answers with the whole file's choices. */
-export function writeCritics(runDir: string, body: unknown, at: string, { key, locks }: { key: string; locks: CriticLocks }): { status: 200; answer: { critics: CriticChoices; at: string } } | Refusal {
-  const saved = writeRunSetting(runDir, CRITICS, key, (prev) => {
+export function writeCritics(runDir: string, body: unknown, at: string, { locks, ...run }: SettingRun & { locks: CriticLocks }): { status: 200; answer: { critics: CriticChoices; at: string } } | Refusal {
+  const saved = writeRunSetting(runDir, CRITICS, run, (prev) => {
     const change = changeOf(body, locks);
     if ("error" in change) return change as Refusal;
     const was = prev ?? { lenses: {}, assessments: {} };
@@ -107,16 +105,8 @@ export function writeCritics(runDir: string, body: unknown, at: string, { key, l
   return "error" in saved ? saved : { status: 200, answer: { critics: saved.value, at } };
 }
 
-const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-let ab: ModelWord | null | undefined;
+const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** The assessments' default model, read once from this repo's `agents/fsloop-critic.md` (never copied). */
-export function abDefault(): ModelWord | null {
-  if (ab !== undefined) return ab;
-  try {
-    ab = abDefaultFrom(readFileSync(join(repo, "agents", "fsloop-critic.md"), "utf8"));
-  } catch {
-    ab = null;
-  }
-  return ab;
-}
+/** The assessments' default model, from this repo's `agents/fsloop-critic.md` (never copied) — read again once the
+ * file changes, so an edit shows without a restart. */
+export const abDefault = (repo = REPO): ModelWord | null => abDefaultFrom(repoFile(join(repo, "agents", "fsloop-critic.md")));

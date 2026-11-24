@@ -1,6 +1,6 @@
 // The one path of a run setting — fsloopUI's writes into a running run's folder beside the verdicts: models.json
 // (models.ts) and critics.json (critics.ts), which the orchestrator reads before each launch (run.md → Models, Critics).
-// The run still open; the file as it stands read whole, as the orchestrator reads it — a BOM dropped, an entry with no
+// The run still open, as the store's live build has it; the file as it stands read whole, as the orchestrator reads it — a BOM dropped, an entry with no
 // time taken as made at the file's own; one that cannot be read is never written over: it may be a hand edit —; the
 // change applied whole; then written through fsl.mjs's writeAtomic (a temp file and a rename, retried while Windows
 // holds the file for a reader), so a reader never meets half a file. The HTTP route re-reads the run after it (http.ts).
@@ -32,13 +32,44 @@ export interface RunSetting<T> {
   failed: string;
 }
 
-/** Whether run.json says the run is closed; a run with no readable record is not. */
-function isClosed(runDir: string): boolean {
+/** A value as the operator wrote it, for a cause: an array as JSON, anything else as text. */
+export const shown = (v: unknown) => (Array.isArray(v) ? JSON.stringify(v) : String(v));
+
+/** A file's entry checked to be an object; one that is not throws its own value and the shape it needs: «у роли
+ * fsloop-critic запись false — нужен объект {model, at}». */
+export function entryOf(entry: unknown, whose: string, shape: string): Record<string, unknown> {
+  const e = objOf(entry);
+  if (!e) throw new Error(`${whose} запись ${shown(entry)} — нужен объект ${shape}`);
+  return e;
+}
+
+/** The run a write goes to, as the store's live build has it — never run.json, which may not be rebuilt yet after
+ * the finish gate went green. */
+export interface SettingRun {
+  key: string;
+  closed: boolean;
+}
+
+/** A file of this repo read again only when it changed: the last read by path, kept with the file's time. */
+const cache = new Map<string, { mtime: number; value: string }>();
+export function repoFile(path: string): string {
+  let mtime: number;
   try {
-    return (JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")) as { closed?: unknown })?.closed === true;
+    mtime = statSync(path).mtimeMs;
   } catch {
-    return false;
+    cache.delete(path);
+    return "";
   }
+  const hit = cache.get(path);
+  if (hit?.mtime === mtime) return hit.value;
+  let value = "";
+  try {
+    value = readFileSync(path, "utf8");
+  } catch {
+    return "";
+  }
+  cache.set(path, { mtime, value });
+  return value;
 }
 
 /** A setting read whole: `null` when there is no file, else the value `parse` makes of it; a file that cannot be read
@@ -63,8 +94,8 @@ export function readRunSetting<T>(runDir: string, setting: RunSetting<T>): { val
 
 /** The one write of a run setting: `apply` makes the next value from the file as it stands (`null` — no file yet), or
  * refuses the change. Returns the value written. */
-export function writeRunSetting<T>(runDir: string, setting: RunSetting<T>, key: string, apply: (prev: T | null) => { next: T } | Refusal): { status: 200; value: T } | Refusal {
-  if (isClosed(runDir)) return { status: 409, error: `Прогон ${key} закрыт — ${setting.closed}` };
+export function writeRunSetting<T>(runDir: string, setting: RunSetting<T>, run: SettingRun, apply: (prev: T | null) => { next: T } | Refusal): { status: 200; value: T } | Refusal {
+  if (run.closed) return { status: 409, error: `Прогон ${run.key} закрыт — ${setting.closed}` };
   const read = readRunSetting(runDir, setting);
   if ("error" in read) return { status: 409, error: `${setting.file} не прочитан: ${read.error} — исправьте или удалите файл` };
   const applied = apply(read.value);

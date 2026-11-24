@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 // The walk of surfaces/models.md → WALK, each state on the dialog alone: the nine roles in their fixed order with
-// their models and defaults; a choice saved at once with the pencil square and «со следующего запуска»; a running
-// launch's line; the launch a choice applied from; the amber mismatch; a failed save reverting with the toast and
-// «Повторить»; back to default per role and for all; the setup roles blocked past «настройка проекта»; a closed run
-// and an unreadable models.json read-only; the run closing while the dialog is open; focus back to the trigger.
+// their models — a default saying so on its row, the operator's own after the pencil square; a choice saved at once
+// with «со следующего запуска»; a running launch's line; the launch a choice applied from; the amber mismatch; a failed
+// save reverting with the toast and «Повторить»; back to default per role and for all; the setup roles past «настройка
+// проекта»; a closed run and an unreadable models.json read-only; the run closing while the dialog is open; focus back
+// to the trigger.
 import "../ui/test-setup.ts";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -11,7 +12,7 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, test, vi } from "vitest";
 import type { ServedRun } from "../../shared/model.ts";
-import { roleModels, type Choices, type RoleLaunch } from "../../shared/models.ts";
+import { MODEL_WORDS, roleModels, type Choices, type RoleLaunch } from "../../shared/models.ts";
 import { ApiProvider, type Api, type ModelsBody, type SavedModels } from "@/api";
 import { LinkButton } from "../ui/index.ts";
 import { UiProvider } from "../ui/provider.tsx";
@@ -25,11 +26,12 @@ const at = (minute: number) => new Date(Date.UTC(2026, 10, 24, 8, minute)).toISO
 const KEY = "fsloop/a64b4978";
 const DEFAULTS = { "fsloop-implement": "opus", "fsloop-critic": "opus", "fsloop-debug": "opus", Explore: "sonnet", "spike-researcher": "opus", "cold-read": "haiku", "prod-check": "sonnet", "fsloop-shots": "opus", "shots-proof": "sonnet" } as const;
 
-const implement = (k: number, minute: number, model: string): RoleLaunch & { agent: string; stage: string } => ({ id: `p1-units-u${k}-implement`, agent: "fsloop-implement", stage: "p1-units", name: `u${k} · исполнитель`, model, startedAt: at(minute) });
+type TestLaunch = RoleLaunch & { agent: string; stage: string };
+const implement = (k: number, minute: number, model: string): TestLaunch => ({ id: `p1-units-u${k}-implement`, agent: "fsloop-implement", stage: "p1-units", name: `u${k} · исполнитель`, model, startedAt: at(minute) });
 /** This run's shape: 16 implementer launches on opus, the map on sonnet, one critic on opus. */
-const BASE = [...Array.from({ length: 16 }, (_, k) => implement(k + 1, k, "claude-opus-5-5")), { id: "p1-map-map", agent: "Explore", stage: "p1-map", name: "карта", model: "claude-sonnet-5-5", startedAt: at(0) }, { id: "p1-map-craft-shell", agent: "fsloop-critic", stage: "p1-map", name: "craft · shell", model: "claude-opus-5-5", startedAt: at(1) }];
+const BASE: TestLaunch[] = [...Array.from({ length: 16 }, (_, k) => implement(k + 1, k, "claude-opus-5-5")), { id: "p1-map-map", agent: "Explore", stage: "p1-map", name: "карта", model: "claude-sonnet-5-5", startedAt: at(0) }, { id: "p1-map-craft-shell", agent: "fsloop-critic", stage: "p1-map", name: "craft · shell", model: "claude-opus-5-5", startedAt: at(1) }];
 
-function runOf({ choices = {}, launches = BASE, running = [{ agent: "fsloop-implement", name: "u19 · исполнитель", startedAt: at(30) }], closed = false, stage = "p1-units", error = null }: { choices?: Choices; launches?: typeof BASE; running?: { agent: string; name: string; startedAt: string }[]; closed?: boolean; stage?: string; error?: string | null } = {}): ServedRun {
+function runOf({ choices = {}, launches = BASE, running = [{ agent: "fsloop-implement", name: "u19 · исполнитель", startedAt: at(30) }], closed = false, stage = "p1-units", error = null }: { choices?: Choices; launches?: TestLaunch[]; running?: { agent: string; name: string; startedAt: string }[]; closed?: boolean; stage?: string; error?: string | null } = {}): ServedRun {
   const models = roleModels({ defaults: DEFAULTS, choices, launches, running, error });
   return { key: KEY, closed, now: closed ? null : { stage, step: null, since: null, running: running.length, redGate: null }, launches, findings: [], units: [], journal: [], models } as unknown as ServedRun;
 }
@@ -68,108 +70,168 @@ const rows = (dialog: HTMLElement) => [...dialog.querySelectorAll<HTMLElement>("
 const row = (dialog: HTMLElement, word: string) => rows(dialog).find((r) => r.querySelector("[data-slot=setting-word]")?.textContent === word) as HTMLElement;
 const line = (r: HTMLElement) => r.querySelector("[data-slot=setting-line]") as HTMLElement;
 const trigger = (r: HTMLElement) => within(r).getByRole("combobox");
+/** A box's width as its `w-<n>` class sets it, on the 4 px spacing scale. */
+const boxWidth = (el: Element) => Number(/(?:^|\s)w-(\d+)(?:\s|$)/.exec(el.className)?.[1]) * 4;
 
 describe("the dialog of the run's agent models", () => {
-  test("(2) the title, the reserved description, then the nine roles in their fixed order, each with its model and its launches", async () => {
+  test("(2) the title, the description, then the nine roles in their fixed order, each named once, with its model; at rest line 2 says only «по умолчанию» and a state", async () => {
     const { dialog } = await open(runOf());
-    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent("Выбор действует со следующего запуска роли; запуск, который уже идёт, доработает на прежней модели");
+    // cand-4, craft-8: the rows carry their own «со следующего запуска»; the description says what a default is
+    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent(/^По умолчанию роль идёт на модели своего агента, если прогон не выберет для запуска другую; запуск, который уже идёт, доработает на прежней модели$/);
     expect(rows(dialog).map((r) => r.querySelector("[data-slot=setting-word]")?.textContent)).toEqual(["исполнитель", "критик", "отладчик", "карта", "разведка", "проверка текстов интерфейса", "проверка продакшена", "рецепт съёмки кадров", "проверка снятых кадров"]);
     const first = row(dialog, "исполнитель");
-    // craft-11: a default is its value alone, as in «Критики прогона»; the operator's own carries the pencil square
     expect(trigger(first)).toHaveTextContent(/^opus$/);
-    expect(trigger(first)).toHaveAccessibleName("исполнитель opus");
-    expect(line(first)).toHaveTextContent("fsloop-implement · 16 запусков на opus · 1 работает");
-    expect(line(first).querySelector(".font-mono")).toHaveTextContent("fsloop-implement");
-    expect(line(row(dialog, "карта"))).toHaveTextContent("Explore · 1 запуск на sonnet");
-    expect(trigger(row(dialog, "проверка текстов интерфейса"))).toHaveTextContent(/^haiku$/);
-    expect(line(row(dialog, "отладчик"))).toHaveTextContent("fsloop-debug · запусков не было");
-    // at rest the line is ink-3, and no margin holds a dot
+    // craft-3: one name per role — the agent id is the word's title, never a second name on line 2
+    expect(first.querySelector("[data-slot=setting-word]")).toHaveAttribute("title", "fsloop-implement");
+    expect(dialog.querySelector("[data-slot=setting-line] .font-mono")).toBeNull();
+    // craft-2: no absence, no launches on the trigger's own model — the 16 on opus are the open list's counts
+    expect(line(first)).toHaveTextContent(/^по умолчанию · запуск u19 работает$/);
+    expect(line(row(dialog, "отладчик"))).toHaveTextContent(/^по умолчанию$/);
+    expect(line(row(dialog, "карта"))).toHaveTextContent(/^по умолчанию$/);
     expect(line(first)).toHaveClass("text-muted-foreground");
     expect(dialog.querySelector("[data-slot=setting-row] [data-slot=dot]")).toBeNull();
   });
 
-  test("(3–5) a choice is saved at once: the pencil square and the word, «со следующего запуска» and the running launch's line; the trigger keeps its width", async () => {
+  test("craft-8 at tga a098a7d4's shape: the map at its default sonnet ran on opus — its row says so", async () => {
+    const map = { id: "p1-map-map", agent: "Explore", stage: "p1-map", name: "карта", model: "claude-opus-5-5", startedAt: at(0) };
+    const { dialog } = await open(runOf({ launches: [...BASE.slice(0, 16), map], running: [] }));
+    expect(trigger(row(dialog, "карта"))).toHaveTextContent(/^sonnet$/);
+    expect(line(row(dialog, "карта"))).toHaveTextContent(/^по умолчанию · 1 запуск на opus$/);
+  });
+
+  test("craft-1: a role at its default and one the operator chose read differently on the row and to a screen reader", async () => {
+    const { dialog } = await open(runOf({ choices: { "fsloop-implement": { model: "sonnet", at: at(40) } }, running: [] }));
+    const own = row(dialog, "исполнитель");
+    const plain = row(dialog, "отладчик");
+    expect(trigger(own)).toHaveAccessibleName("исполнитель ваш выбор sonnet");
+    expect(trigger(plain)).toHaveAccessibleName("отладчик opus");
+    expect(own.querySelector("[title='ваш выбор'] [data-slot=own-mark]")).not.toBeNull();
+    // the hidden words are the name's only: the row and the trigger read as before
+    expect(trigger(own)).toHaveTextContent(/^sonnet$/);
+    expect(line(own)).not.toHaveTextContent("по умолчанию");
+    expect(line(plain)).toHaveTextContent(/^по умолчанию$/);
+  });
+
+  test("(3–5) a choice is saved at once: the pencil square, «со следующего запуска» and the running launch's line; the trigger keeps its width", async () => {
     const { api, calls } = fakeApi();
     const { user, dialog } = await open(runOf(), api);
     const first = row(dialog, "исполнитель");
     const width = trigger(first).className;
     await user.click(trigger(first));
-    // craft-13: what the default holds against a pinned model — the default lets the run pick another
-    expect(screen.getByRole("option", { name: /^по умолчанию/ }).querySelector("[data-slot=option-detail]")).toHaveTextContent(/^— opus, если прогон не выберет другую$/);
+    // the default option names the default's model; what a default means is the description's
+    expect(screen.getByRole("option", { name: /^по умолчанию/ }).querySelector("[data-slot=option-detail]")).toHaveTextContent(/^— opus$/);
     expect(screen.getByRole("option", { name: /^opus/ })).toHaveTextContent("opus16");
     await user.click(screen.getByRole("option", { name: /^sonnet/ }));
     expect(trigger(first)).toHaveTextContent(/^sonnet$/);
     expect(trigger(first).querySelector("[data-slot=own-mark]")).toHaveClass("bg-pencil");
     expect(trigger(first).className).toBe(width);
-    // the role word is the row's own, and the description already says a running launch keeps its model (ux 2)
-    expect(line(first)).toHaveTextContent(/^fsloop-implement · со следующего запуска · запуск u19 уже работает$/);
+    expect(line(first)).toHaveTextContent(/^со следующего запуска · запуск u19 уже работает$/);
     expect(line(first)).toHaveClass("text-ink-2");
     expect(calls).toEqual([{ run: KEY, models: { "fsloop-implement": "sonnet" } }]);
   });
 
-  test("(6) once the next launch lands: «sonnet с запуска u17 · 11:42 МСК», the launch a link to its report", async () => {
+  test("(6) craft-6: once the next launch lands — «с запуска u17 · 11:42 МСК», the launch a link to its report, no model the trigger already reads", async () => {
     const choices = { "fsloop-implement": { model: "sonnet" as const, at: at(40) } };
     const { dialog } = await open(runOf({ choices, launches: [...BASE, implement(17, 42, "claude-sonnet-5-5")], running: [] }));
     const first = row(dialog, "исполнитель");
-    expect(line(first)).toHaveTextContent(/^fsloop-implement · sonnet с запуска u17 · 11:42 МСК$/);
+    expect(line(first)).toHaveTextContent(/^с запуска u17 · 11:42 МСК$/);
     expect(within(line(first)).getByRole("link", { name: "u17" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-units-u17-implement`);
     expect(trigger(first).querySelector("[data-slot=own-mark]")).not.toBeNull();
   });
 
-  test("(7) craft-12: the role's latest launch went on another model — the amber dot in the margin, its line in ink-1, the launch a link to its report", async () => {
+  test("(7) craft-7, cand-2: the role's latest launch went on another model — the amber dot, the launch set off in quotes with the next step, line 2 in the changed ink", async () => {
     const choices = { "fsloop-implement": { model: "sonnet" as const, at: at(40) } };
     const { dialog } = await open(runOf({ choices, launches: [...BASE, implement(17, 42, "claude-sonnet-5-5"), implement(18, 50, "claude-opus-5-5")], running: [] }));
     const first = row(dialog, "исполнитель");
     expect(first.querySelector("[data-slot=setting-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    // the trigger already reads the chosen sonnet (ux 2)
-    expect(line(first)).toHaveTextContent(/^fsloop-implement · запуск u18 ушёл на opus$/);
+    expect(line(first)).toHaveTextContent(/^запуск «u18» ушёл на opus — сообщите в сессии прогона$/);
     expect(within(line(first)).getByRole("link", { name: "u18" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-units-u18-implement`);
-    expect(line(first)).toHaveClass("text-foreground");
+    expect(line(first)).toHaveClass("text-ink-2");
   });
 
-  test("code-1: a choice the run reads back acts like any saved one — «с запуска …» once a later launch lands, amber once the latest goes on another family", async () => {
+  test("verdict craft-1, code-1: a choice the run reads back acts like any saved one — «с запуска …» from the first launch on the chosen model, amber once the latest goes on another", async () => {
     const { api } = fakeApi();
     const { user, dialog, rerender } = await open(runOf({ running: [] }), api);
     const first = row(dialog, "исполнитель");
     await user.click(trigger(first));
     await user.click(screen.getByRole("option", { name: /^sonnet/ }));
     await waitFor(() => expect(api.models).toHaveBeenCalledOnce());
-    // the server stamped it 11:45; the run reads it back with u17 started after it on sonnet
+    // the server stamped it 11:45; u17 started after it still on opus, u18 on sonnet
     const choices = { "fsloop-implement": { model: "sonnet" as const, at: at(45) } };
-    rerender(runOf({ choices, launches: [...BASE, implement(17, 50, "claude-sonnet-5-5")], running: [] }));
-    await waitFor(() => expect(line(first)).toHaveTextContent(/^fsloop-implement · sonnet с запуска u17 · 11:50 МСК$/));
-    rerender(runOf({ choices, launches: [...BASE, implement(17, 50, "claude-sonnet-5-5"), implement(18, 55, "claude-opus-5-5")], running: [] }));
-    expect(line(first)).toHaveTextContent(/^fsloop-implement · запуск u18 ушёл на opus$/);
+    rerender(runOf({ choices, launches: [...BASE, implement(17, 47, "claude-opus-5-5"), implement(18, 50, "claude-sonnet-5-5")], running: [] }));
+    await waitFor(() => expect(line(first)).toHaveTextContent(/^с запуска u18 · 11:50 МСК$/));
+    rerender(runOf({ choices, launches: [...BASE, implement(17, 47, "claude-opus-5-5"), implement(18, 50, "claude-sonnet-5-5"), implement(19, 55, "claude-opus-5-5")], running: [] }));
+    expect(line(first)).toHaveTextContent(/^запуск «u19» ушёл на opus — сообщите в сессии прогона$/);
     expect(first.querySelector("[data-slot=setting-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
   });
 
-  test("craft-4: at 640 px the applied row and the amber row read whole — no role word in the role's own row, a short mismatch, «МСК» kept", async () => {
-    // the dialog's 640 px, less its border and padding (2 + 32), the row's margin (24), the line's insets (8 + 12) and
-    // the trigger (208); the body's gutter sits in the dialog's right padding
-    const room = 640 - 2 - 32 - 24 - 8 - 12 - 208;
-    const choices = { "fsloop-implement": { model: "sonnet" as const, at: at(40) }, "fsloop-critic": { model: "haiku" as const, at: at(40) } };
-    const schedules = { id: "p1-review-craft-schedules", agent: "fsloop-critic", stage: "p1-review", name: "craft · schedules", model: "claude-opus-5-5", startedAt: at(44) };
-    const { dialog } = await open(runOf({ choices, launches: [...BASE, implement(17, 42, "claude-sonnet-5-5"), schedules], running: [] }));
-    const pinned: [string, string, string][] = [
-      ["исполнитель", "fsloop-implement", " · sonnet с запуска u17 · 11:42 МСК"],
-      ["критик", "fsloop-critic", " · запуск craft · schedules ушёл на opus"],
-    ];
-    for (const [word, id, rest] of pinned) {
-      expect(line(row(dialog, word)).textContent).toBe(`${id}${rest}`);
-      expect(textWidth(id, { size: 12, mono: true }) + textWidth(rest, { size: 12 })).toBeLessThanOrEqual(room);
-    }
+  test("craft-4: every trigger and read-only value is one box sized to the widest real value — «■ sonnet» — and the chevron, with less than a step to spare", async () => {
+    const { dialog, rerender } = await open(runOf({ stage: "p2-review" }));
+    // the pencil square (6) and its gap (6), the widest model word, the chevron's gap (6) and the chevron (16), the
+    // field's padding (2 × 10) and border (2)
+    const widest = Math.max(...MODEL_WORDS.map((w) => textWidth(w)));
+    const needed = 6 + 6 + widest + 6 + 16 + 20 + 2;
+    const live = trigger(row(dialog, "исполнитель"));
+    expect(boxWidth(live)).toBeGreaterThanOrEqual(needed);
+    expect(boxWidth(live)).toBeLessThan(needed + 8);
+    expect(boxWidth(row(dialog, "рецепт съёмки кадров").querySelector("[data-slot=setting-value]") as Element)).toBe(boxWidth(live));
+    rerender(runOf({ closed: true }));
+    expect(boxWidth(row(dialog, "исполнитель").querySelector("[data-slot=setting-value]") as Element)).toBe(boxWidth(live));
   });
 
-  test("code-16, code-56: before the run is read, the loading box has the rows' height — 9 × 44 px and the list's two borders — and the footer's box is reserved; the reset appears once the run reads writable", async () => {
+  test("craft-4 at tga a098a7d4's shape, 640 px wide at 1440 and at 900: the applied line, another day's included, and the amber line of a typical launch read whole beside the box; the longest name is cut at the end, whole in the title", async () => {
+    // the dialog's 640 px, less its border and padding (2 + 32), the row's margin (24), the line's insets (8 + 12) and
+    // the value box; the body's gutter sits in the dialog's right padding
+    // the implementer's choice made the day before, so the launch it applies from carries its date
+    const choices = { "fsloop-implement": { model: "sonnet" as const, at: "2026-11-23T08:40:00.000Z" }, "fsloop-critic": { model: "haiku" as const, at: at(40) } };
+    const critic = (name: string) => ({ id: `p1-review-${name}`, agent: "fsloop-critic", stage: "p1-review", name, model: "claude-opus-5-5", startedAt: at(44) });
+    const yesterday = { ...implement(17, 42, "claude-sonnet-5-5"), startedAt: "2026-11-23T08:42:00.000Z" };
+    // the implementer's launches of today would follow yesterday's choice on opus: left out, u17 is the latest
+    const shape = (name: string) => runOf({ choices, launches: [...BASE.slice(16), yesterday, critic(name)], running: [] });
+    const { dialog, rerender } = await open(shape("craft · schedules"));
+    const room = 640 - 2 - 32 - 24 - 8 - 12 - boxWidth(trigger(row(dialog, "исполнитель")));
+    for (const [word, text] of [
+      ["исполнитель", "с запуска u17 · 23.11 11:42 МСК"],
+      ["критик", "запуск «craft · schedules» ушёл на opus — сообщите в сессии прогона"],
+    ]) {
+      expect(line(row(dialog, word)).textContent).toBe(text);
+      expect(textWidth(text, { size: 12 })).toBeLessThanOrEqual(room);
+    }
+    // the run's longest critic launch name (launchNames over its 88 launches): the line keeps one line, its whole text
+    // in its title
+    rerender(shape("verdict · craft integrate · запуск 2"));
+    const long = line(row(dialog, "критик"));
+    expect(long).toHaveClass("truncate");
+    expect(long).toHaveAttribute("title", "запуск «verdict · craft integrate · запуск 2» ушёл на opus — сообщите в сессии прогона");
+  });
+
+  test("craft-9, craft-10, cand-5: the margin keeps its room for the dot without a rule; the rows rule themselves, the last none — no border round the list", async () => {
+    const { dialog } = await open(runOf());
+    const list = dialog.querySelector("[data-slot=setting-row]")?.parentElement as HTMLElement;
+    expect(list.className).not.toMatch(/border-y|divide-y/);
+    const first = rows(dialog)[0];
+    expect(first.querySelector("[data-slot=setting-margin]")).toHaveClass("w-margin", "border-r-0");
+    expect(first).toHaveClass("after:bg-border", "last:after:hidden");
+  });
+
+  test("code-16, code-56, code-1: before the run is read, the loading box has the rows' height — 9 × 44 px — and the footer's box is reserved; the reset appears once the run reads writable", async () => {
     const { dialog, rerender } = await open(null);
     const loading = dialog.querySelector<HTMLElement>("[data-slot=settings-loading]");
-    expect(loading?.style.height).toBe("398px");
+    expect(loading?.style.height).toBe("396px");
     expect(loading?.querySelector("[data-slot=loading]")).toHaveTextContent("Загрузка…");
-    const footer = dialog.querySelector("[data-slot=settings-footer]");
-    expect(footer).toHaveClass("h-8");
+    expect(dialog.querySelector("[data-slot=settings-footer]")).toHaveClass("h-8");
     expect(within(dialog).queryByRole("button", { name: "Вернуть все по умолчанию" })).toBeNull();
     rerender(runOf());
     expect(within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" })).toBeInTheDocument();
+  });
+
+  test("verdict-2 code-1: a run that reads closed once the dialog is open keeps the footer's reserved box until the dialog closes — the centred dialog's top does not move", async () => {
+    const { dialog, rerender } = await open(null);
+    const footer = dialog.querySelector("[data-slot=settings-footer]");
+    rerender(runOf({ closed: true }));
+    expect(dialog.querySelector("[data-slot=settings-footer]")).toBe(footer);
+    expect(footer).toHaveClass("h-8");
+    expect(within(dialog).queryByRole("button", { name: "Вернуть все по умолчанию" })).toBeNull();
   });
 
   test("(8) a failed save goes back to the saved value and raises «Модель не сохранилась» with its cause and «Повторить», which writes again", async () => {
@@ -185,7 +247,7 @@ describe("the dialog of the run's agent models", () => {
     const toast = (await screen.findByText("Модель не сохранилась")).closest("[data-slot=toast]") as HTMLElement;
     expect(toast).toHaveTextContent("Прогон fsloop/a64b4978 закрыт — модели не меняются");
     await waitFor(() => expect(trigger(critic)).toHaveTextContent(/^opus$/));
-    expect(line(critic)).toHaveTextContent("fsloop-critic · 1 запуск на opus");
+    expect(line(critic)).toHaveTextContent(/^по умолчанию$/);
     fail = false;
     await user.click(within(toast).getByRole("button", { name: "Повторить" }));
     await waitFor(() => expect(trigger(critic)).toHaveTextContent(/^haiku$/));
@@ -200,6 +262,7 @@ describe("the dialog of the run's agent models", () => {
     await user.click(reset);
     expect(calls).toEqual([{ run: KEY, models: { "fsloop-debug": null } }]);
     expect(trigger(row(dialog, "отладчик"))).toHaveTextContent(/^opus$/);
+    expect(line(row(dialog, "отладчик"))).toHaveTextContent(/^по умолчанию со следующего запуска$/);
     expect(reset).toHaveAttribute("aria-disabled", "true");
     await user.keyboard("{Shift}");
     act(() => reset.focus());
@@ -208,18 +271,19 @@ describe("the dialog of the run's agent models", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("(10) past «настройка проекта» the two setup roles are the blocked action with their reason", async () => {
-    const { user, dialog, view } = await open(runOf({ stage: "p2-review" }));
-    const shots = trigger(row(dialog, "рецепт съёмки кадров"));
-    expect(shots).toHaveAttribute("aria-readonly", "true");
-    expect(trigger(row(dialog, "проверка снятых кадров"))).toHaveAttribute("aria-readonly", "true");
+  test("(10) craft-5: past «настройка проекта» the two setup roles show their value as text and say on line 2 that they no longer launch", async () => {
+    const { dialog, view } = await open(runOf({ stage: "p2-review" }));
+    for (const word of ["рецепт съёмки кадров", "проверка снятых кадров"]) {
+      const r = row(dialog, word);
+      expect(within(r).queryByRole("combobox")).toBeNull();
+      expect(line(r)).toHaveTextContent(/^после настройки проекта не запускается$/);
+    }
+    expect(row(dialog, "рецепт съёмки кадров").querySelector("[data-slot=setting-value]")).toHaveTextContent(/^opus$/);
     expect(trigger(row(dialog, "исполнитель"))).not.toHaveAttribute("aria-readonly");
-    await user.keyboard("{Shift}");
-    act(() => shots.focus());
-    await waitFor(() => expect(shots).toHaveAccessibleDescription("Этап «настройка проекта» пройден — роль в прогоне больше не запускается"));
     view.unmount();
     const setup = await open(runOf({ stage: "init" }));
     expect(trigger(row(setup.dialog, "рецепт съёмки кадров"))).not.toHaveAttribute("aria-readonly");
+    expect(line(row(setup.dialog, "рецепт съёмки кадров"))).toHaveTextContent(/^по умолчанию$/);
   });
 
   test("(11) the run closes while the dialog is open: each select becomes its value as text, the description says why, the reset is blocked", async () => {
@@ -234,12 +298,12 @@ describe("the dialog of the run's agent models", () => {
     expect(within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" })).toHaveAttribute("aria-disabled", "true");
   });
 
-  test("(12) a closed run opens read-only: the models as text, the launches by model, no footer", async () => {
+  test("(12) a closed run opens read-only: the models as text, «по умолчанию» on line 2, no footer", async () => {
     const { dialog } = await open(runOf({ closed: true, running: [] }));
     expect(within(dialog).queryByRole("combobox")).toBeNull();
-    expect(within(dialog).queryByRole("button", { name: "Вернуть все по умолчанию" })).toBeNull();
+    expect(dialog.querySelector("[data-slot=settings-footer]")).toBeNull();
     expect(row(dialog, "исполнитель").querySelector("[data-slot=setting-value]")).toHaveTextContent(/^opus$/);
-    expect(line(row(dialog, "исполнитель"))).toHaveTextContent("fsloop-implement · 16 запусков на opus");
+    expect(line(row(dialog, "исполнитель"))).toHaveTextContent(/^по умолчанию$/);
   });
 
   test("(13) models.json cannot be read: the defaults read-only, the description names the file and its cause", async () => {

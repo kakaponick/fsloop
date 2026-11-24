@@ -168,7 +168,7 @@ export interface LensRow {
 export interface AssessmentRow {
   key: AssessmentKey;
   choice: AssessmentChoice | null;
-  /** The first lens-4 launch after the choice. */
+  /** The first lens-4 launch after the choice whose recorded sub-agents do not contradict it. */
   applied: NamedLaunch | null;
   /** The latest lens-4 launch after the choice whose recorded sub-agents contradict it: their count (the mode) or
    * their models. */
@@ -253,12 +253,14 @@ export function runCritics({
   const craft = keyed.filter((x) => x.key !== null && AB_LENSES.includes(x.key)).map((x) => x.l);
   const assessments = ASSESSMENTS.map(({ key }): AssessmentRow => {
     const choice = choices.assessments[key] ?? null;
-    const since = choice ? craft.filter((l) => after(l, choice.at)) : [];
-    const wrong = since.map((l) => ({ l, reason: abMiss(key, l, choices.assessments, abDefault) })).filter((x) => x.reason).at(-1);
+    const since = (choice ? craft.filter((l) => after(l, choice.at)) : []).map((l) => ({ l, reason: abMiss(key, l, choices.assessments, abDefault) }));
+    const wrong = since.filter((x) => x.reason).at(-1);
+    // applied from the first launch since the choice that went as chosen, never one that contradicts it
+    const first = since.find((x) => !x.reason)?.l;
     return {
       key,
       choice,
-      applied: since[0] ? named(since[0]) : null,
+      applied: first ? named(first) : null,
       missed: wrong ? { ...named(wrong.l), reason: wrong.reason as "mode" | "model", children: wrong.l.children?.launches ?? 0, models: wrong.l.children?.models ?? [] } : null,
     };
   });

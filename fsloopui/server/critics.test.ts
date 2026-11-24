@@ -30,7 +30,7 @@ const LOCKS: CriticLocks = {
   locked: { "review.code": "review-gate", "verdict.craft-verdict": "verdict-gate", "verdict.code-verdict": "verdict-gate", "assess.improve": "next-pass", "assess.craft-assess": "bar" },
   never: { "review.parity": "no-source", "assess.parity-assess": "no-source" },
 };
-const opts = (key = "app/x") => ({ key, locks: LOCKS });
+const opts = (key = "app/x", closed = false) => ({ key, closed, locks: LOCKS });
 
 describe("writeCritics", () => {
   test("a valid change writes critics.json as the contract states: version 1, lenses and assessments, each with its time", () => {
@@ -88,8 +88,19 @@ describe("writeCritics", () => {
   test("a closed run is refused and its critics.json is untouched", () => {
     const before = JSON.stringify({ version: 1, lenses: { "review.runtime": { run: false, at: AT } }, assessments: {} });
     const dir = runDir({ closed: true, critics: before });
-    expect(writeCritics(dir, { lenses: { "review.craft": false } }, LATER, opts("app/run9"))).toEqual({ status: 409, error: "Прогон app/run9 закрыт — критики не меняются" });
+    expect(writeCritics(dir, { lenses: { "review.craft": false } }, LATER, opts("app/run9", true))).toEqual({ status: 409, error: "Прогон app/run9 закрыт — критики не меняются" });
     expect(file(dir)).toBe(before);
+  });
+
+  test("p2-fix-f28 open-1: «Поиск улучшений» off at a carrying pass 1 is refused 409, the refusal naming the lock's own reason", () => {
+    // run.json → critics as `fsl.mjs build` writes it at pass 1 of 4 while pass 1 carries findings to pass 2 (f28)
+    const carrying: CriticLocks = { locked: { ...LOCKS.locked, "assess.improve": "carried" }, never: LOCKS.never };
+    const dir = runDir();
+    expect(writeCritics(dir, { lenses: { "assess.improve": false } }, AT, { key: "app/x", closed: false, locks: carrying })).toEqual({
+      status: 409,
+      error: "Поиск улучшений на этапе «приёмка» обязателен: проход 2 доделывает находки прохода 1 — поиск улучшений запустится на приёмке прохода 2",
+    });
+    expect(existsSync(join(dir, "critics.json"))).toBe(false);
   });
 
   test("a critics.json that cannot be read is refused and left as it is — a hand edit is never overwritten", () => {
@@ -111,6 +122,12 @@ describe("readCritics", () => {
     expect(readCritics(runDir({ critics: JSON.stringify({ version: 1, ...one }) }))).toEqual({ choices: one, error: null });
   });
 
+  test("verdict-3 cand-4: a hand-edited entry that is not an object names its own value and the shape it needs", () => {
+    const read = (doc: unknown) => readCritics(runDir({ critics: JSON.stringify({ version: 1, ...(doc as object) }) })).error;
+    expect(read({ lenses: { "review.code": false }, assessments: {} })).toBe("у review.code запись false — нужен объект {run, at}");
+    expect(read({ lenses: {}, assessments: { A: "inline" } })).toBe("у оценки A запись inline — нужен объект {mode, model, at}");
+  });
+
   test("a hand edit is read as the orchestrator reads it: a BOM, an entry with no time — the file's own —, a key it does not know skipped", () => {
     const hand = { version: 1, lenses: { "review.runtime": { run: false }, "review.lint": { run: false, at: AT } }, assessments: { B: { mode: "off", model: null }, C: { mode: "inline", model: null, at: AT } } };
     const dir = runDir({ critics: "﻿" + JSON.stringify(hand) });
@@ -122,5 +139,16 @@ describe("readCritics", () => {
 
   test("the assessments' default model is the one agents/fsloop-critic.md names", () => {
     expect(abDefault()).toBe("sonnet");
+  });
+
+  test("code cand-4: agents/fsloop-critic.md edited while the server runs is read again — no restart", () => {
+    const repo = join(temp, `repo${++n}`);
+    mkdirSync(join(repo, "agents"), { recursive: true });
+    const agent = join(repo, "agents", "fsloop-critic.md");
+    writeFileSync(agent, "Assessment A runs as a sub-agent with `model: sonnet`.\n");
+    expect(abDefault(repo)).toBe("sonnet");
+    writeFileSync(agent, "Assessment A runs as a sub-agent with `model: haiku`.\n");
+    utimesSync(agent, EDITED, new Date(EDITED.getTime() + 60_000));
+    expect(abDefault(repo)).toBe("haiku");
   });
 });
