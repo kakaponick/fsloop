@@ -14,10 +14,10 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import type { JournalEntry } from "../../../shared/model.ts";
 import { STAGE_WORDS } from "../../../shared/states.ts";
-import { FIELD, FOUND_INSIDE, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
+import { FIELD, FOUND_INSIDE, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
-import { applyStylesheet, innerWidth, leftEdge, textWidth } from "../../app/layout-testing.ts";
+import { applyStylesheet, innerWidth, leftEdge, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { JournalView, railGroups, SEARCH, stageAt, stageFilter } from "./index.tsx";
 import { refObject } from "./ref-link.tsx";
 import { CAPTION, GOTO_LABEL, gotoMissText, LABELS, RAIL_LABEL, SEARCH_PLACEHOLDER, STAGE_FILTER, TOOLBAR_LABEL } from "./words.ts";
@@ -192,7 +192,7 @@ describe("search, «Этап», and a link to an entry", () => {
     const user = userEvent.setup({ delay: null });
     renderView(fx, KEY, path(), JournalView);
     await loaded();
-    expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search", "filter-stage"]);
+    expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search", "filter-stage", "goto", "latest"]);
     const search = screen.getByRole("searchbox");
     // cand-20: the placeholder names every field searched, within the room the toolbar's field leaves at 1440
     expect(search).toHaveAttribute("placeholder", "Вопрос, решение, почему, этап, id");
@@ -397,6 +397,9 @@ describe("live and empty", () => {
     const a = renderOver(fx, { ...small, source: "live", journal: [], errors: folder }, runPath(keyOf(SMALL), { view: "journal" }), JournalView);
     expect(screen.getByRole("alert")).toHaveTextContent("Журнал решений не прочитан: EISDIR: illegal operation on a directory, read");
     expect(screen.queryByText("Решений ещё нет — они появятся на этапе «карта»")).toBeNull();
+    // nothing to jump to: neither the jump field nor the newest decision stands in the toolbar
+    expect(screen.queryByRole("textbox", { name: GOTO_LABEL })).toBeNull();
+    expect(screen.queryByRole("link", { name: /^Последнее решение/ })).toBeNull();
     a.unmount();
     const b = renderOver(fx, { ...run, source: "record", errors: folder }, path(), JournalView);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -419,20 +422,20 @@ describe("live and empty", () => {
 });
 
 describe("craft-2: the stage rail — the groups' index, by pass", () => {
-  test("from 52 rem: each pass said once as a heading, each stage its word and its count, opening its first entry; «Последнее решение» the newest", async () => {
+  test("from 52 rem: each pass said once as a heading, each stage its word and its count, opening its first entry; «Последнее решение» the newest, in the toolbar's line", async () => {
     const user = userEvent.setup({ delay: null });
     const view = renderView(fx, KEY, path(), JournalView);
     await loaded();
     expect(document.querySelector("[data-slot=journal-body]")).toHaveClass("grid", "grid-cols-1", "@min-[52rem]/view:grid-cols-[minmax(0,1fr)_auto]");
     const rail = screen.getByRole("navigation", { name: RAIL_LABEL });
     expect(rail).toHaveClass("hidden", "@min-[52rem]/view:flex", "overflow-y-auto");
-    expect(headings(rail).map((h) => h.textContent)).toEqual(["проход 199", "проход 244"]);
+    // j49, ux 2: a pass carries no count of its own — «проход 2 44» over «ревью 44» said one count twice
+    expect(headings(rail).map((h) => h.textContent)).toEqual(["проход 1", "проход 2"]);
     const items = within(rail).getAllByRole("link");
-    expect(items.map((a) => a.textContent)).toEqual(["карта59", "ревью40", "ревью44", "Последнее решение #143"]);
+    expect(items.map((a) => a.textContent)).toEqual(["карта59", "ревью40", "ревью44"]);
     for (const a of items) expect(a).toHaveAttribute("data-slot", "list-row");
     expect(items[0]).toHaveAttribute("href", runPath(KEY, { view: "journal", entry: "1" }));
     expect(items[1]).toHaveAttribute("href", runPath(KEY, { view: "journal", entry: "60" }));
-    expect(items[3]).toHaveAttribute("href", runPath(KEY, { view: "journal", entry: "143" }));
     expect(items[1]).toHaveAttribute("title", "проход 1 · ревью: #60–#99, 40 решений");
     // a focused rail row is the full-strength pencil frame (j23)
     expect(items[0]).toHaveClass("focus-visible:shadow-focus-row");
@@ -440,11 +443,15 @@ describe("craft-2: the stage rail — the groups' index, by pass", () => {
     expect(new URLSearchParams(view.probe.location?.search).get("entry")).toBe("100");
     await waitFor(() => expect(row(100)).toHaveAttribute("data-target"));
     expect(document.activeElement).toBe(row(100));
-    const go = within(rail).getByRole("textbox", { name: GOTO_LABEL });
+    const toolbar = screen.getByRole("toolbar", { name: TOOLBAR_LABEL });
+    await user.click(within(toolbar).getByRole("link", { name: "Последнее решение #143" }));
+    expect(new URLSearchParams(view.probe.location?.search).get("entry")).toBe("143");
+    await waitFor(() => expect(document.activeElement).toBe(row(143)));
+    const go = within(toolbar).getByRole("textbox", { name: GOTO_LABEL });
     await user.type(go, "#120{Enter}");
     expect(new URLSearchParams(view.probe.location?.search).get("entry")).toBe("120");
     await waitFor(() => expect(document.activeElement).toBe(row(120)));
-    expect(within(rail).getByRole("textbox", { name: GOTO_LABEL })).toHaveValue("");
+    expect(go).toHaveValue("");
   });
 
   test("table #10: every rail label shows whole in the rail's width — the longest stage word «проверка исправлений», its count beside it", async () => {
@@ -453,10 +460,10 @@ describe("craft-2: the stage rail — the groups' index, by pass", () => {
     const journal: JournalEntry[] = stages.map((stage, k) => ({ n: String(k + 1), stage, question: `Question ${k + 1}?`, decision: "way", why: "because", refs: [] }));
     renderOver(fx, { ...run, journal }, path(), JournalView);
     const rail = screen.getByRole("navigation", { name: RAIL_LABEL });
-    const links = within(rail).getAllByRole("link").slice(0, -1);
+    const links = within(rail).getAllByRole("link");
     // the stylesheet hides the rail below 52 rem of the view, which jsdom does not lay out
     await applyStylesheet();
-    expect(headings(rail).map((h) => h.firstElementChild?.nextElementSibling?.textContent)).toEqual(["вне проходов1", "проход 38", "вне проходов2"]);
+    expect(headings(rail).map((h) => h.firstElementChild?.nextElementSibling?.textContent)).toEqual(["вне проходов", "проход 3", "вне проходов"]);
     const width = px(getComputedStyle(rail).width);
     expect(width).toBe(256);
     expect(links.map((a) => lines(a)[0].firstElementChild?.textContent)).toContain("проверка исправлений");
@@ -483,28 +490,27 @@ describe("craft-2: the stage rail — the groups' index, by pass", () => {
     expect(stageAt(null, run.journal)).toBeNull();
   });
 
-  test("craft-6: the jump field and the rail's rule are ui-sdk parts; an unknown number keeps the field, marks it invalid and answers on a line reserved under it", async () => {
+  test("craft-6: the jump field is a ui-sdk part; an unknown number keeps the field, marks it invalid and answers beside it in the toolbar's line", async () => {
     const user = userEvent.setup({ delay: null });
     expect(gotoMissText("999", ["1", "143"])).toBe("Решения #999 нет: #1–#143");
     expect(gotoMissText("999", ["1", "143"]).split(/\s+/)).toHaveLength(4);
     expect(gotoMissText("7", ["1", "1"])).toBe("Решения #7 нет: #1");
     const view = renderView(fx, KEY, path({ entry: "40" }), JournalView);
     await loaded();
-    const rail = screen.getByRole("navigation", { name: RAIL_LABEL });
-    const field = within(rail).getByRole("textbox", { name: GOTO_LABEL });
+    const toolbar = screen.getByRole("toolbar", { name: TOOLBAR_LABEL });
+    const field = within(toolbar).getByRole("textbox", { name: GOTO_LABEL });
     // ui-sdk's input in its group — no shadcn control left
     expect(field).toHaveAttribute("data-slot", "input");
     expect(field.closest("[data-slot=input-group]")).not.toBeNull();
-    expect(rail.querySelector("[data-slot=input-group-control], [data-slot=input-group-addon]")).toBeNull();
+    expect(toolbar.querySelector("[data-slot=input-group-control], [data-slot=input-group-addon]")).toBeNull();
     // code-6: the product's one field look — its focus the border in full pencil with the halo (j23)
     expect(field.closest("[data-slot=input-group]")).toHaveClass(...FIELD.input.split(" "));
-    const latest = within(rail).getByRole("link", { name: /^Последнее решение/ });
-    expect(latest.previousElementSibling).toHaveAttribute("role", "separator");
-    // the latest decision's number beside its words, out of the counts' column
-    expect(lines(latest)[0].children).toHaveLength(1);
-    expect(lines(latest)[0]).toHaveTextContent(/^Последнее решение #143$/);
-    const status = rail.querySelector("[data-slot=goto-status]") as HTMLElement;
-    expect(status).toHaveClass("h-4", "truncate");
+    // the latest decision's number beside its words
+    expect(within(toolbar).getByRole("link", { name: /^Последнее решение/ })).toHaveTextContent(/^Последнее решение #143$/);
+    // the answer stands before the field, in the line's free room: the field never moves
+    const status = toolbar.querySelector("[data-slot=goto-status]") as HTMLElement;
+    expect(status.nextElementSibling).toContainElement(field);
+    expect(status).toHaveClass("whitespace-nowrap");
     expect(status).toHaveTextContent(/^$/);
     expect(status).toHaveAttribute("aria-live", "polite");
     expect(field).toHaveAttribute("aria-describedby", status.id);
@@ -524,8 +530,7 @@ describe("craft-2: the stage rail — the groups' index, by pass", () => {
   test("craft-8, design-14: «К решению» then the numbers the journal holds — no «# #»; its name opens with its visible words; G is its in-field cap", async () => {
     renderView(fx, KEY, path(), JournalView);
     await loaded();
-    const rail = screen.getByRole("navigation", { name: RAIL_LABEL });
-    const field = within(rail).getByRole("textbox", { name: GOTO_LABEL });
+    const field = within(screen.getByRole("toolbar", { name: TOOLBAR_LABEL })).getByRole("textbox", { name: GOTO_LABEL });
     expect(field).toHaveAttribute("placeholder", "#1–#143");
     const group = field.closest("[data-slot=input-group]") as HTMLElement;
     const shown = within(group).getByText("К решению");
@@ -603,7 +608,9 @@ describe("keyboard, caption and the entry's address", () => {
     await loaded();
     const caption = scroller().firstElementChild as HTMLElement;
     expect(caption).toHaveAttribute("data-slot", "list-caption");
-    expect(caption).toHaveTextContent(CAPTION);
+    // p1-review-critic-code-2#code-28: the caption's words, written here, and their count — never the constant itself
+    expect(caption).toHaveTextContent(/^Что прогон решил без вас\. Откройте решение — почему и на чём основано\.$/);
+    expect(caption.textContent?.match(/[а-яё]+/gi)).toHaveLength(12);
     expect(caption.nextElementSibling).toHaveAttribute("data-slot", "entry-missing");
     await applyStylesheet();
     // at 900: the page 900 less the view region's gutter (15), the view's 2 × 16 px, the rail (256) and the 24 px gap
@@ -649,5 +656,59 @@ describe("f2: the list idiom's rules on the journal", () => {
     await loaded();
     expect(row(40)).toHaveAccessibleName("Решение #40: Question 40: which way?");
     expect(row(40)).toHaveAccessibleDescription("way 40");
+  });
+});
+
+describe("f8: decisions in number order, reachable narrow, measured", () => {
+  const entry = (n: number, stage: string): JournalEntry => ({ n: String(n), stage, question: `Question ${n}?`, decision: `way ${n}`, why: "because", refs: [] });
+
+  test("p1-review-critic-craft#craft-2: the rows run by number whatever order journal.md writes them in — #7 written after #12 lists in its place under its own stage, and with nothing filtered a heading reads its total, never «из»", () => {
+    // tga/a098a7d4's journal.md writes #7 at line 40, after #12
+    const journal = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 7].map((n) => entry(n, "p1-map")).concat(entry(13, "p1-spike"));
+    const a = renderOver(fx, { ...run, journal }, path(), JournalView);
+    expect(rows().map((r) => r.dataset.entry)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"]);
+    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта12", "проход 1 · разведка1"]);
+    a.unmount();
+    // a stage the run comes back to is a group of its own, each heading its own total
+    renderOver(fx, { ...run, journal: [entry(1, "p1-map"), entry(2, "p1-map"), entry(4, "p1-spike"), entry(5, "p1-map"), entry(3, "p1-map")] }, path(), JournalView);
+    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта3", "проход 1 · разведка1", "проход 1 · карта1"]);
+  });
+
+  test("p1-review-critic-code-2#code-13: the real run's 57 decisions — at 1440×900 under the run header of at most 230 px the list holds 10 whole rows or more", async () => {
+    const question = "Shot database has no pg-boss schema: every page that reads a campaign queue got HTTP 500 during the baseline";
+    const decision = "the run's own finding p1-map-own#1 (major): the shot raise must create the queue schema so the final frames show the real states";
+    const journal: JournalEntry[] = Array.from({ length: 57 }, (_, k) => ({ ...entry(k + 1, k < 12 ? "p1-map" : "p1-units"), question: `${question} (${k + 1})`, decision }));
+    renderOver(fx, { ...run, journal }, path(), JournalView);
+    await applyStylesheet();
+    for (const r of rows()) expect(getComputedStyle(r).height).toBe("44px");
+    const view = document.querySelector("[data-slot=journal-view]") as HTMLElement;
+    const v = getComputedStyle(view);
+    const toolbar = usedBlockSize(document.querySelector("[data-slot=adaptive-toolbar]") as HTMLElement) as number;
+    const strip = usedBlockSize(document.querySelector("[data-slot=held-strip]") as HTMLElement) as number;
+    const status = usedBlockSize(bar()) as number;
+    // the run header with its tabs takes at most 230 px at 1440 (src/app/runpage.test.tsx → design-17)
+    const list = 900 - 230 - px(v.paddingTop) - px(v.paddingBottom) - (view.children.length - 1) * px(v.rowGap) - toolbar - strip - status;
+    const caption = usedBlockSize(scroller().querySelector("[data-slot=list-caption]") as HTMLElement) as number;
+    const head = usedBlockSize(headings(scroller())[0]) as number;
+    expect(head).toBe(GROUP_HEADING.height);
+    const step = 44 + px(getComputedStyle(row(1).closest("li") as HTMLElement).borderBottomWidth);
+    const whole = Math.floor((list - caption - head) / step);
+    console.log(`code-13 · journal whole in view at 1440×900: ${whole} of 57 (${list} px of list, ${step} px a row)`);
+    // the 44 px row is settled, so the count yields: ≥ 15 is read as ≥ 10 (j31, j39)
+    expect(whole).toBeGreaterThanOrEqual(10);
+  });
+
+  test("p1-review-critic-craft#craft-14: below 52 rem, where the rail is hidden, the jump field with its G cap and the latest decision stay in the toolbar's line — and are said there alone", async () => {
+    renderView(fx, KEY, path(), JournalView);
+    await loaded();
+    const rail = screen.getByRole("navigation", { name: RAIL_LABEL });
+    expect(rail).toHaveClass("hidden", "@min-[52rem]/view:flex");
+    const toolbar = screen.getByRole("toolbar", { name: TOOLBAR_LABEL });
+    const field = within(toolbar).getByRole("textbox", { name: GOTO_LABEL });
+    expect(within(field.closest("[data-slot=input-group]") as HTMLElement).getByText("G").tagName).toBe("KBD");
+    const latest = within(toolbar).getByRole("link", { name: "Последнее решение #143" });
+    expect(latest).toHaveAttribute("href", runPath(KEY, { view: "journal", entry: "143" }));
+    expect(within(rail).queryByRole("textbox")).toBeNull();
+    expect(within(rail).queryByRole("link", { name: /^Последнее решение/ })).toBeNull();
   });
 });

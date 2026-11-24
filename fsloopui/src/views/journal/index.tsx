@@ -7,23 +7,24 @@
 // list's place (rules/ui → Conventions 14).
 //
 // From 52 rem a rail beside the list is the groups' index: each pass said once as a heading, each stage its word and
-// its count, the one in view marked, each opening its first entry; then «Последнее решение #143» and the field that
-// opens an entry by its number, G its in-field cap.
+// its count, the one in view marked, each opening its first entry. The field that opens an entry by its number, G its
+// in-field cap, and «Последнее решение #143» close the toolbar's line at every width.
 //
 // An entry's address is `?view=journal&entry=<n>` (DESIGN.md → Object Address): the view opens the entry, brings it
 // under its group's heading in the list's own scroller — nothing above the list moves —, marks it and moves focus to
 // it; hidden by the filters it shows anyway, «вне фильтра»; still held in the strip, it is placed at once; an address
 // the journal lacks reads the shared «не найдено» line. The row's menu copies the address.
-import { memo, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { memo, useContext, useId, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Input, InputGroup } from "@ui-sdk/react/input";
-import { Separator } from "@ui-sdk/react/separator";
+import { ToolbarInput, ToolbarLink } from "@ui-sdk/react/toolbar";
 import type { JournalEntry } from "../../../shared/model.ts";
 import { stageOf, STEPS, type Step } from "../../../shared/states.ts";
 import { count, NOUNS, num } from "../../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import {
   AddressMenu,
+  Button,
   EmptyState,
   emptyWhen,
   ExpandRow,
@@ -36,6 +37,7 @@ import {
   GROUP_HEADING,
   GroupHeading,
   HeldStrip,
+  InToolbar,
   InView,
   itemName,
   ListCaption,
@@ -145,15 +147,20 @@ export const stageAt = (range: InViewRange | null, rows: readonly Pick<JournalEn
   return e ? (e.stage ?? "") : null;
 };
 
-/** The list's groups: the rows of one stage as they follow one another. */
-function listGroups(rows: readonly JournalEntry[]): { stage: string; rows: JournalEntry[] }[] {
-  const groups: { stage: string; rows: JournalEntry[] }[] = [];
-  for (const e of rows) {
+/** The entries by number: journal.md may write one out of order (tga/a098a7d4 writes #7 at line 40, after #12). */
+export const byNumber = <T extends Pick<JournalEntry, "n">>(entries: readonly T[]): T[] => [...entries].sort((a, b) => a.n.localeCompare(b.n, "en", { numeric: true }));
+
+/** The list's groups: the entries of one stage as they follow one another by number, each with the rows a search or a
+ * filter keeps and the total it holds — so a heading reads «из» only while something is hidden (craft-2). */
+function listGroups(all: readonly JournalEntry[], kept: readonly JournalEntry[]): { stage: string; rows: JournalEntry[]; total: number }[] {
+  const keep = new Set(kept.map((e) => e.n));
+  const groups: { stage: string; all: JournalEntry[] }[] = [];
+  for (const e of all) {
     const last = groups[groups.length - 1];
-    if (last && last.stage === e.stage) last.rows.push(e);
-    else groups.push({ stage: e.stage, rows: [e] });
+    if (last && last.stage === e.stage) last.all.push(e);
+    else groups.push({ stage: e.stage, all: [e] });
   }
-  return groups;
+  return groups.map((g) => ({ stage: g.stage, rows: g.all.filter((e) => keep.has(e.n)), total: g.all.length })).filter((g) => g.rows.length > 0);
 }
 
 /** An entry's row in the list's scroller, by its number. */
@@ -180,10 +187,11 @@ function Journal({ run }: { run: LoadedRun }) {
   const entry = params.get("entry");
   // An entry a link names that still waits in the strip is placed at once (Conventions 12: a link shows its object).
   if (entry !== null && !placed.has(entry) && run.journal.some((e) => e.n === entry)) setPlaced(new Set([...placed, entry]));
-  const shown = run.journal.filter((e) => placed.has(e.n));
+  const journal = useMemo(() => byNumber(run.journal), [run.journal]);
+  const shown = journal.filter((e) => placed.has(e.n));
   const fresh = run.journal.length - shown.length;
 
-  const filter = useMemo(() => stageFilter(run.journal), [run.journal]);
+  const filter = useMemo(() => stageFilter(journal), [journal]);
   const [prefs, setPrefs] = useRunView(JOURNAL_VIEW, run.key);
   const [table, setTable] = useTableView(JOURNAL_VIEW);
   const target = entry !== null && shown.some((e) => e.n === entry) ? entry : null;
@@ -228,11 +236,14 @@ function Journal({ run }: { run: LoadedRun }) {
   const current = stageAt(range, q.rows);
   const latest = q.rows.length ? q.rows[q.rows.length - 1].n : null;
   // the in-view box's widest form is the journal's, never the rows a filter keeps (code-15)
-  const highest = run.journal.length ? run.journal[run.journal.length - 1].n : null;
-  const groups = listGroups(q.rows);
-  const totals = new Map<string, number>();
-  for (const e of shown) totals.set(e.stage, (totals.get(e.stage) ?? 0) + 1);
+  const highest = journal.length ? journal[journal.length - 1].n : null;
+  const groups = listGroups(shown, q.rows);
+  const hrefOf = (n: string) => runPath(run.key, { view: JOURNAL_VIEW, entry: n });
+  const missText = miss && shownRange ? gotoMissText(miss, shownRange) : undefined;
 
+  // The jump field and the newest decision sit in the toolbar's line at every width, so they stay when the rail
+  // folds away under 52 rem (craft-14). The field is pinned — G always reaches it; the answer to a number the journal
+  // lacks takes the line's free room before it, the field kept where it stands (craft-6).
   const toolbar: ToolbarItem[] = [
     { id: "search", kind: "pinned", flex: true, node: <SearchBox value={prefs.search} onChange={(v) => setPrefs({ search: v })} placeholder={SEARCH.placeholder} history={table.history} onCommit={(term) => setTable({ history: pushHistory(table.history, term) })} /> },
     {
@@ -241,11 +252,36 @@ function Journal({ run }: { run: LoadedRun }) {
       active: Boolean(prefs.filters.stage?.length),
       node: <FilterControl def={filter} value={prefs.filters.stage ?? []} counts={q.counts.stage} onChange={(v) => setPrefs({ filters: { ...prefs.filters, stage: v } })} />,
     },
+    // a journal that holds no entry, or cannot be read, has nothing to jump to: no field asks for a number (ux 0)
+    ...(failure || !shownRange ? [] : [{
+      id: "goto",
+      kind: "pinned" as const,
+      end: true,
+      node: (
+        <div className="flex items-center gap-2">
+          <p id={gotoStatus} data-slot="goto-status" aria-live="polite" title={missText} className="m-0 max-w-64 truncate text-xs whitespace-nowrap">
+            {missText ?? ""}
+          </p>
+          <JumpField
+            field={gotoField}
+            value={goto}
+            onValueChange={(value) => {
+              setGoto(value);
+              setMiss(null);
+            }}
+            onJump={jump}
+            range={shownRange}
+            invalid={miss !== null}
+            describedBy={gotoStatus}
+          />
+        </div>
+      ),
+    }]),
+    ...(failure || !latest ? [] : [{ id: "latest", kind: "ordinary" as const, node: <LatestLink href={hrefOf(latest)} n={latest} onOpen={() => open(latest)} /> }]),
   ];
 
   const missing = entry !== null && !target ? entry : null;
   const empty = emptyWhen(run, emptyStep(run));
-  const hrefOf = (n: string) => runPath(run.key, { view: JOURNAL_VIEW, entry: n });
 
   return (
     <div data-slot="journal-view" className="absolute inset-0 flex flex-col gap-2 px-4 pt-3 pb-1 @min-[60rem]/view:px-6">
@@ -280,7 +316,7 @@ function Journal({ run }: { run: LoadedRun }) {
                 <FlatList label={JOURNAL_PART}>
                   {groups.map((g) => (
                     <div key={`${g.stage}:${g.rows[0].n}`} data-slot="journal-group" className="flex flex-col">
-                      <GroupHeading label={<Highlight text={stageOf(g.stage).full} tokens={toks} />} count={totals.get(g.stage) ?? g.rows.length} shown={g.rows.length} noun={DECISION_NOUN} />
+                      <GroupHeading label={<Highlight text={stageOf(g.stage).full} tokens={toks} />} count={g.total} shown={g.rows.length} noun={DECISION_NOUN} />
                       <ol role="list" className="m-0 flex list-none flex-col p-0">
                         {g.rows.map((e) => (
                           <li key={e.n}>
@@ -295,64 +331,29 @@ function Journal({ run }: { run: LoadedRun }) {
             </>
           )}
         </div>
-        <nav aria-label={RAIL_LABEL} data-slot="journal-rail" className={cn(SCROLLER, "hidden w-64 flex-col gap-3 pb-2 @min-[52rem]/view:flex")}>
-          {!failure && run.journal.length > 0 && (
-            <>
-              {rail.length > 0 && latest && (
-                <FlatList label={RAIL_LABEL}>
-                  {rail.map((g) => (
-                    <div key={g.stages[0].stage} className="flex flex-col">
-                      <GroupHeading label={passHeading(g.pass)} count={g.count} noun={DECISION_NOUN} />
-                      {g.stages.map((s) => (
-                        <RailRow
-                          key={s.stage}
-                          href={hrefOf(s.first)}
-                          item={s.stage}
-                          current={s.stage === current}
-                          title={`${s.full}: ${numberRange("entry", s.first, s.last)}, ${count(s.count, DECISION_NOUN)}`}
-                          name={s.label}
-                          fact={<span className="inline-block min-w-count text-right">{num(s.count)}</span>}
-                          onOpen={() => open(s.first)}
-                        />
-                      ))}
-                    </div>
+        <nav aria-label={RAIL_LABEL} data-slot="journal-rail" className={cn(SCROLLER, "hidden w-64 flex-col pb-2 @min-[52rem]/view:flex")}>
+          {!failure && rail.length > 0 && (
+            <FlatList label={RAIL_LABEL}>
+              {rail.map((g) => (
+                <div key={g.stages[0].stage} className="flex flex-col">
+                  {/* a pass is said once, without a count: its stages' counts are beside it, and a pass of one stage
+                      would say its count twice (ux 2, j49) */}
+                  <GroupHeading label={passHeading(g.pass)} />
+                  {g.stages.map((s) => (
+                    <RailRow
+                      key={s.stage}
+                      href={hrefOf(s.first)}
+                      item={s.stage}
+                      current={s.stage === current}
+                      title={`${s.full}: ${numberRange("entry", s.first, s.last)}, ${count(s.count, DECISION_NOUN)}`}
+                      name={s.label}
+                      fact={<span className="inline-block min-w-count text-right">{num(s.count)}</span>}
+                      onOpen={() => open(s.first)}
+                    />
                   ))}
-                  {/* the newest decision is no stage: a rule sets it apart, its number beside its words (improve-7) */}
-                  <Separator className="my-2 h-px shrink-0 bg-border" />
-                  <RailRow
-                    href={hrefOf(latest)}
-                    item="latest"
-                    name={{
-                      text: (
-                        <>
-                          {LATEST} <span className="font-normal text-muted-foreground tabular-nums">{numberText("entry", latest)}</span>
-                        </>
-                      ),
-                      title: `${LATEST} ${numberText("entry", latest)}`,
-                    }}
-                    onOpen={() => open(latest)}
-                  />
-                </FlatList>
-              )}
-              <div className="flex shrink-0 flex-col gap-1 pr-3 pl-8">
-                <JumpField
-                  field={gotoField}
-                  value={goto}
-                  onValueChange={(value) => {
-                    setGoto(value);
-                    setMiss(null);
-                  }}
-                  onJump={jump}
-                  range={shownRange}
-                  invalid={miss !== null}
-                  describedBy={gotoStatus}
-                />
-                {/* the answer's line, reserved from the first paint (Strict 1); its whole text in its title */}
-                <p id={gotoStatus} data-slot="goto-status" aria-live="polite" title={miss && shownRange ? gotoMissText(miss, shownRange) : undefined} className="m-0 h-4 truncate text-xs/4">
-                  {miss && shownRange ? gotoMissText(miss, shownRange) : ""}
-                </p>
-              </div>
-            </>
+                </div>
+              ))}
+            </FlatList>
           )}
         </nav>
       </div>
@@ -386,56 +387,58 @@ export interface JumpFieldProps {
 /** The jump field, «К решению #1–#143»: the product's one field look, G's cap inside it (rules/ui → Conventions 11) —
  * the journal's own part, the kit's too. */
 export function JumpField({ field, value, onValueChange, onJump, range, invalid = false, describedBy }: JumpFieldProps) {
+  const join = useContext(InToolbar);
+  const placeholder = range ? numberRange("entry", range[0], range[1]) : undefined;
+  const own: ComponentProps<typeof Input> = {
+    "aria-label": GOTO_LABEL,
+    "aria-invalid": invalid || undefined,
+    "aria-describedby": describedBy,
+    inputMode: "numeric",
+    autoComplete: "off",
+    placeholder,
+    value,
+    onValueChange,
+    onKeyDown: (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      onJump();
+    },
+    // as wide as the numbers the journal holds, so the field hugs its content in the toolbar's line (ui → Widths)
+    style: { width: `${(placeholder?.length ?? 4) + 1}ch` },
+    className: "h-full min-w-0 bg-transparent tabular-nums outline-none placeholder:text-muted-foreground",
+  };
   return (
     <InputGroup className={cn(FIELD.input, "gap-2 px-2")}>
       <span className="shrink-0 text-muted-foreground">{GOTO_TEXT}</span>
-      <Input
-        ref={field}
-        aria-label={GOTO_LABEL}
-        aria-invalid={invalid || undefined}
-        aria-describedby={describedBy}
-        inputMode="numeric"
-        autoComplete="off"
-        placeholder={range ? numberRange("entry", range[0], range[1]) : undefined}
-        value={value}
-        onValueChange={onValueChange}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          onJump();
-        }}
-        className="h-full min-w-0 flex-1 bg-transparent tabular-nums outline-none placeholder:text-muted-foreground"
-      />
+      {/* in the toolbar's line the field joins its one Tab stop and its arrow keys */}
+      {join ? <ToolbarInput ref={field} render={<Input {...own} />} /> : <Input ref={field} {...own} />}
       {/* G's cap inside the field, at its end: hidden while the field is focused or filled, its box kept */}
       <FieldCap field={field} code={GOTO_KEY} filled={Boolean(value)} />
     </InputGroup>
   );
 }
 
+/** A plain click opens the entry in place; a click with a modifier keeps the browser's own meaning (a new tab). */
+const inPlace = (onOpen: () => void) => (event: MouseEvent<HTMLAnchorElement>) => {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  onOpen();
+};
+
+/** The newest decision, its number beside its words: a link of the toolbar's line (craft-14). */
+function LatestLink({ href, n, onOpen }: { href: string; n: string; onOpen: () => void }) {
+  const join = useContext(InToolbar);
+  const link = <Link to={href} replace onClick={inPlace(onOpen)} />;
+  return (
+    <Button render={join ? <ToolbarLink render={link} /> : link}>
+      {LATEST} <span className="text-muted-foreground tabular-nums">{numberText("entry", n)}</span>
+    </Button>
+  );
+}
+
 /** A rail row: one link of the list idiom, a line of 32 px; the stage in view wears the current mark. */
 function RailRow({ href, item, current = false, title, name, fact, onOpen }: { href: string; item: string; current?: boolean; title?: string; name: ListLine; fact?: ReactNode; onOpen: () => void }) {
-  return (
-    <ListRow
-      {...flatItem(item)}
-      name={name}
-      fact={fact}
-      aria-current={current ? "location" : undefined}
-      className={cn(current && TARGET_MARK)}
-      render={
-        <Link
-          to={href}
-          replace
-          title={title}
-          onClick={(event) => {
-            // a click with a modifier keeps the browser's own meaning (a new tab, a new window)
-            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            onOpen();
-          }}
-        />
-      }
-    />
-  );
+  return <ListRow {...flatItem(item)} name={name} fact={fact} aria-current={current ? "location" : undefined} className={cn(current && TARGET_MARK)} render={<Link to={href} replace title={title} onClick={inPlace(onOpen)} />} />;
 }
 
 interface EntryProps {
