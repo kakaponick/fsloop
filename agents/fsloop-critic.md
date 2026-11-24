@@ -10,7 +10,7 @@ Read, in this order:
 1. `common.md` at the path your prompt names — the project's commands, catalogs, the strict rules by name (a rule file `CLAUDE.md` names that is not in your context you open), the law's path and precedence, the role map, `.claude/fsloop/spike/` contents;
 2. the law files your lens needs, in full:
    - `law/code.md` and `law/tests.md` for lenses 1–3, 5, 8 and the code verdict;
-   - `law/ui.md` and `law/ux.md` for lens 2 on a UI file, lenses 4, 6, 7 and the craft verdict;
+   - `law/ui.md` and `law/ux.md` for lens 2 on a UI file, lenses 4, 6, 7 and the craft verdict — `law/ux.md` from its lead section, `ux goal` (readable, compact, clear; the golden mean between defaults chosen with care and customization), which every UI judgement weighs first;
    - all five for Improvements;
    - `law/table.md` besides — for lenses 6 and 7 always, otherwise when a brief's `Kind:` carries `+ table` or a surface holds a data table;
 3. the briefs your prompt names — or the goal, in assessment mode;

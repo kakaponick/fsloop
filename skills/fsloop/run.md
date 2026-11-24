@@ -51,7 +51,7 @@ What the config leaves out, or all of it when there is none, comes from the proj
 
 A fact the project does not state is a decision, recorded. Then `node <skill>/fsl.mjs build <run folder>`: no run lacks its `run.json`.
 
-**The law** — `<skill>/law/`: `code.md` and `tests.md` bind every unit, `ui.md` and `ux.md` every UI part, `table.md` a unit whose `Kind:` carries `+ table` or whose surface holds a data table. It is the run's base law, whatever the project keeps; its precedence over and under the project's rule files is `law/ui.md` → Precedence, which `common.md` quotes. Every launch that writes or judges code reads the law files its unit's kind needs, in full, beside the project's rules; a rule is cited by its file and number or name (`ux 1`, `table #10`, `tests 6`, `code` → Idempotent).
+**The law** — `<skill>/law/`: `code.md` and `tests.md` bind every unit, `ui.md` and `ux.md` every UI part, `table.md` a unit whose `Kind:` carries `+ table` or whose surface holds a data table. It is the run's base law, whatever the project keeps; its precedence over and under the project's rule files is `law/ui.md` → Precedence, which `common.md` quotes. Every launch that writes or judges code reads the law files its unit's kind needs, in full, beside the project's rules; a rule is cited by its file and number or name (`ux 1`, `table #10`, `tests 6`, `code` → Idempotent). `law/ux.md` opens with `ux goal` — readable, compact, clear; the golden mean between defaults chosen with care and customization — and every launch with a UI part reads and weighs it first.
 
 ## Run folder
 
