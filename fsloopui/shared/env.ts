@@ -56,6 +56,8 @@ export interface EnvCheck {
   name: string;
   ok: boolean;
   cause: string | null;
+  /** The reader's row that already shows this check's fact — the places, or the version — so «Проверки» leaves it out. */
+  shownIn?: "places" | "version";
 }
 
 /** Where a launch starts — an account × a project — and what it finds there. */
@@ -77,6 +79,8 @@ export interface EnvDep {
   version: string | null;
   /** Why the state is not «установлен», naming where. */
   cause: string | null;
+  /** What the operator does to make it «установлен», where the server knows it: «обновите скил и копии проектов». */
+  step: string | null;
   /** Where the version is recorded (a display path). */
   recordedIn: string | null;
   /** The tree address of the copy the row opens: `<source>:<path>`, or `hooks` for the registry. */
@@ -150,9 +154,12 @@ export function worstState(states: readonly EnvState[]): EnvState {
 const WAITS: readonly Tone[] = ["danger", "warning"];
 const NEEDS = ["требует внимания", "требуют внимания", "требуют внимания"] as const;
 
+/** A state that waits on the operator: red or amber. */
+export const waits = (state: EnvState): boolean => WAITS.includes(ENV_STATE[state].tone);
+
 /** The sidebar foot row's dot and fact: the rows that wait on the operator, red over amber; none — no dot, no fact. */
 export function attention(deps: readonly Pick<EnvDep, "state">[]): { count: number; tone: Tone | null; text: string } {
-  const waiting = deps.filter((d) => WAITS.includes(ENV_STATE[d.state].tone));
+  const waiting = deps.filter((d) => waits(d.state));
   if (!waiting.length) return { count: 0, tone: null, text: "" };
   const tone = waiting.some((d) => ENV_STATE[d.state].tone === "danger") ? "danger" : "warning";
   return { count: waiting.length, tone, text: `${waiting.length} ${plural(waiting.length, NEEDS)}` };
@@ -163,6 +170,6 @@ export const depLine = (dep: Pick<EnvDep, "state" | "version" | "cause">): strin
 
 /** Where `/env` with no address leads: the first row not «установлен» that waits on the operator, else fsloop's copy. */
 export function envHome(deps: readonly Pick<EnvDep, "id" | "state" | "at">[]): string | null {
-  const first = deps.find((d) => d.at && WAITS.includes(ENV_STATE[d.state].tone));
+  const first = deps.find((d) => d.at && waits(d.state));
   return first?.at ?? deps.find((d) => d.id === "fsloop")?.at ?? null;
 }

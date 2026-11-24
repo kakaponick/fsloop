@@ -336,7 +336,7 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
 
   test("fsloop resolves to the repo from ~/.claude and, two hops deep, from the account", () => {
     const d = dep("fsloop");
-    expect(d).toMatchObject({ at: "project:fsloop:repo-skills/fsloop", version: "коммит a606d6d · есть неотправленные коммиты", cause: null });
+    expect(d).toMatchObject({ at: "project:fsloop:repo-skills/fsloop", version: "коммит a606d6d · есть неотправленные коммиты", cause: null, step: null });
     expect(d?.places).toEqual([
       { who: "~/.claude", path: `${P}/fsloop/skills/fsloop`, chain: [`${P}/fsloop/skills/fsloop`], version: null, state: "installed" },
       { who: "~/.claude_work", path: `${P}/fsloop/skills/fsloop`, chain: ["~/.claude/skills/fsloop", `${P}/fsloop/skills/fsloop`], version: null, state: "installed" },
@@ -352,6 +352,28 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
       { who: "fsloop", path: "~/.claude/skills/impeccable", chain: ["~/.agents/skills/impeccable"], version: "движок 0.1.16", state: "installed" },
     ]);
     expect(d?.checks).toContainEqual({ name: "движок 0.1.16 скачан", ok: true, cause: null });
+  });
+
+  test("p1-review-critic-craft#craft-5, craft-8: impeccable's failed checks name the row that shows their fact, and the copy carries the step that clears it", () => {
+    const d = dep("impeccable");
+    expect(d?.step).toBe("обновите скил и копии проектов");
+    expect(d?.checks.map((c) => [c.ok, c.shownIn ?? null])).toEqual([
+      [true, null],
+      [true, null],
+      [false, "version"],
+      [false, "places"],
+    ]);
+  });
+
+  test("the settings' hooks: each file's check is shown by the registry's rows, and the step says what clears a missing script", () => {
+    const d = dep("hooks");
+    expect(d?.step).toBe("верните скрипт или уберите его хук из файла настроек");
+    expect(d?.checks.length).toBeGreaterThan(1);
+    expect(d?.checks.every((c) => c.shownIn === "places")).toBe(true);
+  });
+
+  test("a dependency in place has no step", () => {
+    expect(snap.deps.filter((d) => d.step).map((d) => d.id)).toEqual(["impeccable", "hooks"]);
   });
 
   test("mattpocock-skills, ui-sdk and ai-socket, each where a launch finds it", () => {
@@ -398,8 +420,8 @@ describe("snapshot — the other states", () => {
     const planted = `planted-broken-settings-${"b".repeat(12)}`;
     const dep = variant(({ claude }) => writeFileSync(join(claude, "settings.json"), `{"env": {"API_TOKEN": "${planted}"`));
     const cause = "~/.claude/settings.json не прочитан: в нём ошибка синтаксиса JSON";
-    expect(dep("hooks")).toMatchObject({ state: "broken", cause });
-    expect(dep("mattpocock-skills")).toMatchObject({ state: "broken", cause });
+    expect(dep("hooks")).toMatchObject({ state: "broken", cause, step: "исправьте файл настроек" });
+    expect(dep("mattpocock-skills")).toMatchObject({ state: "broken", cause, step: "исправьте файл настроек" });
     expect(JSON.stringify(dep.snap)).not.toContain(planted);
   });
 
@@ -418,7 +440,7 @@ describe("snapshot — the other states", () => {
 
   test("a repo without SKILL.md: fsloop «сломан», naming where", () => {
     const dep = variant(({ repo }) => rmSync(join(repo, "skills", "fsloop", "SKILL.md")));
-    expect(dep("fsloop")).toMatchObject({ state: "broken", cause: "~/.claude: нет SKILL.md в skills/fsloop" });
+    expect(dep("fsloop")).toMatchObject({ state: "broken", cause: "~/.claude: нет SKILL.md в skills/fsloop", step: "запустите node install.mjs в репозитории fsloop" });
   });
 
   test("mattpocock-skills disabled in the settings: «не установлен», red", () => {
@@ -428,7 +450,7 @@ describe("snapshot — the other states", () => {
       settings.enabledPlugins["mattpocock-skills@mattpocock"] = false;
       writeFileSync(path, JSON.stringify(settings));
     });
-    expect(dep("mattpocock-skills")).toMatchObject({ state: "missing", cause: "выключен в ~/.claude/settings.json" });
+    expect(dep("mattpocock-skills")).toMatchObject({ state: "missing", cause: "выключен в ~/.claude/settings.json", step: "включите плагин в settings.json" });
   });
 
   test("no ai-socket: «не установлен», necessary for nothing", () => {

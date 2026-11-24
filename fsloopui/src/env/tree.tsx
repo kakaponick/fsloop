@@ -6,12 +6,12 @@
 // why in its title. The open address wears the current mark; the open folders are kept as last left.
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { ChevronRightIcon, LoaderCircleIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { EnvDir, EnvEntry, EnvSource } from "../../shared/env.ts";
-import { useApi } from "@/api";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import type { EnvEntry, EnvSource } from "../../shared/env.ts";
 import { cn } from "@/lib/utils";
 import { copyItem, Dot, Loading, MarginCell, Menu, TARGET_MARK, usePref, type MenuGroups } from "@/ui";
 import { envPath } from "../app/routes.ts";
+import type { EnvFolders } from "./state.tsx";
 import { COPY, displayPath, folderFailed, LINK_BROKEN, LINK_OUTSIDE, moreEntries, NO_FOLDERS, sourceKind, sourceTitle, splitAt, TREE_LABEL, treeAnnouncement } from "./words.ts";
 
 /** The open folders, kept in the browser as last left (`ui` → Persisted preferences). */
@@ -38,8 +38,8 @@ const ITEM = "outline-none [&:focus-visible>[data-slot=tree-label]]:shadow-focus
 
 export interface EnvTreeProps {
   sources: readonly EnvSource[];
-  /** Moves with every read of the environment: the open folders are read again, in place. */
-  version: number;
+  /** The page's folders, held once for every tree on it (`EnvProvider`). */
+  folders: EnvFolders;
   /** The open address: its folders open, its row marked. */
   current: string | null;
   /** A node chosen: its address. */
@@ -47,42 +47,9 @@ export interface EnvTreeProps {
   className?: string;
 }
 
-export function EnvTree({ sources, version, current, onOpen, className }: EnvTreeProps) {
-  const api = useApi();
-  const [dirs, setDirs] = useState<Record<string, EnvDir>>({});
-  const [failed, setFailed] = useState<Record<string, string>>({});
+export function EnvTree({ sources, folders, current, onOpen, className }: EnvTreeProps) {
+  const { dirs, failed, load } = folders;
   const [kept, keep] = usePref<string[]>(TREE_OPEN, [rootOf("user")]);
-  const [ready, setReady] = useState(false);
-  /** The folders read so far: what a new read of the environment reads again. */
-  const read = useRef(new Set<string>());
-
-  /** One folder read: its entries, or why not — then a rejection, so ui-sdk marks the branch failed. */
-  const load = useCallback(
-    async (at: string): Promise<void> => {
-      if (at.startsWith("source:")) return;
-      let cause: string | null = null;
-      try {
-        const res = await api.envDir(at);
-        if (res.ok) {
-          read.current.add(at);
-          setDirs((d) => ({ ...d, [at]: res.value }));
-          setFailed((f) => {
-            if (!(at in f)) return f;
-            const rest = { ...f };
-            delete rest[at];
-            return rest;
-          });
-          return;
-        }
-        cause = res.cause ?? res.error;
-      } catch (e) {
-        cause = e instanceof Error ? e.message : String(e);
-      }
-      setFailed((f) => ({ ...f, [at]: cause as string }));
-      throw new Error(cause as string);
-    },
-    [api],
-  );
 
   // The open address's folders open when it is opened; a folder above it the user then closes stays closed.
   const [revealed, setRevealed] = useState(current);
@@ -98,30 +65,23 @@ export function EnvTree({ sources, version, current, onOpen, className }: EnvTre
   };
 
   // The folders open as last left and those the open address lies in are read before the tree shows, so nothing
-  // moves under the reader once it has (Strict 1).
+  // moves under the reader once it has (Strict 1); a folder the page already holds is not read again.
+  const unread = expanded.filter((at) => !at.startsWith("source:") && !(at in dirs) && !(at in failed)).join("\n");
+  const [ready, setReady] = useState(false);
+  if (!ready && !unread) setReady(true);
   useEffect(() => {
-    const missing = expanded.filter((at) => !at.startsWith("source:") && !read.current.has(at));
-    if (!missing.length) {
-      setReady(true);
-      return;
-    }
+    if (!unread) return;
     let live = true;
-    void Promise.allSettled(missing.map(load)).then(() => live && setReady(true));
+    void Promise.allSettled(unread.split("\n").map(load)).then(() => live && setReady(true));
     return () => {
       live = false;
     };
-  }, [expanded, load]);
-
-  // A new read of the environment: every folder shown is read again and replaced where it stands.
-  const seen = useRef(version);
-  useEffect(() => {
-    if (seen.current === version) return;
-    seen.current = version;
-    for (const at of read.current) void load(at).catch(() => {});
-  }, [version, load]);
+  }, [unread, load]);
 
   // the row the context menu opened on
   const [menuAt, setMenuAt] = useState<string | null>(null);
+  /** The menu's header: the node's own name, never its internal address. */
+  const menuName = menuAt && !menuAt.startsWith("source:") ? (splitAt(menuAt)?.rel.at(-1) ?? null) : null;
   const entryAt = (at: string): EnvEntry | null => {
     const parsed = splitAt(at);
     if (!parsed || parsed.rel.length < 2) return null;
@@ -180,7 +140,7 @@ export function EnvTree({ sources, version, current, onOpen, className }: EnvTre
   }
 
   return (
-    <Menu kind="context" groups={menuGroups()} label={menuAt ?? TREE_LABEL} header={menuAt ? { text: menuAt } : null}>
+    <Menu kind="context" groups={menuGroups()} label={menuName ?? TREE_LABEL} header={menuName ? { text: menuName, title: (menuAt && displayPath(menuAt, sources)) ?? menuName } : null}>
       <div
         className={cn("min-w-0", className)}
         onContextMenuCapture={(e) => {

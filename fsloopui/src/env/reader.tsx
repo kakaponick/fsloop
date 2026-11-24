@@ -6,13 +6,14 @@
 // registry (`at=hooks`) lists every hook a settings file registers, grouped by that file, each script linked to its
 // node in the tree. A new read of the environment reads the open address again and replaces it where it stands.
 import { CopyIcon } from "lucide-react";
-import { Fragment, useEffect, useState, type Ref } from "react";
+import { Fragment, useEffect, useState, type ReactNode, type Ref } from "react";
 import { Link } from "react-router-dom";
-import { ENV_STATE, TEXT_MAX, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvSnapshot } from "../../shared/env.ts";
+import { ENV_STATE, TEXT_MAX, waits, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvSnapshot } from "../../shared/env.ts";
+import type { Tone } from "../../shared/states.ts";
 import { mskDateTime, mskTime } from "../../shared/text.ts";
 import { useApi, type EnvRead } from "@/api";
 import { cn } from "@/lib/utils";
-import { Button, copyLabel, copyText, Dot, FactList, flatItem, FlatList, GroupHeading, Hint, LINK_LOOK, ListRow, Loading, PartFailed, RunningText, StatusDot, type Fact } from "@/ui";
+import { Button, copyLabel, copyText, Dash, Dot, FactList, flatItem, FlatList, GroupHeading, Hint, LINK_LOOK, ListRow, Loading, PartFailed, RunningText, StatusDot, type Fact } from "@/ui";
 import { envPath } from "../app/routes.ts";
 import { opensAsDir } from "./tree.tsx";
 import {
@@ -59,7 +60,7 @@ type Read =
   | { kind: "failed"; cause: string };
 
 export function EnvReader({ at, snap, version, now, titleRef }: EnvReaderProps) {
-  if (at === "hooks") return <HooksRegistry snap={snap} now={now} titleRef={titleRef} />;
+  if (at === "hooks") return <HooksRegistry snap={snap} titleRef={titleRef} />;
   return <NodeReader at={at} snap={snap} version={version} now={now} titleRef={titleRef} />;
 }
 
@@ -71,11 +72,25 @@ function Title({ text, titleRef }: { text: string; titleRef?: Ref<HTMLHeadingEle
   );
 }
 
-/** The outcome rows of a dependency's copy: its state with its cause, where a launch finds it, its checks. */
+/** A value led by its state's dot where it has one — a place a launch finds, a failed check, a version behind its
+ * release; the caller's element (a list item, a span) takes `MARKED`. */
+const MARKED = "flex min-w-0 items-baseline gap-1.5";
+const marked = (tone: Tone | null, children: ReactNode) => (
+  <>
+    {tone && <Dot tone={tone} className="self-center" />}
+    <span className="min-w-0 break-words">{children}</span>
+  </>
+);
+
+/** The outcome rows of a dependency's copy, each fact once (`ux 2`): its state with the step that clears it (its
+ * cause is the fact of the rows below), where a launch finds it, and the checks whose fact no other row shows. */
 function outcomeFacts(dep: EnvDep): Fact[] {
-  const failed = dep.checks.filter((c) => !c.ok);
+  const failed = dep.checks.filter((c) => !c.ok && !c.shownIn);
+  const passed = dep.checks.filter((c) => c.ok).length;
+  // a failed check leads with the dot of what it holds up; on a copy still «установлен», the amber of «устарел»
+  const tone = waits(dep.state) ? ENV_STATE[dep.state].tone : ENV_STATE.outdated.tone;
   return [
-    { key: "state", label: FACT.state, outcome: true, value: <StatusDot state={ENV_STATE[dep.state]} form="full" detail={dep.cause ?? undefined} /> },
+    { key: "state", label: FACT.state, outcome: true, value: <StatusDot state={ENV_STATE[dep.state]} form="full" detail={dep.step ?? undefined} /> },
     {
       key: "places",
       label: FACT.places,
@@ -83,18 +98,20 @@ function outcomeFacts(dep: EnvDep): Fact[] {
       value: dep.places.length ? (
         <ul role="list" className="m-0 flex list-none flex-col p-0">
           {dep.places.map((p) => (
-            <li key={`${p.who}|${p.path}`} className="flex min-w-0 items-baseline gap-1.5">
-              {p.state !== "installed" && <Dot tone={ENV_STATE[p.state].tone} className="self-center" />}
-              <span className="min-w-0 break-words">
-                {p.who} — <span className="font-mono text-xs">{p.path ?? ENV_STATE[p.state].compact}</span>
-                {p.version && <span className="text-ink-2"> {p.version}</span>}
-                {p.chain.length > 1 && <span className="text-muted-foreground"> · {hops(p.chain.length)}</span>}
-              </span>
+            <li key={`${p.who}|${p.path}`} className={MARKED}>
+              {marked(
+                p.state !== "installed" ? ENV_STATE[p.state].tone : null,
+                <>
+                  {p.who} — <span className="font-mono text-xs">{p.path ?? ENV_STATE[p.state].compact}</span>
+                  {p.version && <span className="text-ink-2"> {p.version}</span>}
+                  {p.chain.length > 1 && <span className="text-muted-foreground"> · {hops(p.chain.length)}</span>}
+                </>,
+              )}
             </li>
           ))}
         </ul>
       ) : (
-        <span className="text-ink-2">—</span>
+        <Dash />
       ),
     },
     {
@@ -102,18 +119,23 @@ function outcomeFacts(dep: EnvDep): Fact[] {
       label: FACT.checks,
       outcome: true,
       value: !dep.checks.length ? (
-        <span className="text-ink-2">—</span>
+        <Dash />
       ) : failed.length ? (
         <ul role="list" className="m-0 flex list-none flex-col p-0">
           {failed.map((c) => (
-            <li key={c.name} className="break-words">
-              {c.name}
-              {c.cause && <span className="text-ink-2"> — {c.cause}</span>}
+            <li key={c.name} className={MARKED}>
+              {marked(
+                tone,
+                <>
+                  {c.name}
+                  {c.cause && <span className="text-ink-2"> — {c.cause}</span>}
+                </>,
+              )}
             </li>
           ))}
         </ul>
       ) : (
-        <span className="text-ink-2">{checksPassed(dep.checks.length)}</span>
+        <span className="text-ink-2">{checksPassed(passed, dep.checks.length)}</span>
       ),
     },
   ];
@@ -188,7 +210,10 @@ function NodeReader({ at, snap, version, now, titleRef }: Omit<EnvReaderProps, "
         </span>
       ),
     });
-  if (dep?.version) facts.push({ key: "version", label: FACT.version, value: dep.version });
+  if (dep?.version) {
+    const behind = dep.checks.some((c) => c.shownIn === "version" && !c.ok);
+    facts.push({ key: "version", label: FACT.version, value: <span className={MARKED}>{marked(behind ? ENV_STATE.outdated.tone : null, dep.version)}</span> });
+  }
   if (dep?.recordedIn) facts.push({ key: "recorded", label: FACT.recorded, value: <span className="font-mono text-xs break-all">{dep.recordedIn}</span> });
   if (r.kind === "dir") {
     const folders = r.dir.entries.filter(opensAsDir).length;
@@ -255,7 +280,7 @@ function FileText({ name, file }: { name: string; file: EnvFile }) {
 }
 
 /** The hooks every settings file registers, one row per script and matcher, grouped by the file. */
-function HooksRegistry({ snap, now, titleRef }: { snap: EnvSnapshot; now: number; titleRef?: Ref<HTMLHeadingElement> }) {
+function HooksRegistry({ snap, titleRef }: { snap: EnvSnapshot; titleRef?: Ref<HTMLHeadingElement> }) {
   const dep = snap.deps.find((d) => d.id === "hooks") ?? null;
   const groups = new Map<string, { script: string; matcher: string | null; events: string[]; exists: boolean; at: string | null }[]>();
   for (const h of snap.hooks as EnvHook[]) {
@@ -269,7 +294,7 @@ function HooksRegistry({ snap, now, titleRef }: { snap: EnvSnapshot; now: number
     <article data-slot="env-reader" aria-label={HOOKS_TITLE} className="flex min-w-0 flex-col gap-4 pt-4">
       <Title text={HOOKS_TITLE} titleRef={titleRef} />
       <p className="-mt-2 m-0 max-w-measure text-xs text-muted-foreground">{HOOKS_CAPTION}</p>
-      {dep && <FactList facts={[...outcomeFacts(dep).filter((f) => f.key !== "places"), { key: "read", label: FACT.read, value: time(snap.readAt, now) }]} label={HOOKS_TITLE} />}
+      {dep && <FactList facts={outcomeFacts(dep).filter((f) => f.key !== "places")} label={HOOKS_TITLE} />}
       {groups.size === 0 ? (
         <p className="m-0 text-sm text-ink-2">{NO_HOOKS}</p>
       ) : (
@@ -283,9 +308,9 @@ function HooksRegistry({ snap, now, titleRef }: { snap: EnvSnapshot; now: number
                 const second = hookEvents(row.events, row.matcher);
                 const key = `${settings}|${row.script}|${row.matcher}`;
                 return row.at ? (
-                  <ListRow key={key} {...flatItem(key)} name={name} fact={fact} second={second} className="border-b border-border" render={<Link to={envPath(row.at)} />} />
+                  <ListRow key={key} {...flatItem(key)} name={name} fact={fact} second={second} render={<Link to={envPath(row.at)} />} />
                 ) : (
-                  <ListRow key={key} {...flatItem(key)} name={name} fact={<span className={cn(!row.exists && "text-foreground")}>{fact}</span>} second={second} tone={row.exists ? undefined : "warning"} className="border-b border-border" />
+                  <ListRow key={key} {...flatItem(key)} name={name} fact={<span className={cn(!row.exists && "text-foreground")}>{fact}</span>} second={second} tone={row.exists ? undefined : "warning"} />
                 );
               })}
             </Fragment>
@@ -296,15 +321,13 @@ function HooksRegistry({ snap, now, titleRef }: { snap: EnvSnapshot; now: number
   );
 }
 
-/** The status list's value of a row: the dot, then «state · version · cause» as a link to its copy, one line, whole in
- * its title; ink-1 where it waits on the operator, ink-2 where it is in place (The Lead Rule). */
+/** The status list's value of a row: «state · version · cause» as a link to its copy, one line, whole in its title —
+ * its dot stands in the row's margin; ink-1 where it waits on the operator, ink-2 where it is in place (The Lead Rule). */
 export function DepValue({ dep, line }: { dep: EnvDep; line: string }) {
-  const entry = ENV_STATE[dep.state];
-  const loud = entry.tone === "danger" || entry.tone === "warning";
-  const ink = loud ? "text-foreground" : "text-ink-2";
+  const ink = waits(dep.state) ? "text-foreground" : "text-ink-2";
   return (
-    <span data-slot="env-dep" data-dep={dep.id} className="flex min-w-0 items-baseline gap-1.5">
-      <Dot tone={entry.tone} className="self-center" />
+    <span data-slot="env-dep" data-dep={dep.id} className="flex min-w-0">
+
       {dep.at ? (
         <Link to={envPath(dep.at)} title={line} className={cn("min-w-0 truncate", LINK_LOOK, ink)}>
           {line}

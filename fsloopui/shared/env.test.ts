@@ -2,9 +2,22 @@
 // it reads: the worst state over places, the foot row's attention fact, a dependency's compact line and where `/env`
 // with no address leads. Expected words are written out here, from the surface's own text.
 import { describe, expect, test } from "vitest";
-import { attention, depLine, DEPS, DIR_MAX, ENV_STATE, envHome, TEXT_MAX, worstState, type EnvDep } from "./env.ts";
+import { attention, depLine, DEPS, DIR_MAX, ENV_STATE, envHome, TEXT_MAX, waits, worstState, type EnvDep } from "./env.ts";
 
-const dep = (id: EnvDep["id"], state: EnvDep["state"], over: Partial<EnvDep> = {}): EnvDep => ({ id, state, version: null, cause: null, recordedIn: null, at: `user:skills/${id}`, places: [], checks: [], ...over });
+const dep = (id: EnvDep["id"], state: EnvDep["state"], over: Partial<EnvDep> = {}): EnvDep => ({ id, state, version: null, cause: null, step: null, recordedIn: null, at: `user:skills/${id}`, places: [], checks: [], ...over });
+
+describe("waits — the one rule of a state that waits on the operator (p1-review-critic-code-2#code-23)", () => {
+  test.each([
+    ["broken", true],
+    ["missing", true],
+    ["scriptMissing", true],
+    ["outdated", true],
+    ["optional", false],
+    ["installed", false],
+  ] as const)("%s → %s", (state, expected) => {
+    expect(waits(state)).toBe(expected);
+  });
+});
 
 describe("ENV_STATE", () => {
   test("each state's word, tone and rank, worst first", () => {

@@ -59,6 +59,26 @@ const HOPS_MAX = 4;
 const WALK_MAX = 200;
 const BINARY_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".exe", ".dll", ".wasm", ".zip", ".woff2", ".pdf"]);
 
+/** What clears a state that waits, where the server knows it (p1-review-critic-craft#craft-8): the reader's «Состояние»
+ * carries it after the state. */
+export const STEP = {
+  installFsloop: "запустите node install.mjs в репозитории fsloop",
+  ownFsloop: "уберите копии fsloop из проектов",
+  installImpeccable: "установите скил impeccable",
+  reinstall: "установите скил заново",
+  settings: "исправьте файл настроек",
+  installPlugin: "установите плагин",
+  enablePlugin: "включите плагин в settings.json",
+  updatePlugin: "обновите плагин",
+  installUiSdk: "установите скил ui-sdk в проект",
+} as const;
+
+/** impeccable behind its release, or project copies behind the user's: «обновите скил и копии проектов». */
+const updateStep = (skill: boolean, copies: boolean): string => `обновите ${[skill ? "скил" : null, copies ? "копии проектов" : null].filter(Boolean).join(" и ")}`;
+
+/** A missing hook script: put it back, or drop its hook — «верните скрипт или уберите его хук из файла настроек». */
+const scriptStep = (n: number): string => (n === 1 ? "верните скрипт или уберите его хук из файла настроек" : "верните скрипты или уберите их хуки из файлов настроек");
+
 export const CAUSE = {
   settings: "в файлах настроек хранятся ключи и токены. Хуки из него — в строке «Хуки настроек»",
   journal: "в журналах и логах бывают ключи и переписка сессий",
@@ -682,6 +702,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       state,
       version: head ? [`коммит ${head.sha.slice(0, 7)}`, head.origin && head.origin !== "same" ? ORIGIN_WORD[head.origin] : null].filter(Boolean).join(" · ") : null,
       cause: state === "installed" ? null : (cause ?? (own.length ? `${inProjects(own.length)} своя копия` : null)),
+      step: state === "installed" ? null : cause ? STEP.installFsloop : own.length ? STEP.ownFsloop : null,
       recordedIn: head && repo ? display(join(repo.root, ".git")) : null,
       at,
       places: grouped(places),
@@ -690,7 +711,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         overConfigs("agents/fsloop ведёт в agents/ репозитория", fails.agents, "не ведёт"),
         overConfigs("hooks/fsloop ведёт в hooks/ репозитория", fails.hooks, "не ведёт"),
         overConfigs("хук fsloop spike-guard стоит на PreToolUse и при сбое блокирует (onFailure: block)", fails.guard, "не зарегистрирован"),
-        check("в проектах нет своей копии fsloop", own.length === 0, `${inProjects(own.length)}: ${own.map((p) => p.label).join(", ")}`),
+        { ...check("в проектах нет своей копии fsloop", own.length === 0, `${inProjects(own.length)}: ${own.map((p) => p.label).join(", ")}`), shownIn: "places" },
       ],
     };
   }
@@ -754,14 +775,15 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       // the skill's version and the engine's are two scales: each says which it is
       version: skill ? `скил ${skill}${behindRelease ? `, вышла ${latest}` : ""}` : engineWord(engineVersion),
       cause: broken ?? (old.length ? `${inProjects(old.length)} своя копия, движок ${olds.join(", ")}` : state === "missing" ? "ни один запуск его не находит" : null),
+      step: state === "installed" ? null : broken ? STEP.reinstall : state === "missing" ? STEP.installImpeccable : behindRelease || old.length ? updateStep(behindRelease, old.length > 0) : null,
       recordedIn: lock?.skills && "impeccable" in lock.skills ? display(join(home, ".agents", ".skill-lock.json")) : null,
       at: userAt ? `${userAt}:skills/impeccable` : null,
       places: grouped(places).sort((a, b) => Number(b.state !== "installed") - Number(a.state !== "installed")),
       checks: [
         check("scripts/impeccable и scripts/VERSION на месте", !broken, broken),
         engineVersion ? { name: `движок ${engineVersion} скачан`, ok: true, cause: engine ? null : "движок скачается при первом запуске" } : check("движок", false, "нет scripts/VERSION"),
-        check(`версия скила не ниже вышедшей${latest ? ` (${latest})` : ""}`, !behindRelease, `установлена ${skill}`),
-        check(`в проектах нет копии с движком старше ${engineVersion ?? "своего"}`, old.length === 0, old.map((o) => `${o.label} ${o.version}`).join(", ")),
+        { ...check(`версия скила не ниже вышедшей${latest ? ` (${latest})` : ""}`, !behindRelease, `установлена ${skill}`), shownIn: "version" },
+        { ...check(`в проектах нет копии с движком старше ${engineVersion ?? "своего"}`, old.length === 0, old.map((o) => `${o.label} ${o.version}`).join(", ")), shownIn: "places" },
       ],
     };
   }
@@ -772,6 +794,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     const all = plugins().filter((p) => p.name === "mattpocock-skills");
     const places: (EnvPlace & { key: string })[] = [];
     let cause: string | null = null;
+    let step: string | null = null;
     let version: string | null = null;
     let recordedIn: string | null = null;
     const checks: EnvCheck[] = [];
@@ -780,6 +803,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       if (!p) {
         places.push({ key: `none:${c.root}`, who: c.label, path: null, chain: [], version: null, state: "missing" });
         cause ??= `${c.label}: не установлен`;
+        step ??= STEP.installPlugin;
         continue;
       }
       const settingsPath = join(c.root, "settings.json");
@@ -787,12 +811,14 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       if (settings.failed) {
         places.push({ key: `unread:${c.root}`, who: c.label, path: display(p.installPath), chain: [], version: p.version, state: "broken" });
         cause ??= `${display(settingsPath)} не прочитан: ${settings.failed}`;
+        step ??= STEP.settings;
         continue;
       }
       const enabled = (settings.value as { enabledPlugins?: Record<string, unknown> } | null)?.enabledPlugins?.[p.key] === true;
       if (!enabled) {
         places.push({ key: `off:${c.root}`, who: c.label, path: display(p.installPath), chain: [], version: p.version, state: "missing" });
         cause ??= `выключен в ${display(join(c.root, "settings.json"))}`;
+        step ??= STEP.enablePlugin;
         continue;
       }
       const manifest = readJson(join(p.installPath, ".claude-plugin", "plugin.json")) as { version?: unknown; skills?: unknown } | null;
@@ -803,13 +829,16 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       });
       version ??= word(typeof manifest?.version === "string" ? manifest.version : null) ?? p.version;
       recordedIn ??= display(join(p.config, "plugins", "installed_plugins.json"));
-      if (lacking.length) cause ??= `нет скила ${lacking.join(", ")}`;
+      if (lacking.length) {
+        cause ??= `нет скила ${lacking.join(", ")}`;
+        step ??= STEP.updatePlugin;
+      }
       if (!checks.length) checks.push(check(`plugin.json называет ${MATTPOCOCK_NEEDS.join(", ")}`, lacking.length === 0, `нет ${lacking.join(", ")}`));
       places.push({ key: p.installPath, who: c.label, path: display(p.installPath), chain: [], version, state: lacking.length ? "broken" : "installed" });
     }
     const state = worstState(places.map((p) => p.state));
     const source = sources.find((s) => s.id === "plugin:mattpocock-skills");
-    return { id: "mattpocock-skills", state, version, cause: state === "installed" ? null : cause, recordedIn, at: source?.folders.has("skills") ? `${source.id}:skills` : null, places: grouped(places), checks: [check("включён в настройках каждого аккаунта", !places.some((p) => p.state === "missing"), cause), ...checks] };
+    return { id: "mattpocock-skills", state, version, cause: state === "installed" ? null : cause, step: state === "installed" ? null : step, recordedIn, at: source?.folders.has("skills") ? `${source.id}:skills` : null, places: grouped(places), checks: [check("включён в настройках каждого аккаунта", !places.some((p) => p.state === "missing"), cause), ...checks] };
   }
 
   /** The installed @ui-sdk/react under a project, at its root or one folder down. */
@@ -841,7 +870,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       } catch {}
       return names.some((d) => d.isFile() && d.name.endsWith(".md") && !d.name.startsWith(".") && (readText(join(rules, d.name), 64 * 1024) ?? "").includes("ui-sdk"));
     });
-    if (!needing.length) return { id: "ui-sdk", state: "optional", version: null, cause: "ни один проект не называет его в .claude/rules", recordedIn: null, at: null, places: [], checks: [] };
+    if (!needing.length) return { id: "ui-sdk", state: "optional", version: null, cause: "ни один проект не называет его в .claude/rules", step: null, recordedIn: null, at: null, places: [], checks: [] };
     const places: (EnvPlace & { key: string })[] = [];
     let cause: string | null = null;
     let version: string | null = null;
@@ -866,6 +895,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       state,
       version,
       cause: state === "installed" ? null : cause,
+      step: state === "broken" ? STEP.installUiSdk : null,
       recordedIn: lockedIn,
       at: first ? `${first.id}:skills/ui-sdk` : null,
       places: grouped(places),
@@ -876,7 +906,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
   function aiSocketDep(): EnvDep {
     const found = configs().filter((c) => skillHead(join(c.root, "skills", "ai-socket"))?.name === "ai-socket");
     const bin = ["socket", "socket.exe", "socket.cmd"].some((n) => isFile(join(home, "bin", n)));
-    if (!found.length) return { id: "ai-socket", state: "optional", version: null, cause: "fsloop обходится без него", recordedIn: null, at: null, places: [], checks: [] };
+    if (!found.length) return { id: "ai-socket", state: "optional", version: null, cause: "fsloop обходится без него", step: null, recordedIn: null, at: null, places: [], checks: [] };
     const state: EnvState = bin ? "installed" : "broken";
     const first = found[0];
     return {
@@ -884,6 +914,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       state,
       version: "версия не записана",
       cause: bin ? null : "нет ~/bin/socket",
+      step: null,
       recordedIn: null,
       at: `${first.kind === "user" ? "user" : first.id}:skills/ai-socket`,
       places: grouped(found.map((c) => ({ key: realOf(join(c.root, "skills", "ai-socket")) ?? c.root, who: c.label, path: display(join(c.root, "skills", "ai-socket")), chain: link(join(c.root, "skills", "ai-socket"))?.chain ?? [], version: null, state }))),
@@ -903,6 +934,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       state: unread.length ? "broken" : n ? "scriptMissing" : "installed",
       version: null,
       cause: unreadCause ?? (n ? `${n} ${plural(n, ["скрипт не найден", "скрипта не найдены", "скриптов не найдены"])}` : null),
+      step: unread.length ? STEP.settings : n ? scriptStep(n) : null,
       recordedIn: null,
       at: "hooks",
       places: [
@@ -916,7 +948,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         ...unread.map((u) => check(`${u.settings}: прочитан`, false, u.cause)),
         ...bySettings.map((s) => {
           const lost = [...new Set(hooks.filter((h) => h.settings === s && !h.exists).map((h) => h.script))];
-          return check(`${s}: каждый скрипт на месте`, lost.length === 0, `не найден ${lost.join(", ")}`);
+          return { ...check(`${s}: каждый скрипт на месте`, lost.length === 0, `не найден ${lost.join(", ")}`), shownIn: "places" as const };
         }),
       ],
     };

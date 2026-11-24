@@ -28,5 +28,8 @@ export const item = (at: string) => node(at)?.closest<HTMLElement>("[data-slot=t
 /** The status list's value of a dependency. */
 export const depValue = (id: string) => document.querySelector<HTMLElement>(`[data-slot=env-dep][data-dep="${id}"]`);
 export const readerTitle = () => document.querySelector<HTMLElement>("[data-slot=env-reader-title]");
+/** The reader's value of a fact, by its label. */
+export const fact = (label: string) =>
+  [...document.querySelectorAll<HTMLElement>("[data-slot=env-reader] [data-slot=fact]")].find((f) => f.querySelector("dt")?.textContent === label)?.querySelector<HTMLElement>("dd") ?? null;
 export const sidebar = () => screen.getByRole("complementary", { name: "Прогоны" });
 export const footRow = () => within(sidebar()).getByRole("link", { name: /Окружение агента/ });

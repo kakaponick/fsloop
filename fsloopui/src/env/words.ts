@@ -1,7 +1,7 @@
 // «Окружение агента»'s own words (common.md → Design conventions «Where a view keeps its words»). The states' words
 // are the shared map's (`shared/env.ts`); everything else the page says is here, built once and tested.
 import { DIR_MAX, type EnvSource, type SourceKind } from "../../shared/env.ts";
-import { count, type Forms } from "../../shared/text.ts";
+import { count, plural, type Forms } from "../../shared/text.ts";
 
 export const ENV_TITLE = "Окружение агента";
 export const ENV_CAPTION = "эта машина · только чтение";
@@ -74,14 +74,16 @@ export const FACT = {
   modified: "Изменён",
   hidden: "Не показаны",
   masked: "Скрыто значений",
-  read: "Окружение прочитано",
 } as const;
 
 /** A place reached through links: «через 2 ссылки». */
 export const hops = (n: number): string => `через ${count(n, ["ссылку", "ссылки", "ссылок"])}`;
 
-/** «все 5 пройдены», or the failed ones. */
-export const checksPassed = (n: number): string => `все ${n} пройдены`;
+const PASSED: Forms = ["пройдена", "пройдены", "пройдены"];
+/** «Проверки» when none to list failed: «все 5 пройдены», «1 пройдена»; «2 из 4 пройдены» where the failed ones are
+ * shown by the rows that hold their fact. */
+export const checksPassed = (passed: number, total: number): string =>
+  passed < total ? `${passed} из ${total} ${plural(passed, PASSED)}` : total === 1 ? count(1, PASSED) : `все ${count(total, PASSED)}`;
 /** «12 файлов, 3 папки». */
 export function contentsText(files: number, folders: number): string {
   const parts = [folders ? count(folders, ["папка", "папки", "папок"]) : null, files ? count(files, ["файл", "файла", "файлов"]) : null].filter(Boolean);
@@ -104,12 +106,18 @@ export const COPY = { path: "путь", target: "путь, куда ведёт �
 export function openPath(at: string | null, sources: readonly EnvSource[]): string {
   if (at === null) return TREE_LABEL;
   if (at === "hooks") return HOOKS_TITLE;
+  const r = resolveAt(at, sources);
+  return r ? [r.source.label, r.folder, ...r.rest].join(" / ") : at;
+}
+
+/** An address's source, the name its top folder shows («skills» for the repo's `repo-skills`) and the rest of its
+ * path; null for the registry, a malformed address or a source the snapshot lacks. */
+export function resolveAt(at: string, sources: readonly EnvSource[]): { source: EnvSource; folder: string; rest: string[] } | null {
   const parsed = splitAt(at);
   const source = parsed && sources.find((s) => s.id === parsed.source);
-  if (!parsed || !source) return at;
+  if (!parsed || !source) return null;
   const [key, ...rest] = parsed.rel;
-  const folder = source.folders.find((f) => f.key === key)?.label ?? key;
-  return [source.label, folder, ...rest].join(" / ");
+  return { source, folder: source.folders.find((f) => f.key === key)?.label ?? key, rest };
 }
 
 /** An address's source id and its path's segments; null for the registry or a malformed one. */
@@ -121,10 +129,6 @@ export function splitAt(at: string): { source: string; rel: string[] } | null {
 
 /** A node's display path on disk: the source's folder, its folder's own name and the rest. */
 export function displayPath(at: string, sources: readonly EnvSource[]): string | null {
-  const parsed = splitAt(at);
-  const source = parsed && sources.find((s) => s.id === parsed.source);
-  if (!parsed || !source) return null;
-  const [key, ...rest] = parsed.rel;
-  const folder = source.folders.find((f) => f.key === key)?.label ?? key;
-  return [source.path, folder, ...rest].join("/");
+  const r = resolveAt(at, sources);
+  return r ? [r.source.path, r.folder, ...r.rest].join("/") : null;
 }
