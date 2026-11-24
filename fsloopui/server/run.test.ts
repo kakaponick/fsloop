@@ -414,6 +414,126 @@ describe("readRun — the critics (surfaces/critics.md → CONTRACT)", () => {
   });
 });
 
+describe("readRun — a design check's conventions read whole (f24: assess craft-3, verdict-2 cand-2)", () => {
+  // Known answer: tga a098a7d4 reports/p1-decompose-design-check.md, items 3, 5, 9, 10 and 11, verbatim. Its stored
+  // run.json kept only «Тулбар:», «Пустое состояние таблицы:» and «Подтверждение — решает `confirmMode`:» (an older
+  // block parser); fsl.mjs today joins the sub-items with «; ».
+  const ITEMS = [
+    "Ход идущего пакета — один факт шапки «<обработано> из <всего> · <работа>». Когда есть сбои, часть «· N без итога» стоит отдельно. Счётчик — кнопка к строкам пакета. После «Остановить» — «доходят N». На весь продукт одна функция текста; разделы не пишут свою — `src/shared/proxy-checks.ts:44` (`batchProgressText`), `src/lib/pass-progress.ts:18` — `ux 5`, `ui` → Page chrome, `code` → No duplication",
+    [
+      "Подтверждение — решает `confirmMode`:",
+      "  - Разрушающее действие (удаляет, снимает, останавливает, чистит очередь, стирает) вне модального окна → `ConfirmDialog`: заголовок — глагол над объектом; описание — по фразе на каждую потерю с числами сервера; кнопка повторяет глагол. Пока число потерь считается, подтверждение заблокировано с причиной «Считаем…». Если счёт сорвался, подтверждение доступно со словами «сколько — неизвестно».",
+      "  - Внутри модального окна → взвод на месте; строка потери видна под кнопкой, а не только в подсказке.",
+      '  - Тратит, но ничего не уничтожает (запуск, проверка, проба, постановка) → взвод на месте: `armedVariant="default"` или пункт меню строки `arm: { label }` со счётом; никогда не подменю.',
+      "  - Необратимое во внешней системе (передача владения) → всегда с условиями, даже для одной строки, шагом того же окна.",
+      "  — `src/components/confirm-button.tsx:73`, `src/web/chats/launcher/launch-page.tsx:413` (диалог), `:382` (взвод), `src/web/chats/launcher/page.tsx:240` (взвод в меню строки), `src/components/confirm-dialog.tsx:131` (`blocked`) — `ui` → Destructive action, `ux 4`, `ux 7`",
+    ].join("\n"),
+    [
+      "Тулбар:",
+      "  - Закреплены только: поиск (`pinned flexible`), главное действие страницы с текстом (`pinned primary separated`) и, пока идёт пакет, его «Остановить» (`pinned primary`).",
+      "  - «Вид» и самый частый фильтр — `sticky`; остальные фильтры — обычные пункты.",
+      "  - Настройки, экспорт и редакторы списков — обычные пункты в одном меню («Списки ▾»); они сворачиваются первыми.",
+      "  - Факты, которые на 1280 не помещаются рядом с минимальной шириной тулбара, переходят в `PageFactsRow`; без фактов эта строка не рисуется.",
+      "  - Тест упаковки на 1280 со всеми фактами, которые страница может поднять разом.",
+      "  — `src/components/toolbar/pack-toolbar-items.ts:55`, `src/web/proxies/page.tsx:642`, `src/web/bots/manager/page.tsx:252` (`ListsMenu`), `src/components/page-facts-row.tsx:7` — `table #14`, `ui` → Page chrome, `ui` → Widths",
+    ].join("\n"),
+    "Главное действие страницы — кнопка с текстом, а не квадратная иконка («Пригласить», «Добавить сервер», «Импортировать») — `src/web/proxies/page.tsx:642` — `ui` → Widths, `ux 0`",
+    [
+      "Пустое состояние таблицы:",
+      "  - «Ещё нет»: заголовок говорит, чего нет; одно-два предложения о настоящей причине (молчит фоновый сервис, нет аккаунтов, не было работы за период) и шаг `DataTableEmptyStep` — ссылка туда, где это создают. Без «ещё не подключено».",
+      "  - «Отфильтровано»: заголовок называет активные фильтры, кнопка «Сбросить фильтры»; только когда фильтр или поиск правда заданы.",
+      "  - «Нет права» — `NoObjectAccess`.",
+      "  - Сбой загрузки — не пустое состояние, а ошибка с причиной и «Повторить» на месте таблицы.",
+      "  — `src/web/actions/bots-page.tsx:457`, `src/web/notifications/page.tsx:148`, `src/components/table/data-table-empty.tsx:51` — `ui` → Empty states, `ux 1`",
+    ].join("\n"),
+  ];
+  const CLOSED = ["p1-map", "p1-spike", "p1-decompose", "p1-units", "p1-review", "p1-fix", "p1-verdict", "integrate", "finish"].map((stage) => ({ stage, green: true, at: "2026-11-16T09:00:00Z" }));
+  const designRun = (record: boolean) => fixture({ launches: [{ id: "p1-decompose-design-check", stage: "p1-decompose", agent: "fsloop-critic", description: "design check", report: criticReport({ lens: "design", conventions: ITEMS }) }], findings: {}, ...(record ? { gates: CLOSED, record: true } : {}) });
+  /** run.json as a098a7d4 stores it: every item cut at its dangling colon. */
+  const asStored = (dir: string) => {
+    const path = join(dir, "run.json");
+    const json = JSON.parse(readFileSync(path, "utf8"));
+    const block = json.launches[0].block.CONVENTIONS;
+    block.items = block.items.map((t: string) => t.replace(/:;[\s\S]*$/, ":"));
+    writeFileSync(path, JSON.stringify(json));
+    return dir;
+  };
+  // Written by hand from the report's lines: the pattern, the solution its list kept, the places, the rule.
+  const TOOLBAR = {
+    pattern: "Тулбар",
+    solution: [
+      "- Закреплены только: поиск (`pinned flexible`), главное действие страницы с текстом (`pinned primary separated`) и, пока идёт пакет, его «Остановить» (`pinned primary`).",
+      "- «Вид» и самый частый фильтр — `sticky`; остальные фильтры — обычные пункты.",
+      "- Настройки, экспорт и редакторы списков — обычные пункты в одном меню («Списки ▾»); они сворачиваются первыми.",
+      "- Факты, которые на 1280 не помещаются рядом с минимальной шириной тулбара, переходят в `PageFactsRow`; без фактов эта строка не рисуется.",
+      "- Тест упаковки на 1280 со всеми фактами, которые страница может поднять разом.",
+    ].join("\n"),
+    example: "`src/components/toolbar/pack-toolbar-items.ts:55`, `src/web/proxies/page.tsx:642`, `src/web/bots/manager/page.tsx:252` (`ListsMenu`), `src/components/page-facts-row.tsx:7`",
+    rule: "`table #14`, `ui` → Page chrome, `ui` → Widths",
+  };
+  const CONFIRM = {
+    pattern: "Подтверждение",
+    solution: [
+      "решает `confirmMode`:",
+      "- Разрушающее действие (удаляет, снимает, останавливает, чистит очередь, стирает) вне модального окна → `ConfirmDialog`: заголовок — глагол над объектом; описание — по фразе на каждую потерю с числами сервера; кнопка повторяет глагол. Пока число потерь считается, подтверждение заблокировано с причиной «Считаем…». Если счёт сорвался, подтверждение доступно со словами «сколько — неизвестно».",
+      "- Внутри модального окна → взвод на месте; строка потери видна под кнопкой, а не только в подсказке.",
+      '- Тратит, но ничего не уничтожает (запуск, проверка, проба, постановка) → взвод на месте: `armedVariant="default"` или пункт меню строки `arm: { label }` со счётом; никогда не подменю.',
+      "- Необратимое во внешней системе (передача владения) → всегда с условиями, даже для одной строки, шагом того же окна.",
+    ].join("\n"),
+    example: "`src/components/confirm-button.tsx:73`, `src/web/chats/launcher/launch-page.tsx:413` (диалог), `:382` (взвод), `src/web/chats/launcher/page.tsx:240` (взвод в меню строки), `src/components/confirm-dialog.tsx:131` (`blocked`)",
+    rule: "`ui` → Destructive action, `ux 4`, `ux 7`",
+  };
+  // A solution that holds « — » itself: the places and the rule are the line's last two parts.
+  const PROGRESS = {
+    pattern: "Ход идущего пакета",
+    solution: "один факт шапки «<обработано> из <всего> · <работа>». Когда есть сбои, часть «· N без итога» стоит отдельно. Счётчик — кнопка к строкам пакета. После «Остановить» — «доходят N». На весь продукт одна функция текста; разделы не пишут свою",
+    example: "`src/shared/proxy-checks.ts:44` (`batchProgressText`), `src/lib/pass-progress.ts:18`",
+    rule: "`ux 5`, `ui` → Page chrome, `code` → No duplication",
+  };
+  const parts = (run: ReturnType<typeof readRun>) => run.conventions.map(({ pattern, solution, example, rule }) => ({ pattern, solution, example, rule }));
+
+  test("a closed run whose run.json cut a convention at its dangling colon reads it whole from the design check's report", () => {
+    const run = readRun(asStored(designRun(true)));
+    expect(run.source).toBe("record");
+    const read = parts(run);
+    expect(read[1]).toEqual(CONFIRM);
+    expect(read[2]).toEqual(TOOLBAR);
+    expect(read[4].pattern).toBe("Пустое состояние таблицы");
+    expect(read[4].solution?.split("\n")).toHaveLength(4);
+    expect(read[4].rule).toBe("`ui` → Empty states, `ux 1`");
+    expect(read[0]).toEqual(PROGRESS);
+    expect(read[3]).toEqual({ pattern: "Главное действие страницы", solution: "кнопка с текстом, а не квадратная иконка («Пригласить», «Добавить сервер», «Импортировать»)", example: "`src/web/proxies/page.tsx:642`", rule: "`ui` → Widths, `ux 0`" });
+    expect(run.conventions.map((c) => c.n)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  test("an open run parsed live, its sub-items joined by «; », reads the same conventions — never a sub-item as the pattern", () => {
+    const run = readRun(designRun(false));
+    expect(run.source).toBe("live");
+    const read = parts(run);
+    expect(read[1]).toEqual(CONFIRM);
+    expect(read[2]).toEqual(TOOLBAR);
+    expect(read[0]).toEqual(PROGRESS);
+  });
+
+  test("a dangling convention whose report is gone stays as recorded: its lead, nothing guessed after it", () => {
+    const dir = asStored(designRun(true));
+    rmSync(join(dir, "reports", "p1-decompose-design-check.md"));
+    const toolbar = readRun(dir).conventions[2];
+    expect(toolbar).toMatchObject({ text: "Тулбар:", pattern: null, solution: null, example: null, rule: null });
+  });
+});
+
+describe("readRun — the journal in its own order (verdict-2 cand-3)", () => {
+  test("entries come by their number whatever order journal.md lists them in, so every reader agrees on #", () => {
+    const journal = [
+      { n: 3, stage: "p1-review", question: "Take code-21?", decision: "later", why: "see u7" },
+      { n: 1, stage: "p1-map", question: "Route?", decision: "worktree", why: "many pages" },
+      { n: 2, stage: "p1-map", question: "K?", decision: "3", why: "three pages" },
+    ];
+    expect(readRun(fixture({ journal })).journal.map((e) => e.n)).toEqual(["1", "2", "3"]);
+  });
+});
+
 describe("readRun — the run's own bar (common.md → Bar:, code-48)", () => {
   // this run's own head line, verbatim (fsloop a64b4978 common.md)
   const BAR = "Bar: blind craft assess per surface (shell, Находки, Юниты, Отчёты, Соглашения, Журнал) on real-root dark frames at 1440×900 and 900×900 — critique ≥ 36/40, audit ≥ 18/20, no P0/P1 (j5)";

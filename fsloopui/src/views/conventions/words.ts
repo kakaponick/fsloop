@@ -3,16 +3,12 @@
 import { STAGE_WORDS } from "../../../shared/states.ts";
 import type { Forms } from "../../../shared/text.ts";
 
-/** One line of xs ink-3 first in the list, whole at a 900 px viewport (ux 0, ux 1): what a row is — whose decision,
- * for whom — and what opening it shows, by the words of its blocks. */
-export const CAPTION = "Решения проверки дизайна для всех юнитов прогона. Откройте строку — решение целиком, где оно в коде, его правило.";
-
-export const DESIGN_CHECK = "Проверка дизайна";
-/** A group's heading: the design check, by its pass when it has one — «Проверка дизайна, проход 1». */
-export const groupTitle = (pass: number | null): string => (pass === null ? DESIGN_CHECK : `${DESIGN_CHECK}, проход ${pass}`);
-/** Where a group's heading leads, in its link's title. */
-export const GROUP_LINK_TITLE = "Открыть отчёт проверки дизайна";
-export const NONE_WRITTEN = "Эта проверка дизайна соглашений не записала: юниты не решали одну задачу по-разному.";
+const DESIGN_CHECK_REPORT = "Отчёт проверки дизайна";
+/** A group's heading, the link to its design check's report, named for where it leads (cand-3): «Отчёт проверки
+ * дизайна, проход 1». */
+export const groupTitle = (pass: number | null): string => (pass === null ? DESIGN_CHECK_REPORT : `${DESIGN_CHECK_REPORT}, проход ${pass}`);
+/** A check that recorded none: the fact, no cause the view cannot know (craft-8). */
+export const NONE_WRITTEN = "Эта проверка дизайна соглашений не записала.";
 
 /** The never form's noun: the run had no design check, so it has no conventions. */
 export const DESIGN_CHECK_NOUN: Forms = ["проверка дизайна", "проверки дизайна", "проверки дизайна"];
@@ -31,3 +27,36 @@ export const SEARCH_PLACEHOLDER = "Текст соглашения, место �
 export const TOOLBAR_LABEL = "Поиск по соглашениям";
 /** How the copy's toast opens (ui/toast.tsx → copyText): the room a place has in its title is what is left after it. */
 export const COPIED_LEAD = "Скопировано: ";
+
+/** The fsloop law's rules a design check cites by code (`law/ux.md`, `law/table.md`), each by its name, so «Правило»
+ * says which rule it is beside the code as written (map craft-2, ux 0: no internal term without its explanation). */
+export const LAW_NAMES: Readonly<Record<string, string>> = {
+  "ux goal": "Читаемо, компактно, понятно",
+  "ux 0": "Без вопросов с первого взгляда",
+  "ux 1": "Строка отвечает на вопросы читателя",
+  "ux 2": "Каждый факт один раз",
+  "ux 3": "Система заполняет сама",
+  "ux 4": "Ошибки: предупредить и исправить",
+  "ux 5": "Работа видна до результата",
+  "ux 6": "Рассчитано на объём",
+  "ux 7": "Одно модальное окно",
+  "ux 8": "Цвет по делу",
+  "ux 9": "Страница объекта отвечает пользователю",
+  "table #1": "Страницы в строке состояния",
+  "table #2": "Сортировка по заголовку",
+  "table #3": "Видимость и порядок столбцов",
+  "table #4": "Контекстное меню строки",
+  "table #5": "Выбор нескольких строк",
+  "table #6": "Плотность",
+  "table #7": "Вид таблицы сохраняется",
+  "table #8": "Строка состояния",
+  "table #9": "Числа по правому краю",
+  "table #10": "Ячейка в одну строку",
+  "table #11": "Фильтры",
+  "table #12": "Поиск с историей",
+  "table #13": "Закреплённое действие строки",
+  "table #14": "Тулбар в одну строку",
+  "table #15": "Ширина столбцов меняется",
+};
+/** A law's code named: «Каждый факт один раз» in guillemets, after the code; null — not a code the law names. */
+export const lawName = (code: string): string | null => (code in LAW_NAMES ? `«${LAW_NAMES[code]}»` : null);

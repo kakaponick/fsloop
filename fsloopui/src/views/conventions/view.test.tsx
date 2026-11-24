@@ -15,12 +15,12 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import type { Convention } from "../../../shared/model.ts";
 import { FOUND_INSIDE, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
-import { applyStylesheet, innerWidth, leftEdge, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
+import { applyStylesheet, leftEdge, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { rowLine } from "@/ui";
 import { conventionPath, ConventionsView, copiedWhat, emptyFor, partsOf, placesOf, SEARCH } from "./index.tsx";
-import { CAPTION, DESIGN_CHECK, GROUP_LINK_TITLE, LABELS, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
+import { groupTitle, LABELS, LAW_NAMES, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
 
 const N = 40;
 const SMALL = 24;
@@ -57,7 +57,7 @@ const clipboard = () => {
 };
 
 describe("«Соглашения» as an index of conventions", () => {
-  test("craft-1: each convention is a 44 px row — the pattern sm 600 ink-1, the solution's first line ink-2, its number tabular ink-3 — its margin empty", async () => {
+  test("craft-1: each convention is a 44 px row — the pattern sm 600 ink-1, then the solution's first line ink-2 after a muted «—»; no number on the row (f24 craft-7)", async () => {
     renderView(fx, KEY, PATH, ConventionsView);
     await loaded();
     expect(rows().map((r) => r.dataset.convention)).toEqual(Array.from({ length: 26 }, (_, k) => String(k + 1)));
@@ -69,10 +69,12 @@ describe("«Соглашения» as an index of conventions", () => {
     expect(l1).toHaveClass("text-sm");
     expect(l1.firstElementChild).toHaveTextContent(/^Pattern 5$/);
     expect(l1.firstElementChild).toHaveClass("font-semibold", "text-foreground");
-    expect(l1.lastElementChild).toHaveTextContent(/^5$/);
-    expect(l1.lastElementChild).toHaveClass("text-muted-foreground", "tabular-nums");
+    // f24 craft-7: the number is the address — the row's name, its menu, its URL — never a bare «5» at the row's end
+    expect(l1).toHaveTextContent(/^Pattern 5$/);
     expect(l2).toHaveClass("text-xs", "text-ink-2");
-    expect(l2).toHaveTextContent(/^one solution for every brief$/);
+    // f24 map craft-3: the split keeps the check's own connector, muted, so the solution reads on from the pattern
+    expect(l2).toHaveTextContent(/^— one solution for every brief$/);
+    expect(l2.querySelector("[data-slot=convention-dash]")).toHaveClass("text-muted-foreground");
     // a convention has no state: no dot in its margin
     expect(r.querySelector("[data-slot=list-margin] [data-slot=dot]")).toBeNull();
     await applyStylesheet();
@@ -97,31 +99,37 @@ describe("«Соглашения» as an index of conventions", () => {
     const status = usedBlockSize(bar()) as number;
     // the run header with its tabs takes at most 230 px at 1440 (src/app/runpage.test.tsx → design-17)
     const list = 900 - 230 - px(v.paddingTop) - px(v.paddingBottom) - 2 * px(v.rowGap) - toolbar - status;
-    const caption = usedBlockSize(scroller().querySelector("[data-slot=list-caption]") as HTMLElement) as number;
+    // f24 craft-1: no caption above the rows — the list opens on its group's heading
+    expect(scroller().querySelector(":scope > [data-slot=list-caption]")).toBeNull();
     const head = usedBlockSize(heading("p1-decompose-design-check")) as number;
     expect(head).toBe(GROUP_HEADING.height);
     const step = 44 + px(getComputedStyle(row(1).closest("li") as HTMLElement).borderBottomWidth);
-    const whole = Math.floor((list - caption - head) / step);
+    const whole = Math.floor((list - head) / step);
     // 15 would need a header of under 100 px — the row height is settled, the count yields (j31, as «Журнал»)
     expect(whole).toBeGreaterThanOrEqual(11);
   });
 
-  test("grouped by design check under the shared sticky heading — its label a link to the check's report, its count at the right; the launch id is not a second label", async () => {
+  test("grouped by design check under the shared sticky heading — its label the link to the check's report, named so; the launch id is not a second label", async () => {
     renderView(fx, KEY, PATH, ConventionsView);
     await loaded();
     expect(groups().map((g) => g.dataset.launch)).toEqual(["p1-decompose-design-check", "p2-decompose-design-check"]);
     const h = heading("p1-decompose-design-check");
     expect(h).toHaveClass("sticky", "top-0", "z-10", "h-7");
-    const link = within(h).getByRole("link", { name: `${DESIGN_CHECK}, проход 1` });
+    // f24 cand-3: the link names where it leads in its own words, not only in a title
+    const link = within(h).getByRole("link", { name: "Отчёт проверки дизайна, проход 1" });
+    expect(groupTitle(1)).toBe("Отчёт проверки дизайна, проход 1");
     expect(link).toHaveAttribute("href", runPath(KEY, { view: "reports", report: "p1-decompose-design-check" }));
-    expect(link).toHaveAttribute("title", GROUP_LINK_TITLE);
+    expect(link).not.toHaveAttribute("title");
     expect(within(h).getByRole("heading", { level: 3 })).toBeInTheDocument();
-    expect(h.querySelector("[data-slot=group-count]")).toHaveTextContent(/^26$/);
     expect(h).not.toHaveTextContent("p1-decompose-design-check");
-    // the second check wrote none, and says so
+    // f24 craft-5: the group holds the run's every convention — its count is the tab's, said again (ux 2)
+    expect(h.querySelector("[data-slot=group-count]")).toHaveTextContent(/^$/);
+    // the second check wrote none, and says so in its line — no «0» over it repeating that line (ux 2)
     const second = heading("p2-decompose-design-check");
-    expect(second.querySelector("[data-slot=group-count]")).toHaveTextContent(/^0$/);
+    expect(second.querySelector("[data-slot=group-count]")).toHaveTextContent(/^$/);
     expect(second.parentElement).toHaveTextContent(NONE_WRITTEN);
+    // f24 craft-8: the fact the check recorded, no cause the view cannot know
+    expect(NONE_WRITTEN).toBe("Эта проверка дизайна соглашений не записала.");
     // nothing filtered: the total is the tab's count, not said again (ux 2)
     expect(bar().querySelector("[data-slot=shown]")).toBeNull();
     expect(scroller()).toHaveClass("[scrollbar-gutter:stable]", GROUP_HEADING.scrollPad.plain);
@@ -130,21 +138,13 @@ describe("«Соглашения» as an index of conventions", () => {
     expect(scroller().querySelector("section, [role=region]")).toBeNull();
   });
 
-  test("ux 0, ux 1: one caption first in the list's scroller, whole on one line at a 900 px viewport; an unknown convention's line under it", async () => {
+  test("f24 craft-1: no caption — the rows show what opening does (the chevron); an unknown convention's line first in the list's scroller", async () => {
     renderOver(fx, run, at("99"), ConventionsView);
-    const caption = scroller().firstElementChild as HTMLElement;
-    expect(caption).toHaveAttribute("data-slot", "list-caption");
-    expect(caption).toHaveTextContent(CAPTION);
-    // cold-read: whose decision and for whom; what opens, by the words of its blocks
-    expect(CAPTION).toBe("Решения проверки дизайна для всех юнитов прогона. Откройте строку — решение целиком, где оно в коде, его правило.");
+    // a caption of the list's own; the line of a check that recorded none stays in its group
+    expect(scroller().querySelector(":scope > [data-slot=list-caption]")).toBeNull();
+    expect(scroller().firstElementChild).toHaveAttribute("data-slot", "convention-missing");
     expect(LABELS).toEqual({ example: "Где в коде", rule: "Правило" });
-    expect(caption.nextElementSibling).toHaveAttribute("data-slot", "convention-missing");
     await applyStylesheet();
-    // at 900: the page 900 less the view region's gutter (15) and the view's 2 × 16 px
-    const column = 900 - 15 - 2 * 16;
-    const text = caption.lastElementChild as HTMLElement;
-    const room = innerWidth(text, scroller(), column) - 24;
-    expect(textWidth(CAPTION, { size: 12 })).toBeLessThanOrEqual(room);
     // the not-found line's text starts on the rows' content edge, after the margin
     const line = scroller().querySelector("[data-slot=convention-missing]") as HTMLElement;
     expect(leftEdge(line, scroller()) + px(getComputedStyle(line).paddingLeft)).toBe(32);
@@ -164,13 +164,15 @@ describe("«Соглашения» as an index of conventions", () => {
     expect(row(5)).toHaveAttribute("aria-expanded", "true");
     expect(screen.queryByRole("menu")).toBeNull();
     const solution = panel(5)?.querySelector("[data-slot=convention-solution] > [data-slot=running-text]") as HTMLElement;
-    expect(solution).toHaveTextContent(/^one solution for every brief$/);
+    // f24 map craft-3: the solution reads on from the pattern after the check's own dash
+    expect(solution).toHaveTextContent(/^— one solution for every brief$/);
     expect(solution).toHaveClass("text-base", "max-w-measure");
     // the open row says the solution once: its second line gives way to the running text (ux 2)
     expect(lines(row(5))).toHaveLength(1);
     expect([...(panel(5)?.querySelectorAll("dt") ?? [])].map((dt) => dt.textContent)).toEqual([LABELS.example, LABELS.rule]);
     expect(block(5, LABELS.rule)?.querySelector("[data-slot=running-text]")).toHaveClass("text-base");
-    expect(block(5, LABELS.rule)).toHaveTextContent(/^ux 1, impeccable critique: Consistency and Standards$/);
+    // f24 map craft-2: a law's code is named beside it, as written, so a stranger reads which rule it is
+    expect(block(5, LABELS.rule)).toHaveTextContent(/^ux 1 «Строка отвечает на вопросы читателя», impeccable critique: Consistency and Standards$/);
     expect(block(5, LABELS.rule)?.querySelector("code")).toHaveTextContent("ux 1");
     await open(user, 5);
     expect(row(5)).toHaveAttribute("aria-expanded", "false");
@@ -243,8 +245,7 @@ describe("the open row: «Пример» as written, each place copied in place;
     expect(place).toHaveTextContent(/^src\/web\/shared\/part-2\.tsx:4$/);
     expect(place).toHaveClass("focus-visible:ring-2", "focus-visible:ring-ring");
     expect(place).not.toHaveClass("focus-visible:ring-ring/50");
-    // shadcn's button roots its look in `group/button`; the place sizes by its text, never by a height of its own
-    expect(place).not.toHaveClass("group/button");
+    // the place sizes by its text, never by a height of its own
     expect(place.className).not.toMatch(/(?:^|\s)(?:min-)?h-(?:auto|\d)/);
     await user.click(place);
     expect(writeText).toHaveBeenCalledWith("src/web/shared/part-2.tsx:4");
@@ -307,8 +308,57 @@ describe("the open row: «Пример» as written, each place copied in place;
     expect(read(5)).toEqual(["Подтверждение", "решает confirmMode"]);
     expect(read(9)).toEqual(["Тулбар"]);
     expect(read(11)).toEqual(["Пустое состояние таблицы"]);
-    expect(read(1)).toEqual(["Подтверждение", "решает confirmMode: Разрушающее действие вне модального окна → ConfirmDialog. Внутри модального окна → взвод на месте."]);
+    // f24 cand-1: the second line ends on the first clause, the colon before its list dropped
+    expect(read(1)).toEqual(["Подтверждение", "решает confirmMode"]);
     expect(row(9)).toHaveAccessibleName("Соглашение 9: Тулбар");
+  });
+
+  // f24 assess craft-3: «Тулбар», as the server now reads it whole from tga a098a7d4's report (server/run.test.ts)
+  const TOOLBAR: Convention = {
+    ...base,
+    n: 9,
+    text: "Тулбар:",
+    pattern: "Тулбар",
+    solution: "- Закреплены только: поиск (`pinned flexible`), главное действие страницы с текстом (`pinned primary separated`) и, пока идёт пакет, его «Остановить» (`pinned primary`).\n- «Вид» и самый частый фильтр — `sticky`; остальные фильтры — обычные пункты.\n- Тест упаковки на 1280 со всеми фактами, которые страница может поднять разом.",
+    example: "`src/components/toolbar/pack-toolbar-items.ts:55`, `src/web/proxies/page.tsx:642`",
+    rule: "`table #14`, `ui` → Page chrome, ux 2",
+  };
+  const SILENCE: Convention = {
+    ...base,
+    n: 1,
+    pattern: "Молчание фонового сервиса на странице",
+    solution: "о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению. Страница не повторяет это ни в фактах шапки, ни в `PageFactsRow`, ни в «Следующем действии».",
+  };
+
+  test("f24 craft-3: a convention read whole opens on its list — no «не записано»; its row leads with the list's first item", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderOver(fx, { ...run, conventions: [SILENCE, TOOLBAR] }, PATH, ConventionsView);
+    await open(user, 9);
+    const solution = panel(9)?.querySelector("[data-slot=convention-solution]") as HTMLElement;
+    expect(solution.querySelectorAll("li")).toHaveLength(3);
+    expect(panel(9)).not.toHaveTextContent("не записано");
+    await open(user, 9);
+    expect(lines(row(9))[1]).toHaveTextContent(/^— Закреплены только: поиск \(pinned flexible\), главное действие страницы с текстом \(pinned primary separated\) и, пока идёт пакет, его «Остановить» \(pinned primary\)\.$/);
+  });
+
+  test("f24 craft-4, cand-1: the second line ends on the solution's first sentence, its code spans in mono as in the open row", () => {
+    renderOver(fx, { ...run, conventions: [SILENCE, TOOLBAR] }, PATH, ConventionsView);
+    const second = lines(row(1))[1];
+    expect(second).toHaveTextContent(/^— о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению\.$/);
+    expect(second.firstElementChild).toHaveAttribute("title", "о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению.");
+    const codes = [...lines(row(9))[1].querySelectorAll("code")];
+    expect(codes.map((c) => c.textContent)).toEqual(["pinned flexible", "pinned primary separated", "pinned primary"]);
+    for (const c of codes) expect(c).toHaveClass("font-mono");
+  });
+
+  test("f24 map craft-2: every law code of «Правило» is named beside it — in code or bare as the check wrote it; any other words stay as written", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderOver(fx, { ...run, conventions: [TOOLBAR] }, PATH, ConventionsView);
+    await open(user, 9);
+    expect(block(9, LABELS.rule)).toHaveTextContent(/^table #14 «Тулбар в одну строку», ui → Page chrome, ux 2 «Каждый факт один раз»$/);
+    expect([...(block(9, LABELS.rule)?.querySelectorAll("code") ?? [])].map((c) => c.textContent)).toEqual(["table #14", "ui", "ux 2"]);
+    expect(LAW_NAMES["ux 2"]).toBe("Каждый факт один раз");
+    expect(Object.keys(LAW_NAMES)).toHaveLength(26);
   });
 
   test("code-49: open, a line with no split reads on from after its lead — no clause twice; nothing after the lead reads «не записано»", async () => {
@@ -363,20 +413,10 @@ describe("the address, the search and the states", () => {
     into.mockRestore();
   });
 
-  test("improve-9: the status bar names the conventions in view, «на экране 12–17», below the group's sticky heading", async () => {
-    const rects = vi.spyOn(window.HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      const n = this.dataset.convention;
-      const box = this.dataset.slot === "conventions-scroll";
-      const top = box ? 100 : n ? 100 + Number(n) * 90 - scroller().scrollTop : 0;
-      const height = box ? 540 : 90;
-      return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
-    });
+  test("f24 craft-6: the status bar names no conventions in view — the rows on screen say which they are", () => {
     renderOver(fx, run, at("12"), ConventionsView);
-    const slot = bar().querySelector("[data-slot=in-view]") as HTMLElement;
-    // 11 shows 8 px under the heading — not a line; 17 shows 54 px above the box's end
-    await waitFor(() => expect(slot).toHaveTextContent(/^на экране 12–17$/));
-    expect(slot.style.minWidth).toBe("19ch");
-    rects.mockRestore();
+    expect(bar().querySelector("[data-slot=in-view]")).toBeNull();
+    expect(bar()).not.toHaveTextContent("на экране");
   });
 
   test("an unknown convention says what the run holds, and «Закрыть» drops the address and lands on the list", async () => {
@@ -402,12 +442,15 @@ describe("the address, the search and the states", () => {
     expect(bar()).toHaveTextContent("1 из 26 соглашений");
   });
 
-  test("the search keeps the conventions it names and marks the hits; the heading reads «1 из 26», the bar «1 из 26 соглашений»; a group with none left is hidden", async () => {
+  test("the search keeps the conventions it names and marks the hits; a group's heading reads «1 из 20», the bar «1 из 26 соглашений»; a group with none left is hidden", async () => {
     const user = userEvent.setup({ delay: null });
     writePref(`table:conventions:run:${KEY}`, { filters: {}, search: "part-12" });
-    renderOver(fx, run, PATH, ConventionsView);
+    // two checks that each wrote some: 20 in pass 1, 6 in pass 2
+    const split = run.conventions.map((c) => (c.n > 20 ? { ...c, launch: "p2-decompose-design-check", stage: "p2-decompose" } : c));
+    renderOver(fx, { ...run, conventions: split }, PATH, ConventionsView);
     expect(rows().map((r) => r.dataset.convention)).toEqual(["12"]);
-    expect(heading("p1-decompose-design-check").querySelector("[data-slot=group-count]")).toHaveTextContent(/^1 из 26$/);
+    // f24 map craft-5: the heading counts what the search keeps of its group, «shown из total»
+    expect(heading("p1-decompose-design-check").querySelector("[data-slot=group-count]")).toHaveTextContent(/^1 из 20$/);
     expect(bar()).toHaveTextContent("1 из 26 соглашений");
     expect(groups().map((g) => g.dataset.launch)).toEqual(["p1-decompose-design-check"]);
     await open(user, 12);

@@ -211,19 +211,67 @@ function surfacesOf(json: RecordJson, findings: Finding[], shots: string[]): Sur
   }));
 }
 
-function conventionsOf(launches: LaunchJson[]): Convention[] {
+/** The separator of a design check's line: «<pattern> — <solution> — <places> — <rule>». */
+const DASH = /\s(?:—|--)\s/g;
+/** A recorded item cut at the colon that opens its list: «Тулбар:» (an older block parser), or «Тулбар:; Закреплены …»
+ * (fsl.mjs joins the sub-items with «; »). */
+const DANGLING_HEAD = /^([^\n]*?:)(?:;\s+|\s*$)/;
+
+/** A line's four parts: the pattern before its first dash — or its first line, when that ends on the colon of a list —,
+ * the places and the rule after its last two; the solution between them keeps its own dashes and its list. Null — the
+ * line has no such split. */
+function conventionParts(text: string): Pick<Convention, "pattern" | "solution" | "example" | "rule"> | null {
+  const first = text.split("\n")[0];
+  const dashes = [...text.matchAll(DASH)];
+  const lead = (dashes[0]?.index ?? Number.POSITIVE_INFINITY) < first.length ? dashes.shift() : undefined;
+  const start = lead ? lead.index + lead[0].length : /:\s*$/.test(first) ? first.length : -1;
+  if (start < 0 || dashes.length < 2) return null;
+  const [places, rule] = dashes.slice(-2);
+  const pattern = (lead ? text.slice(0, lead.index) : first.replace(/:\s*$/, "")).trim();
+  const parts = { pattern, solution: text.slice(start, places.index).trim(), example: text.slice(places.index + places[0].length, rule.index).trim(), rule: text.slice(rule.index + rule[0].length).trim() };
+  return Object.values(parts).every(Boolean) ? parts : null;
+}
+
+/** The CONVENTIONS items of a design check's report as written: each item's first line, then its sub-items and the
+ * places line under them, dedented — the list fsl.mjs's block reader folds into one line. */
+function reportItems(report: string): string[] {
+  const out: string[][] = [];
+  let inside = false;
+  for (const line of report.split(/\r?\n/)) {
+    // a section's head as fsl.mjs reads one: «FINDINGS (ranked):»
+    if (/^[A-Z][A-Z ]*[A-Z](?: \([^)]*\))?:/.test(line)) inside = line.startsWith("CONVENTIONS:");
+    else if (!inside || !line.trim()) continue;
+    else if (/^(?:- |\d+\. )/.test(line)) out.push([line.replace(/^(?:- |\d+\. )/, "").trim()]);
+    else out.at(-1)?.push(line.trim());
+  }
+  return out.map((lines) => lines.join("\n"));
+}
+
+/** Every design check's conventions in run order. A recorded item cut at its list's colon is read whole from the
+ * report it came from (assess craft-3, verdict-2 cand-2); with no report it keeps what was recorded. */
+function conventionsOf(runDir: string, launches: LaunchJson[]): Convention[] {
   const out: Convention[] = [];
-  for (const l of launches)
-    for (const text of l.block.CONVENTIONS?.items ?? []) {
-      const parts = text.split(/\s(?:—|--)\s/);
-      const four = parts.length >= 4;
-      out.push({ n: out.length + 1, text, pattern: four ? parts[0] : null, solution: four ? parts[1] : null, example: four ? parts[2] : null, rule: four ? parts.slice(3).join(" — ") : null, launch: l.id, stage: l.stage });
+  for (const l of launches) {
+    const items = l.block.CONVENTIONS?.items ?? [];
+    const report = items.some((t) => DANGLING_HEAD.test(t)) && l.report ? reportItems(readText(join(runDir, l.report)) ?? "") : [];
+    for (const recorded of items) {
+      const head = DANGLING_HEAD.exec(recorded)?.[1];
+      const text = (head && report.find((r) => r.split("\n")[0] === head)) || (head ? recorded.replace(DANGLING_HEAD, "$1\n").trim() : recorded);
+      const parts = conventionParts(text);
+      out.push({ n: out.length + 1, text: parts ? text : recorded, pattern: null, solution: null, example: null, rule: null, ...parts, launch: l.id, stage: l.stage });
     }
+  }
   return out;
 }
 
+/** The journal's entries by their number, so every reader agrees on `#` order (rules/ui → Conventions 3). */
+const byNumber = (n: string) => {
+  const k = Number.parseInt(n, 10);
+  return Number.isNaN(k) ? Number.POSITIVE_INFINITY : k;
+};
+
 function journalOf(json: RecordJson, findings: Finding[], units: Unit[], launches: Launch[]): JournalEntry[] {
-  const rows = json.journal;
+  const rows = [...json.journal].sort((a, b) => byNumber(a.n) - byNumber(b.n));
   const found = (id: string, kind: string | null) => {
     if (kind === "finding") return findings.some((f) => f.id === id);
     if (kind === "unit") return units.some((u) => u.id === id);
@@ -367,7 +415,7 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
     findings,
     surfaces: surfacesOf(json, findings, shots),
     bar: barOf(parseCommon(readText(join(runDir, "common.md")) ?? "").bar),
-    conventions: conventionsOf(rawLaunches),
+    conventions: conventionsOf(runDir, rawLaunches),
     journal: journalOf(json, findings, units, launches),
     frames: shots,
     errors,
