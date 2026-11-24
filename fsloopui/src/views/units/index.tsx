@@ -48,8 +48,11 @@ function Units({ run }: { run: LoadedRun }) {
   const edge = useUnitMarks(run.version, run.units, now);
 
   const rows = useMemo(() => unitRows(run), [run]);
-  const columns = columnsFor(run);
-  const filters = useMemo(() => filtersFor(run), [run]);
+  // the column set of the first read, «Проход» and its filter with it: a pass a live change brings inserts nothing
+  // under the reader (Strict 1; code-15); the next open of the view reads the run again
+  const [columns] = useState(() => columnsFor(run));
+  const withPass = columns.some((c) => c.id === "pass");
+  const filters = useMemo(() => filtersFor(run, withPass), [run, withPass]);
   const empty = useMemo(() => emptyFor(run), [run]);
   // the strip's entries: the states of the first read in the map's order, then each new one at the end (Strict 1)
   const [seen, setSeen] = useState(() => statesOf(run.units));

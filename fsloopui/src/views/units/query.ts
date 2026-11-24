@@ -9,7 +9,7 @@ import { emptyWhen, type EmptyWhen } from "@/ui";
 import type { FilterDef, Preset, SearchDef, StripEntry, StripForms } from "@/table";
 // From the file, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { countFindings, MAJOR_UP } from "@/finding/facets.ts";
-import { checkOutcome, logName, waitsText } from "./words.ts";
+import { checkOutcome, logName, sliceWord, stateWord, waitsText } from "./words.ts";
 
 /** The units table's id: its view state is kept under it. */
 export const UNITS_TABLE = "units";
@@ -33,9 +33,16 @@ export interface UnitRow extends Unit {
 /** The launch of this unit that runs now: its description opens with the unit's id. */
 export const runningFor = (running: readonly RunningLaunch[], unit: Pick<Unit, "id">): RunningLaunch[] => running.filter((r) => new RegExp(`^${unit.id}\\b`).test(r.description ?? ""));
 
+/** What a unit still waits for: the ids of its `blockedBy` not committed yet — one the run does not hold stays, to
+ * read «не найден» —, none once it is committed itself. The one source of the row's `waits`, which the default sort
+ * ranks by, and of the detail's «Ждёт юнитов» (Conventions 3; code-25). */
+export function waitsOf(units: readonly Pick<Unit, "id" | "state">[], unit: Pick<Unit, "state" | "blockedBy">): string[] {
+  if (unit.state === "committed") return [];
+  return unit.blockedBy.filter((id) => units.find((o) => o.id === id)?.state !== "committed");
+}
+
 /** Each unit of the run as a row, in units.md's order. */
 export function unitRows(run: RowRun): UnitRow[] {
-  const state = new Map(run.units.map((u) => [u.id, u.state]));
   return run.units.map((u) => {
     return {
       ...u,
@@ -44,7 +51,7 @@ export function unitRows(run: RowRun): UnitRow[] {
       minor: countFindings(run.findings, { unit: [u.id], severity: ["minor"] }),
       launchCount: launchRows(run, u).length,
       moreCommits: u.commits.filter((c) => c !== u.sha).length,
-      waits: u.state === "committed" ? [] : u.blockedBy.filter((id) => state.get(id) !== "committed"),
+      waits: waitsOf(run.units, u),
     };
   });
 }
@@ -126,12 +133,14 @@ const STATES = Object.keys(UNIT_STATE) as UnitState[];
 /** The passes the run's units belong to, in order. */
 export const passesOf = (units: readonly Pick<Unit, "pass">[]): number[] => [...new Set(units.map((u) => u.pass))].sort((a, b) => a - b);
 
-export function filtersFor(run: Pick<Run, "units">): FilterDef<UnitRow>[] {
+/** `withPass` — whether the view shows «Проход»: by default the run's own passes; an open view passes the set it opened
+ * with, so a pass a live change brings adds no filter (Strict 1). */
+export function filtersFor(run: Pick<Run, "units">, withPass = passesOf(run.units).length > 1): FilterDef<UnitRow>[] {
   const out: FilterDef<UnitRow>[] = [
     { id: "state", label: "Состояние", values: (u) => [u.state], options: STATES.map((v) => ({ value: v, label: UNIT_STATE[v].compact })), placeholder: "Найти состояние" },
   ];
   const passes = passesOf(run.units);
-  if (passes.length > 1) out.push({ id: "pass", label: "Проход", values: (u) => [String(u.pass)], options: passes.map((p) => ({ value: String(p), label: String(p) })) });
+  if (withPass) out.push({ id: "pass", label: "Проход", values: (u) => [String(u.pass)], options: passes.map((p) => ({ value: String(p), label: String(p) })) });
   return out;
 }
 
@@ -147,13 +156,13 @@ export function stripStates(seen: readonly UnitState[], units: readonly Pick<Uni
 
 /** The counts strip's two forms over the kept units (table #8; p2 craft-1, craft-2): every state of `states` with its
  * count; and the «Вид» groups — «заблокированы», «в работе», «не начаты», «закоммичены» — in the order their first
- * state takes in `states`, each titled by the states it holds; a state no group holds stays its own entry. The
- * status bar picks the form its room holds whole. */
+ * state takes in `states`, each titled by the states it holds; a state no group holds stays its own entry. Every word
+ * agrees with the count after it (Copy 3; craft-6). The status bar picks the form its room holds whole. */
 export function unitStrip(states: readonly UnitState[], units: readonly Pick<Unit, "state">[]): StripForms {
   const by = new Map<UnitState, number>();
   for (const u of units) by.set(u.state, (by.get(u.state) ?? 0) + 1);
   const n = (s: UnitState) => by.get(s) ?? 0;
-  const entries: StripEntry[] = states.map((s) => ({ key: s, tone: UNIT_STATE[s].tone, label: UNIT_STATE[s].compact, count: n(s) }));
+  const entries: StripEntry[] = states.map((s) => ({ key: s, tone: UNIT_STATE[s].tone, label: stateWord(s, n(s)), count: n(s) }));
   const groups: StripEntry[] = [];
   for (const s of states) {
     const preset = PRESETS.find((p) => p.id !== "all" && p.filters.state?.includes(s));
@@ -161,12 +170,13 @@ export function unitStrip(states: readonly UnitState[], units: readonly Pick<Uni
     if (groups.some((g) => g.key === key)) continue;
     const members = preset ? states.filter((x) => preset.filters.state?.includes(x)) : [s];
     const tones = new Set(members.map((m) => UNIT_STATE[m].tone));
+    const total = members.reduce((sum, m) => sum + n(m), 0);
     groups.push({
       key,
       tone: tones.size === 1 ? UNIT_STATE[s].tone : "neutral",
-      label: preset ? preset.label.toLowerCase() : UNIT_STATE[s].compact,
-      count: members.reduce((sum, m) => sum + n(m), 0),
-      title: members.map((m) => `${UNIT_STATE[m].compact} ${n(m)}`).join(", "),
+      label: preset ? sliceWord(preset.id, total) : stateWord(s, total),
+      count: total,
+      title: members.map((m) => `${stateWord(m, n(m))} ${n(m)}`).join(", "),
     });
   }
   return { entries, groups };

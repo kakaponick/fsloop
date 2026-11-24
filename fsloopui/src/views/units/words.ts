@@ -1,7 +1,7 @@
 // The words of «Юниты» that code builds (rules/ui → Copy 3–4: each is tested with the widest real input against a
-// literal): the detail's section headings, a check's outcome and its attempts, a missing unit, the cell's cause. State words come from shared/states.ts; the plural, durations and Moscow time from shared/text.ts.
-import { launchState } from "../../../shared/states.ts";
-import { count, NOUNS, type Forms } from "../../../shared/text.ts";
+// literal): the detail's section headings, a check's outcome, a missing unit, the cell's cause, the counts strip's words. State words come from shared/states.ts; the plural, durations and Moscow time from shared/text.ts.
+import { launchState, UNIT_STATE, type UnitState } from "../../../shared/states.ts";
+import { count, NOUNS, plural, type Forms } from "../../../shared/text.ts";
 import type { GlossaryEntry, HeldNoun } from "@/ui";
 
 /** The detail's sections, in reading order (surfaces/units.md → BLOCKS → expanded detail). */
@@ -43,12 +43,6 @@ const FINDINGS_ACC: Forms = ["находку", "находки", "находок
 /** «Закрывает 3 находки», «Закрывает 1 находку»; none — «Не закрывает ни одной находки». */
 export const closesTitle = (n: number): string => (n === 0 ? "Не закрывает ни одной находки" : `Закрывает ${count(n, FINDINGS_ACC)}`);
 
-const ATTEMPTS: Forms = ["попытка", "попытки", "попыток"];
-
-/** «1 попытка», «4 попытки»: how many times a check ran — a check that ran once has a value too, so «—» reads only
- * where none is recorded (rules/ui → Conventions 5; craft-8). */
-export const attemptsText = (n: number): string | null => (n > 0 ? count(n, ATTEMPTS) : null);
-
 /** A check's last outcome: the words of shared/states.ts's check-outcome map (code-10). */
 export { checkOutcome } from "../../../shared/states.ts";
 
@@ -67,6 +61,34 @@ export const LAUNCH_STATE_GLOSSARY: readonly GlossaryEntry[] = [
   { value: launchState({ running: false, reportMissing: true }, 0).label, meaning: "запуск записан, но файла его отчёта нет" },
 ];
 export const LOG_LINE_GLOSSARY: readonly GlossaryEntry[] = [{ value: CHECK_HEAD[4], meaning: "что проверка вывела последней строкой, как записано в логе" }];
+
+/** A state's word before its count in the counts strip, agreed with the count (rules/ui → Copy 3; craft-6): the
+ * singular where the count takes it — «закоммичен 1», «закоммичен 21» —, else the plural — «закоммичены 39». A state
+ * that names a process or an unknown value («отладка», «не записано») reads the same at every count. The singular is
+ * the state map's compact word; the plural belongs beside it in shared/states.ts, held here while that file is not
+ * this unit's (j16). */
+const STATE_PLURAL: Record<UnitState, string> = {
+  drafted: "черновики",
+  ready: "готовы к работе",
+  implement: "пишутся",
+  verify: "проверяются",
+  debug: UNIT_STATE.debug.compact,
+  land: "вливаются",
+  committed: "закоммичены",
+  blocked: "заблокированы",
+  unknown: UNIT_STATE.unknown.compact,
+};
+const stateForms = (s: UnitState): Forms => [UNIT_STATE[s].compact, STATE_PLURAL[s], STATE_PLURAL[s]];
+export const stateWord = (s: UnitState, n: number): string => plural(n, stateForms(s));
+
+/** A «Вид» group's word before its count, agreed the same way: «не начат 1», «не начаты 9», «в работе 2». */
+const SLICE_FORMS: Record<string, Forms> = {
+  work: ["в работе", "в работе", "в работе"],
+  unstarted: ["не начат", "не начаты", "не начаты"],
+  blocked: stateForms("blocked"),
+  committed: stateForms("committed"),
+};
+export const sliceWord = (id: string, n: number): string => plural(n, SLICE_FORMS[id] ?? [id, id, id]);
 
 /** The cause of a waiting unit: «ждёт u2, u23». */
 export const waitsText = (ids: readonly string[]): string | null => (ids.length ? `ждёт ${ids.join(", ")}` : null);

@@ -98,5 +98,6 @@ export const COLUMNS: readonly TableColumn<UnitRow>[] = [
 /** The same columns without «Проход», for a run of one pass. */
 const ONE_PASS: readonly TableColumn<UnitRow>[] = COLUMNS.filter((c) => c.id !== "pass");
 
-/** The run's columns: «Проход» only where the run has more than one, as its filter (query.ts → `filtersFor`). */
+/** The run's columns: «Проход» only where the run has more than one, as its filter (query.ts → `filtersFor`). An open
+ * view holds the set of its first read (index.tsx; Strict 1, code-15). */
 export const columnsFor = (run: Pick<Run, "units">): readonly TableColumn<UnitRow>[] => (passesOf(run.units).length > 1 ? COLUMNS : ONE_PASS);

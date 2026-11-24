@@ -17,9 +17,9 @@ import { applyStylesheet, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { projectOf } from "../../app/testing.tsx";
 import { UnitDetail, unitFacts, type UnitDetailProps } from "./detail.tsx";
-import { checkGroups, checksOf, launchRows } from "./query.ts";
+import { checkGroups, checksOf, launchRows, unitRows, waitsOf } from "./query.ts";
 import { fixtureApp, keyOf, loadedRun, MIN, NOW, renderUnits } from "./testing.tsx";
-import { attemptsText, CHECK_HEAD, checkOutcome, closesTitle, LAUNCH_HEAD, LAUNCH_STATE_GLOSSARY, LOG_LINE_GLOSSARY, LOG_WORD, logName } from "./words.ts";
+import { CHECK_HEAD, checkOutcome, closesTitle, LAUNCH_HEAD, LAUNCH_STATE_GLOSSARY, LOG_LINE_GLOSSARY, LOG_WORD, logName } from "./words.ts";
 
 const N = 40;
 const fx = fixtureApp({ only: [N] });
@@ -95,6 +95,16 @@ describe("a unit's detail at the production limits", () => {
     expect(value("Ждёт юнитов")).toHaveTextContent("юнит u77 не найден");
     expect(value("Бриф юнита")).toHaveTextContent("Бриф units/u3/brief.md не прочитан: файла нет");
     expect(document.querySelector("[data-slot=fact-list]")).not.toHaveTextContent("—");
+  });
+
+  test("code-25: «Ждёт юнитов» and the default sort read one `waitsOf` of query.ts — the ids not committed yet, an unknown one kept", () => {
+    // u23 is blocked, u77 the run does not hold, u1 is committed
+    expect(waitsOf(run.units, unit)).toEqual(["u23", "u77"]);
+    expect(waitsOf(run.units, { ...unit, blockedBy: ["u1", "u23"] })).toEqual(["u23"]);
+    expect(waitsOf(run.units, { ...unit, state: "committed" })).toEqual([]);
+    expect(unitRows(run).find((u) => u.id === "u24")?.waits).toEqual(["u23", "u77"]);
+    mount();
+    expect(within(value("Ждёт юнитов")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["u23заблокирован", "юнит u77 не найден"]);
   });
 
   test("craft-12: only facts the row does not show and that hold for the unit's state", () => {
@@ -184,12 +194,12 @@ describe("a unit's detail at the production limits", () => {
     expect(lines[5]).toHaveTextContent("не записано");
   });
 
-  test("«Проверки»: by log, each label once with its last outcome and «10 попыток»; a red exit stays neutral while the unit is not blocked", () => {
+  test("«Проверки»: by log, each label once with its last outcome and «10» under «Попытки»; a red exit stays neutral while the unit is not blocked", () => {
     expect(checks).toHaveLength(31);
     const groups = checkGroups(checks);
-    expect(groups.map((g) => [g.log, g.lines.map((l) => `${l.label} ${l.outcome} ${attemptsText(l.attempts) ?? ""}`.trim())])).toEqual([
-      ["verify", ["type-check прошла 10 попыток", "lint прошла 10 попыток", "tests упала · exit 1 10 попыток"]],
-      ["land", ["push прошла 1 попытка"]],
+    expect(groups.map((g) => [g.log, g.lines.map((l) => `${l.label} ${l.outcome} ${l.attempts}`)])).toEqual([
+      ["verify", ["type-check прошла 10", "lint прошла 10", "tests упала · exit 1 10"]],
+      ["land", ["push прошла 1"]],
     ]);
     mount();
     const lines = section("Проверки юнита").querySelectorAll<HTMLElement>("[data-slot=unit-check]");
@@ -197,7 +207,7 @@ describe("a unit's detail at the production limits", () => {
     for (const l of lines) expect(l).toHaveClass("h-8");
     expect(lines[2]).toHaveTextContent("tests");
     expect(lines[2]).toHaveTextContent("упала · exit 1");
-    expect(lines[2]).toHaveTextContent("10 попыток");
+    expect(within(lines[2]).getAllByRole("cell")[2]).toHaveTextContent(/^10$/);
     expect(lines[2]).toHaveTextContent("2 failed");
     expect(lines[2].querySelector("[data-tone]")).toHaveAttribute("data-tone", "neutral");
   });
@@ -284,8 +294,8 @@ describe("a unit's detail at the production limits", () => {
     // «tests»: retried ten times, its line as fsloop wrote it — never rewritten into a duration
     expect(cells(2)[4].querySelector(".font-mono")).toHaveTextContent(/^2 failed$/);
     expect(cells(2)[4]).toHaveAttribute("title", "2 failed");
-    // «push» ran once: «1 попытка», a value, never the «—» of none (craft-8); its line «main» as written
-    expect(cells(3)[2]).toHaveTextContent(/^1 попытка$/);
+    // «push» ran once: «1», a value, never the «—» of none (craft-8); its line «main» as written
+    expect(cells(3)[2]).toHaveTextContent(/^1$/);
     expect(cells(3)[4].querySelector(".font-mono")).toHaveTextContent(/^main$/);
     // «repro»: no end, no line recorded
     expect(cells(4)[3].querySelector("[data-slot=dash]")).not.toBeNull();
@@ -370,14 +380,15 @@ describe("a unit's detail at the production limits", () => {
     }
   });
 
-  test("p3-review-critic-craft-2#craft-8: a check that ran once reads «1 попытка» under «Попытки», never the «—» of none", () => {
-    expect(attemptsText(1)).toBe("1 попытка");
-    expect(attemptsText(1)?.split(" ")).toHaveLength(2);
+  test("p3-review-critic-craft-2#craft-8, f6 distill (ux 2): a check that ran once reads «1» under «Попытки», never the «—» of none — the noun is the header's, never repeated in every cell", () => {
     mount();
-    const push = within(section("Проверки юнита").querySelectorAll<HTMLElement>("[data-slot=unit-check]")[3]).getAllByRole("cell");
+    expect(CHECK_HEAD[2]).toBe("Попытки");
+    const rows = [...section("Проверки юнита").querySelectorAll<HTMLElement>("[data-slot=unit-check]")].map((l) => within(l).getAllByRole("cell"));
+    const push = rows[3];
     expect(push[0]).toHaveTextContent("push");
-    expect(push[2]).toHaveTextContent(/^1 попытка$/);
+    expect(push[2]).toHaveTextContent(/^1$/);
     expect(push[2].querySelector("[data-slot=dash]")).toBeNull();
+    for (const r of rows) expect(r[2]).not.toHaveTextContent(/попыт/);
   });
 
   test("p3-review-critic-code#code-20: «Строка лога» is one word held once — the glossary's value is the header's own", () => {
@@ -397,8 +408,6 @@ describe("a unit's detail at the production limits", () => {
     expect(closesTitle(1)).toBe("Закрывает 1 находку");
     expect(closesTitle(3)).toBe("Закрывает 3 находки");
     expect(closesTitle(0)).toBe("Не закрывает ни одной находки");
-    expect(attemptsText(31)).toBe("31 попытка");
-    expect(attemptsText(2)).toBe("2 попытки");
     expect(checkOutcome(0)).toBe("прошла");
     expect(checkOutcome(127)).toBe("упала · exit 127");
     expect(checkOutcome(null)).toBe("не записано");

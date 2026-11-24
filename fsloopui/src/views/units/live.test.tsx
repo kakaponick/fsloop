@@ -88,6 +88,22 @@ describe("live updates of «Юниты»", () => {
     expect(strip()).toBeEmptyDOMElement();
   });
 
+  test("code-15 (Strict 1): a one-pass run that gains a second pass keeps the columns and filters the view opened with — no «Проход» appears under the reader", async () => {
+    const { fx, units, writeUnits } = setup();
+    apps.push(fx);
+    const { container } = renderUnits(fx, KEY, path);
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(0), { timeout: 4000 });
+    const headers = () => [...document.querySelectorAll("thead th")].map((h) => h.textContent).filter(Boolean);
+    const tools = () => [...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem);
+    const opened = { headers: headers(), tools: tools() };
+    expect(opened.headers).not.toContain("Проход");
+    expect(opened.tools).not.toContain("filter-pass");
+    writeUnits(`${units().trimEnd()}\n| f1 | 2 | ready | — | fixes the review's findings |\n`);
+    await waitFor(() => expect(strip()).toHaveTextContent("1 новый юнит · показать"), { timeout: 4000 });
+    expect(headers()).toEqual(opened.headers);
+    expect(tools()).toEqual(opened.tools);
+  });
+
   test("a link to a unit the filters hide shows it anyway, marked and «вне фильтра»", async () => {
     const { fx } = setup();
     apps.push(fx);

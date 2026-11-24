@@ -19,8 +19,8 @@ import { Dash, FactList, Fold, GlossaryTooltip, HeldStrip, NotRecorded, PartFail
 import { ExpandingFindings } from "@/finding/expanding.tsx";
 import { ObjectLink } from "../../app/links.tsx";
 import { useHeld } from "./held.ts";
-import { briefFailure, checkGroups, closingIds, launchRows, type CheckLine } from "./query.ts";
-import { attemptsText, briefPart, CHECK_HEAD, closesTitle, FACT, HELD_NOUN, LAUNCH_HEAD, LAUNCH_STATE_GLOSSARY, LOG_LINE_GLOSSARY, LOG_WORD, PROVENANCE_FOLD, PROVENANCE_LABEL, SECTION, SECTION_NONE } from "./words.ts";
+import { briefFailure, checkGroups, closingIds, launchRows, waitsOf, type CheckLine } from "./query.ts";
+import { briefPart, CHECK_HEAD, closesTitle, FACT, HELD_NOUN, LAUNCH_HEAD, LAUNCH_STATE_GLOSSARY, LOG_LINE_GLOSSARY, LOG_WORD, PROVENANCE_FOLD, PROVENANCE_LABEL, SECTION, SECTION_NONE } from "./words.ts";
 
 type DetailRun = Pick<Run, "id" | "units" | "findings" | "launches" | "running" | "journal" | "errors"> & { key: string };
 
@@ -107,7 +107,7 @@ type FactKey = keyof typeof FACT;
 function factRows(run: DetailRun, u: Unit): { key: FactKey; holds: boolean; value: ReactNode; outcome?: boolean }[] {
   const failed = briefFailure(run, u);
   const open = u.state !== "committed";
-  const waits = open ? u.blockedBy.filter((id) => run.units.find((o) => o.id === id)?.state !== "committed") : [];
+  const waits = waitsOf(run.units, u);
   return [
     { key: "waits", holds: waits.length > 0, value: waits.length ? <Waits run={run} ids={waits} /> : null, outcome: true },
     { key: "why", holds: Boolean(open && u.blockedWhy), value: open && u.blockedWhy ? u.blockedWhy : null, outcome: true },
@@ -216,8 +216,8 @@ interface LoggedCheck {
   line: CheckLine;
 }
 
-/** «Проверки»: one header row, then each log as «лог verify» with its labels, each once with its last outcome and «N
- * попыток»; the log line as fsloop wrote it, in mono — never rewritten into a duration; an empty cell is the shared
+/** «Проверки»: one header row, then each log as «лог verify» with its labels, each once with its last outcome and how
+ * many times it ran — the number alone, the noun is the header's «Попытки» (ux 2); the log line as fsloop wrote it, in mono — never rewritten into a duration; an empty cell is the shared
  * «—». A failed exit is neutral unless the unit is blocked (Conventions 2). No check reads «Проверок юнита не было» on
  * the section's one muted line (craft-3); checks the model does not carry keep the heading over «не записано». */
 function Checks({ unit, checks, now, id }: { unit: Unit; checks: readonly UnitCheck[] | null; now: number; id: string }) {
@@ -247,7 +247,6 @@ function Checks({ unit, checks, now, id }: { unit: Unit; checks: readonly UnitCh
               </div>
               {g.lines.map((c) => {
                 const tone = c.exit !== null && c.exit !== 0 && unit.state === "blocked" ? "warning" : "neutral";
-                const attempts = attemptsText(c.attempts);
                 return (
                   <div key={c.label} role="row" data-slot="unit-check" className={cn(CHECK_GRID, "h-8")}>
                     <span role="cell" className="min-w-0 truncate">
@@ -257,7 +256,7 @@ function Checks({ unit, checks, now, id }: { unit: Unit; checks: readonly UnitCh
                       <StatusDot state={{ tone, label: c.outcome }} truncate />
                     </span>
                     <span role="cell" className="text-muted-foreground tabular-nums">
-                      {attempts ?? <Dash />}
+                      {c.attempts > 0 ? c.attempts : <Dash />}
                     </span>
                     <span role="cell" className="truncate tabular-nums" title={c.endedAt ? mskDateTime(c.endedAt) : undefined}>
                       {c.endedAt ? mskTime(c.endedAt, now) : <Dash />}

@@ -6,6 +6,7 @@ import "../../ui/test-setup.ts";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
+import type { UnitState } from "../../../shared/states.ts";
 import { NOUNS } from "../../../shared/text.ts";
 import { emptyStateText, glossaryLines, missingText, readPref } from "@/ui";
 import { assertLayout, fitsRegion, FRAME, headerWidth, isSelectFilter, mergeWidths, pack, placeColumns, presetDetail, runQuery, SELECT_WIDTH, StatusBar, tableMinWidth, type FilterDef, type PackItem } from "@/table";
@@ -403,7 +404,7 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     expect(bar).toHaveClass("h-8");
     expect(within(bar).getByText("42 юнита")).toBeInTheDocument();
     const strip = bar.querySelector("[data-slot=counts-strip]") as HTMLElement;
-    expect([...strip.querySelectorAll("[data-slot=state-count]")].map((s) => s.textContent)).toEqual(["заблокирован1", "проверяется1", "пишется1", "готов к работе5", "черновик4", "закоммичен30"]);
+    expect([...strip.querySelectorAll("[data-slot=state-count]")].map((s) => s.textContent)).toEqual(["заблокирован1", "проверяется1", "пишется1", "готовы к работе5", "черновики4", "закоммичены30"]);
     expect(strip.querySelector("[data-slot=state-count] [data-tone]")).toHaveAttribute("data-tone", "warning");
     for (const n of strip.querySelectorAll("[data-slot=state-count] > span:last-child")) expect(n).toHaveClass("min-w-count", "tabular-nums");
     expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["preset", "search", "filter-state", "filter-pass", "facts", "columns"]);
@@ -519,7 +520,7 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     const { container } = renderUnits(fx, KEY, runPath(KEY, { view: "units" }));
     await loaded();
     const entries = [...container.querySelectorAll<HTMLElement>("[data-slot=counts-strip] [data-slot=state-count]")];
-    expect(entries.map((e) => e.getAttribute("title"))).toEqual(["заблокирован 1", "проверяется 1", "пишется 1", "готов к работе 5", "черновик 4", "закоммичен 30"]);
+    expect(entries.map((e) => e.getAttribute("title"))).toEqual(["заблокирован 1", "проверяется 1", "пишется 1", "готовы к работе 5", "черновики 4", "закоммичены 30"]);
     for (const e of entries) {
       expect(e.querySelector("[data-slot=strip-label]")?.className).toBe("");
       expect(e.querySelector("[data-slot=strip-count]")).toHaveClass("min-w-count", "tabular-nums");
@@ -650,12 +651,12 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
     expect([...bar().children].map((c) => (c as HTMLElement).dataset.slot)).toEqual(["shown", "counts-strip", "selected"]);
     expect(bar().querySelector("[data-slot=selected]")).toHaveClass("ml-auto");
     expect(within(bar()).getByText("42 юнита")).toHaveAttribute("data-slot", "shown");
-    expect(strip()).toEqual(["заблокирован1", "проверяется1", "пишется1", "готов к работе5", "черновик4", "закоммичен30"]);
+    expect(strip()).toEqual(["заблокирован1", "проверяется1", "пишется1", "готовы к работе5", "черновики4", "закоммичены30"]);
 
     // a live read: the blocked unit is committed, a ready one goes to «отладка» — a state the strip has not shown
     const next = { ...run, version: 2, units: run.units.map((u) => (u.id === "u23" ? { ...u, state: "committed" as const } : u.id === "u24" ? { ...u, state: "debug" as const } : u)) };
     view.rerun(next);
-    expect(strip()).toEqual(["заблокирован0", "проверяется1", "пишется1", "готов к работе4", "черновик4", "закоммичен31", "отладка1"]);
+    expect(strip()).toEqual(["заблокированы0", "проверяется1", "пишется1", "готовы к работе4", "черновики4", "закоммичен31", "отладка1"]);
     // an emptied state keeps its slot with a muted 0 and a neutral dot
     const blocked = bar().querySelector("[data-slot=state-count]") as HTMLElement;
     expect(blocked.querySelector("[data-tone]")).toHaveAttribute("data-tone", "neutral");
@@ -668,6 +669,33 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
     expect(stripStates(seen, run.units)).toBe(seen);
     expect(stripStates(seen, [{ state: "land" }, { state: "debug" }])).toEqual([...seen, "land", "debug"]);
     expect(stripStates(["committed"], [{ state: "blocked" }])).toEqual(["committed", "blocked"]);
+  });
+
+  test("craft-6 (Copy 3): each strip entry's word agrees with its count — 1, 2, 5 and 21 of one state, its group and their titles alike", () => {
+    const of = (n: number, ...states: UnitState[]) => states.flatMap((state) => Array.from({ length: n }, () => ({ state })));
+    const ALL: UnitState[] = ["blocked", "land", "verify", "debug", "implement", "ready", "drafted", "committed", "unknown"];
+    const words = (n: number) => unitStrip(ALL, of(n, ...ALL)).entries.map((e) => `${e.label} ${e.count}`);
+    expect(words(1)).toEqual(["заблокирован 1", "вливается 1", "проверяется 1", "отладка 1", "пишется 1", "готов к работе 1", "черновик 1", "закоммичен 1", "не записано 1"]);
+    expect(words(2)).toEqual(["заблокированы 2", "вливаются 2", "проверяются 2", "отладка 2", "пишутся 2", "готовы к работе 2", "черновики 2", "закоммичены 2", "не записано 2"]);
+    expect(words(5)).toEqual(["заблокированы 5", "вливаются 5", "проверяются 5", "отладка 5", "пишутся 5", "готовы к работе 5", "черновики 5", "закоммичены 5", "не записано 5"]);
+    expect(words(21)).toEqual(["заблокирован 21", "вливается 21", "проверяется 21", "отладка 21", "пишется 21", "готов к работе 21", "черновик 21", "закоммичен 21", "не записано 21"]);
+    // the real run of p1-final-units.png: 39 committed read «закоммичены 39», never «закоммичен 39»
+    expect(unitStrip(["committed"], of(39, "committed")).entries.map((e) => `${e.label} ${e.count}`)).toEqual(["закоммичены 39"]);
+    expect("готовы к работе 2".split(" ")).toHaveLength(4);
+    // a group agrees with its own count, its title with each state's
+    const groups = (n: number) => unitStrip(["blocked", "ready", "committed"], of(n, "blocked", "ready", "committed")).groups?.map((g) => [`${g.label} ${g.count}`, g.title]);
+    expect(groups(1)).toEqual([
+      ["заблокирован 1", "заблокирован 1"],
+      ["не начат 1", "готов к работе 1"],
+      ["закоммичен 1", "закоммичен 1"],
+    ]);
+    expect(groups(2)).toEqual([
+      ["заблокированы 2", "заблокированы 2"],
+      ["не начаты 2", "готовы к работе 2"],
+      ["закоммичены 2", "закоммичены 2"],
+    ]);
+    expect(groups(5)?.map(([w]) => w)).toEqual(["заблокированы 5", "не начаты 5", "закоммичены 5"]);
+    expect(groups(21)?.map(([w]) => w)).toEqual(["заблокирован 21", "не начат 21", "закоммичен 21"]);
   });
 
   describe("p2-verdict craft-1, craft-2: the counts strip goes compact by its own room — every count whole, every entry worded", () => {
@@ -725,24 +753,24 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
     test("1069 px (1440): the six states do not fit beside the reserve and the age, so the strip reads the «Вид» groups — every count whole, every entry with its word", () => {
       const at = bar(1069);
       // the full form the frame clipped: six entries, 703 px against 668 of room
-      expect(["заблокирован", "проверяется", "пишется", "готов к работе", "черновик", "закоммичен"].reduce((s, w) => s + entry(w), 0) + 5 * 12).toBeGreaterThan(at.room);
-      expect(at.texts).toEqual(["заблокированы1", "в работе2", "не начаты9", "закоммичены30"]);
+      expect(["заблокирован", "проверяется", "пишется", "готовы к работе", "черновики", "закоммичены"].reduce((s, w) => s + entry(w), 0) + 5 * 12).toBeGreaterThan(at.room);
+      expect(at.texts).toEqual(["заблокирован1", "в работе2", "не начаты9", "закоммичены30"]);
       expect(at.more).toBeNull();
       expect(at.used).toBeLessThanOrEqual(at.room);
       // a group's title names the states it holds
-      expect(at.titles).toEqual(["заблокирован 1", "проверяется 1, пишется 1", "готов к работе 5, черновик 4", "закоммичен 30"]);
+      expect(at.titles).toEqual(["заблокирован 1", "проверяется 1, пишется 1", "готовы к работе 5, черновики 4", "закоммичены 30"]);
     });
 
     test("909 px (1280): the same groups, each with its word — never a bare dot and number", () => {
       const at = bar(909);
-      expect(at.texts).toEqual(["заблокированы1", "в работе2", "не начаты9", "закоммичены30"]);
+      expect(at.texts).toEqual(["заблокирован1", "в работе2", "не начаты9", "закоммичены30"]);
       for (const t of at.texts) expect(t).toMatch(/^\D+\d+$/);
       expect(at.used).toBeLessThanOrEqual(at.room);
     });
 
     test("860 px (the 900 px band): the groups that fit, then «ещё N юнитов» for the rest — worded, its states in its title", () => {
       const at = bar(860);
-      expect(at.texts).toEqual(["заблокированы1", "в работе2", "не начаты9"]);
+      expect(at.texts).toEqual(["заблокирован1", "в работе2", "не начаты9"]);
       expect(at.more).toHaveTextContent(/^ещё 30 юнитов$/);
       expect(at.more).toHaveAttribute("title", "закоммичены 30");
       expect(at.used).toBeLessThanOrEqual(at.room);
@@ -757,7 +785,7 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
 
     test("1600 px: the room holds every state — the full form, each state's word and count", () => {
       const at = bar(1600);
-      expect(at.texts).toEqual(["заблокирован1", "проверяется1", "пишется1", "готов к работе5", "черновик4", "закоммичен30"]);
+      expect(at.texts).toEqual(["заблокирован1", "проверяется1", "пишется1", "готовы к работе5", "черновики4", "закоммичены30"]);
     });
   });
 
