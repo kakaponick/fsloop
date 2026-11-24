@@ -14,7 +14,7 @@
 // under its group's heading in the list's own scroller — nothing above the list moves —, marks it and moves focus to
 // it; hidden by the filters it shows anyway, «вне фильтра»; still held in the strip, it is placed at once; an address
 // the journal lacks reads the shared «не найдено» line. The row's menu copies the address.
-import { memo, useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Input, InputGroup } from "@ui-sdk/react/input";
 import { Separator } from "@ui-sdk/react/separator";
@@ -49,6 +49,7 @@ import {
   SCROLLER,
   TARGET_MARK,
   useInView,
+  useOpenRows,
   useReveal,
   type HeldNoun,
   type InViewRange,
@@ -61,7 +62,7 @@ import { useUpdatedAt } from "../../app/live.tsx";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { isRef, RefLink } from "./ref-link.tsx";
-import { CAPTION, GOTO_LABEL, GOTO_TEXT, gotoMissText, JOURNAL_PART, LABELS, LATEST, passHeading, RAIL_LABEL, writtenLang } from "./words.ts";
+import { CAPTION, GOTO_LABEL, GOTO_TEXT, gotoMissText, JOURNAL_PART, LABELS, LATEST, passHeading, RAIL_LABEL, SEARCH_PLACEHOLDER, STAGE_FILTER, TOOLBAR_LABEL, writtenLang } from "./words.ts";
 
 /** The journal's noun: an entry is one decision of the run (PRODUCT.md → Glossary: журнал решений). */
 const DECISION_NOUN = NOUNS.decision;
@@ -72,7 +73,7 @@ export const GOTO_KEY = "KeyG";
 
 export function stageFilter(entries: readonly JournalEntry[]): FilterDef<JournalEntry> {
   const stages = [...new Set(entries.map((e) => e.stage))];
-  return { id: "stage", label: "Этап", values: (e) => [e.stage], options: stages.map((s) => ({ value: s, label: stageOf(s).full })), placeholder: "Найти этап" };
+  return { id: "stage", ...STAGE_FILTER, values: (e) => [e.stage], options: stages.map((s) => ({ value: s, label: stageOf(s).full })) };
 }
 
 /** The placeholder names every field searched — the question, the decision, the why, the stage — and «id» for its
@@ -80,7 +81,7 @@ export function stageFilter(entries: readonly JournalEntry[]): FilterDef<Journal
 export const SEARCH: SearchDef<JournalEntry> = {
   identifiers: (e) => [`#${e.n}`, `j${e.n}`, ...e.refs.map((r) => r.id)],
   text: (e) => [e.question, e.decision, e.why, stageOf(e.stage).full],
-  placeholder: "Вопрос, решение, почему, этап, id",
+  placeholder: SEARCH_PLACEHOLDER,
 };
 
 /** The stage the first decision comes at: the map writes the route. */
@@ -170,8 +171,6 @@ function Journal({ run }: { run: LoadedRun }) {
   const [params, setParams] = useSearchParams();
   const [placed, setPlaced] = useState(() => new Set(run.journal.map((e) => e.n)));
   const [arrived, setArrived] = useState<ReadonlySet<string>>(new Set());
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const [revealed, setRevealed] = useState<string | null>(null);
   const [goto, setGoto] = useState("");
   // the number the jump field could not open, until the field changes (craft-6)
   const [miss, setMiss] = useState<string | null>(null);
@@ -188,26 +187,13 @@ function Journal({ run }: { run: LoadedRun }) {
   const [table, setTable] = useTableView(JOURNAL_VIEW);
   const target = entry !== null && shown.some((e) => e.n === entry) ? entry : null;
   // A link opens the entry it names, once per address (Conventions 12); the operator closes it as any other.
-  if (target !== revealed) {
-    setRevealed(target);
-    if (target !== null && !opened.has(target)) setOpened(new Set([...opened, target]));
-  }
+  const { opened, toggle } = useOpenRows(target);
   const q = runQuery({ rows: shown, rowId: (e) => e.n, columns: [], filters: [filter], search: SEARCH, state: { sort: null, filters: prefs.filters, search: prefs.search }, include: target ? new Set([target]) : undefined });
   const resolve = useMemo(() => resolverFor(run), [run]);
   const toks = useMemo(() => tokens(prefs.search), [prefs.search]);
   const failure = fileFailure(run, "journal.md") ?? (run.journal.length === 0 ? folderFailure(run) : null);
 
   const { scroller: list, reveal } = useReveal(target, findEntry, REVEAL);
-  const toggle = useCallback(
-    (n: string, open: boolean) =>
-      setOpened((prev) => {
-        const next = new Set(prev);
-        if (open) next.add(n);
-        else next.delete(n);
-        return next;
-      }),
-    [],
-  );
 
   const go = (n: string, how: { replace: boolean }) => {
     const next = new URLSearchParams(params);
@@ -262,7 +248,7 @@ function Journal({ run }: { run: LoadedRun }) {
 
   return (
     <div data-slot="journal-view" className="absolute inset-0 flex flex-col gap-2 px-4 pt-3 pb-1 @min-[60rem]/view:px-6">
-      <AdaptiveToolbar items={toolbar} label="Фильтры журнала" />
+      <AdaptiveToolbar items={toolbar} label={TOOLBAR_LABEL} />
       <div data-slot="journal-body" className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-x-6 @min-[52rem]/view:grid-cols-[minmax(0,1fr)_auto]">
         <div ref={list} data-slot="journal-scroll" className={cn(SCROLLER, GROUP_HEADING.scrollPad.plain)}>
           {failure ? (
@@ -296,7 +282,7 @@ function Journal({ run }: { run: LoadedRun }) {
                       <GroupHeading label={<Highlight text={stageOf(g.stage).full} tokens={toks} />} count={totals.get(g.stage) ?? g.rows.length} shown={g.rows.length} noun={DECISION_NOUN} />
                       <ol role="list" className="m-0 flex list-none flex-col p-0">
                         {g.rows.map((e) => (
-                          <li key={e.n} className="border-b border-border">
+                          <li key={e.n}>
                             <Entry entry={e} run={run} resolve={resolve} toks={toks} open={opened.has(e.n)} target={e.n === target} edge={arrived.has(e.n)} outside={q.outside.has(e.n)} onOpenChange={toggle} />
                           </li>
                         ))}
@@ -463,6 +449,8 @@ const Entry = memo(function Entry({ entry: e, run, resolve, toks, open, target, 
           hl(own)
         )
       }
+      // a decision kept only for a hit in its why or its basis says so on its row (craft-10); the stage is its heading's
+      search={outside ? undefined : { tokens: toks, shown: [e.question, decision, own, `j${e.n}`, stageOf(e.stage).full] }}
       open={open}
       onOpenChange={(next) => onOpenChange(e.n, next)}
       marks={{ target, edge }}

@@ -27,6 +27,12 @@ export const sourceTitle = (s: Pick<EnvSource, "kind" | "configEnv" | "path">): 
 export const EMPTY_FOLDER = "Папка пуста";
 export const PICK_NODE = "Выберите папку или файл в дереве";
 
+/** What the tree announces as a folder opens, closes, loads or fails to load; null — nothing (code-41). */
+export function treeAnnouncement(type: string, label: string): string | null {
+  const said: Record<string, string> = { expanded: `${label}: открыта`, collapsed: `${label}: закрыта`, loading: `${label}: загрузка…`, "load-failed": `Папка ${label} не прочитана — откройте ещё раз` };
+  return said[type] ?? null;
+}
+
 /** A branch that did not load: «Папка не прочитана: <причина>»; expanding it again retries. */
 export const folderFailed = (cause: string): string => `Папка не прочитана: ${cause}`;
 const ENTRY: Forms = ["запись", "записи", "записей"];

@@ -12,7 +12,7 @@
 // to it; hidden by the search it shows anyway, «вне фильтра»; an address the run lacks reads the shared «не найдено»
 // line. Enter and a click open a row; its menu — a right click, the ContextMenu key, Shift+F10 — copies the address.
 import { CopyIcon } from "lucide-react";
-import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import type { Convention, Launch } from "../../../shared/model.ts";
 import { stageOf } from "../../../shared/states.ts";
@@ -47,6 +47,7 @@ import {
   SCROLLER,
   TOAST_MAX_TITLE,
   useInView,
+  useOpenRows,
   useReveal,
   type Resolve,
 } from "@/ui";
@@ -56,7 +57,7 @@ import { LINK_CLASS, resolverFor, routerLink } from "../../app/links.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
-import { CAPTION, CONVENTIONS_PART, DESIGN_CHECK_NOUN, GROUP_LINK_TITLE, groupTitle, LABELS, NEVER_DESCRIPTION, NONE_WRITTEN } from "./words.ts";
+import { CAPTION, CONVENTIONS_PART, COPIED_LEAD, DESIGN_CHECK_NOUN, GROUP_LINK_TITLE, groupTitle, LABELS, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
 
 /** The view's id for its persisted search (view state, never the URL: rules/ui → Conventions 12). */
 export const CONVENTIONS_VIEW = "conventions";
@@ -66,7 +67,7 @@ export const CONVENTIONS_VIEW = "conventions";
 export const SEARCH: SearchDef<Convention> = {
   identifiers: (c) => [...placesOf(c.example), c.launch],
   text: (c) => (c.pattern ? [c.pattern, c.solution, c.example, c.rule] : [c.text]),
-  placeholder: "Текст соглашения, место в коде, правило",
+  placeholder: SEARCH_PLACEHOLDER,
 };
 /** A bare example that is one token is one place; anything with a space is prose. */
 const BARE_PLACE = /^\S+$/;
@@ -81,7 +82,7 @@ export function placesOf(example: string | null): string[] {
 }
 
 /** The room a place has in the toast's title after «Скопировано: » (13 characters; ui/toast.tsx → copyText). */
-const COPIED_ROOM = TOAST_MAX_TITLE - "Скопировано: ".length;
+const COPIED_ROOM = TOAST_MAX_TITLE - COPIED_LEAD.length;
 
 /** The place as the copy's toast names it: whole when it fits the title, else its end — the file name with as many
  * folders before it as fit, «…/reader-panel.tsx:120-145» — so the toast never cuts the file name off. */
@@ -172,8 +173,6 @@ function Conventions({ run }: { run: LoadedRun }) {
   const now = useNow();
   const updated = useUpdatedAt();
   const [params, setParams] = useSearchParams();
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const [revealed, setRevealed] = useState<string | null>(null);
   const groups = useMemo(() => groupsOf(run), [run]);
   const resolve = useMemo(() => resolverFor(run), [run]);
   const total = run.conventions.length;
@@ -184,10 +183,7 @@ function Conventions({ run }: { run: LoadedRun }) {
   const wanted = params.get("convention");
   const target = wanted !== null && run.conventions.some((c) => String(c.n) === wanted) ? wanted : null;
   // A link opens the convention it names, once per address (Conventions 12); the operator closes it as any other.
-  if (target !== revealed) {
-    setRevealed(target);
-    if (target !== null && !opened.has(target)) setOpened(new Set([...opened, target]));
-  }
+  const { opened, toggle } = useOpenRows(target);
   const q = runQuery({ rows: run.conventions, rowId: (c) => String(c.n), columns: [], filters: [], search: SEARCH, state: { sort: null, filters: prefs.filters, search: prefs.search }, include: target ? new Set([target]) : undefined });
   const kept = new Set(q.rows.map((c) => c.n));
   const toks = useMemo(() => tokens(prefs.search), [prefs.search]);
@@ -198,16 +194,6 @@ function Conventions({ run }: { run: LoadedRun }) {
   const inView = useInView(scroller, "convention", `${run.version}:${q.rows.map((c) => c.n).join(",")}`, { top: GROUP_HEADING.height });
   const last = total ? String(run.conventions[total - 1].n) : null;
   const range: [string, string] | null = total ? [String(run.conventions[0].n), String(run.conventions[total - 1].n)] : null;
-  const toggle = useCallback(
-    (n: string, open: boolean) =>
-      setOpened((prev) => {
-        const next = new Set(prev);
-        if (open) next.add(n);
-        else next.delete(n);
-        return next;
-      }),
-    [],
-  );
   const dropAddress = () =>
     setParams(
       (prev) => {
@@ -224,7 +210,7 @@ function Conventions({ run }: { run: LoadedRun }) {
 
   return (
     <div data-slot="conventions-view" className="absolute inset-0 flex flex-col gap-2 px-4 pt-3 pb-1 @min-[60rem]/view:px-6">
-      {total > 0 && !failed && <AdaptiveToolbar items={toolbar} label="Поиск по соглашениям" />}
+      {total > 0 && !failed && <AdaptiveToolbar items={toolbar} label={TOOLBAR_LABEL} />}
       <div ref={scroller} data-slot="conventions-scroll" className={cn(SCROLLER, "flex-1", GROUP_HEADING.scrollPad.plain)}>
         {failed ? (
           <PartFailed what={CONVENTIONS_PART} cause={failed.cause} className="mt-4" />
@@ -273,18 +259,17 @@ function Conventions({ run }: { run: LoadedRun }) {
                             title
                           )
                         }
-                        count={g.conventions.length}
-                        shown={rows.length}
+                        // a report that cannot be read gives no count: the heading's unknown form, no false «0» (Conventions 4)
+                        count={failure ? undefined : g.conventions.length}
+                        shown={failure ? undefined : rows.length}
                         noun={NOUNS.convention}
-                        // a report that cannot be read gives no count: the box is kept, no false «0» (Conventions 4)
-                        className={cn(failure && "[&_[data-slot=group-count]]:invisible")}
                       />
                       {failure ? (
-                        <PartFailed what={`Отчёт ${failure.file}`} cause={failure.cause} className="pr-3 pl-8" />
+                        <PartFailed what={reportPart(failure.file)} cause={failure.cause} className="pr-3 pl-8" />
                       ) : rows.length ? (
                         <ol data-slot="convention-list" role="list" className="m-0 flex list-none flex-col p-0">
                           {rows.map((c) => (
-                            <li key={c.n} className="border-b border-border">
+                            <li key={c.n}>
                               <Row convention={c} runKey={run.key} resolve={resolve} toks={toks} open={opened.has(String(c.n))} target={String(c.n) === target} outside={q.outside.has(String(c.n))} onOpenChange={toggle} />
                             </li>
                           ))}
@@ -343,6 +328,8 @@ const Row = memo(function Row({ convention: c, runKey, resolve, toks, open, targ
           hl(id)
         )
       }
+      // a convention kept only for a hit in its place or its rule says so on its row (craft-10)
+      search={outside ? undefined : { tokens: toks, shown: [lead, ...(second === null ? [] : [second]), id] }}
       open={open}
       onOpenChange={(next) => onOpenChange(id, next)}
       marks={{ target }}

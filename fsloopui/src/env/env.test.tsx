@@ -4,6 +4,8 @@
 // tree's lazy folders and links, every kind of file the reader opens, the hooks registry, «Перечитать», the narrow
 // tree, Back and Forward.
 import "../ui/test-setup.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test } from "vitest";
@@ -11,7 +13,7 @@ import { ENV_PLANTED } from "../../fixtures/make.ts";
 import { json, renderShell } from "../app/testing.tsx";
 import { depValue, envApp, footRow, item, node, readerTitle } from "./testing.tsx";
 import { TEXT_MAX } from "../../shared/env.ts";
-import { bytes, hops, moreEntries, openPath, truncatedText } from "./words.ts";
+import { bytes, hops, moreEntries, openPath, treeAnnouncement, truncatedText } from "./words.ts";
 
 const { fx } = envApp();
 afterAll(() => fx.close());
@@ -236,5 +238,20 @@ describe("narrow, and the history", () => {
     await waitFor(() => expect(readerTitle()?.textContent).toBe("impeccable"));
     act(() => probe.navigate?.(1));
     await waitFor(() => expect(readerTitle()?.textContent).toBe("Хуки настроек"));
+  });
+});
+
+describe("p1-review-critic-code-2#code-41: the tree's words", () => {
+  test("what the tree announces as a folder opens, closes, loads or fails lives in words.ts; tree.tsx holds no word outside its comments", () => {
+    expect(treeAnnouncement("expanded", "skills")).toBe("skills: открыта");
+    expect(treeAnnouncement("collapsed", "skills")).toBe("skills: закрыта");
+    expect(treeAnnouncement("loading", "skills")).toBe("skills: загрузка…");
+    expect(treeAnnouncement("load-failed", "skills")).toBe("Папка skills не прочитана — откройте ещё раз");
+    expect(treeAnnouncement("selected", "skills")).toBeNull();
+    const code = readFileSync(join(process.cwd(), "src/env/tree.tsx"), "utf8")
+      .replace(/\r\n/g, "\n")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    expect(code.match(/[а-яё][^"'`\n]*/gi) ?? []).toEqual([]);
   });
 });

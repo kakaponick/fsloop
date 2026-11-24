@@ -7,7 +7,7 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import type { Tone } from "../../shared/states.ts";
 import { cn } from "@/lib/utils";
-import { AppDialog, Button, Dot, Hint, notify, OwnMark, PartFailed, partFailedText, RETRY } from "../ui/index.ts";
+import { AppDialog, Button, Dot, Hint, MarginCell, notify, OwnMark, PartFailed, partFailedText, RETRY } from "../ui/index.ts";
 import { RESET_ALL } from "./words.ts";
 
 /** A chosen value after the pencil square. */
@@ -61,13 +61,7 @@ export interface SettingRowProps {
 export function SettingRow({ setting, word, wordId, id, line, title, ink, missed, children }: SettingRowProps) {
   return (
     <li data-slot="setting-row" data-key={setting} className="flex h-11 min-w-0 items-stretch">
-      <span data-slot="setting-margin" className="flex w-margin shrink-0 justify-center border-r border-rule py-1">
-        {missed && (
-          <span className="flex h-5 items-center">
-            <Dot tone="warning" />
-          </span>
-        )}
-      </span>
+      <MarginCell data-slot="setting-margin" tone={missed ? "warning" : undefined} className="py-1" />
       <span className="flex min-w-0 flex-1 flex-col py-1 pr-3 pl-2">
         <span id={wordId} data-slot="setting-word" className="block h-5 truncate text-sm font-semibold text-foreground">
           {word}

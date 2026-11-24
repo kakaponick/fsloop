@@ -1,19 +1,23 @@
 // The list idiom of the world «Поля» (surfaces/shell.md → WORLD signature, table and list idiom; common.md → Design
-// conventions): every flat list — the runs, the report rail, the conventions, the journal — opens each row and heading
-// with one 24 px margin cell, ruled on its right, so the rule runs the list's full height and the eye scans one column
-// for every row's state. A row is one, two or three lines at 32, 44 or 60 px; it is one link or one item of the
-// `FlatList`, and nothing inside it takes focus. Its marks — the current row's pencil bar, the edge mark — are the
-// caller's `markProps` on the row.
+// conventions): every flat list — the runs, the report rail, the conventions, the journal, a report's or a unit's
+// findings — opens each row and heading with one 24 px margin cell (`MarginCell`), ruled on its right, so the rule runs
+// the list's full height and the eye scans one column for every row's state. A row is one, two or three lines at 32,
+// 44 or 60 px, ruled under itself by the list's hairline (`ROW_RULE`); it is one link or one item of the `FlatList`, and
+// nothing inside it takes focus. Its marks — the current row's pencil bar, the edge mark — are the caller's `markProps`
+// on the row.
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
-import { renderElement, type RenderProp } from "@ui-sdk/react/primitive";
-import { useState, type ComponentPropsWithRef, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import { mergeProps, renderElement, type RenderProp } from "@ui-sdk/react/primitive";
+import { ChevronRightIcon } from "lucide-react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ComponentPropsWithRef, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import type { Tone } from "../../shared/states.ts";
 import { count as countText, num, ofCount, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { openItemMenu } from "./flat-list.tsx";
+import { hitRanges } from "../table/query.ts";
+import { Button } from "./button.tsx";
 import { FOCUS_ROW, markProps, OPEN_FRAME, type MarkState } from "./marks.tsx";
 import { RunningText } from "./running-text.tsx";
 import { Dot } from "./status-dot.tsx";
+import { Hint } from "./tooltip.tsx";
 
 /** A line of a row: its text, or a node with the whole text for its title. */
 export type ListLine = string | { text: ReactNode; title: string };
@@ -21,8 +25,33 @@ export type ListLine = string | { text: ReactNode; title: string };
 const textOf = (line: ListLine): ReactNode => (typeof line === "string" ? line : line.text);
 const titleOf = (line: ListLine): string => (typeof line === "string" ? line : line.title);
 
-/** The margin cell: 24 px, ruled on its right, the same on every row and heading. */
-const MARGIN = "flex w-margin shrink-0 justify-center self-stretch border-r border-rule";
+/** The row's hairline (DESIGN.md → Elevation: rows are ruled by a hairline), the list's one rule: drawn over the row's
+ * own foot, so it takes no box from the row's 4 + 20 + 16 + 4 and moves nothing; a focused row's own frame stands in
+ * for it, and an open row gives it to its `OPEN_FRAME`. No caller adds a rule of its own; one a caller still passes
+ * gives way to it (`border-b-0`), so a row is never ruled twice. */
+export const ROW_RULE = "relative border-b-0 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border focus-visible:after:hidden";
+
+export interface MarginCellProps extends ComponentPropsWithoutRef<"span"> {
+  /** The row's state: its lead dot, centred on a 20 px first line. None — the margin stays empty. */
+  tone?: Tone;
+}
+
+/** The margin cell (DESIGN.md → Layout, The margin column): 24 px, ruled on its right, the same on every row, heading,
+ * caption and open detail — and on every list that is not a `ListRow` (a setting's row, the environment's tree, the
+ * overview's column words). It holds the row's dot, or a part of the row's own (a chevron). */
+export function MarginCell({ tone, className, children, ...rest }: MarginCellProps) {
+  return (
+    <span data-slot="list-margin" {...rest} className={cn("flex w-margin shrink-0 justify-center self-stretch border-r border-rule", className)}>
+      {tone ? (
+        <span className="flex h-5 items-center">
+          <Dot tone={tone} />
+        </span>
+      ) : (
+        children
+      )}
+    </span>
+  );
+}
 
 /** 4 + 20 + 16 + 16 + 4: one line 32, two 44, three 60. */
 const HEIGHT = ["h-8", "h-11", "h-15"] as const;
@@ -35,20 +64,22 @@ export interface ListRowProps extends Omit<ComponentPropsWithRef<"div">, "title"
   fact?: ReactNode;
   /** L2, xs 12/16 in ink-2. */
   second?: ListLine;
+  /** The id L2 takes, so a row named by a label of its own is described by its second line (`aria-describedby`). */
+  secondId?: string;
   /** L3, xs 12/16 in ink-3. */
   third?: ListLine;
   /** The row's state: its lead dot in the margin, centred on L1. None — a convention, a decision — leaves the margin
    * empty. */
   tone?: Tone;
-  /** The open row of an `ExpandRow`: its lines wrap whole, with no title repeating them. */
+  /** The open row of an `ExpandRow`: its lines wrap whole, with no title repeating them, and its frame takes the rule. */
   whole?: boolean;
   /** What the row is: a link (`<a href>`, the router's link), a collapsible's trigger; a `div` by default. */
   render?: RenderProp;
 }
 
-function Line({ line, ink, whole }: { line: ListLine; ink: string; whole: boolean }) {
+function Line({ line, ink, whole, id }: { line: ListLine; ink: string; whole: boolean; id?: string }) {
   return (
-    <span data-slot="list-line" className={cn("flex min-w-0 text-xs", ink, whole ? "min-h-4" : "h-4")}>
+    <span id={id} data-slot="list-line" className={cn("flex min-w-0 text-xs", ink, whole ? "min-h-4" : "h-4")}>
       <span title={whole ? undefined : titleOf(line)} className={cn("min-w-0", whole ? "break-words" : "truncate")}>
         {textOf(line)}
       </span>
@@ -56,18 +87,12 @@ function Line({ line, ink, whole }: { line: ListLine; ink: string; whole: boolea
   );
 }
 
-export function ListRow({ name, fact, second, third, tone, whole = false, render, className, ...rest }: ListRowProps) {
+export function ListRow({ name, fact, second, secondId, third, tone, whole = false, render, className, ...rest }: ListRowProps) {
   const count = 1 + (second !== undefined ? 1 : 0) + (third !== undefined ? 1 : 0);
   const pad = count === 1 ? "py-1.5" : "py-1";
   const children = (
     <>
-      <span data-slot="list-margin" className={cn(MARGIN, pad)}>
-        {tone && (
-          <span className="flex h-5 items-center">
-            <Dot tone={tone} />
-          </span>
-        )}
-      </span>
+      <MarginCell tone={tone} className={pad} />
       <span className={cn("flex min-w-0 flex-1 flex-col pr-3 pl-2", pad)}>
         <span data-slot="list-line" className={cn("flex min-w-0 items-baseline gap-2 text-sm", whole ? "min-h-5" : "h-5")}>
           <span title={whole ? undefined : titleOf(name)} className={cn("min-w-0 font-semibold text-foreground", whole ? "break-words" : "truncate")}>
@@ -75,19 +100,41 @@ export function ListRow({ name, fact, second, third, tone, whole = false, render
           </span>
           {fact != null && <span className="ml-auto shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">{fact}</span>}
         </span>
-        {second !== undefined && <Line line={second} ink="text-ink-2" whole={whole} />}
+        {second !== undefined && <Line line={second} ink="text-ink-2" whole={whole} id={secondId} />}
         {third !== undefined && <Line line={third} ink="text-muted-foreground" whole={whole} />}
       </span>
     </>
   );
   return renderElement(
     "div",
-    { ...rest, "data-slot": "list-row", className: cn("flex w-full min-w-0 text-left hover:bg-muted", FOCUS_ROW, whole ? MIN_HEIGHT[count - 1] : HEIGHT[count - 1], className), children },
+    { ...rest, "data-slot": "list-row", className: cn("flex w-full min-w-0 text-left hover:bg-muted", FOCUS_ROW, whole ? MIN_HEIGHT[count - 1] : HEIGHT[count - 1], className, !whole && ROW_RULE), children },
     render,
   );
 }
 
-export interface ExpandRowProps extends Omit<ListRowProps, "render" | "whole" | "onClick"> {
+/** What a row says when the search keeps it for a hit only in its closed detail (craft-10): the search is named, and
+ * where its hit lies — under the row, where opening it shows the hit marked (cold-read: «найдено внутри» left «чем?»
+ * and «внутри чего?»). */
+export const FOUND_INSIDE = "найдено поиском под строкой";
+
+/** The search over a list of `ExpandRow`s: its tokens, and the plain texts the closed row shows — its lines, its
+ * number, its group's heading. */
+export interface RowSearch {
+  tokens: readonly string[];
+  shown: readonly string[];
+}
+
+/** The search keeps the row, and none of what the closed row shows holds a hit: the hit lies in its detail. */
+const foundInside = (search: RowSearch | undefined): boolean => !!search && search.tokens.length > 0 && !search.shown.some((text) => hitRanges(text, search.tokens).length > 0);
+
+/** The chevron's hover and open grounds on the muted ground of an open detail: the ghost button's own are that same
+ * muted and would show nothing there, so ink over it takes their place — a step off muted in both themes (craft-6). */
+const ON_MUTED = "hover:bg-foreground/8 dark:hover:bg-foreground/8 aria-expanded:bg-foreground/8";
+
+/** A click on a line's own text toggles it; a link or a button inside the line keeps its own action. */
+const ownClick = (e: MouseEvent<HTMLElement>) => !(e.target as HTMLElement).closest("a, button");
+
+interface ExpandRowBase {
   /** What opens under the row: running text (a string), or the caller's blocks built from `RunningText`. */
   detail: ReactNode;
   open?: boolean;
@@ -96,18 +143,39 @@ export interface ExpandRowProps extends Omit<ListRowProps, "render" | "whole" | 
   /** The current row or a link's target, the edge mark: closed, the row wears the mark; open, the frame takes the
    * target's pencil. */
   marks?: MarkState;
-  /** The row's address menu around the row (`AddressMenu`, `Menu kind="context"`): a right click, the ContextMenu key
-   * and Shift+F10 open it; Enter does not — it toggles the row. */
+  /** The row's address menu around the row (`AddressMenu`, `Menu kind="context"`): ui-sdk's context trigger opens it
+   * by a right click, the ContextMenu key and Shift+F10; Enter does not — it toggles the row. */
   menu?: (row: ReactElement) => ReactElement;
 }
 
-const isMenuKey = (event: KeyboardEvent) => event.key === "ContextMenu" || (event.shiftKey && event.key === "F10");
+/** A row of lines (`ListRow`): the row itself is the trigger. */
+export interface ExpandRowOfLines extends ExpandRowBase, Omit<ListRowProps, "render" | "whole" | "onClick" | "secondId"> {
+  /** The list's search: a row kept only for a hit in its closed detail says so at its fact. */
+  search?: RowSearch;
+}
 
-/** A flat-list row that expands in place (rules/ui → Tables 3, Layout 5): the `ListRow` is the collapsible's trigger,
- * so a click, Enter and Space toggle it; the detail opens under it, inside the same margin, as running text within the
- * measure, and `OPEN_FRAME` runs round the row and the detail. Several rows may be open; opening moves nothing above
- * the clicked row (Strict 1), and the open row shows its lines whole. */
-export function ExpandRow({ detail, open, defaultOpen = false, onOpenChange, marks = {}, menu, className, ...row }: ExpandRowProps) {
+/** A row of its own cells (a finding's severity, id, sentence and state): the chevron in its margin is the trigger. */
+export interface ExpandRowOfCells extends ExpandRowBase, Omit<ComponentPropsWithRef<"button">, "children" | "onClick"> {
+  /** The row's cells after the margin; their own links are the mouse's and leave the Tab order. */
+  line: ReactNode;
+  /** The chevron's name, closed or open: «Развернуть находку craft-3». */
+  toggle: (open: boolean) => string;
+  /** The ground the list stands on: the sheet, or the muted ground of an open detail, where hover steps by ink and
+   * the rows take no rule. */
+  ground?: "sheet" | "muted";
+  /** The detail's own name for its readers (`data-slot`): «finding-detail». */
+  detailSlot?: string;
+}
+
+export type ExpandRowProps = ExpandRowOfLines | ExpandRowOfCells;
+
+/** A flat-list row that expands in place (rules/ui → Tables 3, Layout 5): the `ListRow` — or, for a row of its own
+ * cells, the chevron in its margin — is the collapsible's trigger, so a click, Enter and Space toggle it; the detail
+ * opens under it, inside the same margin, as running text within the measure, and `OPEN_FRAME` runs round the row and
+ * the detail — the frame alone says «open», the row stays on the sheet. Several rows may be open; opening moves nothing
+ * above the clicked row (Strict 1), and the open row shows its lines whole. */
+export function ExpandRow(props: ExpandRowProps) {
+  const { detail, open, defaultOpen = false, onOpenChange, marks = {}, menu } = props;
   const [own, setOwn] = useState(defaultOpen);
   const isOpen = open ?? own;
   const change = (next: boolean) => {
@@ -116,46 +184,128 @@ export function ExpandRow({ detail, open, defaultOpen = false, onOpenChange, mar
   };
   const ink = marks.target ? OPEN_FRAME.target : OPEN_FRAME.muted;
   const marked = markProps(marks);
-  const trigger = (
+  const secondId = useId();
+  const trigger =
+    "toggle" in props ? (
+      <CellsTrigger row={props} isOpen={isOpen} ink={ink} marked={marked} onToggle={() => change(!isOpen)} />
+    ) : (
+      <LinesTrigger row={props} isOpen={isOpen} ink={ink} marked={marked} secondId={secondId} />
+    );
+  return (
+    <Collapsible open={isOpen} onOpenChange={change} className="flex min-w-0 flex-col">
+      {/* the row itself is the menu's area: the Tab stop the ContextMenu key and Shift+F10 land on */}
+      {menu ? menu(trigger) : trigger}
+      <CollapsiblePanel
+        // ui-sdk writes the panel's own slot; a detail named for its readers takes its name on the element it renders
+        render={"detailSlot" in props && props.detailSlot ? (panel) => <div {...panel} data-slot={props.detailSlot} /> : undefined}
+        className={cn("flex min-w-0", ink, OPEN_FRAME.detail)}
+      >
+        <MarginCell />
+        <div className="min-w-0 flex-1 pt-1 pr-3 pb-4 pl-2">{typeof detail === "string" ? <RunningText text={detail} /> : detail}</div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+type Marked = ReturnType<typeof markProps>;
+
+/** What the caller's menu puts on the row it wraps (ui-sdk's context trigger: its handlers, ref and state). */
+type Area = Record<string, unknown>;
+
+/** ExpandRow's own props: what is left goes to the element that triggers it. */
+const EXPAND_KEYS = ["detail", "open", "defaultOpen", "onOpenChange", "marks", "menu", "line", "search", "toggle", "ground", "detailSlot"] as const;
+
+function triggerProps<P extends object>(props: P): Omit<P, (typeof EXPAND_KEYS)[number]> {
+  const rest = { ...props } as Record<string, unknown>;
+  for (const key of EXPAND_KEYS) delete rest[key];
+  return rest as Omit<P, (typeof EXPAND_KEYS)[number]>;
+}
+
+function LinesTrigger({ row: props, isOpen, ink, marked, secondId, ...area }: { row: ExpandRowOfLines; isOpen: boolean; ink: string; marked: Marked; secondId: string } & Area) {
+  const { fact, className, ...row } = triggerProps(props);
+  const inside = !isOpen && foundInside(props.search);
+  return (
     <CollapsibleTrigger
-      render={(props) => (
+      render={(trigger) => (
         <ListRow
-          {...row}
-          {...props}
+          {...(mergeProps(row, area, trigger) as typeof row)}
+          fact={
+            inside ? (
+              <span className="inline-flex gap-2">
+                <span data-slot="found-inside">{FOUND_INSIDE}</span>
+                {fact}
+              </span>
+            ) : (
+              fact
+            )
+          }
+          secondId={secondId}
+          aria-describedby={row.second !== undefined ? secondId : undefined}
           whole={isOpen}
           data-edge={marked["data-edge"]}
           data-target={marked["data-target"]}
-          className={cn(isOpen ? ["bg-muted", ink, OPEN_FRAME.row] : marked.className, className)}
+          className={cn(isOpen ? [ink, OPEN_FRAME.row] : marked.className, className)}
           render={<button type="button" />}
         />
       )}
     />
   );
+}
+
+function CellsTrigger({ row: props, isOpen, ink, marked, onToggle, ...area }: { row: ExpandRowOfCells; isOpen: boolean; ink: string; marked: Marked; onToggle: () => void } & Area) {
+  const { line, toggle, ground = "sheet" } = props;
+  const { className, ...chevron } = triggerProps(props);
+  const cells = useRef<HTMLDivElement>(null);
+  // the cells' own links and buttons are the mouse's: the list keeps one Tab stop, the chevron
+  useLayoutEffect(() => {
+    for (const el of cells.current?.querySelectorAll<HTMLElement>("a[href], button") ?? []) el.tabIndex = -1;
+  });
+  const name = toggle(isOpen);
   return (
-    <Collapsible open={isOpen} onOpenChange={change} className="flex min-w-0 flex-col">
-      {menu ? (
-        menu(
-          <div
-            data-slot="expand-row-line"
-            className="flex min-w-0 flex-col"
-            onKeyDown={(event) => {
-              if (!isMenuKey(event)) return;
-              event.preventDefault();
-              openItemMenu(event.target as HTMLElement);
-            }}
-          >
-            {trigger}
-          </div>,
-        )
-      ) : (
-        trigger
-      )}
-      <CollapsiblePanel className={cn("flex min-w-0", ink, OPEN_FRAME.detail)}>
-        <span data-slot="list-margin" className={MARGIN} />
-        <div className="min-w-0 flex-1 pt-1 pr-3 pb-4 pl-2">{typeof detail === "string" ? <RunningText text={detail} /> : detail}</div>
-      </CollapsiblePanel>
-    </Collapsible>
+    <div
+      data-slot="expand-line"
+      data-state={isOpen ? "open" : "closed"}
+      onClick={(e) => ownClick(e) && onToggle()}
+      className={cn("flex min-w-0 cursor-default", ground === "muted" ? "hover:bg-foreground/4" : ["hover:bg-muted", !isOpen && ROW_RULE], isOpen ? [ink, OPEN_FRAME.row] : marked.className)}
+    >
+      <MarginCell className="items-center">
+        <CollapsibleTrigger
+          render={(trigger) => (
+            <Hint label={name}>
+              <Button size="icon-xs" {...mergeProps(chevron, area, trigger)} aria-label={name} className={cn("size-5", ground === "muted" && ON_MUTED, className)}>
+                <ChevronRightIcon aria-hidden="true" className={cn("transition-transform duration-(--duration-fast) ease-(--ease) motion-reduce:transition-none", isOpen && "rotate-90")} />
+              </Button>
+            </Hint>
+          )}
+        />
+      </MarginCell>
+      <div ref={cells} className="min-w-0 flex-1 pr-2 pl-2">
+        {line}
+      </div>
+    </div>
   );
+}
+
+/** The rows a list has open (code-9): as the operator leaves them, and the row a link names opened once per address —
+ * the operator closes it as any other, and the same address keeps it closed (rules/ui → Conventions 12). */
+export function useOpenRows(target: string | null): { opened: ReadonlySet<string>; toggle: (key: string, open: boolean) => void } {
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(target === null ? [] : [target]));
+  const [revealed, setRevealed] = useState(target);
+  if (target !== revealed) {
+    setRevealed(target);
+    if (target !== null && !opened.has(target)) setOpened(new Set([...opened, target]));
+  }
+  const toggle = useCallback(
+    (key: string, open: boolean) =>
+      setOpened((prev) => {
+        const next = new Set(prev);
+        if (open) next.add(key);
+        else next.delete(key);
+        return next;
+      }),
+    [],
+  );
+  return { opened, toggle };
 }
 
 /** The heading's heights: a scroller passes the one it holds as `revealIn`'s (or `useReveal`'s) `head` and takes the
@@ -169,8 +319,9 @@ export const GROUP_HEADING = {
 export interface GroupHeadingProps {
   /** xs 600 in ink-2: the group's name, or a node that carries a glossary or a link. */
   label: ReactNode;
-  /** The rows the group holds. */
-  count: number;
+  /** The rows the group holds; none — unknown (a report that cannot be read): the count's box stays, empty, never a
+   * false «0» (rules/ui → Conventions 4). */
+  count?: number;
   /** The rows a search or filter keeps: the count reads «shown из count». */
   shown?: number;
   /** The rows' noun, for the count's title («64 прогона», «1 из 64 прогонов»). */
@@ -185,19 +336,20 @@ export interface GroupHeadingProps {
 
 export function GroupHeading({ label, count, shown = count, noun, fact, ground = "sheet", level = 3, className }: GroupHeadingProps) {
   const Heading = `h${level}` as const;
-  const narrowed = shown !== count;
-  const title = noun && (narrowed ? `${num(shown)} ${ofCount(count, noun)}` : countText(count, noun));
+  const known = count !== undefined && shown !== undefined;
+  const narrowed = known && shown !== count;
+  const title = known && noun ? (narrowed ? `${num(shown)} ${ofCount(count, noun)}` : countText(count, noun)) : undefined;
   return (
     <div
       data-slot="group-heading"
       className={cn("sticky top-0 z-10 flex shrink-0 border-b border-rule", { sheet: "bg-background", shell: "bg-shell", raised: "bg-popover" }[ground], fact === undefined ? "h-7" : "h-12", className)}
     >
-      <span data-slot="list-margin" className={MARGIN} />
+      <MarginCell />
       <div className="flex min-w-0 flex-1 flex-col pr-3 pl-2">
         <Heading className="m-0 flex min-h-0 flex-1 items-center gap-2 text-xs font-normal">
           <span className="min-w-0 truncate text-xs font-semibold text-ink-2">{label}</span>
           <span data-slot="group-count" title={title} className="ml-auto min-w-count shrink-0 text-right text-muted-foreground tabular-nums">
-            {narrowed ? `${num(shown)} из ${num(count)}` : num(count)}
+            {!known ? null : narrowed ? `${num(shown)} из ${num(count)}` : num(count)}
           </span>
         </Heading>
         {fact !== undefined && (
@@ -215,7 +367,7 @@ export function GroupHeading({ label, count, shown = count, noun, fact, ground =
 export function ListCaption({ children, className }: { children: string; className?: string }) {
   return (
     <p data-slot="list-caption" className={cn("m-0 flex h-7 shrink-0 items-center", className)}>
-      <span data-slot="list-margin" className={MARGIN} />
+      <MarginCell />
       <span title={children} className="min-w-0 flex-1 truncate pr-3 pl-2 text-xs text-muted-foreground">
         {children}
       </span>

@@ -1,11 +1,14 @@
-// A list that is not a table (rules/ui → Conventions 8; ui → Keyboard): the sidebar's cards, the report rail, the
-// journal's decisions, the conventions — one flat list with one Tab stop. ↑/↓ move, Home/End jump, Enter on the item
-// opens it (an object with an address and a menu, not a link — a decision, a convention — opens its menu,
-// `openItemMenu`) — Enter on a link or a button inside an item is that control's own. An item with an address is one link
-// as a whole and nothing inside it takes focus; an item that holds links of its own (`gate`) lets them take Tab only
-// while focus is inside it; headings between items are not stops. The list owns the roving tabindex: every element
-// marked by `flatItem(key)` is a stop, the open one (aria-current) holds the Tab stop.
-import { useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+// A list that is not a table (rules/ui → Conventions 8; ui → Keyboard): the sidebar's runs, the report rail and its
+// overview, the journal's decisions and its stage rail, the conventions, a report's or a unit's findings — one flat list
+// with one Tab stop, on ui-sdk's roving focus (`createRovingFocus`, code-18). ↑/↓ move, Home/End jump; Enter on a link
+// item follows it, on a button item (an `ExpandRow`'s row or chevron) presses it, on any other item calls `onOpen` with
+// its key — and Enter on a link or a button inside an item is that control's own. The Tab stop is the item focused last,
+// else the open one (aria-current), else the first; headings between items are not stops. An item that holds links or
+// buttons of its own (`gate`) lets them take Tab only while focus is inside it. Every element marked by `flatItem(key)`
+// is an item: a list knows its items by the mark, so a link, a collapsible's trigger or a chevron joins as it is.
+import { createRovingFocus, definePrimitive, type PrimitiveContext } from "@ui-sdk/core";
+import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
+import { useLayoutEffect, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const ITEM = "data-flat-item";
@@ -17,21 +20,26 @@ export interface FlatListProps {
   /** The list's name for assistive technology: «Прогоны», «Отчёты прогона». */
   label: string;
   children: ReactNode;
-  /** Enter on an item that is not a link: the item's key. A link opens by itself. */
+  /** Enter on an item that is neither a link nor a button: the item's key. */
   onOpen?: (key: string) => void;
-  /** Items that hold links, buttons or scroll boxes of their own (a journal's decision, a convention): those take Tab
-   * only while focus is inside their item, so the list stays one Tab stop however much its items hold. */
+  /** Items that hold links, buttons or scroll boxes of their own: those take Tab only while focus is inside their item,
+   * so the list stays one Tab stop however much its items hold. */
   gate?: boolean;
   className?: string;
 }
 
-/** What `onOpen` does on a list whose items are objects with an address and a menu, not links (a journal's decision,
- * a convention — DESIGN.md → Object Address): Enter opens the item's own menu, as a right click or the menu key
- * does, at the item's top left corner; null — the item is gone. */
-export function openItemMenu(item: HTMLElement | null): void {
-  if (!item) return;
-  const r = item.getBoundingClientRect();
-  item.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 16, clientY: r.top + 16 }));
+interface Options {
+  onOpen?: (key: string) => void;
+  gate?: boolean;
+}
+
+interface State {
+  /** The key of the item that holds the Tab stop. */
+  focused: string | null;
+}
+
+interface ItemProps {
+  el: HTMLElement;
 }
 
 const isCurrent = (el: HTMLElement) => {
@@ -43,71 +51,110 @@ const isCurrent = (el: HTMLElement) => {
 const INNER = "a[href], button, input, select, textarea, [tabindex]";
 
 /** Each item's own stops take Tab while `active` is inside that item, and none otherwise. */
-function gateItems(all: readonly HTMLElement[], active: Element | null) {
+function gateItems(all: Iterable<HTMLElement>, active: Element | null) {
   for (const item of all) {
     const open = active !== null && item.contains(active);
     for (const el of item.querySelectorAll<HTMLElement>(INNER)) el.tabIndex = open ? 0 : -1;
   }
 }
 
+const flatList = definePrimitive({
+  name: "flat-list",
+  options: { onOpen: "callback", gate: "boolean" },
+  state: (): State => ({ focused: null }),
+  api: (context: PrimitiveContext<Options, State, "root">) => {
+    const roving = createRovingFocus<State, ItemProps>(context, { slot: "item", key: "focused", preferred: (item) => isCurrent(item.props.el) });
+    /** The items joined to the group, each with its key and the cleanup of its join. */
+    const joined = new Map<HTMLElement, { key: string; leave: () => void }>();
+    let root: HTMLElement | null = null;
+    /** An item of this list, not of a list nested in one of its items. */
+    const ours = (el: Element) => el.closest("[data-slot=flat-list]") === root;
+    const gate = (active: Element | null) => {
+      if (context.options().gate) gateItems(joined.keys(), active);
+    };
+    /** Every item's tabindex from the group's stop. */
+    const paint = () => {
+      const state = context.store.get();
+      for (const [el, { key }] of joined) el.tabIndex = roving.tabIndex(state, { key, props: { el } }) === "0" ? 0 : -1;
+      gate(document.activeElement);
+    };
+    /** The items as the list holds them now: those that left leave the group, those that came join it. */
+    const sync = () => {
+      if (!root) return;
+      const now = [...root.querySelectorAll<HTMLElement>(`[${ITEM}]`)].filter(ours);
+      for (const [el, { key, leave }] of joined) {
+        if (now.includes(el) && el.getAttribute(ITEM) === key) continue;
+        leave();
+        joined.delete(el);
+      }
+      for (const el of now) {
+        if (joined.has(el)) continue;
+        const key = el.getAttribute(ITEM) ?? "";
+        joined.set(el, { key, leave: roving.bind(el, { key, props: { el } }) });
+      }
+      roving.check();
+      paint();
+    };
+    /** The item an event happened in. */
+    const itemOf = (target: EventTarget | null): [HTMLElement, string] | null => {
+      for (const [el, { key }] of joined) if (target instanceof Node && el.contains(target)) return [el, key];
+      return null;
+    };
+    context.store.subscribe(paint);
+    return {
+      sync,
+      attach(el: HTMLElement) {
+        root = el;
+        // a live update deep in a memoised row adds or drops items without rendering the list
+        const watch = new MutationObserver(sync);
+        watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: [ITEM, "aria-current"] });
+        sync();
+        return () => {
+          watch.disconnect();
+          for (const { leave } of joined.values()) leave();
+          joined.clear();
+          root = null;
+        };
+      },
+      keydown(event: KeyboardEvent) {
+        const at = itemOf(event.target);
+        if (!at) return;
+        const [item, key] = at;
+        if (event.key === "Enter") {
+          // a link item follows itself, a button item presses itself; a control inside an item is its own (gap 10)
+          if (item instanceof HTMLAnchorElement || item instanceof HTMLButtonElement || event.target !== item) return;
+          event.preventDefault();
+          context.options().onOpen?.(key);
+          return;
+        }
+        if (roving.keydown(event, item)) event.preventDefault();
+      },
+      focusin(event: FocusEvent) {
+        const at = itemOf(event.target);
+        if (at && at[0] === event.target) roving.remember(at[1]);
+        gate(event.target as Element);
+      },
+      focusout(event: FocusEvent) {
+        if (!root?.contains(event.relatedTarget as Node | null)) gate(null);
+      },
+    };
+  },
+  slots: (slot) => ({
+    root: slot({
+      role: "group",
+      on: {
+        keydown: (event, { api }) => api.keydown(event as KeyboardEvent),
+        focusin: (event, { api }) => api.focusin(event as FocusEvent),
+        focusout: (event, { api }) => api.focusout(event as FocusEvent),
+      },
+      bind: (el, part) => part.api.attach(el),
+    }),
+  }),
+});
+
 export function FlatList({ label, children, onOpen, gate = false, className }: FlatListProps) {
-  const root = useRef<HTMLDivElement>(null);
-  const items = () => Array.from(root.current?.querySelectorAll<HTMLElement>(`[${ITEM}]`) ?? []);
-  const rove = (all: HTMLElement[], stop: HTMLElement) => {
-    for (const el of all) el.tabIndex = el === stop ? 0 : -1;
-  };
-
-  // After every render the list has exactly one Tab stop: the focused item, else the open one, else the last stop;
-  // gated, the items' own stops follow the focus (a live update may add links).
-  useLayoutEffect(() => {
-    const all = items();
-    if (!all.length) return;
-    const stop = all.find((el) => el === document.activeElement) ?? all.find(isCurrent) ?? all.find((el) => el.tabIndex === 0) ?? all[0];
-    rove(all, stop);
-    if (gate) gateItems(all, document.activeElement);
-  });
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const all = items();
-    const at = all.findIndex((el) => el === document.activeElement || el.contains(document.activeElement));
-    if (at < 0) return;
-    let next = -1;
-    if (event.key === "ArrowDown") next = Math.min(at + 1, all.length - 1);
-    else if (event.key === "ArrowUp") next = Math.max(at - 1, 0);
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = all.length - 1;
-    else if (event.key === "Enter") {
-      // a link item opens by itself, a button item (an `ExpandRow`'s row) toggles by itself; a link or a button inside
-      // an item that is neither is theirs (gap 10)
-      if (all[at] instanceof HTMLAnchorElement || all[at] instanceof HTMLButtonElement || document.activeElement !== all[at]) return;
-      event.preventDefault();
-      onOpen?.(all[at].getAttribute(ITEM) ?? "");
-      return;
-    } else return;
-    event.preventDefault();
-    rove(all, all[next]);
-    all[next].focus();
-  };
-
-  return (
-    <div
-      ref={root}
-      role="group"
-      aria-label={label}
-      data-slot="flat-list"
-      className={cn("flex flex-col", className)}
-      onKeyDown={onKeyDown}
-      onFocus={(event) => {
-        const all = items();
-        const item = all.find((el) => el === event.target);
-        if (item) rove(all, item);
-        if (gate) gateItems(all, event.target);
-      }}
-      onBlur={(event) => {
-        if (gate && !root.current?.contains(event.relatedTarget as Node | null)) gateItems(items(), null);
-      }}
-    >
-      {children}
-    </div>
-  );
+  const handle = usePrimitive(flatList, { onOpen, gate });
+  // after every render the list holds exactly one Tab stop, whatever the render added or dropped
+  useLayoutEffect(() => handle.api.sync());
+  return usePart(handle, "root", {}, { "aria-label": label, className: cn("flex flex-col", className), children }, "div");
 }

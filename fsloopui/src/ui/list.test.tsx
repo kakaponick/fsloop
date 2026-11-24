@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import "./test-setup.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { settle } from "@ui-sdk/core/testing";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -7,7 +9,7 @@ import { describe, expect, test } from "vitest";
 import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
 import { NOUNS } from "../../shared/text.ts";
 import { flatItem, FlatList } from "./flat-list.tsx";
-import { ExpandRow, GROUP_HEADING, GroupHeading, ListCaption, ListRow } from "./list.tsx";
+import { ExpandRow, FOUND_INSIDE, GROUP_HEADING, GroupHeading, ListCaption, ListRow, MarginCell, ROW_RULE, useOpenRows } from "./list.tsx";
 import { copyItem, Menu } from "./menu.tsx";
 import { useReveal } from "./reveal.ts";
 import { drawnShadows, LIGHT } from "./test-marks.ts";
@@ -268,8 +270,17 @@ describe("p1-decompose-design-check#design-1: ExpandRow — the row expanded in 
     expect(row).toHaveFocus();
   });
 
-  test("the address menu opens by a right click, the ContextMenu key and Shift+F10 (design-19's amendment of Object Address)", async () => {
-    for (const open of [(el: HTMLElement) => fireEvent.contextMenu(el), (el: HTMLElement) => fireEvent.keyDown(el, { key: "ContextMenu" }), (el: HTMLElement) => fireEvent.keyDown(el, { key: "F10", shiftKey: true })]) {
+  test("the address menu opens by a right click, the ContextMenu key and Shift+F10 (design-19's amendment of Object Address) — p1-review-critic-code-2#code-17: ui-sdk's context trigger takes the real keys, the row adds no handler of its own", async () => {
+    const user = userEvent.setup();
+    // a menu key as a browser presses it: the key, then the `contextmenu` the browser fires at the focused element as
+    // its default action — jsdom fires none, and the row handles the key itself no more
+    const keys = (combo: string) => async (el: HTMLElement) => {
+      act(() => el.focus());
+      await user.keyboard(combo);
+      expect(screen.queryByRole("menu")).toBeNull();
+      fireEvent.contextMenu(document.activeElement as HTMLElement);
+    };
+    for (const open of [async (el: HTMLElement) => fireEvent.contextMenu(el), keys("{ContextMenu}"), keys("{Shift>}{F10}{/Shift}")]) {
       const { unmount } = render(
         <ExpandRow
           name="Статус — точка"
@@ -282,7 +293,7 @@ describe("p1-decompose-design-check#design-1: ExpandRow — the row expanded in 
         />,
       );
       const row = trigger("Статус — точка");
-      open(row);
+      await open(row);
       expect(await screen.findByRole("menu")).toHaveTextContent("Скопировать адрес соглашения");
       // the menu does not toggle the row
       expect(row).toHaveAttribute("aria-expanded", "false");
@@ -290,7 +301,7 @@ describe("p1-decompose-design-check#design-1: ExpandRow — the row expanded in 
     }
   });
 
-  test("OPEN_FRAME runs round the open row and its detail — in the rule's ink, pencil on a link's target; the open row shows its lines whole, with no title", async () => {
+  test("OPEN_FRAME runs round the open row and its detail — in the rule's ink, pencil on a link's target; the open row shows its lines whole, with no title; f2 distill: the frame alone says «open», the row stays on the sheet", async () => {
     const user = userEvent.setup();
     const [a, b] = CONVENTIONS;
     render(
@@ -311,7 +322,7 @@ describe("p1-decompose-design-check#design-1: ExpandRow — the row expanded in 
     const open = trigger(b.name);
     await look();
     expect(drawnShadows(open)).toEqual(frame(LIGHT.pencil, "top"));
-    expect(getComputedStyle(open).backgroundColor).toBe(LIGHT.muted);
+    expect(getComputedStyle(open).backgroundColor).not.toBe(LIGHT.muted);
     expect(drawnShadows(panel(open))).toEqual(frame(LIGHT.pencil, "bottom"));
     expect(open.querySelectorAll("[title]")).toHaveLength(0);
     expect(open).toHaveAttribute("data-target");
@@ -374,5 +385,181 @@ describe("p1-decompose-design-check#design-1: ListCaption — how a view's capti
     expect(getComputedStyle(line).whiteSpace).toBe("nowrap");
     expect(getComputedStyle(line).paddingLeft).toBe("8px");
     expect(usedBlockSize(caption)).toBe(28);
+  });
+});
+
+/** A source file of the package, its line ends normalised. */
+const source = (path: string) => readFileSync(join(process.cwd(), "src", path), "utf8").replace(/\r\n/g, "\n");
+
+describe("f2: the list idiom composed once", () => {
+  test("p1-review-critic-code-2#code-4: the margin cell is one part of @/ui — the dot centred on the first line when there is a state — and every site that opens a row with it takes it", async () => {
+    const { container } = render(
+      <div>
+        <MarginCell data-testid="waits" tone="warning" className="py-1" />
+        <MarginCell data-testid="empty" />
+      </div>,
+    );
+    const waits = screen.getByTestId("waits");
+    expect(waits).toHaveAttribute("data-slot", "list-margin");
+    expect(waits).toHaveClass("w-margin", "shrink-0", "border-r", "border-rule");
+    expect(waits.querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
+    expect(screen.getByTestId("empty").querySelector("[data-slot=dot]")).toBeNull();
+    await applyStylesheet();
+    expect(usedBlockSize(waits.firstElementChild as HTMLElement)).toBe(20);
+    expect(container).toBeTruthy();
+    for (const site of ["app/agent-settings.tsx", "env/tree.tsx", "views/reports/overview.tsx", "finding/expanding.tsx"]) {
+      const text = source(site);
+      expect(text, site).toMatch(/\bMarginCell\b/);
+      expect(text, site).not.toMatch(/border-r border-rule/);
+      expect(text, site).not.toContain("grid-cols-[1.5rem");
+    }
+  });
+
+  test("p1-review-critic-code-2#code-31: the row's hairline is the list part's rule — drawn over the row's own foot, so the 32 / 44 / 60 px keep their lines whole; an open row gives it to its frame; no caller adds one", async () => {
+    const user = userEvent.setup();
+    render(
+      <div>
+        <ListRow data-testid="one" name="Решения прохода 1" />
+        <ListRow data-testid="two" name={OPEN.name} second={OPEN.second} />
+        <ListRow data-testid="three" name={OPEN.name} second={OPEN.second} third={OPEN.third} />
+        <ListRow data-testid="caller" name={OPEN.name} second={OPEN.second} className="border-b border-border" />
+        <ExpandRow name="Статус — точка" second="Цвет состояния — точка рядом со словом" detail="Точка." />
+      </div>,
+    );
+    await applyStylesheet();
+    // a rule a caller outside the idiom still passes gives way: the row is never ruled twice
+    expect(getComputedStyle(screen.getByTestId("caller")).borderBottomWidth).toBe("0px");
+    expect(usedBlockSize(screen.getByTestId("caller"))).toBe(44);
+    for (const [id, height] of [["one", 32], ["two", 44], ["three", 60]] as const) {
+      const row = screen.getByTestId(id);
+      expect(row, id).toHaveClass(...ROW_RULE.split(" "));
+      // the rule takes no box: no border eats the row's 4 + 20 + 16 + 4
+      expect(getComputedStyle(row).borderBottomWidth, id).toBe("0px");
+      expect(usedBlockSize(row), id).toBe(height);
+      expect(lines(row).map((l) => usedBlockSize(l)), id).toEqual([20, 16, 16].slice(0, lines(row).length));
+    }
+    expect(ROW_RULE).toMatch(/after:h-px/);
+    expect(ROW_RULE).toMatch(/after:bg-border/);
+    const expanding = screen.getByRole("button", { name: /^Статус — точка/ });
+    expect(expanding).toHaveClass(...ROW_RULE.split(" "));
+    await user.click(expanding);
+    await act(settle);
+    expect(expanding).not.toHaveClass("after:h-px");
+    for (const site of ["views/journal/index.tsx", "views/conventions/index.tsx", "views/reports/rail.tsx", "views/reports/overview.tsx", "finding/expanding.tsx", "app/run-card.tsx"]) expect(source(site), site).not.toMatch(/\bborder-b\b/);
+  });
+
+  test("p1-review-critic-code-2#code-40: a heading whose count is unknown keeps the count's box, empty, with no title", async () => {
+    const { container } = render(
+      <div>
+        <GroupHeading label="Проверка дизайна, проход 1" noun={NOUNS.convention} />
+      </div>,
+    );
+    const count = container.querySelector("[data-slot=group-count]") as HTMLElement;
+    expect(count).toHaveTextContent(/^$/);
+    expect(count).not.toHaveAttribute("title");
+    expect(count).toHaveClass("min-w-count", "shrink-0");
+    await applyStylesheet();
+    expect(usedBlockSize(container.querySelector("[data-slot=group-heading]") as HTMLElement)).toBe(GROUP_HEADING.height);
+  });
+
+  test("p1-review-critic-code-2#code-9: `useOpenRows(target)` — rows open as the operator leaves them, and a link opens its row once per address", () => {
+    const { result, rerender } = renderHook(({ target }) => useOpenRows(target), { initialProps: { target: null as string | null } });
+    expect([...result.current.opened]).toEqual([]);
+    act(() => result.current.toggle("3", true));
+    act(() => result.current.toggle("7", true));
+    expect([...result.current.opened]).toEqual(["3", "7"]);
+    act(() => result.current.toggle("3", false));
+    expect([...result.current.opened]).toEqual(["7"]);
+    // a link names row 12: it opens; the operator closes it, and the same address keeps it closed
+    rerender({ target: "12" });
+    expect(result.current.opened.has("12")).toBe(true);
+    act(() => result.current.toggle("12", false));
+    rerender({ target: "12" });
+    expect(result.current.opened.has("12")).toBe(false);
+    // another address opens its row; coming back to the first is a new address, and opens it again
+    rerender({ target: "5" });
+    expect(result.current.opened.has("5")).toBe(true);
+    rerender({ target: "12" });
+    expect(result.current.opened.has("12")).toBe(true);
+    // the views take it from here, never a state of their own
+    for (const site of ["views/journal/index.tsx", "views/conventions/index.tsx"]) {
+      const text = source(site);
+      expect(text, site).toMatch(/\buseOpenRows\(/);
+      expect(text, site).not.toMatch(/setOpened|setRevealed/);
+    }
+  });
+
+  test("p1-review-critic-craft#craft-11: an ExpandRow is named by its label and described by its second line, so a screen reader hears the decision too", () => {
+    render(<ExpandRow aria-label="Решение #40: какой мир выбрать?" name="какой мир выбрать?" second="«Поля»: тёмный лист и линия поля" detail="Потому что." />);
+    const row = screen.getByRole("button", { name: "Решение #40: какой мир выбрать?" });
+    expect(row).toHaveAccessibleDescription("«Поля»: тёмный лист и линия поля");
+    render(<ExpandRow name="Подсказка" detail="Одна строка." />);
+    expect(screen.getByRole("button", { name: /^Подсказка/ })).not.toHaveAttribute("aria-describedby");
+  });
+
+  test("p1-review-critic-craft#craft-10: a row the search keeps only for a hit in its closed detail says so at its fact; a hit on the row, an open row or no search says nothing", async () => {
+    const user = userEvent.setup();
+    const shown = ["Статус — точка", "Цвет состояния — точка рядом со словом", "4"];
+    const { rerender } = render(<ExpandRow name={shown[0]} second={shown[1]} fact={shown[2]} detail="`StatusDot` в каждой ячейке" search={{ tokens: ["statusdot"], shown }} />);
+    const row = screen.getByRole("button", { name: /^Статус — точка/ });
+    expect(row.querySelector("[data-slot=found-inside]")).toHaveTextContent(FOUND_INSIDE);
+    expect(FOUND_INSIDE).toBe("найдено поиском под строкой");
+    expect(FOUND_INSIDE.split(" ")).toHaveLength(4);
+    // it rides at L1's right, before the number, in the fact's own place: no line, no row is added
+    expect(lines(row)).toHaveLength(2);
+    expect(within(row).getByText("4").closest("[data-slot=list-line]")).toBe(lines(row)[0]);
+    await user.click(row);
+    await act(settle);
+    expect(row.querySelector("[data-slot=found-inside]")).toBeNull();
+    rerender(<ExpandRow name={shown[0]} second={shown[1]} fact={shown[2]} detail="Точка." search={{ tokens: ["точка"], shown }} />);
+    await user.click(row);
+    await act(settle);
+    expect(row.querySelector("[data-slot=found-inside]")).toBeNull();
+    rerender(<ExpandRow name={shown[0]} second={shown[1]} fact={shown[2]} detail="Точка." search={{ tokens: [], shown }} />);
+    expect(row.querySelector("[data-slot=found-inside]")).toBeNull();
+  });
+
+  test("p1-review-critic-code-2#code-5: a row whose content is its own cells takes the chevron in its margin as the trigger — the chevron the list's item, the row's own links out of the Tab order, a click on its text toggling it", async () => {
+    const user = userEvent.setup();
+    const name = (open: boolean) => `${open ? "Свернуть" : "Развернуть"} находку craft-3`;
+    render(
+      <FlatList label="Находки отчёта">
+        <ExpandRow
+          {...flatItem("craft-3")}
+          line={
+            <span data-testid="cells">
+              major <a href="#craft-3">craft-3</a> <span>Нет пустого состояния</span>
+            </span>
+          }
+          toggle={name}
+          detail="Пустой список показывает пустоту."
+        />
+      </FlatList>,
+    );
+    const chevron = screen.getByRole("button", { name: name(false) });
+    expect(chevron.closest("[data-slot=list-margin]")).not.toBeNull();
+    expect(chevron).toHaveAttribute("data-flat-item", "craft-3");
+    expect(chevron.tabIndex).toBe(0);
+    expect(screen.getByRole("link", { name: "craft-3" }).tabIndex).toBe(-1);
+    await user.click(screen.getByText("Нет пустого состояния"));
+    await act(settle);
+    expect(chevron).toHaveAttribute("aria-expanded", "true");
+    expect(chevron).toHaveAccessibleName(name(true));
+    expect(document.querySelector("[data-slot=running-text]")).toHaveTextContent("Пустой список показывает пустоту.");
+    await user.click(chevron);
+    await act(settle);
+    expect(chevron).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("p1-review-critic-code-2#code-17, #code-18: no hand-made key handling beside ui-sdk — the row dispatches no menu, the flat list roves on `createRovingFocus`", () => {
+    const list = source("ui/list.tsx");
+    const flat = source("ui/flat-list.tsx");
+    for (const text of [list, flat, source("ui/index.ts")]) expect(text).not.toMatch(/openItemMenu|isMenuKey/);
+    expect(list).not.toMatch(/onKeyDown/);
+    expect(flat).toMatch(/createRovingFocus/);
+    expect(flat).toMatch(/definePrimitive/);
+    expect(flat).not.toMatch(/ArrowDown|ArrowUp|"Home"|"End"/);
+    // the stale lines of the removed idiom: Enter opening an item's menu
+    expect(flat).not.toMatch(/opens its menu/);
   });
 });

@@ -17,14 +17,29 @@ export { FieldCap, type FieldCapProps } from "./field-cap.tsx";
 export { OverflowCue, pastEdge, useOverflowCue, type CueEdge } from "./overflow-cue.tsx";
 export { Fold, FoldTrigger, useFold, type FoldProps } from "./fact-list.tsx";
 export { flatItem, FlatList, type FlatListProps } from "./flat-list.tsx";
-export { openItemMenu } from "./flat-list.tsx";
 export { InView, inViewText, itemsInView, useInView, type InViewOptions, type InViewProps, type InViewRange } from "./in-view.tsx";
 export { FrameStrip, FrameThumb, FrameViewer, THUMB, WHEEL_GESTURE_GAP, type Frame } from "./frames.tsx";
 export { HeldStrip, heldStripText, heldVerb, type HeldCounts, type HeldLeftKind, type HeldNoun, type HeldVerb } from "./held-strip.tsx";
 export { keyLabel, Keys } from "./kbd.tsx";
 export { LINK_LOOK, LinkButton } from "./link-button.tsx";
 export { Loading, LOADING_WORD } from "./loading.tsx";
-export { ExpandRow, GROUP_HEADING, GroupHeading, ListCaption, ListRow, type ExpandRowProps, type GroupHeadingProps, type ListLine, type ListRowProps } from "./list.tsx";
+export {
+  ExpandRow,
+  FOUND_INSIDE,
+  GROUP_HEADING,
+  GroupHeading,
+  ListCaption,
+  ListRow,
+  MarginCell,
+  ROW_RULE,
+  useOpenRows,
+  type ExpandRowProps,
+  type GroupHeadingProps,
+  type ListLine,
+  type ListRowProps,
+  type MarginCellProps,
+  type RowSearch,
+} from "./list.tsx";
 export { EDGE_MS, FOCUS_ROW, markProps, OUT_OF_FILTER, OutOfFilter, OwnMark, TARGET_MARK, useEdgeMarks, type MarkState } from "./marks.tsx";
 export { Message, type MessageProps } from "./message.tsx";
 export { OPEN_FRAME } from "./marks.tsx";

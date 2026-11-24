@@ -7,17 +7,19 @@
 // Shift+F10. A link to a convention opens it, scrolls to it, marks it and takes focus; the search narrows the list, the
 // hits marked; the conventions in view in the status bar; a part that cannot be read fails in its own place.
 import "../../ui/test-setup.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { settle } from "@ui-sdk/core/testing";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import type { Convention } from "../../../shared/model.ts";
-import { GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
+import { FOUND_INSIDE, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
 import { applyStylesheet, innerWidth, leftEdge, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { conventionPath, ConventionsView, copiedWhat, emptyFor, partsOf, placesOf, rowLine, SEARCH } from "./index.tsx";
-import { CAPTION, DESIGN_CHECK, GROUP_LINK_TITLE, LABELS, NEVER_DESCRIPTION, NONE_WRITTEN } from "./words.ts";
+import { CAPTION, DESIGN_CHECK, GROUP_LINK_TITLE, LABELS, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
 
 const N = 40;
 const SMALL = 24;
@@ -188,14 +190,21 @@ describe("«Соглашения» as an index of conventions", () => {
     expect(within(menu).getByText("3 · Pattern 3")).toBeInTheDocument();
     await user.click(within(menu).getByRole("menuitem", { name: "Скопировать адрес соглашения" }));
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}${conventionPath(KEY, 3)}`);
-    fireEvent.keyDown(row(4), { key: "F10", shiftKey: true });
+    // Shift+F10 as a browser presses it: the key, then the `contextmenu` it fires at the focused row (jsdom fires none)
+    act(() => row(4).focus());
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    fireEvent.contextMenu(document.activeElement as HTMLElement);
     expect(await screen.findByRole("menu")).toHaveTextContent("4 · Pattern 4");
   });
 
   test("design-5: the ContextMenu key opens the address menu", async () => {
+    const user = userEvent.setup({ delay: null });
     renderView(fx, KEY, PATH, ConventionsView);
     await loaded();
-    fireEvent.keyDown(row(6), { key: "ContextMenu" });
+    // the key as a browser presses it: the key, then the `contextmenu` it fires at the focused row (jsdom fires none)
+    act(() => row(6).focus());
+    await user.keyboard("{ContextMenu}");
+    fireEvent.contextMenu(document.activeElement as HTMLElement);
     const menu = await screen.findByRole("menu");
     expect(menu).toHaveTextContent("6 · Pattern 6");
     expect(within(menu).getByRole("menuitem", { name: "Скопировать адрес соглашения" })).toBeInTheDocument();
@@ -421,7 +430,12 @@ describe("the address, the search and the states", () => {
     const group = heading("p1-decompose-design-check").parentElement as HTMLElement;
     expect(within(group).getByRole("alert")).toHaveTextContent("Отчёт p1-decompose-design-check.md не прочитан: файла нет");
     expect(group).not.toHaveTextContent(NONE_WRITTEN);
-    expect(heading("p1-decompose-design-check")).toHaveClass("[&_[data-slot=group-count]]:invisible");
+    // p1-review-critic-code-2#code-40: the heading's unknown-count form — its box kept, empty — never a call site
+    // reaching into the heading's internals
+    const count = heading("p1-decompose-design-check").querySelector("[data-slot=group-count]") as HTMLElement;
+    expect(count).toHaveTextContent(/^$/);
+    expect(count).toHaveClass("min-w-count");
+    expect(heading("p1-decompose-design-check").className).not.toMatch(/group-count/);
   });
 
   test("craft-15: a run folder that cannot be read with no run.json behind it: «Список соглашений не прочитан: …», never «не было»", () => {
@@ -430,5 +444,36 @@ describe("the address, the search and the states", () => {
     renderOver(fx, { ...small, source: "live", launches: [], conventions: [], errors }, runPath(keyOf(SMALL), { view: "conventions" }), ConventionsView);
     expect(screen.getByRole("alert")).toHaveTextContent("Список соглашений не прочитан: EISDIR: illegal operation on a directory, read");
     expect(screen.queryByText("В этом прогоне не было проверки дизайна")).toBeNull();
+  });
+});
+
+describe("f2: the list idiom's rules on the conventions", () => {
+  test("p1-review-critic-code-2#code-41: every word the view says or announces lives in its words file — index.tsx holds none outside its comments", () => {
+    const code = readFileSync(join(process.cwd(), "src/views/conventions/index.tsx"), "utf8")
+      .replace(/\r\n/g, "\n")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    expect(code.match(/[а-яё][^"'`\n]*/gi) ?? []).toEqual([]);
+    expect(SEARCH.placeholder).toBe(SEARCH_PLACEHOLDER);
+    expect(TOOLBAR_LABEL).toBe("Поиск по соглашениям");
+    expect(reportPart("p1-decompose-design-check.md")).toBe("Отчёт p1-decompose-design-check.md");
+  });
+
+  test("p1-review-critic-craft#craft-10: a convention the search keeps only for a hit in its place or its rule says «найдено поиском под строкой» on its row; open, the hit shows itself", async () => {
+    const user = userEvent.setup({ delay: null });
+    writePref(`table:conventions:run:${KEY}`, { filters: {}, search: "part-12" });
+    renderOver(fx, run, PATH, ConventionsView);
+    expect(rows().map((r) => r.dataset.convention)).toEqual(["12"]);
+    expect(row(12).querySelector("[data-slot=found-inside]")).toHaveTextContent(FOUND_INSIDE);
+    await open(user, 12);
+    expect(row(12).querySelector("[data-slot=found-inside]")).toBeNull();
+    expect(block(12, LABELS.example)?.querySelector("mark[data-slot=hit]")).toHaveTextContent("part-12");
+  });
+
+  test("p1-review-critic-craft#craft-11: a row is named by its number and pattern and described by its solution's first line", async () => {
+    renderView(fx, KEY, PATH, ConventionsView);
+    await loaded();
+    expect(row(12)).toHaveAccessibleName("Соглашение 12: Pattern 12");
+    expect(row(12)).toHaveAccessibleDescription("one solution for every brief");
   });
 });

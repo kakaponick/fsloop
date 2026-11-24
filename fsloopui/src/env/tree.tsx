@@ -10,9 +10,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { EnvDir, EnvEntry, EnvSource } from "../../shared/env.ts";
 import { useApi } from "@/api";
 import { cn } from "@/lib/utils";
-import { copyItem, Dot, Loading, Menu, TARGET_MARK, usePref, type MenuGroups } from "@/ui";
+import { copyItem, Dot, Loading, MarginCell, Menu, TARGET_MARK, usePref, type MenuGroups } from "@/ui";
 import { envPath } from "../app/routes.ts";
-import { COPY, displayPath, folderFailed, LINK_BROKEN, LINK_OUTSIDE, moreEntries, NO_FOLDERS, sourceKind, sourceTitle, splitAt, TREE_LABEL } from "./words.ts";
+import { COPY, displayPath, folderFailed, LINK_BROKEN, LINK_OUTSIDE, moreEntries, NO_FOLDERS, sourceKind, sourceTitle, splitAt, TREE_LABEL, treeAnnouncement } from "./words.ts";
 
 /** The open folders, kept in the browser as last left (`ui` → Persisted preferences). */
 export const TREE_OPEN = "env:tree-open";
@@ -30,7 +30,8 @@ export function ancestorsOf(at: string): string[] {
 export const opensAsDir = (e: Pick<EnvEntry, "kind" | "targetKind" | "followed">) => e.kind === "dir" || (e.kind === "link" && e.followed && e.targetKind === "dir");
 
 const ROW = "flex h-8 w-full min-w-0 cursor-pointer items-stretch text-left hover:bg-muted data-[disabled]:cursor-default data-[disabled]:hover:bg-transparent";
-const MARGIN = "flex w-margin shrink-0 items-center justify-center border-r border-rule";
+/** The margin cell's dot, centred in the 32 px row. */
+const MARGIN = "items-center";
 const BODY = "flex min-w-0 flex-1 items-center gap-1 pr-3 pl-[calc(0.25rem+(var(--tree-level)-1)*1rem)]";
 /** Focus stays on the item: its own row shows it, never the rows of its open group. */
 const ITEM = "outline-none [&:focus-visible>[data-slot=tree-label]]:shadow-focus-row";
@@ -146,7 +147,7 @@ export function EnvTree({ sources, version, current, onOpen, className }: EnvTre
         {dir.more > 0 && (
           <TreeItem value={`${at}#more`} disabled className={ITEM}>
             <TreeItemLabel className={ROW}>
-              <span className={MARGIN} />
+              <MarginCell className={MARGIN} />
               <span className={cn(BODY, "text-xs text-muted-foreground")}>
                 <span className="w-4 shrink-0" />
                 {moreEntries(dir.more)}
@@ -165,7 +166,7 @@ export function EnvTree({ sources, version, current, onOpen, className }: EnvTre
     return (
       <TreeItem key={entry.name} value={at} branch={branch} label={entry.name} className={ITEM}>
         <TreeItemLabel data-env-node={at} title={title} className={cn(ROW, at === current && TARGET_MARK)}>
-          <span className={MARGIN}>{entry.broken || why ? <Dot tone="warning" /> : null}</span>
+          <MarginCell className={MARGIN}>{entry.broken || why ? <Dot tone="warning" /> : null}</MarginCell>
           <span className={BODY}>
             <Chevron branch={branch} />
             <span className={cn("shrink-0 truncate font-mono text-xs text-foreground", entry.kind === "link" && "max-w-[60%]")}>{entry.name}</span>
@@ -199,12 +200,12 @@ export function EnvTree({ sources, version, current, onOpen, className }: EnvTre
             if (value.startsWith("source:") || value.endsWith("#more")) return;
             onOpen(value);
           }}
-          announcement={({ type, label }) => ({ expanded: `${label}: открыта`, collapsed: `${label}: закрыта`, loading: `${label}: загрузка…`, "load-failed": `Папка ${label} не прочитана — откройте ещё раз` })[type] ?? null}
+          announcement={({ type, label }) => treeAnnouncement(type, label)}
         >
           {sources.map((s) => (
             <TreeItem key={s.id} value={rootOf(s.id)} branch label={s.label} className={ITEM}>
               <TreeItemLabel data-env-node={rootOf(s.id)} title={sourceTitle(s)} className={ROW}>
-                <span className={MARGIN} />
+                <MarginCell className={MARGIN} />
                 <span className={BODY}>
                   <Chevron branch />
                   <span className="shrink-0 truncate text-sm font-semibold text-foreground">{s.label}</span>
@@ -215,7 +216,7 @@ export function EnvTree({ sources, version, current, onOpen, className }: EnvTre
                 {s.folders.length === 0 ? (
                   <TreeItem value={`${rootOf(s.id)}#more`} disabled className={ITEM}>
                     <TreeItemLabel className={ROW}>
-                      <span className={MARGIN} />
+                      <MarginCell className={MARGIN} />
                       <span className={cn(BODY, "text-xs text-muted-foreground")}>{NO_FOLDERS}</span>
                     </TreeItemLabel>
                   </TreeItem>
@@ -226,7 +227,7 @@ export function EnvTree({ sources, version, current, onOpen, className }: EnvTre
                     return (
                       <TreeItem key={f.key} value={at} branch label={f.label} className={ITEM}>
                         <TreeItemLabel data-env-node={at} title={displayPath(at, sources) ?? f.label} className={cn(ROW, at === current && TARGET_MARK)}>
-                          <span className={MARGIN}>{why ? <Dot tone="warning" /> : null}</span>
+                          <MarginCell className={MARGIN}>{why ? <Dot tone="warning" /> : null}</MarginCell>
                           <span className={BODY}>
                             <Chevron branch />
                             <span className="shrink-0 truncate font-mono text-xs text-foreground">{f.label}</span>

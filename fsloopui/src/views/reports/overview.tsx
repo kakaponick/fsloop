@@ -15,7 +15,7 @@ import type { Finding, RunTokens, Surface } from "../../../shared/model.ts";
 import { SEVERITY, stageOf } from "../../../shared/states.ts";
 import { count, NOUNS, num, tokens as tokensOf, type Forms, type SpendRow } from "../../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { FactList, flatItem, FlatList, GlossaryTooltip, GroupHeading, LinkButton, ListRow, NotRecorded, revealIn } from "@/ui";
+import { FactList, flatItem, FlatList, GlossaryTooltip, GroupHeading, LinkButton, ListRow, MarginCell, NotRecorded, revealIn } from "@/ui";
 import { barOf, overviewGroups, rankSurfaces, underBar, type OverviewGroup, type SurfaceLine } from "./model.ts";
 import { OVERVIEW_ITEM } from "./rail.tsx";
 import { SCORE_WORDS, SCORES_GLOSSARY, seriesText } from "./scores.tsx";
@@ -137,7 +137,7 @@ function Cells({ line }: { line: SurfaceLine }) {
 function ColumnHead() {
   return (
     <div data-slot="overview-columns" aria-hidden="true" className="flex h-7 min-w-0 items-end text-xs text-muted-foreground">
-      <span className="w-margin shrink-0 self-stretch border-r border-rule" />
+      <MarginCell />
       <span className="flex min-w-0 flex-1 items-baseline gap-2 pr-3 pb-1 pl-2">
         <span className="min-w-0 truncate">{COLUMN_WORDS.surface}</span>
         <span className="ml-auto flex shrink-0 items-baseline gap-4">
@@ -162,7 +162,6 @@ function SurfaceRow({ line, hrefOf }: { line: SurfaceLine; hrefOf: (launch: stri
       name={{ text: <span className="font-mono text-xs">{line.key}</span>, title: line.label === line.key ? line.key : `${line.key} — ${line.label}` }}
       fact={<Cells line={line} />}
       tone={worst}
-      className="border-b border-border"
       render={href ? <Link to={href} /> : undefined}
     />
   );

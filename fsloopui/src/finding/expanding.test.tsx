@@ -12,6 +12,7 @@ import { UiProvider } from "../ui/provider.tsx";
 import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
 import { runPath } from "../app/routes.ts";
 import { fixtureApp, keyOf, NOW } from "../app/testing.tsx";
+import { ROW_RULE } from "../ui/list.tsx";
 import { OPEN_FRAME } from "../ui/marks.tsx";
 import { stateText, stateTextIn } from "./cells.tsx";
 import { ExpandingFindings } from "./expanding.tsx";
@@ -62,6 +63,7 @@ describe("gap 3: the shared expanding finding rows", () => {
     expect(toggles[2]).toHaveAttribute("aria-expanded", "true");
     expect(toggles[2]).toHaveAccessibleName(findingToggle(five[2].local, true));
     const panel = document.getElementById(toggles[2].getAttribute("aria-controls") as string) as HTMLElement;
+    // p1-review-critic-code-2#code-5: the shared ExpandRow's panel, on ui-sdk's collapsible, named for its readers
     expect(panel).toHaveAttribute("data-slot", "finding-detail");
     // the detail opens under its row, never above it
     expect(panel.closest("li")).toBe(toggles[2].closest("li"));
@@ -75,7 +77,7 @@ describe("gap 3: the shared expanding finding rows", () => {
   test("a click on a row's own text opens it, several stay open; a link inside keeps its own action", async () => {
     const user = userEvent.setup({ delay: null });
     const { container } = show(five);
-    const lines = [...container.querySelectorAll<HTMLElement>("[data-slot=finding-line]")];
+    const lines = [...container.querySelectorAll<HTMLElement>("[data-slot=expand-line]")];
     await user.click(lines[0].querySelector("[data-slot=finding-row] > span:nth-child(3)") as HTMLElement);
     await user.click(lines[1].querySelector("[data-slot=finding-row] > span:nth-child(3)") as HTMLElement);
     expect(container.querySelectorAll("[data-slot=finding-article]")).toHaveLength(2);
@@ -91,13 +93,17 @@ describe("gap 3: the shared expanding finding rows", () => {
     await applyStylesheet();
     const line = missing.firstElementChild as HTMLElement;
     expect(usedBlockSize(line)).toBe(32);
-    // the ruled margin's 24 px, then 8 px: where a row's text starts, on a found row and on the missing one alike
-    const textStart = (el: HTMLElement) => {
-      const s = getComputedStyle(el);
-      const track = /^([\d.]+)(rem|px)\b/.exec(s.gridTemplateColumns) as RegExpExecArray;
-      return Number.parseFloat(s.paddingLeft || "0") + Number(track[1]) * (track[2] === "rem" ? 16 : 1) + Number.parseFloat(s.columnGap);
+    // the ruled margin's 24 px, then 8 px: where a row's text starts, on a found row and on the missing one alike —
+    // the one margin cell of @/ui, then the content's own padding
+    const length = (value: string) => {
+      const m = /^([\d.]+)(rem|px)$/.exec(value) as RegExpExecArray;
+      return Number(m[1]) * (m[2] === "rem" ? 16 : 1);
     };
-    const row = container.querySelector("[data-slot=finding-line]") as HTMLElement;
+    const textStart = (el: HTMLElement) => {
+      const [margin, body] = [...el.children] as HTMLElement[];
+      return length(getComputedStyle(margin).width) + length(getComputedStyle(body).paddingLeft);
+    };
+    const row = container.querySelector("[data-slot=expand-line]") as HTMLElement;
     expect(textStart(row)).toBe(32);
     expect(textStart(line)).toBe(32);
     // the margin's rule runs through the missing row too
@@ -107,16 +113,16 @@ describe("gap 3: the shared expanding finding rows", () => {
     expect(screen.getAllByRole("button", { name: /^Развернуть находку / })).toHaveLength(1);
   });
 
-  test("ruled — a hairline between rows, a hover and an open ground (a report's list); plain — none (a unit's detail, already on muted ground)", async () => {
+  test("ruled — the list part's hairline under each row and a muted hover (a report's list); plain — none (a unit's detail, already on muted ground); the list adds no rule of its own (code-31)", async () => {
     const ruled = show(five);
-    expect(ruled.container.querySelector("[data-slot=report-findings]")).toHaveClass("border-t");
-    expect(ruled.container.querySelector("[data-slot=report-findings] > li")).toHaveClass("border-b");
-    expect(ruled.container.querySelector("[data-slot=finding-line]")).toHaveClass("hover:bg-muted");
+    expect(ruled.container.querySelector("[data-slot=report-findings]")).not.toHaveClass("border-t");
+    expect(ruled.container.querySelector("[data-slot=report-findings] > li")).not.toHaveClass("border-b");
+    expect(ruled.container.querySelector("[data-slot=expand-line]")).toHaveClass(...ROW_RULE.split(" "));
+    expect(ruled.container.querySelector("[data-slot=expand-line]")).toHaveClass("hover:bg-muted");
     ruled.unmount();
     const plain = show(five, false);
-    expect(plain.container.querySelector("[data-slot=report-findings]")).not.toHaveClass("border-t");
-    expect(plain.container.querySelector("[data-slot=report-findings] > li")).not.toHaveClass("border-b");
-    expect(plain.container.querySelector("[data-slot=finding-line]")).not.toHaveClass("hover:bg-muted");
+    expect(plain.container.querySelector("[data-slot=expand-line]")).not.toHaveClass("after:h-px");
+    expect(plain.container.querySelector("[data-slot=expand-line]")).not.toHaveClass("hover:bg-muted");
     // the row's box is one fixed 32 px line either way — by the product's stylesheet, never a class name (code-16)
     await applyStylesheet();
     for (const r of plain.container.querySelectorAll("[data-slot=finding-row]")) expect(usedBlockSize(r)).toBe(32);
@@ -125,7 +131,7 @@ describe("gap 3: the shared expanding finding rows", () => {
   test("p2-verdict-critic-craft-verdict#craft-6: plain, the row's hover and the chevron's hover and open ground step off the muted ground — ink over it, never muted on muted", async () => {
     const user = userEvent.setup();
     const plain = show(five, false);
-    const line = plain.container.querySelector("[data-slot=finding-line]") as HTMLElement;
+    const line = plain.container.querySelector("[data-slot=expand-line]") as HTMLElement;
     expect(line).toHaveClass("hover:bg-foreground/4");
     const chevron = within(line).getByRole("button", { name: `Развернуть находку ${five[0].local}` });
     expect(chevron).toHaveClass("hover:bg-foreground/8", "dark:hover:bg-foreground/8", "aria-expanded:bg-foreground/8");
@@ -136,14 +142,14 @@ describe("gap 3: the shared expanding finding rows", () => {
     plain.unmount();
     // ruled, on the page's paper, the ghost's muted ground shows, and stays
     const ruled = show(five);
-    expect(within(ruled.container.querySelector("[data-slot=finding-line]") as HTMLElement).getByRole("button", { name: `Развернуть находку ${five[0].local}` })).toHaveClass("hover:bg-muted");
+    expect(within(ruled.container.querySelector("[data-slot=expand-line]") as HTMLElement).getByRole("button", { name: `Развернуть находку ${five[0].local}` })).toHaveClass("hover:bg-muted");
   });
 
   test("p2-assess-critic-improve#improve-1 (2): an open row and its detail sit in the table's 1 px frame — the one export of @/ui — not on a muted ground; ruled or plain", async () => {
     const user = userEvent.setup({ delay: null });
     for (const ruled of [true, false]) {
       const view = show(five, ruled);
-      const [line, closed] = [...view.container.querySelectorAll<HTMLElement>("[data-slot=finding-line]")];
+      const [line, closed] = [...view.container.querySelectorAll<HTMLElement>("[data-slot=expand-line]")];
       await user.click(within(line).getByRole("button", { name: `Развернуть находку ${five[0].local}` }));
       const detail = line.nextElementSibling as HTMLElement;
       expect(detail).toHaveAttribute("data-slot", "finding-detail");

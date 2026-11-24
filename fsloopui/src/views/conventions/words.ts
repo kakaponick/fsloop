@@ -22,3 +22,12 @@ export const NEVER_DESCRIPTION = `Проверку дизайна прогон �
 export const LABELS = { example: "Где в коде", rule: "Правило" } as const;
 /** What failed, when the run folder cannot be read: «Список соглашений не прочитан: <причина>»; the list's name too. */
 export const CONVENTIONS_PART = "Список соглашений";
+/** What failed, when a design check's report cannot be read: «Отчёт p1-decompose-design-check.md не прочитан: …». */
+export const reportPart = (file: string): string => `Отчёт ${file}`;
+
+/** The search's placeholder, by the words the view shows: the row's text, «Где в коде» and «Правило». */
+export const SEARCH_PLACEHOLDER = "Текст соглашения, место в коде, правило";
+/** The toolbar's name for a screen reader. */
+export const TOOLBAR_LABEL = "Поиск по соглашениям";
+/** How the copy's toast opens (ui/toast.tsx → copyText): the room a place has in its title is what is left after it. */
+export const COPIED_LEAD = "Скопировано: ";

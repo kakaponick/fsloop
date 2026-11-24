@@ -138,7 +138,7 @@ export function Rail({ items, findings, current, outside, arrived, hrefOf, overv
                       second={state.text}
                       tone={railTone(item, findings)}
                       /* under a result line the stop is the 48 px head's foot: the scroller's 28 px padding and this 20 px margin */
-                      {...markProps({ edge: arrived.has(item.id), target: open }, cn("snap-start border-b border-border", withResult && "scroll-mt-5"))}
+                      {...markProps({ edge: arrived.has(item.id), target: open }, cn("snap-start", withResult && "scroll-mt-5"))}
                       render={<Link to={hrefOf(item.id)} title={`${item.description} — ${item.kind}`} />}
                     />
                   );

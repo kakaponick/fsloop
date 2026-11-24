@@ -6,19 +6,21 @@
 // marked; a link to an entry opens it, scrolls to it, marks it and takes focus; new entries wait in the strip; the
 // entries in view in the status bar; a journal that cannot be read fails in its place; every late part's box reserved.
 import "../../ui/test-setup.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { settle } from "@ui-sdk/core/testing";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import type { JournalEntry } from "../../../shared/model.ts";
 import { STAGE_WORDS } from "../../../shared/states.ts";
-import { OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
+import { FOUND_INSIDE, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { applyStylesheet, innerWidth, leftEdge, textWidth } from "../../app/layout-testing.ts";
 import { JournalView, railGroups, SEARCH, stageAt, stageFilter } from "./index.tsx";
 import { refObject } from "./ref-link.tsx";
-import { CAPTION, GOTO_LABEL, gotoMissText, LABELS, RAIL_LABEL } from "./words.ts";
+import { CAPTION, GOTO_LABEL, gotoMissText, LABELS, RAIL_LABEL, SEARCH_PLACEHOLDER, STAGE_FILTER, TOOLBAR_LABEL } from "./words.ts";
 
 const N = 40; // 143 entries
 const SMALL = 24;
@@ -586,7 +588,10 @@ describe("keyboard, caption and the entry's address", () => {
     expect(within(menu).getByText("#40 · Question 40: which way?")).toBeInTheDocument();
     await user.click(within(menu).getByRole("menuitem", { name: "Скопировать адрес решения" }));
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}${runPath(KEY, { view: "journal", entry: "40" })}`);
-    fireEvent.keyDown(row(41), { key: "F10", shiftKey: true });
+    // Shift+F10 as a browser presses it: the key, then the `contextmenu` it fires at the focused row (jsdom fires none)
+    act(() => row(41).focus());
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    fireEvent.contextMenu(document.activeElement as HTMLElement);
     expect(await screen.findByRole("menu")).toHaveTextContent("#41 · Question 41: which way?");
   });
 
@@ -606,5 +611,40 @@ describe("keyboard, caption and the entry's address", () => {
     // the not-found line's text starts on the rows' content edge, after the margin
     const line = scroller().querySelector("[data-slot=entry-missing]") as HTMLElement;
     expect(leftEdge(line, scroller()) + px(getComputedStyle(line).paddingLeft)).toBe(32);
+  });
+});
+
+describe("f2: the list idiom's rules on the journal", () => {
+  test("p1-review-critic-code-2#code-41: every word the view says or announces lives in its words file — index.tsx holds none outside its comments", () => {
+    const code = readFileSync(join(process.cwd(), "src/views/journal/index.tsx"), "utf8")
+      .replace(/\r\n/g, "\n")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    expect(code.match(/[а-яё][^"'`\n]*/gi) ?? []).toEqual([]);
+    expect(stageFilter(run.journal)).toMatchObject({ label: STAGE_FILTER.label, placeholder: STAGE_FILTER.placeholder });
+    expect(STAGE_FILTER).toEqual({ label: "Этап", placeholder: "Найти этап" });
+    expect(SEARCH.placeholder).toBe(SEARCH_PLACEHOLDER);
+    expect(SEARCH_PLACEHOLDER).toBe("Вопрос, решение, почему, этап, id");
+    expect(TOOLBAR_LABEL).toBe("Фильтры журнала");
+  });
+
+  test("p1-review-critic-craft#craft-10: a decision the search keeps only for a hit in its why or its basis says «найдено поиском под строкой» on its row; a hit on the row says nothing", async () => {
+    writePref(`table:journal:run:${KEY}`, { filters: {}, search: "keeps" });
+    const first = renderOver(fx, run, path(), JournalView);
+    expect(rows()).toHaveLength(143);
+    expect(row(40).querySelector("[data-slot=found-inside]")).toHaveTextContent(FOUND_INSIDE);
+    // the mark rides in the number's line, before the number
+    expect(lines(row(40))).toHaveLength(2);
+    first.unmount();
+    writePref(`table:journal:run:${KEY}`, { filters: {}, search: "way" });
+    renderOver(fx, run, path(), JournalView);
+    expect(scroller().querySelector("[data-slot=found-inside]")).toBeNull();
+  });
+
+  test("p1-review-critic-craft#craft-11: a row is named by its number and question and described by its decision", async () => {
+    renderView(fx, KEY, path(), JournalView);
+    await loaded();
+    expect(row(40)).toHaveAccessibleName("Решение #40: Question 40: which way?");
+    expect(row(40)).toHaveAccessibleDescription("way 40");
   });
 });
