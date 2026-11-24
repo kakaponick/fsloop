@@ -66,7 +66,8 @@ try {
 // A guard fails closed: with `onFailure: "block"` a crashed or missing hook stops the call instead of letting it
 // through — the default for a call from Code Mode's code since v2.1.329 is to let it run.
 const pre = ((settings.hooks ??= {}).PreToolUse ??= []);
-const guards = pre.flatMap((entry) => (entry.hooks ?? []).filter((h) => forward(h.command ?? "").includes(guard)));
+// Any config's copy counts: account folders often link one settings.json, whose guard names another folder's path.
+const guards = pre.flatMap((entry) => (entry.hooks ?? []).filter((h) => /\/hooks\/fsloop\/spike-guard\.mjs/i.test(forward(h.command ?? ""))));
 let changed = "";
 if (!guards.length) {
   pre.push({ matcher: "Bash|PowerShell", hooks: [{ type: "command", command: `node "${guard}"`, onFailure: "block" }] });

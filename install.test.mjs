@@ -60,6 +60,14 @@ describe("install", () => {
     assert.equal(guards()[0].hooks[0].onFailure, "block");
   });
 
+  test("a guard naming another config folder's copy is the same guard, not a second one", () => {
+    mkdirSync(claude, { recursive: true });
+    writeFileSync(join(claude, "settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash|PowerShell", hooks: [{ type: "command", command: 'node "C:/Users/me/.claude/hooks/fsloop/spike-guard.mjs"' }] }] } }));
+    assert.equal(install().status, 0);
+    assert.equal(guards().length, 1);
+    assert.equal(guards()[0].hooks[0].onFailure, "block");
+  });
+
   test("a link pointing elsewhere is moved to this checkout", () => {
     const elsewhere = join(tmp, "old-skill");
     mkdirSync(elsewhere);
