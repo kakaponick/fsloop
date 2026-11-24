@@ -5,12 +5,12 @@
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/react/checkbox";
 import { ToolbarButton } from "@ui-sdk/react/toolbar";
 import { CheckIcon, MinusIcon } from "lucide-react";
-import { createContext, useContext, type ComponentProps, type MouseEvent, type ReactElement } from "react";
+import { useContext, type ComponentProps, type MouseEvent, type ReactElement } from "react";
 import { cn } from "@/lib/utils";
-import { Button, CONTROL_FOCUS, type ButtonSize, type ButtonVariant } from "@/ui";
+import { Button, CONTROL_FOCUS, InToolbar, type ButtonSize, type ButtonVariant } from "@/ui";
 
-/** True inside the adaptive toolbar's line, where the kit's controls join its one Tab stop; false in its «…» popover. */
-export const InToolbar = createContext(false);
+/** The toolbar context lives in `@/ui`, beside the selects that read it (code-45); the kit's parts read it from here. */
+export { InToolbar };
 
 export type KitButtonProps = Omit<ComponentProps<"button">, "className" | "onClick"> & {
   onClick?: (event: MouseEvent<HTMLElement>) => void;

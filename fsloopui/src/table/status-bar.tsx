@@ -110,6 +110,9 @@ export interface StripEntry {
   tone: Tone;
   /** The word: a state's («закоммичен») or a group's («в работе»). */
   label: string;
+  /** Every form the word takes as its count changes («заблокирован», «заблокированы»): the word's box is the widest of
+   * them, so the entries after it hold their place when the count crosses 1 ↔ 2 (Strict 1). The label alone by default. */
+  forms?: readonly string[];
   count: number;
   /** The title; by default «<label> <count>», a group's names the states it holds. */
   title?: string;
@@ -147,13 +150,27 @@ export function stripFit(room: number, widths: { entries: readonly number[]; gro
   return { form, shown };
 }
 
-/** One entry of the counts strip: a dot in the tone, the word, the count in a three-digit box — always all three. A
- * state the filters or a live change empty keeps its slot: a neutral dot and a muted 0 (Strict 1). */
-export function StripCount({ tone, label, count: n, title }: Omit<StripEntry, "key">) {
+/** A strip word in the box of its widest form: the word, and under it every form it takes, unseen and unread — drawn as
+ * generated content in the same grid cell, so the box is the widest of them, measured by the browser. */
+function StripWord({ label, forms }: { label: string; forms?: readonly string[] }) {
+  return (
+    <span className="inline-grid [&>*]:[grid-area:1/1]">
+      <span data-slot="strip-label">{label}</span>
+      {[...new Set([...(forms ?? []), label])].map((form) => (
+        <span key={form} aria-hidden="true" data-slot="strip-form" data-text={form} className="invisible after:content-[attr(data-text)]" />
+      ))}
+    </span>
+  );
+}
+
+/** One entry of the counts strip: a dot in the tone, the word in the box of its widest form, the count in a three-digit
+ * box — always all three. A state the filters or a live change empty keeps its slot: a neutral dot and a muted 0
+ * (Strict 1). */
+export function StripCount({ tone, label, forms, count: n, title }: Omit<StripEntry, "key">) {
   return (
     <span data-slot="state-count" title={title ?? `${label} ${num(n)}`} className="inline-flex shrink-0 items-center gap-1.5">
       <Dot tone={n ? tone : "neutral"} />
-      <span data-slot="strip-label">{label}</span>
+      <StripWord label={label} forms={forms} />
       <span data-slot="strip-count" className={cn("inline-block min-w-count tabular-nums", n > 0 && "text-foreground")}>
         {num(n)}
       </span>
@@ -167,11 +184,15 @@ const moreText = (n: number, noun: Forms) => `ещё ${count(n, noun)}`;
 
 /** An entry's room, unseen and unread: the dot's box, the word and a three-digit count drawn as generated content, in
  * the entry's own chrome — measured by the browser, never estimated. */
-function StripSizer({ form, label }: { form: "entries" | "groups"; label: string }) {
+function StripSizer({ form, label, forms }: { form: "entries" | "groups"; label: string; forms?: readonly string[] }) {
   return (
     <span data-strip-sizer={form} data-label={label} className="inline-flex shrink-0 items-center gap-1.5">
       <span className="inline-block size-dot shrink-0" />
-      <span data-text={label} className="after:content-[attr(data-text)]" />
+      <span className="inline-grid [&>*]:[grid-area:1/1]">
+        {[...new Set([...(forms ?? []), label])].map((text) => (
+          <span key={text} data-text={text} className="after:content-[attr(data-text)]" />
+        ))}
+      </span>
       <span data-text={MORE_SIZED} className="inline-block min-w-count tabular-nums after:content-[attr(data-text)]" />
     </span>
   );
@@ -198,10 +219,10 @@ function CountsStrip({ forms, fit, noun, className }: { forms: StripForms; fit: 
       )}
       <span aria-hidden="true" data-slot="strip-sizers" className="pointer-events-none invisible absolute top-0 left-0 flex items-center whitespace-nowrap">
         {forms.entries.map((e) => (
-          <StripSizer key={`e-${e.key}`} form="entries" label={e.label} />
+          <StripSizer key={`e-${e.key}`} form="entries" label={e.label} forms={e.forms} />
         ))}
         {forms.groups?.map((e) => (
-          <StripSizer key={`g-${e.key}`} form="groups" label={e.label} />
+          <StripSizer key={`g-${e.key}`} form="groups" label={e.label} forms={e.forms} />
         ))}
         <span data-strip-sizer="more" data-label={moreText(MORE_SIZED, noun)} data-text={moreText(MORE_SIZED, noun)} className="shrink-0 after:content-[attr(data-text)]" />
       </span>
@@ -219,6 +240,9 @@ export interface StatusBarProps {
   /** «<shown> из <total noun>»; absent while the data loads. */
   shown?: number;
   total?: number;
+  /** The total stands in the view's tab count: the bar names it only beside what the filters keep, «128 из 723
+   * находок», never again on its own (ux 2). */
+  counted?: boolean;
   noun: Forms;
   /** The rows selected, for a list that selects: its place is reserved from the first paint, empty at 0. */
   selected?: { count: number; noun: HeldNoun };
@@ -230,7 +254,7 @@ export interface StatusBarProps {
   className?: string;
 }
 
-export function StatusBar({ pager, strip, counts, shown, total, noun, selected, updatedAt, now, order = DEFAULT_BAR_ORDER, className }: StatusBarProps) {
+export function StatusBar({ pager, strip, counts, shown, total, counted = false, noun, selected, updatedAt, now, order = DEFAULT_BAR_ORDER, className }: StatusBarProps) {
   const loaded = shown !== undefined && total !== undefined;
   const bar = useRef<HTMLDivElement | null>(null);
   const [fit, setFit] = useState<StripFit | null>(null);
@@ -274,7 +298,7 @@ export function StatusBar({ pager, strip, counts, shown, total, noun, selected, 
           </div>
         ) : null;
       case "shown":
-        return loaded ? (
+        return loaded && !(counted && shown === total) ? (
           <span key={name} data-slot="shown" className={cn("shrink-0", at)}>
             {shownText(shown, total, noun)}
           </span>

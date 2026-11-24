@@ -336,7 +336,8 @@ describe("the sidebar over the fixture root of 63", () => {
     expect(rows()).toEqual([]);
     expect(within(sidebar()).getByText("Нет прогонов, подходящих под поиск")).toBeInTheDocument();
     expect(within(sidebar()).getByText("Поиск «" + keyOf(0).split("/")[1] + " zzzz»")).toBeInTheDocument();
-    await user.click(within(sidebar()).getByRole("button", { name: "Сбросить поиск" }));
+    // the field's ✕ reads the same verb (code-43): the empty state's own button
+    await user.click(within(sidebar().querySelector("[data-slot=empty-state]") as HTMLElement).getByRole("button", { name: "Сбросить поиск" }));
     expect(search).toHaveValue("");
     expect(rows()).toHaveLength(63);
   });

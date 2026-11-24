@@ -5,13 +5,16 @@
 import "../../ui/test-setup.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { act, waitFor, within } from "@testing-library/react";
+import { act, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test } from "vitest";
+import { NOUNS } from "../../../shared/text.ts";
+import { StatusBar } from "@/table";
 import { writePref } from "@/ui";
 import { runKey as viewKey } from "../../table/view-state.ts";
+import { applyStylesheet, textWidth } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
-import { UNITS_TABLE } from "./query.ts";
+import { UNITS_TABLE, unitStrip } from "./query.ts";
 import { fixtureApp, keyOf, renderUnits } from "./testing.tsx";
 
 const N = 24; // a live run: one unit at work
@@ -102,6 +105,38 @@ describe("live updates of «Юниты»", () => {
     await waitFor(() => expect(strip()).toHaveTextContent("1 новый юнит · показать"), { timeout: 4000 });
     expect(headers()).toEqual(opened.headers);
     expect(tools()).toEqual(opened.tools);
+  });
+
+  test("p1-fix-f6-implement#open-1 (Strict 1): a strip word that agrees with its count keeps the box of its widest form, so the entries after it hold their x when «заблокирован 1» turns «заблокированы 2»", async () => {
+    const units = (blocked: number) => [...Array.from({ length: blocked }, () => ({ state: "blocked" as const })), ...Array.from({ length: 30 }, () => ({ state: "committed" as const }))];
+    const NOUN = { forms: NOUNS.unit, gender: "m" as const };
+    const view = render(<StatusBar noun={NOUNS.unit} strip={unitStrip(["blocked", "committed"], units(1))} shown={31} total={31} selected={{ count: 0, noun: NOUN }} />);
+    await applyStylesheet();
+    /** An entry's box: its dot, its word's box — the widest of the forms it is sized by —, its count, the gaps between. */
+    const entryBox = () => {
+      const first = view.container.querySelector("[data-slot=counts-strip] > [data-slot=state-count]") as HTMLElement;
+      const forms = [...first.querySelectorAll<HTMLElement>("[data-slot=strip-form]")].map((s) => s.dataset.text ?? "");
+      const gap = Number.parseFloat(getComputedStyle(first).columnGap);
+      return { word: first.querySelector("[data-slot=strip-label]")?.textContent, forms, x: 8 + gap + Math.max(...forms.map((f) => textWidth(f, { size: 12 }))) + gap + 2 * textWidth("888", { size: 12 }) };
+    };
+    const one = entryBox();
+    view.rerender(<StatusBar noun={NOUNS.unit} strip={unitStrip(["blocked", "committed"], units(2))} shown={32} total={32} selected={{ count: 0, noun: NOUN }} />);
+    await applyStylesheet();
+    const two = entryBox();
+    expect([one.word, two.word]).toEqual(["заблокирован", "заблокированы"]);
+    // both counts size the word by the same forms, so «закоммичены», after it, starts where it did
+    expect(one.forms).toEqual(["заблокирован", "заблокированы"]);
+    expect(two.forms).toEqual(one.forms);
+    expect(two.x).toBe(one.x);
+    // the word and its forms share one grid cell (an inline grid, blockified in the entry's flex row)
+    const label = view.container.querySelector("[data-slot=strip-label]")?.parentElement as HTMLElement;
+    expect(getComputedStyle(label).display).toMatch(/grid$/);
+    for (const s of label.querySelectorAll<HTMLElement>("[data-slot=strip-form]")) {
+      expect(s).toHaveAttribute("aria-hidden", "true");
+      expect(s.textContent).toBe("");
+      expect(getComputedStyle(s).visibility).toBe("hidden");
+    }
+    view.unmount();
   });
 
   test("a link to a unit the filters hide shows it anyway, marked and «вне фильтра»", async () => {

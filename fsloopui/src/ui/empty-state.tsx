@@ -1,7 +1,8 @@
 // The empty state (ui → Empty states; rules/ui → Conventions 15), one component in three forms (the design check's
 // convention): not yet — what fills the view and at which stage, the stage word from the shared map, never a
-// literal; never — the run is past that stage or closed; filtered to none — the active filters and one reset whose
-// label names what it clears. An empty state is never a false one: a failed load is the part-failed message, not
+// literal; never — the run is past that stage or closed, said as what its record shows, never «В этом прогоне не было
+// …» (Run conventions «Empty state»); filtered to none — the active filters and one reset whose label names what it
+// clears, picked by `resetLabel()` alone. An empty state is never a false one: a failed load is the part-failed message, not
 // this. It sits in its list's own region at its final size and owns its spacing — no call site adds any (Strict 1) —
 // its words starting on the list's content edge, after the margin.
 import { STAGE_WORDS, stageOf, STEPS, type Step } from "../../shared/states.ts";
@@ -27,11 +28,9 @@ export type EmptyStateProps = (
       noun: Forms;
       filters: readonly string[];
       onReset: () => void;
-      /** Only a search narrows the list (the sidebar): the reset reads «Сбросить поиск». */
+      /** Only a search narrows the list — the sidebar, or a named view the search alone emptied: the reset reads
+       * «Сбросить поиск». */
       onlySearch?: boolean;
-      /** A label of the caller's own, where its search box already names the clearing («Очистить поиск» in the
-       * table kit); `resetLabel()` picks it everywhere else. */
-      resetLabel?: string;
       /** The named view («Вид») the list is in, when it is one with filters of its own (rules/ui → Conventions 16):
        * its label and what fills it — its states, from its own definition in the view's query — and, when the view
        * holds rows that the search alone hides, the search and how many it hid (craft-6). */
@@ -45,7 +44,8 @@ export function emptyStateText(props: EmptyStateProps): { title: string; descrip
     case "not-yet":
       return { title: `${props.lead ?? `${capital(props.noun[2])} ещё нет`} — ${props.subject ?? "они"} появятся на этапе «${STAGE_WORDS[props.step]}»` };
     case "never":
-      return { title: `В этом прогоне не было ${props.noun[2]}`, description: props.description };
+      // the run's record is its folder, the word the run page's «Папка прогона» uses (cold-read: «записи» had no referent)
+      return { title: `В папке прогона нет ${props.noun[2]}`, description: props.description };
     case "filtered": {
       // a search alone narrows the list: the words name the search, never «фильтры» (cold-read)
       if (props.onlySearch && !props.view) return { title: `Нет ${props.noun[2]}, подходящих под поиск`, description: props.filters.length ? capital(props.filters.join(" · ")) : undefined };
@@ -95,7 +95,7 @@ export function EmptyState(props: EmptyStateProps) {
       </div>
       {props.form === "filtered" && (
         <Button variant="outline" size="sm" onClick={props.onReset}>
-          {props.resetLabel ?? resetLabel({ onlySearch: props.onlySearch ?? false })}
+          {resetLabel({ onlySearch: props.onlySearch ?? false })}
         </Button>
       )}
     </div>

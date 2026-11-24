@@ -5,11 +5,13 @@
 import "../ui/test-setup.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
+import { copyLabel, FIELD, PLACE_WHAT } from "@/ui";
 import { UiProvider } from "../ui/provider.tsx";
+import { GOTO_LABEL } from "../views/journal/words.ts";
 import { SECTIONS } from "./Kit.tsx";
 
 const kitDir = __dirname;
@@ -50,6 +52,24 @@ describe("the kit page on ui-sdk (design-22)", () => {
     row.focus();
     await user.keyboard("{Enter}");
     expect(row).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("code-7: the kit renders the product's own parts — the conventions' place button and the journal's jump field —, never a copy of them", async () => {
+    const kit = readFileSync(join(kitDir, "Kit.tsx"), "utf8");
+    expect(kit).not.toMatch(/InputGroup|copyText\(body/);
+    expect(kit).toMatch(/\bPlaceButton\b/);
+    expect(kit).toMatch(/\bJumpField\b/);
+    const user = userEvent.setup();
+    // the place button: the conventions' own, with its tooltip naming the copy
+    const text = section("text");
+    const place = within(text).getByRole("button", { name: `${copyLabel(PLACE_WHAT)} src/web/shared/part-2.tsx:4` });
+    await user.tab();
+    act(() => place.focus());
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Скопировать место$/);
+    // the jump field: the journal's own, in the product's one field look
+    const overlays = section("overlays");
+    const field = within(overlays).getByRole("textbox", { name: GOTO_LABEL });
+    expect(field.closest("[data-slot=input-group]")).toHaveClass(...FIELD.input.split(" "));
   });
 
   test("the fact list opens with its lead row at title-xl, the outcome rows after it", () => {

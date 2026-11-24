@@ -120,7 +120,6 @@ const WORLD_COLOURS: Record<string, [string, string]> = {
   "--muted": ["#22212e", "#ecebf2"],
   "--code": ["#22212e", "#ecebf2"],
   "--border": ["#2e2c3c", "#dddbe6"],
-  "--input": ["#2e2c3c", "#dddbe6"],
   "--rule": ["#3d3a52", "#c6c3d4"],
   "--foreground": ["#eceaf3", "#18171f"],
   "--ink-2": ["#bcb9cc", "#47445a"],
@@ -171,7 +170,7 @@ const WORLD_THEME: Record<string, string> = {
 // common.md → Token contract, each name as the utility a unit writes.
 const CONTRACT = [
   ...["bg-shell", "bg-background", "bg-popover", "bg-muted", "bg-code"],
-  ...["border-border", "border-input", "border-rule"],
+  ...["border-border", "border-rule"],
   ...["text-foreground", "text-ink-2", "text-muted-foreground"],
   ...["text-pencil", "bg-pencil", "bg-primary", "text-primary-foreground", "ring-ring", "outline-ring"],
   ...["bg-destructive", "bg-warning", "bg-success", "bg-overlay"],

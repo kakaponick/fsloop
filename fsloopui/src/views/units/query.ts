@@ -162,7 +162,9 @@ export function unitStrip(states: readonly UnitState[], units: readonly Pick<Uni
   const by = new Map<UnitState, number>();
   for (const u of units) by.set(u.state, (by.get(u.state) ?? 0) + 1);
   const n = (s: UnitState) => by.get(s) ?? 0;
-  const entries: StripEntry[] = states.map((s) => ({ key: s, tone: UNIT_STATE[s].tone, label: stateWord(s, n(s)), count: n(s) }));
+  // every form a word takes, so its box holds when a live count crosses 1 ↔ 2 (Strict 1; p1-fix-f6-implement#open-1)
+  const forms = (word: (n: number) => string) => [word(1), word(2), word(5)];
+  const entries: StripEntry[] = states.map((s) => ({ key: s, tone: UNIT_STATE[s].tone, label: stateWord(s, n(s)), forms: forms((k) => stateWord(s, k)), count: n(s) }));
   const groups: StripEntry[] = [];
   for (const s of states) {
     const preset = PRESETS.find((p) => p.id !== "all" && p.filters.state?.includes(s));
@@ -175,6 +177,7 @@ export function unitStrip(states: readonly UnitState[], units: readonly Pick<Uni
       key,
       tone: tones.size === 1 ? UNIT_STATE[s].tone : "neutral",
       label: preset ? sliceWord(preset.id, total) : stateWord(s, total),
+      forms: forms((k) => (preset ? sliceWord(preset.id, k) : stateWord(s, k))),
       count: total,
       title: members.map((m) => `${stateWord(m, n(m))} ${n(m)}`).join(", "),
     });

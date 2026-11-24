@@ -13,7 +13,9 @@ export { EmptyState, emptyStateText, emptyWhen, RESET_FILTERS, RESET_SEARCH, res
 export { LIST_ROW, OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
 export { baseName, fileFailure, folderFailure } from "./failure.ts";
 export { FactList, MORE, type Fact, type FactListProps, type LeadFact } from "./fact-list.tsx";
+export { FIELD } from "./field.tsx";
 export { FieldCap, type FieldCapProps } from "./field-cap.tsx";
+export { InToolbar } from "./in-toolbar.ts";
 export { OverflowCue, pastEdge, useOverflowCue, type CueEdge } from "./overflow-cue.tsx";
 export { Fold, FoldTrigger, useFold, type FoldProps } from "./fact-list.tsx";
 export { flatItem, FlatList, type FlatListProps } from "./flat-list.tsx";

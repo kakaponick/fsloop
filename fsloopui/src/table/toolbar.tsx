@@ -3,16 +3,18 @@
 // container's width, never the viewport's: rules/ui → Layout 1) and asks the packing module which items fold; the
 // change commits before the frame paints, so nothing shows unfolded and then jumps (Strict 1). A folded control that
 // holds a non-default value marks the «…» trigger, so no one is filtered by a control they cannot see. The line is
-// ui-sdk's toolbar: the kit's own controls in it — the search field, its history, «Свернуть все», the columns menu,
-// «…» — are one Tab stop, walked by ←/→ (`InToolbar`); a control that does not join keeps its own stop.
+// ui-sdk's toolbar: every control in it — «Вид», the search field, its history, the filters, «Свернуть все», the
+// columns menu, «…» — is one Tab stop, walked by ←/→ (`InToolbar`). The folded rows in «…» are ui-sdk's vertical
+// toolbar: a button row joins it and is walked by ↑/↓ and Home/End; a select row keeps those keys for its own list
+// and its own Tab stop inside the popover (ui/in-toolbar.ts).
 import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
 import { Toolbar } from "@ui-sdk/react/toolbar";
 import { EllipsisIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { cn } from "@/lib/utils";
-import { Dot, Hint, OVERLAY, OVERLAY_MOTION } from "@/ui";
-import { InToolbar, KitButton } from "./controls.tsx";
+import { Dot, Hint, InToolbar, OVERLAY, OVERLAY_MOTION } from "@/ui";
+import { KitButton } from "./controls.tsx";
 import { pack, type PackKind } from "./pack.ts";
 
 export interface ToolbarItem {
@@ -80,8 +82,6 @@ export interface AdaptiveToolbarProps {
   className?: string;
 }
 
-const focusables = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-overflow-row]")].map((row) => row.querySelector<HTMLElement>("button, input, [tabindex]:not([tabindex='-1'])")).filter((el): el is HTMLElement => el !== null);
-
 export function AdaptiveToolbar({ items, label, className }: AdaptiveToolbarProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const widths = useRef(new Map<string, number>());
@@ -127,33 +127,25 @@ export function AdaptiveToolbar({ items, label, className }: AdaptiveToolbarProp
   const foldedItems = items.filter((i) => hidden.has(i.id));
   const marked = foldedItems.some((i) => i.active);
 
-  const onOverflowKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    const list = focusables(event.currentTarget);
-    const at = list.indexOf(document.activeElement as HTMLElement);
-    const go = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 }[event.key];
-    if (go === undefined || !list.length || (event.target as HTMLElement).closest("input")) return;
-    event.preventDefault();
-    list[(go + list.length) % list.length]?.focus();
-  };
-
   const overflow = (
     <span key="…" data-slot="toolbar-overflow" className="flex shrink-0">
       <Popover>
         <Hint label={MORE_LABEL}>
-          <KitButton variant="outline" size="icon-sm" aria-label={marked ? `${MORE_LABEL}: есть выбранные` : MORE_LABEL} trigger={<PopoverTrigger />} className="relative">
+          {/* ghost like the line's other icon-only controls: its state is the dot, never a frame (distill) */}
+          <KitButton size="icon-sm" aria-label={marked ? `${MORE_LABEL}: есть выбранные` : MORE_LABEL} trigger={<PopoverTrigger />} className="relative">
             <EllipsisIcon aria-hidden="true" />
             {marked && <Dot tone="neutral" className="absolute top-1 right-1" />}
           </KitButton>
         </Hint>
         <PopoverContent align="start" sideOffset={4} className={cn(OVERLAY, OVERLAY_MOTION, "w-64 p-1")}>
-          <InToolbar.Provider value={false}>
-            <div role="group" aria-label={MORE_LABEL} className="flex flex-col gap-1" onKeyDown={onOverflowKey}>
+          <InToolbar.Provider value="vertical">
+            <Toolbar orientation="vertical" aria-label={MORE_LABEL} className="flex flex-col gap-1">
               {foldedItems.map((item) => (
                 <div key={item.id} data-overflow-row={item.id} className="flex w-full [&>*]:w-full [&>*]:justify-between">
                   {item.node}
                 </div>
               ))}
-            </div>
+            </Toolbar>
           </InToolbar.Provider>
         </PopoverContent>
       </Popover>
@@ -163,7 +155,7 @@ export function AdaptiveToolbar({ items, label, className }: AdaptiveToolbarProp
   return (
     <div ref={root} data-slot="adaptive-toolbar" className={cn("flex h-7 min-w-0 shrink-0 overflow-hidden", className)}>
       <Toolbar aria-label={label} className="flex min-w-0 flex-1 items-center gap-2">
-        <InToolbar.Provider value={true}>
+        <InToolbar.Provider value="horizontal">
           {items.map((item, i) => (
             <ItemSlot key={item.id} item={item} hidden={hidden.has(item.id)} cap={caps[item.id]} after={i === lastFoldable && folded.length > 0 ? overflow : null} />
           ))}

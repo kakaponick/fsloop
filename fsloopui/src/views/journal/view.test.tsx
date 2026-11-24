@@ -14,7 +14,7 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import type { JournalEntry } from "../../../shared/model.ts";
 import { STAGE_WORDS } from "../../../shared/states.ts";
-import { FOUND_INSIDE, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
+import { FIELD, FOUND_INSIDE, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { applyStylesheet, innerWidth, leftEdge, textWidth } from "../../app/layout-testing.ts";
@@ -67,7 +67,8 @@ describe("the journal as an index of decisions", () => {
     expect(l2).toHaveTextContent(/^way 5$/);
     // a decision has no state: no dot in its margin
     expect(r.querySelector("[data-slot=list-margin] [data-slot=dot]")).toBeNull();
-    expect(bar()).toHaveTextContent("143 решения");
+    // nothing filtered: the total is the tab's count, not said again (ux 2)
+    expect(bar().querySelector("[data-slot=shown]")).toBeNull();
     await applyStylesheet();
     expect(getComputedStyle(r).height).toBe("44px");
   });
@@ -370,7 +371,9 @@ describe("live and empty", () => {
     expect(screen.getByText("Решений ещё нет — они появятся на этапе «карта»")).toBeInTheDocument();
     c.unmount();
     renderOver(fx, { ...small, closed: true, journal: [] }, runPath(keyOf(SMALL), { view: "journal" }), JournalView);
-    expect(screen.getByText("В этом прогоне не было решений")).toBeInTheDocument();
+    // craft-9: what the run's record shows, never «В этом прогоне не было …»
+    expect(screen.getByText("В папке прогона нет решений")).toBeInTheDocument();
+    expect(screen.queryByText(/не было/)).toBeNull();
   });
 
   test("craft-16, improve-9 (1), code-15: the in-view box is reserved at the journal's highest number whatever «Этап» keeps, three digits wide", () => {
@@ -493,8 +496,8 @@ describe("craft-2: the stage rail — the groups' index, by pass", () => {
     expect(field).toHaveAttribute("data-slot", "input");
     expect(field.closest("[data-slot=input-group]")).not.toBeNull();
     expect(rail.querySelector("[data-slot=input-group-control], [data-slot=input-group-addon]")).toBeNull();
-    // the field's focus is its border in full pencil (j23)
-    expect(field.closest("[data-slot=input-group]")?.className).toMatch(/has-\[input:focus-visible\]:border-ring(?!\/)/);
+    // code-6: the product's one field look — its focus the border in full pencil with the halo (j23)
+    expect(field.closest("[data-slot=input-group]")).toHaveClass(...FIELD.input.split(" "));
     const latest = within(rail).getByRole("link", { name: /^Последнее решение/ });
     expect(latest.previousElementSibling).toHaveAttribute("role", "separator");
     // the latest decision's number beside its words, out of the counts' column

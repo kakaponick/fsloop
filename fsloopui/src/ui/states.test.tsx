@@ -12,8 +12,11 @@ import { applyStylesheet } from "../app/layout-testing.ts";
 import { MissingLine, missingText } from "./absent.tsx";
 import { EmptyState, emptyStateText, emptyWhen, RESET_FILTERS, resetLabel } from "./empty-state.tsx";
 import { baseName, fileFailure, folderFailure } from "./failure.ts";
+import { FIELD } from "./field.tsx";
 import { Loading } from "./loading.tsx";
 import { PartFailed, partFailedText } from "./part-failed.tsx";
+import { UiProvider } from "./provider.tsx";
+import { CountSelect } from "./select.tsx";
 
 describe("loading", () => {
   test("«Загрузка…» with a spinner, centred in the region it fills, as a status", () => {
@@ -80,9 +83,12 @@ describe("empty state", () => {
     expect(STEPS).toEqual(["init", "map", "spike", "decompose", "units", "review", "fix", "verdict", "assess", "integrate", "finish"]);
   });
 
-  test("never: a run past the stage had none", () => {
+  test("craft-9: never — what the run's record shows, never «В этом прогоне не было …» (rules/ui → Run conventions «Empty state»)", () => {
     render(<EmptyState form="never" noun={NOUNS.finding} />);
-    expect(screen.getByText("В этом прогоне не было находок")).toBeInTheDocument();
+    expect(screen.getByText("В папке прогона нет находок")).toBeInTheDocument();
+    expect(emptyStateText({ form: "never", noun: NOUNS.decision }).title).toBe("В папке прогона нет решений");
+    expect(emptyStateText({ form: "never", noun: NOUNS.decision }).title.split(" ")).toHaveLength(5);
+    for (const noun of [NOUNS.finding, NOUNS.unit, NOUNS.report, NOUNS.decision, NOUNS.convention]) expect(emptyStateText({ form: "never", noun }).title).not.toMatch(/не было/);
   });
 
   test("filtered to none names the active filters and offers «Сбросить фильтры»", async () => {
@@ -137,7 +143,8 @@ describe("empty state", () => {
 
   test("p3-review-critic-craft-2#craft-6: a view the search alone emptied names the search as the cause and what it hid; «входит» agrees in number; the way out is the cause's own", async () => {
     const onReset = vi.fn();
-    const hid = { form: "filtered", noun: NOUNS.unit, filters: [], view: { label: "Заблокированы", fills: ["заблокирован"], hid: { search: "zzzzqq", count: 1 } }, onReset, resetLabel: "Очистить поиск" } as const;
+    // code-43: the search alone hid them, so the one function names the search — «Сбросить поиск», as everywhere
+    const hid = { form: "filtered", noun: NOUNS.unit, filters: [], view: { label: "Заблокированы", fills: ["заблокирован"], hid: { search: "zzzzqq", count: 1 } }, onReset, onlySearch: true } as const;
     const one = emptyStateText(hid);
     expect(one).toEqual({ title: "Поиск «zzzzqq» скрыл 1 юнит вида «Заблокированы»", description: "В вид входит: заблокирован" });
     expect(one.title.split(" ")).toHaveLength(7);
@@ -147,9 +154,75 @@ describe("empty state", () => {
     expect(many.title.split(" ")).toHaveLength(8);
     render(<EmptyState {...hid} />);
     expect(screen.getByText("Поиск «zzzzqq» скрыл 1 юнит вида «Заблокированы»")).toBeInTheDocument();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Очистить поиск" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Сбросить поиск" }));
     expect(onReset).toHaveBeenCalledOnce();
     expect(screen.queryByRole("button", { name: "Сбросить фильтры" })).toBeNull();
+  });
+
+  test("code-43: no label of the caller's own — the reset reads only what `resetLabel()` picks, so one act has one verb", () => {
+    expect(readFileSync(resolve(__dirname, "empty-state.tsx"), "utf8")).not.toMatch(/resetLabel\?: string/);
+  });
+});
+
+describe("code-6: one field look (DESIGN.md → Controls, The Focus Rule)", () => {
+  const src = resolve(__dirname, "..");
+  const read = (rel: string) => readFileSync(join(src, rel), "utf8").replace(/\r\n/g, "\n");
+
+  test("28 px, a hairline on no ground, pencil border and a 40 % pencil halo on keyboard focus — for a group round an input and for a textarea", async () => {
+    render(
+      <>
+        <div data-testid="input" className={FIELD.input}>
+          <input aria-label="поле" />
+        </div>
+        <textarea aria-label="заметка" className={FIELD.textarea} />
+      </>,
+    );
+    await applyStylesheet();
+    const group = getComputedStyle(screen.getByTestId("input"));
+    expect([group.height, group.borderTopWidth, group.borderTopStyle, group.backgroundColor]).toEqual(["28px", "1px", "solid", "rgba(0, 0, 0, 0)"]);
+    for (const look of [FIELD.input, FIELD.textarea]) {
+      expect(look).toMatch(/border-border/);
+      expect(look).toMatch(/:border-pencil/);
+      expect(look).toMatch(/:ring-ring\/40/);
+    }
+  });
+
+  test("the search, the verdict's note, the journal's jump field and the kit read it; no field is left on `border-input` or `border-ring`", () => {
+    for (const rel of ["table/search.tsx", "views/findings/verdict.tsx", "views/journal/index.tsx", "kit/Kit.tsx"]) expect(read(rel), rel).not.toMatch(/border-input|:border-ring\b/);
+    for (const rel of ["table/search.tsx", "views/findings/verdict.tsx", "views/journal/index.tsx"]) expect(read(rel), rel).toMatch(/\bFIELD\.(input|textarea)\b/);
+  });
+});
+
+describe("craft-3: a select that cannot change now (ui → Blocked action; DESIGN.md → Controls)", () => {
+  const OPTIONS = [
+    { value: "opus", label: "opus" },
+    { value: "sonnet", label: "sonnet" },
+  ];
+
+  test("dimmed, focusable and inert: no pointer and no hover ground, its list never opens; its reason in its tooltip", async () => {
+    const user = userEvent.setup();
+    const change = vi.fn();
+    render(
+      <UiProvider>
+        <CountSelect label="Критик кода" blocked="Этот критик нужен проверке этапа — выключить нельзя" value="opus" onValueChange={change} options={OPTIONS} />
+        <CountSelect label="Исполнитель" value="opus" onValueChange={change} options={OPTIONS} />
+      </UiProvider>,
+    );
+    const blocked = screen.getByRole("combobox", { name: "Критик кода" });
+    const free = screen.getByRole("combobox", { name: "Исполнитель" });
+    await applyStylesheet();
+    expect([getComputedStyle(blocked).cursor, getComputedStyle(blocked).opacity]).toEqual(["default", "0.5"]);
+    expect([getComputedStyle(free).cursor, getComputedStyle(free).opacity]).toEqual(["pointer", "1"]);
+    // the hover ground is the live select's alone
+    expect(free.className).toMatch(/(^| )hover:bg-muted/);
+    expect(blocked.className).not.toMatch(/(^| )hover:bg-muted/);
+    await user.tab();
+    expect(blocked).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Этот критик нужен проверке этапа — выключить нельзя$/);
+    await user.keyboard("{Enter}");
+    await user.click(blocked);
+    expect(screen.queryByRole("option")).toBeNull();
+    expect(change).not.toHaveBeenCalled();
   });
 });
 

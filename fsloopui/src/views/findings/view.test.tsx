@@ -308,7 +308,7 @@ describe("the view's configuration at the production shape", () => {
     const open = emptyFor({ closed: false, mode: "worktree", now: { stage: "p1-map", step: null, since: null, running: 1, redGate: null } });
     if (open.form !== "not-yet") throw new Error("not-yet expected");
     expect(emptyStateText({ ...open, noun: ["находка", "находки", "находок"] }).title).toBe("Критики ещё не писали отчётов — находки появятся на этапе «карта»");
-    expect(emptyStateText({ form: "never", noun: ["находка", "находки", "находок"] }).title).toBe("В этом прогоне не было находок");
+    expect(emptyStateText({ form: "never", noun: ["находка", "находки", "находок"] }).title).toBe("В папке прогона нет находок");
   });
 });
 
@@ -494,7 +494,8 @@ describe("the task walk over u1's handler (surfaces/findings.md → WALK)", () =
     const { container } = renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
     await loaded();
     const bar = container.querySelector("[data-slot=status-bar]") as HTMLElement;
-    expect(bar).toHaveTextContent("723 находки");
+    // nothing filtered: the total is the tab's count, not said again (ux 2)
+    expect(bar.querySelector("[data-slot=shown]")).toBeNull();
     expect(within(bar).getByRole("navigation", { name: "Страницы" })).toHaveTextContent("стр. 1 из 15");
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent).filter(Boolean)).toEqual(["Серьёзность", "Находка", "ID", "Состояние", "Оценка"]);
     // f5 craft-2: the «ID» cells read the run's ids without the head the reports share, the whole id in the title
@@ -664,7 +665,7 @@ describe("the task walk over u1's handler (surfaces/findings.md → WALK)", () =
 
   test("2: a run with no findings that is over says so, with no table", async () => {
     renderFindings(app, keyOf(INIT), runPath(keyOf(INIT), { view: "findings" }));
-    expect(await screen.findByText("В этом прогоне не было находок")).toBeInTheDocument();
+    expect(await screen.findByText("В папке прогона нет находок")).toBeInTheDocument();
     expect(bodyRows()).toHaveLength(0);
   });
 });

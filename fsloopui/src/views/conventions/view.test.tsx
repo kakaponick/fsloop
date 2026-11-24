@@ -122,7 +122,8 @@ describe("«Соглашения» as an index of conventions", () => {
     const second = heading("p2-decompose-design-check");
     expect(second.querySelector("[data-slot=group-count]")).toHaveTextContent(/^0$/);
     expect(second.parentElement).toHaveTextContent(NONE_WRITTEN);
-    expect(bar()).toHaveTextContent("26 соглашений");
+    // nothing filtered: the total is the tab's count, not said again (ux 2)
+    expect(bar().querySelector("[data-slot=shown]")).toBeNull();
     expect(scroller()).toHaveClass("[scrollbar-gutter:stable]", GROUP_HEADING.scrollPad.plain);
     expect(bar()).toHaveClass("h-8", "shrink-0");
     // no group adds a landmark
@@ -228,7 +229,7 @@ describe("«Соглашения» as an index of conventions", () => {
   test("craft-1: the median run — 11 conventions of one check", async () => {
     renderOver(fx, { ...run, conventions: run.conventions.slice(0, 11) }, PATH, ConventionsView);
     expect(rows()).toHaveLength(11);
-    expect(bar()).toHaveTextContent("11 соглашений");
+    expect(bar().querySelector("[data-slot=shown]")).toBeNull();
   });
 });
 
@@ -412,13 +413,14 @@ describe("the address, the search and the states", () => {
     expect(screen.getByText("Соглашений ещё нет — они появятся на этапе «декомпозиция»")).toBeInTheDocument();
   });
 
-  test("past decompose with no design check: «В этом прогоне не было проверки дизайна», and when it runs", () => {
+  test("craft-9: past decompose with no design check — what the run's record shows, «В папке прогона нет проверки дизайна», and when it runs", () => {
     const small = loadedRun(fx, SMALL, keyOf(SMALL));
     expect(emptyFor({ closed: true, mode: "worktree", now: null })).toBe("never");
     expect(emptyFor({ closed: false, mode: "init", now: null })).toBe("never");
     renderOver(fx, { ...small, conventions: [] }, runPath(keyOf(SMALL), { view: "conventions" }), ConventionsView);
     expect(small.now?.stage).toBe("p1-review");
-    expect(screen.getByText("В этом прогоне не было проверки дизайна")).toBeInTheDocument();
+    expect(screen.getByText("В папке прогона нет проверки дизайна")).toBeInTheDocument();
+    expect(screen.queryByText(/не было/)).toBeNull();
     expect(screen.getByText(NEVER_DESCRIPTION)).toBeInTheDocument();
     expect(NEVER_DESCRIPTION).toBe("Проверку дизайна прогон запускает на этапе «декомпозиция», когда интерфейс в этом проходе делают два юнита или больше.");
   });

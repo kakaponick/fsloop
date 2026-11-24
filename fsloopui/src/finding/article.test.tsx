@@ -3,16 +3,17 @@
 // every fact its label («этап проход 1 · карта» beside «отчёт» and «место»), and each «·» ends the fact before it, so
 // a wrapped line never opens with «·» — in «Находки» at 900 px and 1440 px, under a unit, in a report.
 import "../ui/test-setup.ts";
-import { render } from "@testing-library/react";
+import { render, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterAll, describe, expect, test } from "vitest";
 import type { Finding } from "../../shared/model.ts";
+import { DECISION, FINDING_STATUS } from "../../shared/states.ts";
 import { readRun } from "../../server/run.ts";
 import { applyStylesheet, contentWidth } from "../app/layout-testing.ts";
 import { fixtureApp, keyOf, NOW } from "../app/testing.tsx";
 import { UiProvider } from "../ui/provider.tsx";
 import { FindingArticle } from "./article.tsx";
-import { FACT } from "./words.ts";
+import { FACT, SECTION } from "./words.ts";
 
 const N = 40;
 const fx = fixtureApp({ only: [N] });
@@ -136,6 +137,22 @@ describe("p2-assess-critic-improve#improve-1 (1): the fact line", () => {
     for (let width = 280; width <= 1440; width += 4)
       for (const l of lines(width)) expect(items[l[0]].textContent?.startsWith("·"), `${width} px`).toBe(false);
     for (const width of Object.values(HOSTS)) for (const l of lines(width).slice(1)) expect(own(items[l[0]]).length).toBeGreaterThan(0);
+  });
+
+  test("p1-fix-f5-implement#open-3: in a row's detail «Решение прогона» never repeats the row's «Состояние» word right above it (ux 2); with nothing else to say it is not drawn", () => {
+    const side = (container: HTMLElement) => container.querySelector("[data-slot=finding-side]") as HTMLElement;
+    // the run's decision where it reads otherwise than the state, and the unit with its own state: kept
+    const fixing: Finding = { ...finding, effectiveStatus: "in-progress", decision: "fix", units: ["u1"], why: null, duplicateOf: null, repeatedBy: null };
+    const a = show(fixing);
+    expect(within(side(a.container)).getByRole("heading", { name: SECTION.decision })).toBeInTheDocument();
+    expect(side(a.container)).not.toHaveTextContent(FINDING_STATUS["in-progress"].compact);
+    expect(side(a.container)).toHaveTextContent(`решение: ${DECISION.fix.full}`);
+    expect(side(a.container).querySelector("ul [data-slot=dot]")).not.toBeNull();
+    a.unmount();
+    // a candidate the run said nothing more of: the row's state is the whole decision — no heading over nothing
+    const b = show({ ...finding, effectiveStatus: "candidate", decision: "candidate", units: [], why: null, duplicateOf: null, repeatedBy: null });
+    expect(within(side(b.container)).queryByRole("heading", { name: SECTION.decision })).toBeNull();
+    expect(side(b.container)).not.toHaveTextContent(FINDING_STATUS.candidate.compact);
   });
 
   test("p3-decompose-design-check#design-19: the decision's units are a list that says so — `role=\"list\"` on its `list-none`", () => {

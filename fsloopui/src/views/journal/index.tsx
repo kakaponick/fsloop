@@ -14,7 +14,7 @@
 // under its group's heading in the list's own scroller — nothing above the list moves —, marks it and moves focus to
 // it; hidden by the filters it shows anyway, «вне фильтра»; still held in the strip, it is placed at once; an address
 // the journal lacks reads the shared «не найдено» line. The row's menu copies the address.
-import { memo, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Input, InputGroup } from "@ui-sdk/react/input";
 import { Separator } from "@ui-sdk/react/separator";
@@ -27,6 +27,7 @@ import {
   EmptyState,
   emptyWhen,
   ExpandRow,
+  FIELD,
   FieldCap,
   fileFailure,
   flatItem,
@@ -334,31 +335,18 @@ function Journal({ run }: { run: LoadedRun }) {
                 </FlatList>
               )}
               <div className="flex shrink-0 flex-col gap-1 pr-3 pl-8">
-                <InputGroup className="flex h-7 items-center gap-2 rounded-md border border-input px-2 text-sm transition-colors has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring/40">
-                  <span className="shrink-0 text-muted-foreground">{GOTO_TEXT}</span>
-                  <Input
-                    ref={gotoField}
-                    aria-label={GOTO_LABEL}
-                    aria-invalid={miss !== null || undefined}
-                    aria-describedby={gotoStatus}
-                    inputMode="numeric"
-                    autoComplete="off"
-                    placeholder={shownRange ? numberRange("entry", shownRange[0], shownRange[1]) : undefined}
-                    value={goto}
-                    onValueChange={(value) => {
-                      setGoto(value);
-                      setMiss(null);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key !== "Enter") return;
-                      event.preventDefault();
-                      jump();
-                    }}
-                    className="h-full min-w-0 flex-1 bg-transparent tabular-nums outline-none placeholder:text-muted-foreground"
-                  />
-                  {/* G's cap inside the field, at its end: hidden while the field is focused or filled, its box kept */}
-                  <FieldCap field={gotoField} code={GOTO_KEY} filled={Boolean(goto)} />
-                </InputGroup>
+                <JumpField
+                  field={gotoField}
+                  value={goto}
+                  onValueChange={(value) => {
+                    setGoto(value);
+                    setMiss(null);
+                  }}
+                  onJump={jump}
+                  range={shownRange}
+                  invalid={miss !== null}
+                  describedBy={gotoStatus}
+                />
                 {/* the answer's line, reserved from the first paint (Strict 1); its whole text in its title */}
                 <p id={gotoStatus} data-slot="goto-status" aria-live="polite" title={miss && shownRange ? gotoMissText(miss, shownRange) : undefined} className="m-0 h-4 truncate text-xs/4">
                   {miss && shownRange ? gotoMissText(miss, shownRange) : ""}
@@ -376,8 +364,51 @@ function Journal({ run }: { run: LoadedRun }) {
           setPlaced(new Set(run.journal.map((e) => e.n)));
         }}
       />
-      <StatusBar counts={<InView kind="entry" range={range} last={highest} />} shown={q.matched} total={q.total} noun={DECISION_NOUN} updatedAt={updated === null ? null : new Date(updated).toISOString()} now={now} />
+      <StatusBar counted counts={<InView kind="entry" range={range} last={highest} />} shown={q.matched} total={q.total} noun={DECISION_NOUN} updatedAt={updated === null ? null : new Date(updated).toISOString()} now={now} />
     </div>
+  );
+}
+
+export interface JumpFieldProps {
+  field: RefObject<HTMLInputElement | null>;
+  value: string;
+  onValueChange: (value: string) => void;
+  /** Enter: go to the number typed. */
+  onJump: () => void;
+  /** The numbers the journal holds, the placeholder that completes «К решению»; null — none yet. */
+  range: readonly [string, string] | null;
+  /** The number typed is not in the journal. */
+  invalid?: boolean;
+  /** The id of the line that answers it. */
+  describedBy?: string;
+}
+
+/** The jump field, «К решению #1–#143»: the product's one field look, G's cap inside it (rules/ui → Conventions 11) —
+ * the journal's own part, the kit's too. */
+export function JumpField({ field, value, onValueChange, onJump, range, invalid = false, describedBy }: JumpFieldProps) {
+  return (
+    <InputGroup className={cn(FIELD.input, "gap-2 px-2")}>
+      <span className="shrink-0 text-muted-foreground">{GOTO_TEXT}</span>
+      <Input
+        ref={field}
+        aria-label={GOTO_LABEL}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        inputMode="numeric"
+        autoComplete="off"
+        placeholder={range ? numberRange("entry", range[0], range[1]) : undefined}
+        value={value}
+        onValueChange={onValueChange}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          onJump();
+        }}
+        className="h-full min-w-0 flex-1 bg-transparent tabular-nums outline-none placeholder:text-muted-foreground"
+      />
+      {/* G's cap inside the field, at its end: hidden while the field is focused or filled, its box kept */}
+      <FieldCap field={field} code={GOTO_KEY} filled={Boolean(value)} />
+    </InputGroup>
   );
 }
 

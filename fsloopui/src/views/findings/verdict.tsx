@@ -11,7 +11,8 @@ import { VERDICT, type Verdict } from "../../../shared/states.ts";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { useApi } from "@/api";
-import { AppDialog, Button, ChoiceToggles, notify, RETRY, useShortcut } from "@/ui";
+import { cn } from "@/lib/utils";
+import { AppDialog, Button, ChoiceToggles, FIELD, notify, RETRY, useShortcut } from "@/ui";
 import {
   DIALOG_PROMPT,
   failedCause,
@@ -173,10 +174,8 @@ export interface VerdictControlProps {
   keys?: readonly string[];
 }
 
-/** The note: a 64 px field the user may drag taller, up to 160 px; a hairline that turns pencil on focus, with the
- * halo beside it (DESIGN.md → Controls, The Focus Rule). */
-const NOTE_FIELD =
-  "field-sizing-fixed h-16 max-h-40 min-h-16 w-full resize-y rounded-md border border-border bg-transparent px-2 py-1 text-sm text-foreground transition-colors duration-(--duration-fast) ease-(--ease) outline-none placeholder:text-muted-foreground focus-visible:border-pencil focus-visible:ring-2 focus-visible:ring-ring/40 motion-reduce:transition-none";
+/** The note: the product's one field, its textarea form — a 64 px field the user may drag taller, up to 160 px. */
+const NOTE_FIELD = cn(FIELD.textarea, "field-sizing-fixed h-16 max-h-40 min-h-16 w-full resize-y");
 
 export function VerdictControl({ value, lead, note, onNoteChange, onChoose, order = "choice-first", noteStatus, autoFocusNote = false, keys }: VerdictControlProps) {
   // the shared choice toggles (improve-2): the pressed verdict in ink; each toggle's own key in its own tooltip

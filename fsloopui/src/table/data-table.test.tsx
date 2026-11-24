@@ -291,6 +291,8 @@ describe("sort (table #2)", () => {
   test("a header sorts descending first, then flips; its state shows and persists per table", async () => {
     const user = userEvent.setup();
     const { unmount } = renderUi(view());
+    // code-46: the sort control is `@/ui`'s Button in its header variant, never a bare library button
+    expect(screen.getByRole("button", { name: "Сортировать: ID" })).toHaveAttribute("data-variant", "header");
     await user.click(screen.getByRole("button", { name: "Сортировать: ID" }));
     expect(header("ID")).toHaveAttribute("aria-sort", "descending");
     expect(pageIds()[0]).toBe("f-060");
@@ -815,6 +817,7 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
     );
     let width = 900;
     const WIDTHS: Record<string, number> = { preset: 110, search: 192, "filter-severity": 150, "filter-status": 150, "filter-unit": 110, columns: 28 };
+    const user = userEvent.setup();
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       const w = this.dataset.slot === "adaptive-toolbar" ? width : (WIDTHS[this.dataset.toolbarItem ?? ""] ?? 0);
       return { width: w, height: 28, x: 0, y: 0, top: 0, left: 0, right: w, bottom: 28, toJSON: () => ({}) } as DOMRect;
@@ -831,10 +834,28 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
     expect(items()).toEqual(["preset", "search", "filter-severity", "filter-status", "columns"]);
     const more = within(container.querySelector("[data-slot=toolbar-overflow]") as HTMLElement).getByRole("button");
     expect(more).toHaveAccessibleName("Ещё фильтры: есть выбранные");
-    await userEvent.setup().click(more);
-    const group = await screen.findByRole("group", { name: "Ещё фильтры" });
+    await user.click(more);
+    const group = await screen.findByRole("toolbar", { name: "Ещё фильтры" });
     expect(group.closest("[data-slot=popover-content]")).not.toBeNull();
     expect(within(group).getByRole("combobox", { name: "Юнит: u2" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    // code-19: two filters folded — their rows are ui-sdk's vertical toolbar, with no key handling of the kit's own. A
+    // select's trigger keeps ↑/↓ and Home/End, which open its list (ui-sdk's combobox keys), so a select row keeps its
+    // own Tab stop inside the popover and every row is reached
+    width = 560;
+    act(() => callbacks.forEach((cb) => cb()));
+    expect(items()).toEqual(["preset", "search", "filter-severity", "columns"]);
+    await user.click(within(container.querySelector("[data-slot=toolbar-overflow]") as HTMLElement).getByRole("button"));
+    const rows = await screen.findByRole("toolbar", { name: "Ещё фильтры" });
+    expect(rows).toHaveAttribute("aria-orientation", "vertical");
+    const [status, unit] = within(rows).getAllByRole("combobox");
+    expect([status, unit].map((el) => el.getAttribute("tabindex"))).not.toContain("-1");
+    act(() => status.focus());
+    await user.tab();
+    expect(unit).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(await screen.findAllByRole("option")).not.toHaveLength(0);
+    expect(readFileSync(join(__dirname, "toolbar.tsx"), "utf8")).not.toMatch(/onOverflowKey|focusables/);
   });
 });
 
@@ -844,7 +865,10 @@ describe("the status bar (table #8; the design check)", () => {
     const onPageChange = vi.fn();
     const { container } = renderUi(view({ onPageChange, updatedAt: "2026-11-16T04:00:00Z", now: "2026-11-16T04:05:00Z" }));
     const bar = container.querySelector("[data-slot=status-bar]") as HTMLElement;
-    expect(within(bar).getByText("60 находок")).toBeInTheDocument();
+    // p1-fix-f5-implement#open-3: with nothing filtered the total is the view's tab count — the bar does not say it again
+    // (ux 2); it names the total only beside what the filters keep
+    expect(bar.querySelector("[data-slot=shown]")).toBeNull();
+    expect(bar).not.toHaveTextContent("60 находок");
     expect(within(bar).getByRole("navigation", { name: "Страницы" })).toHaveTextContent("стр. 1 из 2");
     // «по экрану» by default; unmeasured (jsdom lays nothing out) it holds 50 rows
     expect(within(bar).getByRole("combobox", { name: "Строк" })).toHaveTextContent(/^Строк:по экрану$/);
@@ -876,12 +900,12 @@ describe("the status bar (table #8; the design check)", () => {
     expect(slot()).toHaveClass("inline-grid", "[&>*]:[grid-area:1/1]");
     expect(slot()).toHaveAttribute("aria-live", "polite");
     const order = () => [...bar.children].map((el) => (el as HTMLElement).dataset.slot);
-    expect(order()).toEqual(["pager", "shown", "selected", "age"]);
+    expect(order()).toEqual(["pager", "selected", "age"]);
     await user.click(within(row("f-001")).getByRole("checkbox"));
     expect(slot()).toHaveTextContent(/^Выбрана 1 находка$/);
     await user.click(screen.getByRole("checkbox", { name: "Выбрать все строки по фильтрам" }));
     expect(slot()).toHaveTextContent(/^Выбрано 60 находок$/);
-    expect(order()).toEqual(["pager", "shown", "selected", "age"]);
+    expect(order()).toEqual(["pager", "selected", "age"]);
   });
 
   test("«по экрану»: the page holds as many collapsed rows as the table's box shows, measured; a resize keeps the first row", async () => {
@@ -953,6 +977,16 @@ describe("the status bar (table #8; the design check)", () => {
     expect(bar.querySelector("[data-slot=shown]")).toHaveClass("shrink-0");
     expect(bar.querySelector("[data-slot=counts-strip]")).toHaveClass("min-w-0", "overflow-hidden");
     expect(bar).toHaveClass("h-8");
+  });
+
+  test("p1-fix-f5-implement#open-3: a list its view's tab counts (`counted`) names its total only while the filters narrow it; a list no tab counts names it always", () => {
+    const counted = renderUi(<StatusBar counted noun={NOUNS.report} shown={98} total={98} {...AGE} />);
+    expect(counted.container.querySelector("[data-slot=shown]")).toBeNull();
+    counted.rerender(<StatusBar counted noun={NOUNS.report} shown={1} total={98} {...AGE} />);
+    expect(counted.container.querySelector("[data-slot=shown]")).toHaveTextContent(/^1 из 98 отчётов$/);
+    counted.unmount();
+    const own = renderUi(<StatusBar noun={NOUNS.report} shown={98} total={98} {...AGE} />);
+    expect(own.container.querySelector("[data-slot=shown]")).toHaveTextContent(/^98 отчётов$/);
   });
 
   test("craft-3: by default paging leads and the age alone is at the right end; a list that does not select reserves no selection", () => {
@@ -1440,7 +1474,7 @@ describe("p2-assess-critic-improve#improve-4: «Вид» with its states and «�
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:В исправление$/));
   });
 
-  test("improve-4 (2), craft-6: a named view the search alone emptied names the search as the cause and what it hid; «Очистить поиск» clears the search and keeps the view", async () => {
+  test("improve-4 (2), craft-6, code-43: a named view the search alone emptied names the search as the cause and what it hid; «Сбросить поиск» clears the search and keeps the view", async () => {
     const user = userEvent.setup();
     renderUi(view({ presets: NAMED }));
     await choose(user, 1);
@@ -1449,8 +1483,9 @@ describe("p2-assess-critic-improve#improve-4: «Вид» with its states and «�
     expect(screen.getByText("Поиск «zzz» скрыл 40 находок вида «В исправление»")).toBeInTheDocument();
     expect(screen.getByText("В вид входят: исправляется, исправлена")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Сбросить фильтры" })).toBeNull();
-    // the same words as the search's own clear button: one action, one word (ux 1)
-    await user.click(within(document.querySelector("[data-slot=empty-state]") as HTMLElement).getByRole("button", { name: "Очистить поиск" }));
+    // the same words as the search's own clear button and the sidebar's reset: one action, one word (ux 1)
+    await user.click(within(document.querySelector("[data-slot=empty-state]") as HTMLElement).getByRole("button", { name: "Сбросить поиск" }));
+    expect(screen.queryByRole("button", { name: "Очистить поиск" })).toBeNull();
     expect(pageIds()).toHaveLength(40);
     expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:В исправление$/);
     expect(screen.getByRole("searchbox")).toHaveValue("");
@@ -1496,6 +1531,9 @@ describe("p2-assess-critic-improve#improve-4: «Вид» with its states and «�
     expect(await box()).toEqual(["28px", "28px", "visible"]);
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button).not.toBeDisabled();
+    // ui-sdk opens a tooltip on real focus only after a key was pressed in the document (common.md, fact 3): this
+    // test presses one itself, so it passes run alone (code-3)
+    await user.tab();
     act(() => button.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Нет открытых строк — откройте строку$/);
     act(() => button.blur());
@@ -1685,24 +1723,34 @@ describe("u4: the kit on ui-sdk, in the «Поля» world (craft-4, design-9, d
     expect(within(menu).queryByText("скрыт по ширине окна")).toBeNull();
   });
 
-  test("the toolbar is ui-sdk's: the kit's own controls are one Tab stop — the search field — and ←/→ walk them: the history, «Свернуть все», the columns menu", async () => {
+  test("code-45: the toolbar is ui-sdk's and one Tab stop — «Вид» first —, ←/→ walking every control: the search, its history, the filters, «Свернуть все», the columns menu", async () => {
     const user = userEvent.setup();
     const { container } = renderUi(view({ rows: FEW, collapseAll: "находки" }));
     const toolbar = within(container.querySelector("[data-slot=adaptive-toolbar]") as HTMLElement).getByRole("toolbar", { name: "Фильтры: Находки" });
     expect(toolbar).toHaveAttribute("data-slot", "toolbar");
+    const preset = screen.getByRole("combobox", { name: "Вид" });
     const search = screen.getByRole("searchbox");
     const history = screen.getByRole("button", { name: "Недавние запросы" });
+    const severity = screen.getByRole("combobox", { name: "Серьёзность" });
+    const status = screen.getByRole("combobox", { name: "Состояние" });
+    const unit = screen.getByRole("combobox", { name: "Юнит: все" });
     const collapse = screen.getByRole("button", { name: "Свернуть все находки" });
     const columns = screen.getByRole("button", { name: "Столбцы" });
-    expect([search, history, collapse, columns].map((el) => el.getAttribute("tabindex"))).toEqual(["0", "-1", "-1", "-1"]);
-    act(() => search.focus());
+    const walk = [preset, search, history, severity, status, unit, collapse, columns];
+    expect(walk.map((el) => el.getAttribute("tabindex"))).toEqual(["0", "-1", "-1", "-1", "-1", "-1", "-1", "-1"]);
+    await user.tab();
+    expect(preset).toHaveFocus();
+    // into the field and out at its end, then on control by control
     await user.keyboard("{ArrowRight}");
-    expect(history).toHaveFocus();
-    await user.keyboard("{ArrowRight}");
-    expect(collapse).toHaveFocus();
-    await user.keyboard("{ArrowRight}");
-    expect(columns).toHaveFocus();
+    expect(search).toHaveFocus();
+    for (const next of walk.slice(2)) {
+      await user.keyboard("{ArrowRight}");
+      expect(next).toHaveFocus();
+    }
     expect(columns).toHaveAttribute("tabindex", "0");
+    // one stop: the next Tab leaves the toolbar
+    await user.tab();
+    expect(toolbar.contains(document.activeElement)).toBe(false);
   });
 
   test("search with history on ui-sdk: ↓ in the field opens the menu of recent terms, a term chosen fills the field; before any, the menu says how one is kept", async () => {

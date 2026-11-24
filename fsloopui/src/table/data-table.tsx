@@ -6,12 +6,11 @@
 // ui-sdk ships no table: the markup is the product's own, with @tanstack/react-table as the column model; sorting,
 // filtering, searching and paging stay in query.ts, never in the table model. The controls in it are ui-sdk's.
 import { getCoreRowModel, useReactTable, type ColumnDef, type VisibilityState } from "@tanstack/react-table";
-import { Button } from "@ui-sdk/react/button";
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, ChevronRightIcon } from "lucide-react";
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import { capital } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { CLOSE, CONTROL_FOCUS, EmptyState, FOCUS_ROW, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, OverflowCue, PartFailed, TARGET_MARK, useOverflowCue, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
+import { Button, CLOSE, EmptyState, FOCUS_ROW, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, OverflowCue, PartFailed, TARGET_MARK, useOverflowCue, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
 import { clampWidth, mergeWidths, placeColumns, RESIZE_STEP, SELECT_WIDTH, sameColumns, sameWidths, tableMinWidth, type ColumnLayout } from "./columns.ts";
 import { ColumnsMenu } from "./columns-menu.tsx";
 import { CollapseAll } from "./collapse-all.tsx";
@@ -19,7 +18,7 @@ import { KitButton, KitCheckbox } from "./controls.tsx";
 import { CUSTOM_LABEL, FilterControl, filterSummary, PRESET_LABEL, presetFills, PresetSelect } from "./filters.tsx";
 import { FILL_ROWS, nextSort, normalizeFilters, pageOf, pageOfIndex, presetOf, runQuery, tokens as toTokens, type FilterDef, type Preset, type Rank, type RowsPerPage, type SearchDef, type SortSpec } from "./query.ts";
 import { OPEN_ACTION, pinnable, RowMenu, type RowAction } from "./row-menu.tsx";
-import { CLEAR_LABEL, Highlight, SearchBox } from "./search.tsx";
+import { Highlight, SearchBox } from "./search.tsx";
 import { StatusBar, type BarOrder, type StripForms } from "./status-bar.tsx";
 import { AdaptiveToolbar, type ToolbarItem } from "./toolbar.tsx";
 import { pushHistory, useRunView, useTableView } from "./view-state.ts";
@@ -177,8 +176,9 @@ const ENDS = ["pointerup", "pointercancel", "blur"] as const;
  * dark paper, so a column's sort read only on hover. */
 const sortIcon = (dir: false | "asc" | "desc") => (dir === "desc" ? <ArrowDownIcon /> : dir === "asc" ? <ArrowUpIcon /> : <ArrowUpDownIcon />);
 
-/** A header's sort control: the header's own ink, ink-1 on hover, the full focus ring (j23). */
-const SORT_LOOK = cn("flex shrink-0 cursor-pointer items-center rounded-sm hover:text-foreground [&_svg]:size-3.5 [&_svg]:shrink-0", CONTROL_FOCUS);
+/** A header's sort control: `@/ui`'s Button in its header variant (the header's ink, ink-1 on hover, the full focus
+ * ring: j23, code-46); the cell sizes it. */
+const SORT = { variant: "header", size: "none" } as const;
 
 /** Focus on a table row, brought into the table's own box (improve-3): only that box scrolls, through `revealIn` — a
  * row under the sticky header to just under it, a row past the box's end by as little as brings it in, a row in view
@@ -774,7 +774,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
           noun={noun.forms}
           filters={filterSummary(filters, view ? {} : rprefs.filters, rprefs.search)}
           view={view}
-          resetLabel={view?.hid ? CLEAR_LABEL : undefined}
+          onlySearch={Boolean(view?.hid)}
           onReset={() => setQuery(view?.hid ? { search: "" } : { filters: {}, search: "" })}
         />
       </div>
@@ -934,6 +934,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
       </div>
       <HeldStrip counts={held.counts} noun={noun} onApply={() => setFrozen({ key: queryKey, ids: resultIds })} className="-mt-2 border-t-0" />
       <StatusBar
+        counted
         noun={noun.forms}
         shown={result?.matched}
         total={result?.total}
@@ -1013,13 +1014,13 @@ function HeaderCell<R>({ column, sort, onSort, width, onResizeStart, onResizeKey
                 underline's 4 px offset inside it, so the term keeps its mark (craft-4), centred in the 32 px header */}
             <GlossaryTooltip term={column.label} entries={column.glossary} className="truncate py-1" />
             {sortable && (
-              <Button aria-label={sortLabel} onClick={onSort} className={cn(SORT_LOOK, "size-4 justify-center")}>
+              <Button {...SORT} aria-label={sortLabel} onClick={onSort} className="size-4">
                 {sortIcon(dir)}
               </Button>
             )}
           </>
         ) : sortable ? (
-          <Button aria-label={sortLabel} onClick={onSort} className={cn(SORT_LOOK, "min-w-0 gap-1", column.numeric && "flex-row-reverse")}>
+          <Button {...SORT} aria-label={sortLabel} onClick={onSort} className={cn("min-w-0 shrink gap-1", column.numeric && "flex-row-reverse")}>
             <span className="truncate">{column.label}</span>
             {sortIcon(dir)}
           </Button>

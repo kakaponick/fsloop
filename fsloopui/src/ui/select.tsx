@@ -4,12 +4,16 @@
 // value alone, named by its row; each option carries its count over the
 // unfiltered set in a reserved tabular slot, a muted «0» — in the list only, never copied into the closed trigger
 // (table #11). The chosen option is the operator's own: its check is pencil. The list is raised like every overlay.
+// Inside a horizontal toolbar (`InToolbar`) a trigger joins the toolbar's one Tab stop through `ToolbarButton`; a select
+// that cannot change now wears the blocked look — dimmed, focusable, inert — with its reason in its tooltip.
 import { Select, SelectContent, SelectEmpty, SelectInput, SelectItem, SelectItemIndicator, SelectList, SelectTrigger, type ListFilter } from "@ui-sdk/react/select";
+import { ToolbarButton } from "@ui-sdk/react/toolbar";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useContext, useId, type ComponentProps, type ReactNode } from "react";
 import { num } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { CONTROL_FOCUS } from "./button.tsx";
+import { InToolbar } from "./in-toolbar.ts";
 import { OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
 import { Hint } from "./tooltip.tsx";
 
@@ -53,8 +57,18 @@ export function OptionCount({ n }: { n: number | undefined }) {
   return <span className={cn("ml-auto min-w-count shrink-0 text-right text-muted-foreground tabular-nums", n > 0 && "text-foreground")}>{num(n)}</span>;
 }
 
-/** A trigger: a 28 px outline field showing «Поле: значение», its chevron in ink-3. */
-const TRIGGER = cn("inline-flex h-7 w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-md border border-border px-2.5 text-sm text-foreground hover:bg-muted data-[open]:bg-muted", CONTROL_FOCUS);
+/** A trigger: a 28 px outline field showing «Поле: значение», its chevron in ink-3; live, the pointer and the muted
+ * ground on hover and while open; blocked, the product's blocked look — dimmed to half, the default cursor, no ground
+ * (DESIGN.md → Controls; ui → Blocked action). */
+const TRIGGER = cn("inline-flex h-7 w-fit max-w-full items-center gap-1.5 rounded-md border border-border px-2.5 text-sm text-foreground", CONTROL_FOCUS);
+const LIVE = "cursor-pointer hover:bg-muted data-[open]:bg-muted";
+const BLOCKED = "cursor-default opacity-50";
+
+/** The trigger part, joined to the horizontal toolbar it stands in (`InToolbar`): one Tab stop for the toolbar, ←/→. */
+function Trigger(props: ComponentProps<typeof SelectTrigger>) {
+  return useContext(InToolbar) === "horizontal" ? <ToolbarButton render={<SelectTrigger />} {...(props as ComponentProps<typeof ToolbarButton>)} /> : <SelectTrigger {...props} />;
+}
+
 /** The open list: at most 10 rows of 28 px in view, scrolling inside; at least the trigger's width. */
 const CONTENT = cn(OVERLAY, OVERLAY_MOTION, "z-50 max-w-(--available-width) min-w-(--anchor-width) overflow-hidden outline-none");
 const LIST = "max-h-70 overflow-y-auto p-1";
@@ -102,7 +116,7 @@ export function CountSelect({ label, labelledBy, display, blocked, value, onValu
   if (options.length > SELECT_MAX_OPTIONS) throw new Error(`CountSelect «${label}»: ${options.length} options, a select holds at most ${SELECT_MAX_OPTIONS} — use CountCombobox`);
   const named = labelledBy ? { "aria-labelledby": `${labelledBy} ${valueId}` } : { "aria-label": label };
   const trigger = (
-    <SelectTrigger {...named} className={cn(TRIGGER, className)}>
+    <Trigger {...named} className={cn(TRIGGER, blocked === undefined ? LIVE : BLOCKED, className)}>
       <span className="flex min-w-0 items-center gap-1.5">
         {!labelledBy && <span className="text-muted-foreground">{label}:</span>}
         {/* the value's own label: the option's row would bring its count along */}
@@ -111,7 +125,7 @@ export function CountSelect({ label, labelledBy, display, blocked, value, onValu
         </span>
       </span>
       <Chevron />
-    </SelectTrigger>
+    </Trigger>
   );
   return (
     <Select value={value} readOnly={blocked !== undefined} onValueChange={(next: string | null) => next !== null && onValueChange(next)}>
@@ -163,11 +177,11 @@ export function CountCombobox({ label, value, onValueChange, options, single = f
   const text = comboboxValueText(value, options, anyLabel);
   const parts = (
     <>
-      <SelectTrigger aria-label={`${label}: ${text}`} className={cn(TRIGGER, className)}>
+      <Trigger aria-label={`${label}: ${text}`} className={cn(TRIGGER, LIVE, className)}>
         <span className="text-muted-foreground">{label}:</span>
         <span className="truncate">{text}</span>
         <Chevron />
-      </SelectTrigger>
+      </Trigger>
       <SelectContent align="start" sideOffset={4} className={cn(CONTENT, "min-w-56")}>
         <SelectInput placeholder={placeholder} aria-label={placeholder} className="h-8 w-full border-0 border-b border-border bg-transparent px-2.5 text-sm text-foreground outline-none placeholder:text-muted-foreground" />
         <SelectEmpty className="px-2.5 py-2 text-sm text-muted-foreground">Нет совпадений — измените запрос</SelectEmpty>

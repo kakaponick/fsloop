@@ -1,37 +1,61 @@
 // @vitest-environment jsdom
 import "../ui/test-setup.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { NOUNS } from "../../shared/text.ts";
-import { applyStylesheet } from "../app/layout-testing.ts";
-import { assertLayout, DataTable, fitsRegion, headerWidth, mergeWidths } from "@/table";
+import { applyStylesheet, SCROLLBAR } from "../app/layout-testing.ts";
+import { assertLayout, DataTable, fitsRegion, headerWidth, mergeWidths, placeColumns } from "@/table";
 import { UiProvider } from "../ui/provider.tsx";
+import { COLUMNS as VIEW_COLUMNS } from "../views/findings/columns.tsx";
 import { FINDING_COLUMNS, TableSection, UNIT_COLUMNS } from "./table.tsx";
 
-// 1280 px beside the 316 px sidebar
-const REGION = 964;
+// code-32: the view's box in the «Поля» shell, from the shell's tokens, as views/findings/view.test.tsx takes it — beside
+// the sidebar (`--spacing-sidebar`) from the 980 px breakpoint and under its band below it, less the page's stable
+// scrollbar and the view's gutters: 24 px from a 60 rem view, 16 px below (DESIGN.md → Layout)
+const THEME = readFileSync(join(__dirname, "../styles/index.css"), "utf8");
+const SIDEBAR = Number(/--spacing-sidebar:\s*([\d.]+)rem/.exec(THEME)?.[1]) * 16;
+const region = (viewport: number) => (viewport >= 980 ? viewport - SIDEBAR - SCROLLBAR - 2 * (viewport - SIDEBAR >= 960 ? 24 : 16) : viewport - SCROLLBAR - 2 * 16);
+
+/** The kit's findings columns ranked as «Находки» ranks its own (DESIGN.md → Finding Row): «Отчёт» yields first, then
+ * «Оценка», then «Состояние» — the view's ranks, never stand-ins. */
+const RANKED = FINDING_COLUMNS.map((c) => ({ ...c, yields: VIEW_COLUMNS.find((v) => v.id === c.id)?.yields }));
 
 describe("the kit's tables at the production shape (Done-criterion 4)", () => {
-  test("the findings and units columns fit the 964 px region and wider; every header clears its width", () => {
+  test("the shell's box: 20 rem beside it, the scrollbar and the gutters off — 1057 px at 1440, 897 at 1280, 853 at 900", () => {
+    expect(SIDEBAR).toBe(320);
+    expect([region(1440), region(1280), region(900)]).toEqual([1057, 897, 853]);
+  });
+
+  test("the findings columns fit the shell's box at 1280 and wider once the ranked ones yield; the units columns fit whole; every header clears its width", () => {
+    for (const viewport of [1280, 1440, 1920]) {
+      const box = region(viewport);
+      const widths = mergeWidths(RANKED, null);
+      const shown = placeColumns(RANKED, null, { box, widths })
+        .filter((p) => p.visible)
+        .map((p) => p.column);
+      expect(fitsRegion(shown, widths, box), `findings at ${viewport}`).toBe(true);
+      expect(fitsRegion(UNIT_COLUMNS, mergeWidths(UNIT_COLUMNS, null), box), `units at ${viewport}`).toBe(true);
+    }
     for (const columns of [FINDING_COLUMNS, UNIT_COLUMNS] as const) {
       expect(() => assertLayout(columns)).not.toThrow();
-      const visible = columns.filter((c) => !c.hidden);
-      expect(fitsRegion(visible, mergeWidths(columns, null), REGION)).toBe(true);
-      expect(fitsRegion(visible, mergeWidths(columns, null), 1920 - 316)).toBe(true);
       for (const c of columns) if (c.width !== undefined) expect(headerWidth(c.label, { sortable: Boolean(c.rank) }), c.id).toBeLessThanOrEqual(c.width);
     }
   });
 
-  test("723 findings at 50 a page are 15 pages; 42 units are one unsplit list with the counts strip", () => {
+  test("723 findings at 50 a page are 15 pages; 42 units are one unsplit list with the counts strip, each word agreed with its count", () => {
     const { container } = render(<TableSection />, { wrapper: UiProvider });
     const [findings, units] = [...container.querySelectorAll<HTMLElement>("[data-slot=data-table]")];
     expect(within(findings).getAllByRole("row").filter((r) => r.dataset.rowId)).toHaveLength(50);
     expect(within(findings).getByRole("navigation", { name: "Страницы" })).toHaveTextContent("стр. 1 из 15");
-    expect(within(findings).getByText("723 находки")).toBeInTheDocument();
+    // nothing filtered: the total is the view's tab count, never said again in the bar (ux 2)
+    expect(findings.querySelector("[data-slot=status-bar] [data-slot=shown]")).toBeNull();
     expect(within(units).getAllByRole("row").filter((r) => r.dataset.rowId)).toHaveLength(42);
     expect(within(units).queryByRole("navigation", { name: "Страницы" })).toBeNull();
-    expect(units.querySelector("[data-slot=counts-strip]")).toHaveTextContent(/закоммичен30заблокирован1$/);
+    // p1-fix-own#2: f6 agreed each strip word with its count — «закоммичены 30», «заблокирован 1»
+    expect(units.querySelector("[data-slot=counts-strip]")).toHaveTextContent(/закоммичены30заблокирован1$/);
     expect(screen.getAllByRole("status").some((s) => s.textContent === "Загрузка…")).toBe(true);
     expect(screen.getByText("Юнитов ещё нет — они появятся на этапе «декомпозиция»")).toBeInTheDocument();
   });
@@ -63,8 +87,6 @@ describe("u4: the kit at the production shape — 1054 findings of tga/a098a7d4,
     observation: SENTENCE,
     verdict: null,
   }));
-  // «Оценка» yields first, then «Отчёт» (design-9: the views rank their own; these ranks stand in for u5's)
-  const RANKED = FINDING_COLUMNS.map((c) => ({ ...c, yields: ({ verdict: 1, report: 2 } as Record<string, number>)[c.id] }));
   const ROW = 32;
 
   afterEach(() => {
@@ -72,8 +94,9 @@ describe("u4: the kit at the production shape — 1054 findings of tga/a098a7d4,
     vi.unstubAllGlobals();
   });
 
-  /** The kit laid out in a region `region` px wide whose table box shows the header and 15 rows. */
-  function shape(region: number) {
+  /** The kit laid out in the shell's box at `viewport`, its table box showing the header and 15 rows. */
+  function shape(viewport: number) {
+    const box = region(viewport);
     const callbacks: (() => void)[] = [];
     vi.stubGlobal(
       "ResizeObserver",
@@ -87,7 +110,7 @@ describe("u4: the kit at the production shape — 1054 findings of tga/a098a7d4,
       },
     );
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
-      return this.dataset.slot === "table-region" ? region : this.dataset.slot === "table-scroll" ? region - 18 : 0;
+      return this.dataset.slot === "table-region" ? box : this.dataset.slot === "table-scroll" ? box - 18 : 0;
     });
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
       return this.dataset.slot === "table-scroll" ? ROW + 15 * ROW : 0;
@@ -124,11 +147,11 @@ describe("u4: the kit at the production shape — 1054 findings of tga/a098a7d4,
   /** The kit's frame: the table's box bounded in height inside its region, the status bar after it, the pager in it. */
   async function frame(container: HTMLElement) {
     const table = container.querySelector("[data-slot=data-table]") as HTMLElement;
-    const region = table.querySelector("[data-slot=table-region]") as HTMLElement;
-    const box = region.querySelector("[data-slot=table-scroll]") as HTMLElement;
+    const reg = table.querySelector("[data-slot=table-region]") as HTMLElement;
+    const box = reg.querySelector("[data-slot=table-scroll]") as HTMLElement;
     const bar = table.querySelector("[data-slot=status-bar]") as HTMLElement;
     await applyStylesheet();
-    const [t, r, b, s] = [table, region, box, bar].map((el) => getComputedStyle(el));
+    const [t, r, b, s] = [table, reg, box, bar].map((el) => getComputedStyle(el));
     expect([t.display, t.flexDirection, t.minHeight]).toEqual(["flex", "column", "0px"]);
     // the box: the region's leftover height, never its content's — it scrolls both ways inside (table #1)
     expect([r.flexGrow, r.minHeight]).toEqual(["1", "0px"]);
@@ -140,24 +163,24 @@ describe("u4: the kit at the production shape — 1054 findings of tga/a098a7d4,
     return { box, bar, pager: within(bar).getByRole("navigation", { name: "Страницы" }) };
   }
 
-  test("at 1440 (a 1124 px region) every column shows; «по экрану» holds 15 rows — 71 pages — and a page turned leaves the box, the bar and the pager where they were", async () => {
-    const { container } = shape(1440 - 316);
+  test("at 1440 (the shell's 1057 px box) every column shows; «по экрану» holds 15 rows — 71 pages — and a page turned leaves the box, the bar and the pager where they were", async () => {
+    const { container } = shape(1440);
     const { box, bar, pager } = await frame(container);
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["", "Серьёзность", "ID", "Находка", "Отчёт", "Состояние", "Оценка"]);
     expect(box.querySelectorAll("tr[data-row-id]")).toHaveLength(15);
     expect(pager).toHaveTextContent("стр. 1 из 71");
-    expect(within(bar).getByText("1054 находки")).toBeInTheDocument();
+    expect(bar.querySelector("[data-slot=shown]")).toBeNull();
     await userEvent.setup().click(within(bar).getByRole("button", { name: "Следующая страница" }));
     expect(pager).toHaveTextContent("стр. 2 из 71");
     const again = await frame(container);
     expect([again.box, again.bar, again.pager]).toEqual([box, bar, pager]);
   });
 
-  test("at 900 (an 830 px region) «Оценка» yields and the table fits its box (934 px less 128 is 806); the box, the bar and the pager hold the same frame", async () => {
-    const { container } = shape(830);
+  test("at 900 (the shell's 853 px box under the band) «Отчёт» yields, as the view ranks it, and the table fits its box (934 px less 160 is 774); the box, the bar and the pager hold the same frame", async () => {
+    const { container } = shape(900);
     await frame(container);
-    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["", "Серьёзность", "ID", "Находка", "Отчёт", "Состояние"]);
-    expect((container.querySelector("table") as HTMLElement).style.minWidth).toBe(`${24 + 116 + 112 + 240 + 160 + 136}px`);
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["", "Серьёзность", "ID", "Находка", "Состояние", "Оценка"]);
+    expect((container.querySelector("table") as HTMLElement).style.minWidth).toBe(`${24 + 116 + 112 + 240 + 136 + 128}px`);
     expect(container.querySelectorAll("tr[data-row-id]")).toHaveLength(15);
   });
 });

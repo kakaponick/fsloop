@@ -154,22 +154,29 @@ function FactLine({ run, finding: f, inRow, report }: { run: ArticleRun; finding
   );
 }
 
-/** «Решение прогона»: the state in full, each unit that fixes it with its state, then the run's why. */
-function Decision({ run, finding: f }: { run: ArticleRun; finding: Finding }) {
-  const status = FINDING_STATUS[f.effectiveStatus];
+/** What «Решение прогона» says beyond the state: the run's decision where it reads otherwise, the units, the links, the
+ * why; null — nothing. */
+function decisionFacts(f: Finding) {
   const decision = f.decision ? DECISION[f.decision] : null;
+  const differs = decision !== null && decision.compact !== FINDING_STATUS[f.effectiveStatus].compact ? decision : null;
+  return { differs, more: differs !== null || f.units.length > 0 || Boolean(f.duplicateOf || f.repeatedBy || f.why) };
+}
+
+/** «Решение прогона»: the state in full — left out in a row's detail, whose row shows it right above (ux 2) —, the run's
+ * decision where it reads otherwise, each unit that fixes it with its state, then the run's why. */
+function Decision({ run, finding: f, inRow }: { run: ArticleRun; finding: Finding; inRow: boolean }) {
+  const status = FINDING_STATUS[f.effectiveStatus];
+  const { differs } = decisionFacts(f);
   const units = f.units.map((id) => ({ id, unit: run.units.find((u) => u.id === id) ?? null }));
   return (
     <div className="flex flex-col gap-1.5">
-      <p className="m-0 flex flex-wrap items-center gap-x-2">
-        <StatusDot state={status} form="full" />
-        {decision && decision.compact !== status.compact && (
-          <>
-            <Sep />
-            <span className="text-muted-foreground">решение: {decision.full}</span>
-          </>
-        )}
-      </p>
+      {(!inRow || differs) && (
+        <p className="m-0 flex flex-wrap items-center gap-x-2">
+          {!inRow && <StatusDot state={status} form="full" />}
+          {!inRow && differs && <Sep />}
+          {differs && <span className="text-muted-foreground">решение: {differs.full}</span>}
+        </p>
+      )}
       {units.length > 0 && (
         <ul role="list" className="m-0 flex list-none flex-col gap-1 p-0">
           {units.map(({ id, unit }) => (
@@ -238,9 +245,12 @@ export function FindingArticle({ run, finding: f, verdict, now, inRow = false, r
           )}
         </div>
         <div data-slot="finding-side" className={cn("flex min-w-0 flex-col gap-4", frames.length > 0 && "@min-[52rem]/finding:row-span-2")}>
-          <Section title={SECTION.decision} id={`${base}-d`}>
-            <Decision run={run} finding={f} />
-          </Section>
+          {/* a row's detail whose decision adds nothing to the row's state draws no heading over nothing */}
+          {(!inRow || decisionFacts(f).more) && (
+            <Section title={SECTION.decision} id={`${base}-d`}>
+              <Decision run={run} finding={f} inRow={inRow} />
+            </Section>
+          )}
           {shownVerdict && (
             <Section title={SECTION.verdict} id={`${base}-v`}>
               {shownVerdict}

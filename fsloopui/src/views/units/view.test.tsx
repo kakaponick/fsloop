@@ -381,7 +381,7 @@ describe("the view's configuration at the production shape", () => {
     expect(emptyFor({ closed: false, mode: "init" })).toEqual({ form: "never" });
     expect(emptyFor({ closed: false, mode: "worktree" })).toEqual({ form: "not-yet", step: "decompose" });
     expect(emptyStateText({ form: "not-yet", step: "decompose", noun: ["юнит", "юнита", "юнитов"] }).title).toBe("Юнитов ещё нет — они появятся на этапе «декомпозиция»");
-    expect(emptyStateText({ form: "never", noun: ["юнит", "юнита", "юнитов"] }).title).toBe("В этом прогоне не было юнитов");
+    expect(emptyStateText({ form: "never", noun: ["юнит", "юнита", "юнитов"] }).title).toBe("В папке прогона нет юнитов");
     // improve-13: the shared not-found line, with the run's units as a range per prefix (the 42-unit run)
     expect(missingText({ kind: "unit", ids: run.units.map((u) => u.id) }, "u99")).toBe("Юнит u99 не найден: в этом прогоне юниты u1–u32, f1–f10.");
     expect(missingText({ kind: "unit", ids: run.units.map((u) => u.id) }, "u99").split(" ")).toHaveLength(10);
@@ -402,7 +402,8 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     expect(screen.queryByRole("navigation", { name: "Страницы" })).toBeNull();
     const bar = container.querySelector("[data-slot=status-bar]") as HTMLElement;
     expect(bar).toHaveClass("h-8");
-    expect(within(bar).getByText("42 юнита")).toBeInTheDocument();
+    // nothing filtered: the total is the tab's count, not said again (ux 2)
+    expect(bar.querySelector("[data-slot=shown]")).toBeNull();
     const strip = bar.querySelector("[data-slot=counts-strip]") as HTMLElement;
     expect([...strip.querySelectorAll("[data-slot=state-count]")].map((s) => s.textContent)).toEqual(["заблокирован1", "проверяется1", "пишется1", "готовы к работе5", "черновики4", "закоммичены30"]);
     expect(strip.querySelector("[data-slot=state-count] [data-tone]")).toHaveAttribute("data-tone", "warning");
@@ -461,7 +462,7 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     await loaded();
   });
 
-  test("improve-4 (2), craft-6: «Вид: Заблокированы» and a search that matches nothing — the search named as the cause, with the unit it hid and what fills the view; «Очистить поиск» brings it back", async () => {
+  test("improve-4 (2), craft-6: «Вид: Заблокированы» and a search that matches nothing — the search named as the cause, with the unit it hid and what fills the view; «Сбросить поиск» brings it back", async () => {
     const user = userEvent.setup();
     renderUnits(fx, KEY, runPath(KEY, { view: "units" }));
     await loaded();
@@ -474,7 +475,7 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     await user.paste("ни-одного-юнита");
     expect(await screen.findByText("Поиск «ни-одного-юнита» скрыл 1 юнит вида «Заблокированы»")).toBeInTheDocument();
     expect(screen.getByText("В вид входит: заблокирован")).toBeInTheDocument();
-    await user.click(within(document.querySelector("[data-slot=empty-state]") as HTMLElement).getByRole("button", { name: "Очистить поиск" }));
+    await user.click(within(document.querySelector("[data-slot=empty-state]") as HTMLElement).getByRole("button", { name: "Сбросить поиск" }));
     await waitFor(() => expect(ids()).toEqual(["u23"]));
     expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Заблокированы/);
   });
@@ -614,7 +615,7 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
 describe("the empty states and the production shape (done-criteria 4, 6)", () => {
   test("a closed init run never had units", async () => {
     renderUnits(fx, keyOf(INIT), runPath(keyOf(INIT), { view: "units" }));
-    expect(await screen.findByText("В этом прогоне не было юнитов")).toBeInTheDocument();
+    expect(await screen.findByText("В папке прогона нет юнитов")).toBeInTheDocument();
     expect(bodyRows()).toHaveLength(0);
   });
 
@@ -632,7 +633,7 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
     // craft-6: no «Проход» column holding «1» on every row
     expect(screen.queryByRole("columnheader", { name: /Проход/ })).toBeNull();
     expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["preset", "search", "filter-state", "facts", "columns"]);
-    expect(container.querySelector("[data-slot=status-bar]")).toHaveTextContent("14 юнитов");
+    expect(container.querySelector("[data-slot=status-bar] [data-slot=shown]")).toBeNull();
   });
 
   test("units.md that cannot be read fails in the table's place: «Список юнитов не прочитан: …»", () => {
@@ -648,9 +649,9 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
     // the order is the view's, passed to the status bar as its prop (craft-3): the total, the strip, then the selection
     // and the age packed at the right end, so the strip's width moves neither
     expect(BAR_ORDER).toEqual({ start: ["shown", "paging"], end: ["selected", "age"] });
-    expect([...bar().children].map((c) => (c as HTMLElement).dataset.slot)).toEqual(["shown", "counts-strip", "selected"]);
+    // nothing filtered: the total is the tab's count, so the strip leads (ux 2)
+    expect([...bar().children].map((c) => (c as HTMLElement).dataset.slot)).toEqual(["counts-strip", "selected"]);
     expect(bar().querySelector("[data-slot=selected]")).toHaveClass("ml-auto");
-    expect(within(bar()).getByText("42 юнита")).toHaveAttribute("data-slot", "shown");
     expect(strip()).toEqual(["заблокирован1", "проверяется1", "пишется1", "готовы к работе5", "черновики4", "закоммичены30"]);
 
     // a live read: the blocked unit is committed, a ready one goes to «отладка» — a state the strip has not shown

@@ -13,13 +13,14 @@ import { ToolbarInput } from "@ui-sdk/react/toolbar";
 import { HistoryIcon, SearchIcon, XIcon } from "lucide-react";
 import { Fragment, useContext, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
-import { FieldCap, Hint, LIST_ROW, OVERLAY, OVERLAY_MOTION } from "@/ui";
-import { InToolbar, KitButton } from "./controls.tsx";
+import { FIELD, FieldCap, Hint, InToolbar, LIST_ROW, OVERLAY, OVERLAY_MOTION, RESET_SEARCH } from "@/ui";
+import { KitButton } from "./controls.tsx";
 import { hitRanges } from "./query.ts";
 
 export const SEARCH_LABEL = "Поиск";
 export const HISTORY_LABEL = "Недавние запросы";
-export const CLEAR_LABEL = "Очистить поиск";
+/** The clear button's word: the one verb for clearing a search, the empty state's and the sidebar's (code-43). */
+export const CLEAR_LABEL = RESET_SEARCH;
 export const HISTORY_EMPTY = "Запросов ещё нет — Enter в поле поиска сохраняет запрос";
 
 export interface SearchBoxProps {
@@ -69,10 +70,7 @@ export function SearchBox({ value, onChange, placeholder, history, onCommit, sho
   return (
     <div
       data-slot="table-search"
-      className={cn(
-        "relative flex h-7 w-full min-w-0 items-center rounded-md border border-border pr-0.5 pl-2 transition-colors duration-(--duration-fast) ease-(--ease) has-[input:focus-visible]:border-pencil has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring/40 motion-reduce:transition-none",
-        className,
-      )}
+      className={cn(FIELD.input, "relative w-full min-w-0 pr-0.5 pl-2", className)}
     >
       <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       {join ? <ToolbarInput {...field} data-flex-field="" /> : <Input {...field} data-flex-field="" />}

@@ -13,7 +13,7 @@ import { runPath } from "../../app/routes.ts";
 import { DIALOG_PROMPT, failedCause, NOTE_SAVE, NOTE_UNSAVED, NOTE_UNSAVED_FIRST, SAVE_FAILED, SECTION, verdictLine, verdictTitle, verdictValue, VERDICT_PROMPT } from "@/finding";
 import { FINDINGS_TABLE } from "@/finding/facets.ts";
 import { tableKey } from "@/table/view-state.ts";
-import { writePref } from "@/ui";
+import { FIELD, writePref } from "@/ui";
 import { applyStylesheet } from "../../app/layout-testing.ts";
 import { findingsApp, keyOf, MIN, NOW, renderFindings } from "./testing.tsx";
 import { allRatedLine, VERDICT_KEY_HINT } from "./verdict.tsx";
@@ -191,6 +191,8 @@ describe("setting a verdict over u1's handler", () => {
     // Strict 1: the line, the field and the status line keep fixed boxes
     expect(line).toHaveClass("h-5", "truncate");
     expect(note).toHaveClass("h-16", "min-h-16");
+    // code-6: the note is the product's one field, its textarea form
+    expect(note).toHaveClass(...FIELD.textarea.split(" "));
     expect(status).toHaveClass("h-6");
     expect(status).toHaveTextContent(/^$/);
   });

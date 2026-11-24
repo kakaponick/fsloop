@@ -1,6 +1,5 @@
 // The kit page, /kit in dev: every shared component of src/ui in its states, over fixture data at production's
 // sizes, for frames and review. A unit that adds a shared part adds its section to SECTIONS.
-import { Input, InputGroup } from "@ui-sdk/react/input";
 import { Separator } from "@ui-sdk/react/separator";
 import { CopyIcon, EllipsisIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -24,7 +23,6 @@ import {
   EmptyState,
   ExpandRow,
   FactList,
-  FieldCap,
   flatItem,
   FlatList,
   FrameStrip,
@@ -62,6 +60,8 @@ import {
   type HeldCounts,
 } from "@/ui";
 import { Highlight } from "@/table";
+import { PlaceButton } from "../views/conventions/index.tsx";
+import { JumpField } from "../views/journal/index.tsx";
 import { FINDING_TEXT, frames, GOAL, REPORT_TEXT, RUNS, type KitRun } from "./fixtures.ts";
 import { TableSection } from "./table.tsx";
 
@@ -279,23 +279,7 @@ function TextSection() {
         <RunningText text={"Правило: `ux 1`, impeccable critique; см. `.claude/rules/ui.md`. Решение u3 принято через 40 минут."} resolve={resolve} highlight={(t) => <Highlight text={t} tokens={["40", "rules"]} />} />
       </Case>
       <Case label="Код в тексте, который рисует сам вид (renderCode): место в примере соглашения — кнопка «Скопировать место»">
-        <RunningText
-          text={"Пример: `src/web/shared/part-2.tsx:4` и `ux 1`."}
-          renderCode={(body, code) =>
-            body.startsWith("src/") ? (
-              <Button
-                variant="ghost"
-                size="none"
-                aria-label={`${copyLabel(PLACE_WHAT)} ${body}`}
-                className="inline max-w-full rounded-sm px-0.5 text-left align-baseline whitespace-normal [overflow-wrap:anywhere] [&_svg]:ml-1 [&_svg]:inline [&_svg]:size-3.5 [&_svg]:align-[-0.125em]"
-                onClick={() => void copyText(body, body)}
-              >
-                {code}
-                <CopyIcon aria-hidden="true" className="text-muted-foreground" />
-              </Button>
-            ) : null
-          }
-        />
+        <RunningText text={"Пример: `src/web/shared/part-2.tsx:4` и `ux 1`."} renderCode={(body, code) => (body.startsWith("src/") ? <PlaceButton place={body}>{code}</PlaceButton> : null)} />
       </Case>
       <Case label="Файл отчёта с таблицей">
         <RunningText text={REPORT_TEXT} resolve={resolve} />
@@ -631,26 +615,15 @@ function OverlaysSection() {
   );
 }
 
-/** The in-field cap of a key that focuses a field (`FieldCap`), on the journal's jump field: G focuses the field; the
- * cap steps aside while the field is focused or filled, its box kept. Focused, the field's border turns pencil. */
+/** The in-field cap of a key that focuses a field (`FieldCap`), on the journal's own jump field: G focuses the field;
+ * the cap steps aside while the field is focused or filled, its box kept. Focused, the field's border turns pencil. */
 function FieldCapCase() {
   const field = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
   return (
-    <InputGroup className="flex h-7 w-56 items-center gap-2 rounded-md border border-input px-2 text-sm transition-colors has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring/40">
-      <span className="shrink-0 text-muted-foreground">К решению</span>
-      <Input
-        ref={field}
-        aria-label="К решению по номеру"
-        inputMode="numeric"
-        autoComplete="off"
-        placeholder="#1–#143"
-        value={value}
-        onValueChange={setValue}
-        className="h-full min-w-0 flex-1 bg-transparent tabular-nums outline-none placeholder:text-muted-foreground"
-      />
-      <FieldCap field={field} code="KeyG" filled={Boolean(value)} />
-    </InputGroup>
+    <div className="w-56">
+      <JumpField field={field} value={value} onValueChange={setValue} onJump={() => notify.success(`К решению #${value}`)} range={["1", "143"]} />
+    </div>
   );
 }
 

@@ -285,7 +285,7 @@ function Conventions({ run }: { run: LoadedRun }) {
           </>
         )}
       </div>
-      <StatusBar counts={<InView kind="convention" range={inView} last={last} />} shown={q.matched} total={total} noun={NOUNS.convention} updatedAt={updated === null ? null : new Date(updated).toISOString()} now={now} />
+      <StatusBar counted counts={<InView kind="convention" range={inView} last={last} />} shown={q.matched} total={total} noun={NOUNS.convention} updatedAt={updated === null ? null : new Date(updated).toISOString()} now={now} />
     </div>
   );
 }
@@ -375,8 +375,9 @@ function Example({ text, resolve, highlight }: { text: string; resolve: Resolve;
   return <RunningText text={source} resolve={resolve} renderLink={routerLink} renderCode={renderCode} highlight={highlight} />;
 }
 
-/** One place of an example: the inline code itself is the button; a click copies it, «Скопировано: <место>». */
-function PlaceButton({ place, children }: { place: string; children: ReactNode }) {
+/** One place of an example: the inline code itself is the button; a click copies it, «Скопировано: <место>». The
+ * conventions' own part, the kit's too. */
+export function PlaceButton({ place, children }: { place: string; children: ReactNode }) {
   return (
     <Hint label={copyLabel(PLACE_WHAT)}>
       {/* sized by its text, never a control's box: the place wraps inside it, its icon after its last character */}

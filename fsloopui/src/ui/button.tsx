@@ -13,6 +13,8 @@ const VARIANT = {
   ghost: "text-ink-2 hover:bg-muted hover:text-foreground",
   outline: "border border-border text-foreground hover:bg-muted",
   primary: "bg-pencil text-primary-foreground hover:bg-pencil/90",
+  /** A table header's sort control: the header's own ink-3, ink-1 on hover, no ground (code-46). */
+  header: "rounded-sm text-muted-foreground hover:text-foreground [&_svg]:size-3.5",
 } as const;
 
 const SIZE = {
@@ -33,6 +35,7 @@ export type ButtonProps = ComponentProps<typeof Base> & { variant?: ButtonVarian
 export function Button({ variant = "ghost", size = "sm", className, ...props }: ButtonProps) {
   return (
     <Base
+      data-variant={variant}
       className={cn(
         "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md font-normal whitespace-nowrap transition-colors duration-(--duration-fast) ease-(--ease) select-none motion-reduce:transition-none [&_svg]:shrink-0",
         "aria-disabled:cursor-default aria-disabled:opacity-50 data-[disabled]:cursor-default data-[disabled]:opacity-50",
