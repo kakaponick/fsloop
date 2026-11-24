@@ -33,10 +33,13 @@ export interface AppDialogProps {
   footer?: ReactNode;
   /** Where focus lands on close when no trigger opened it. */
   returnFocus?: () => HTMLElement | null | undefined;
+  /** The body's `scroll-padding-top` where its rows stick a heading: the heading's exported pad
+   * (`GROUP_HEADING.scrollPad`), so a row focused under it lands at its foot. */
+  scrollPad?: string;
   className?: string;
 }
 
-export function AppDialog({ open, onOpenChange, trigger, title, description, children, footer, returnFocus, className }: AppDialogProps) {
+export function AppDialog({ open, onOpenChange, trigger, title, description, children, footer, returnFocus, scrollPad, className }: AppDialogProps) {
   const box = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const cue = useOverflowCue(body, "bottom", open);
@@ -61,7 +64,7 @@ export function AppDialog({ open, onOpenChange, trigger, title, description, chi
         {children && (
           // the stable gutter stands in the dialog's right padding, so the rows end where the footer and ✕ end
           <div className="relative -mx-4 flex min-h-0 flex-1 flex-col">
-            <div ref={body} data-slot="dialog-body" onScroll={cue.measure} className="min-h-0 flex-1 overflow-y-auto pr-px pl-4 [scrollbar-gutter:stable]">
+            <div ref={body} data-slot="dialog-body" onScroll={cue.measure} className={cn("min-h-0 flex-1 overflow-y-auto pr-px pl-4 [scrollbar-gutter:stable]", scrollPad)}>
               {children}
             </div>
             <OverflowCue edge="bottom" shown={cue.past} />

@@ -23,13 +23,6 @@ export const Own = ({ children }: { children: ReactNode }) => (
   </span>
 );
 
-/** A value at its default: the value, then a muted «· по умолчанию». */
-export const AtDefault = ({ value, word }: { value: ReactNode; word: string }) => (
-  <>
-    {value} <span className="text-muted-foreground">· {word}</span>
-  </>
-);
-
 /** A value where nothing changes — a closed run, an unread file, a lock's text: the trigger's box, drawn as text. */
 export function SettingValue({ children, className }: { children: ReactNode; className?: string }) {
   return (
@@ -77,13 +70,14 @@ export const launchLine = (ink: LineInk, run: ServedRun, launch: { id: string; n
   body: <LaunchSince run={run} launch={launch} words={words} onLeave={onLeave} />,
 });
 
-/** A setting's row, 44 px (DESIGN.md → Layout, Heights). */
+/** A setting's row, 44 px (DESIGN.md → Layout, Heights); a row whose line 2 runs across it, 52: 4 + 28 + 16 + 4. */
 export const SETTING_ROW = 44;
+export const SETTING_ROW_ACROSS = 52;
 
 /** The height of a dialog's rows before the run is read, so they land without a shift (rules/ui → Strict 1): its rows,
- * its plain and fact-carrying headings and the list's own borders. */
-export const settingsHeight = ({ rows, headings = 0, factHeadings = 0, borders }: { rows: number; headings?: number; factHeadings?: number; borders: number }): number =>
-  rows * SETTING_ROW + headings * GROUP_HEADING.height + factHeadings * GROUP_HEADING.withFact + borders;
+ * those whose line 2 runs across, its plain and fact-carrying headings and the list's own borders. */
+export const settingsHeight = ({ rows, acrossRows = 0, headings = 0, factHeadings = 0, borders }: { rows: number; acrossRows?: number; headings?: number; factHeadings?: number; borders: number }): number =>
+  rows * SETTING_ROW + acrossRows * SETTING_ROW_ACROSS + headings * GROUP_HEADING.height + factHeadings * GROUP_HEADING.withFact + borders;
 
 /** «Загрузка…» in the box the rows will fill (`settingsHeight`). */
 export const SettingsLoading = ({ height }: { height: number }) => (
@@ -98,33 +92,63 @@ export interface SettingRowProps {
   word: string;
   /** The id the select is named by, beside its value. */
   wordId?: string;
-  /** Line 2's lead, in mono: the role, the lens. */
-  id: string;
+  /** Line 2's lead, in mono: the role, the lens; none where the word already names it («Оценка A»). */
+  id?: string;
   /** Line 2 after the id; `title` its whole text. */
   line: ReactNode;
   title: string;
   ink: LineInk;
   /** A launch contradicted the choice: the amber dot in the margin. */
   missed: boolean;
+  /** The controls take line 1 beside the word and line 2 runs across the row, 52 px: for a row whose controls would
+   * leave its line too little room (two selects). */
+  across?: boolean;
   /** The select(s), or their values as text. */
   children: ReactNode;
 }
 
 /** A setting's row: 44 px on the list row's metrics — the margin holding only the amber dot of a mismatch, line 1 the
- * word with the control(s) at the right, line 2 the id then the status, one line cut at the end and whole in its title. */
-export function SettingRow({ setting, word, wordId, id, line, title, ink, missed, children }: SettingRowProps) {
+ * word with the control(s) at the right, line 2 the id then the status, one line cut at the end and whole in its title.
+ * `across`: the controls on line 1, line 2 under the whole row. */
+export function SettingRow({ setting, word, wordId, id, line, title, ink, missed, across = false, children }: SettingRowProps) {
+  const name = (
+    <span id={wordId} data-slot="setting-word" className={cn("block h-5 truncate text-sm font-semibold text-foreground", across && "min-w-0 flex-1")}>
+      {word}
+    </span>
+  );
+  const second = (
+    <span data-slot="setting-line" title={id ? `${id} · ${title}` : title} className={cn("block h-4 truncate text-xs", INK[ink], across && "pr-3")}>
+      {id && (
+        <>
+          <span className="font-mono">{id}</span>
+          {" · "}
+        </>
+      )}
+      {line}
+    </span>
+  );
+  const controls = <span className="flex shrink-0 items-center gap-2">{children}</span>;
   return (
-    <li data-slot="setting-row" data-key={setting} className="flex h-11 min-w-0 items-stretch">
-      <MarginCell data-slot="setting-margin" tone={missed ? "warning" : undefined} className="py-1" />
-      <span className="flex min-w-0 flex-1 flex-col py-1 pr-3 pl-2">
-        <span id={wordId} data-slot="setting-word" className="block h-5 truncate text-sm font-semibold text-foreground">
-          {word}
+    <li data-slot="setting-row" data-key={setting} className={cn("flex min-w-0 items-stretch", across ? "h-13" : "h-11")}>
+      {/* the dot sits on line 1's centre: 4 + 10 beside a 20 px line, 4 + 14 beside the 28 px controls */}
+      <MarginCell data-slot="setting-margin" tone={missed ? "warning" : undefined} className={across ? "py-2" : "py-1"} />
+      {across ? (
+        <span className="flex min-w-0 flex-1 flex-col py-1 pl-2">
+          <span data-slot="setting-head" className="flex h-7 min-w-0 items-center gap-2">
+            {name}
+            {controls}
+          </span>
+          {second}
         </span>
-        <span data-slot="setting-line" title={`${id} · ${title}`} className={cn("block h-4 truncate text-xs", INK[ink])}>
-          <span className="font-mono">{id}</span> · {line}
-        </span>
-      </span>
-      <span className="flex shrink-0 items-center gap-2">{children}</span>
+      ) : (
+        <>
+          <span className="flex min-w-0 flex-1 flex-col py-1 pr-3 pl-2">
+            {name}
+            {second}
+          </span>
+          {controls}
+        </>
+      )}
     </li>
   );
 }
@@ -150,11 +174,13 @@ export interface SettingsDialogProps {
   /** Why «Вернуть все по умолчанию» cannot run now; null — it can. */
   resetReason: string | null;
   onReset: () => void;
+  /** The body's scroll pad where a heading sticks in it (AppDialog's `scrollPad`). */
+  scrollPad?: string;
   className?: string;
   children: ReactNode;
 }
 
-export function SettingsDialog({ open, onOpenChange, trigger, title, description, writable, resetReason, onReset, className, children }: SettingsDialogProps) {
+export function SettingsDialog({ open, onOpenChange, trigger, title, description, writable, resetReason, onReset, scrollPad, className, children }: SettingsDialogProps) {
   const [footer, setFooter] = useState(false);
   if (open && writable && !footer) setFooter(true);
   return (
@@ -171,6 +197,7 @@ export function SettingsDialog({ open, onOpenChange, trigger, title, description
           {description}
         </span>
       }
+      scrollPad={scrollPad}
       className={className}
       footer={
         (footer || writable === null) && (

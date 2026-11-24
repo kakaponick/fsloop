@@ -75,12 +75,13 @@ describe("the dialog of the run's agent models", () => {
     expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent("Выбор действует со следующего запуска роли; запуск, который уже идёт, доработает на прежней модели");
     expect(rows(dialog).map((r) => r.querySelector("[data-slot=setting-word]")?.textContent)).toEqual(["исполнитель", "критик", "отладчик", "карта", "разведка", "проверка текстов интерфейса", "проверка продакшена", "рецепт съёмки кадров", "проверка снятых кадров"]);
     const first = row(dialog, "исполнитель");
-    expect(trigger(first)).toHaveTextContent("opus · по умолчанию");
-    expect(trigger(first)).toHaveAccessibleName("исполнитель opus · по умолчанию");
+    // craft-11: a default is its value alone, as in «Критики прогона»; the operator's own carries the pencil square
+    expect(trigger(first)).toHaveTextContent(/^opus$/);
+    expect(trigger(first)).toHaveAccessibleName("исполнитель opus");
     expect(line(first)).toHaveTextContent("fsloop-implement · 16 запусков на opus · 1 работает");
     expect(line(first).querySelector(".font-mono")).toHaveTextContent("fsloop-implement");
     expect(line(row(dialog, "карта"))).toHaveTextContent("Explore · 1 запуск на sonnet");
-    expect(trigger(row(dialog, "проверка текстов интерфейса"))).toHaveTextContent("haiku · по умолчанию");
+    expect(trigger(row(dialog, "проверка текстов интерфейса"))).toHaveTextContent(/^haiku$/);
     expect(line(row(dialog, "отладчик"))).toHaveTextContent("fsloop-debug · запусков не было");
     // at rest the line is ink-3, and no margin holds a dot
     expect(line(first)).toHaveClass("text-muted-foreground");
@@ -183,7 +184,7 @@ describe("the dialog of the run's agent models", () => {
     await user.click(screen.getByRole("option", { name: /^haiku/ }));
     const toast = (await screen.findByText("Модель не сохранилась")).closest("[data-slot=toast]") as HTMLElement;
     expect(toast).toHaveTextContent("Прогон fsloop/a64b4978 закрыт — модели не меняются");
-    await waitFor(() => expect(trigger(critic)).toHaveTextContent("opus · по умолчанию"));
+    await waitFor(() => expect(trigger(critic)).toHaveTextContent(/^opus$/));
     expect(line(critic)).toHaveTextContent("fsloop-critic · 1 запуск на opus");
     fail = false;
     await user.click(within(toast).getByRole("button", { name: "Повторить" }));
@@ -198,7 +199,7 @@ describe("the dialog of the run's agent models", () => {
     expect(reset).not.toHaveAttribute("aria-disabled");
     await user.click(reset);
     expect(calls).toEqual([{ run: KEY, models: { "fsloop-debug": null } }]);
-    expect(trigger(row(dialog, "отладчик"))).toHaveTextContent("opus · по умолчанию");
+    expect(trigger(row(dialog, "отладчик"))).toHaveTextContent(/^opus$/);
     expect(reset).toHaveAttribute("aria-disabled", "true");
     await user.keyboard("{Shift}");
     act(() => reset.focus());
@@ -237,7 +238,7 @@ describe("the dialog of the run's agent models", () => {
     const { dialog } = await open(runOf({ closed: true, running: [] }));
     expect(within(dialog).queryByRole("combobox")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Вернуть все по умолчанию" })).toBeNull();
-    expect(row(dialog, "исполнитель").querySelector("[data-slot=setting-value]")).toHaveTextContent("opus · по умолчанию");
+    expect(row(dialog, "исполнитель").querySelector("[data-slot=setting-value]")).toHaveTextContent(/^opus$/);
     expect(line(row(dialog, "исполнитель"))).toHaveTextContent("fsloop-implement · 16 запусков на opus");
   });
 

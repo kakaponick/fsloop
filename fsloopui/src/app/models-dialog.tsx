@@ -9,7 +9,7 @@ import type { ServedRun } from "../../shared/model.ts";
 import { after, MODEL_WORDS, ROLES, SETUP_ROLES, SETUP_STAGE, type Choice, type ModelWord, type RoleKey, type RoleModels } from "../../shared/models.ts";
 import { useApi } from "@/api";
 import { CountSelect, type CountOption } from "../ui/index.ts";
-import { AtDefault, launchLine, Own, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingsLoading, SettingValue, textLine, useSettingsSave, type Line } from "./agent-settings.tsx";
+import { launchLine, Own, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingsLoading, SettingValue, textLine, useSettingsSave, type Line } from "./agent-settings.tsx";
 import {
   DEFAULT_MODEL,
   defaultDetail,
@@ -29,16 +29,17 @@ import {
   sinceLaunch,
 } from "./words.ts";
 
-/** One width for every trigger and read-only value: the widest form, «sonnet · по умолчанию» (Strict 1). */
+/** One width for every trigger and read-only value, so a change moves nothing (Strict 1). */
 const VALUE_BOX = "w-52 justify-between";
 const DEFAULT = "default";
 /** The rows before the run is read: nine of them, the list ruled above and below. */
 const LOADING_HEIGHT = settingsHeight({ rows: ROLES.length, borders: 2 });
 
-/** What a role's value reads: «sonnet» after the pencil square, or «opus · по умолчанию». */
+/** What a role's value reads: «sonnet» after the pencil square, or at its default the value alone, «opus» — one form
+ * of a default with «Критики прогона» (craft-11). */
 function ValueText({ choice, fallback }: { choice: Choice | null; fallback: ModelWord | null }) {
   if (choice?.model) return <Own>{choice.model}</Own>;
-  return fallback ? <AtDefault value={fallback} word={DEFAULT_MODEL} /> : <>{DEFAULT_MODEL}</>;
+  return <>{fallback ?? DEFAULT_MODEL}</>;
 }
 
 /** The row's second line: at rest the launches by model; after a change from which launch it acts; the mismatch. A

@@ -522,20 +522,17 @@ export const CRITICS_DESCRIPTION = "Выбор действует со след�
 export const CRITICS_CLOSED = "Прогон закрыт — критики больше не меняются";
 export const criticsUnread = (cause: string): string => `critics.json в папке прогона не прочитан: ${cause} — исправьте или удалите файл, чтобы менять критиков`;
 
-/** A lens's two values: the skill's own condition — «запускать» — and off. */
+/** A lens's two values: the skill's own condition — «запускать» — and off; a lens that never runs here shows its state
+ * in their place. */
 export const LENS_RUN = "запускать";
 export const LENS_OFF = "не запускать";
+export const LENS_NEVER = "не запускается";
 
-/** The group headings' count nouns, for their titles. */
-export const CRITIC_RUNS: Forms = ["запуск критика", "запуска критика", "запусков критика"];
-export const CRAFT_RUNS: Forms = ["запуск критика дизайна", "запуска критика дизайна", "запусков критика дизайна"];
-
-/** A lens's launches in the run: «2 запуска», none — «запусков не было». */
-export const lensLaunches = (n: number): string => (n ? count(n, RUN_FORMS) : "запусков не было");
+/** A lens's launches in the run, compact: «2 запуска», «0 запусков». */
+export const lensLaunches = (n: number): string => count(n, RUN_FORMS);
 
 /** A locked lens's line: «каждое ревью · обязателен · 1 запуск». */
 export const lockedLine = (every: string, launches: number): string => `${every} · обязателен · ${lensLaunches(launches)}`;
-export const NEVER_LINE = "не запускается";
 
 /** The blocked select's reason (ui → Blocked action): why it cannot be turned off, why it never runs here. */
 export const lockHint = (reason: string): string => `Не выключается: ${reason}`;
@@ -596,10 +593,13 @@ export const INLINE_LINE = "без независимого взгляда: от
 export const AB_PENDING = "со следующего запуска критика дизайна";
 
 const AGENT_FORMS: Forms = ["отдельного агента", "отдельных агента", "отдельных агентов"];
-/** The A/B mismatch, around the launch whose recorded sub-agents contradict the mode or the model chosen. */
-export function abMissed(m: { reason: "mode" | "model"; children: number; models: string[] }, model: string | null): AroundLaunch {
-  if (m.reason === "model") return { before: `выбрана ${model ?? DEFAULT_MODEL}, но `, after: ` запустил оценку на ${[...new Set(m.models.map((id) => familyOf(id) ?? id))].join(", ")}` };
-  return m.children ? { before: "выбрано без отдельных агентов, но ", after: ` запустил ${count(m.children, AGENT_FORMS)}` } : { before: "выбрано «отдельным агентом», но ", after: " не запустил ни одного" };
+/** The A/B mismatch, around the launch whose recorded sub-agents contradict the mode or the model chosen — the choice
+ * itself is the triggers' beside it (ux 2): «вопреки вашему выбору » + the launch + « запустил 2 отдельных агента» —
+ * «вашему», so the launch's name never reads as whose choice it was. */
+export function abMissed(m: { reason: "mode" | "model"; children: number; models: string[] }): AroundLaunch {
+  const before = "вопреки вашему выбору ";
+  if (m.reason === "model") return { before, after: ` запустил оценку на ${[...new Set(m.models.map((id) => familyOf(id) ?? id))].join(", ")}` };
+  return { before, after: m.children ? ` запустил ${count(m.children, AGENT_FORMS)}` : " не запустил ни одного отдельного агента" };
 }
 
 export const RESET_ALL_CRITICS_BLOCKED = "Всё уже по умолчанию — менять нечего";
