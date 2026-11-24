@@ -20,14 +20,13 @@ export interface ToastAction {
 
 /** A title over the bound is cut with «…»: a caller's long value (a path, a cause) never stretches the toast. */
 export const toastTitle = (title: string): string => (title.length > TOAST_MAX_TITLE ? `${title.slice(0, TOAST_MAX_TITLE - 1)}…` : title);
-const bounded = toastTitle;
 
 export const notify = {
   /** A success: leaves on its own. */
-  success: (title: string) => toast.success(bounded(title)),
+  success: (title: string) => toast.success(toastTitle(title)),
   /** A failure: stays until closed; the cause goes under the title, the action (Повторить) beside it. */
   error: (title: string, { cause, action }: { cause?: string; action?: ToastAction } = {}) =>
-    toast.error(bounded(title), { description: cause, duration: Number.POSITIVE_INFINITY, action: action && { label: action.label, onAction: () => action.onClick() } }),
+    toast.error(toastTitle(title), { description: cause, duration: Number.POSITIVE_INFINITY, action: action && { label: action.label, onAction: () => action.onClick() } }),
 };
 
 /** Copies a value — a selection joined by newlines — then raises «Скопировано: <что>»; a refusal says why. */

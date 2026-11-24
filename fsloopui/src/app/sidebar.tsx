@@ -5,7 +5,6 @@
 // button that says what waits, and the same list in a popover. The list holds its order under live updates, and while
 // the connection is lost the rows stay as last read (the shell's clock stops at the data's time). At its foot, always,
 // the one row to the agent's environment.
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { ChevronDownIcon } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { RunCard } from "../../shared/model.ts";
@@ -13,7 +12,7 @@ import { NOUNS } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { pushHistory, SearchBox } from "@/table";
 import { Link } from "react-router-dom";
-import { Button, EmptyState, FlatList, GlossaryTooltip, GROUP_HEADING, GroupHeading, HeldStrip, ListRow, Loading, OVERLAY, OVERLAY_MOTION, PartFailed, readPref, revealIn, SCROLLER, TARGET_MARK, usePref, writePref } from "../ui/index.ts";
+import { Button, EmptyState, FlatList, GlossaryTooltip, GROUP_HEADING, GroupHeading, HeldStrip, ListPopover, ListRow, Loading, markProps, PartFailed, readPref, revealIn, SCROLLER, usePref, writePref } from "../ui/index.ts";
 import { GROUPS, groupOf, heldView, place, type Group, type PlacedCard, type Placement } from "./held.ts";
 import { useLiveStore, useRuns } from "./live.tsx";
 import { LostConnection, useShellClock } from "./lost-connection.tsx";
@@ -64,7 +63,7 @@ export function EnvLink({ current, onPick }: { current: boolean; onPick?: () => 
         fact={text || undefined}
         tone={tone ?? undefined}
         aria-current={current ? "page" : undefined}
-        className={cn(current && TARGET_MARK)}
+        {...markProps({ target: current })}
         render={<Link to={envPath()} onClick={onPick} />}
       />
     </div>
@@ -131,31 +130,22 @@ function Head() {
  * The list opens in a popover anchored to the band, capped at 70 vh and scrolling inside; an overlay moves nothing
  * (Strict 1). Choosing a run closes it and puts focus on the page's h1. */
 function Band({ label, children }: { label: string; children: (pick: () => void) => ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState(false);
-  const pick = () => {
-    setPicked(true);
-    setOpen(false);
-  };
   return (
     <div data-slot="band" className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
       <p className="m-0 shrink-0 text-sm font-semibold">{PRODUCT}</p>
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          if (next) setPicked(false);
-          setOpen(next);
-        }}
+      <ListPopover
+        label={RUNS}
+        trigger={
+          <Button variant="ghost" size="sm" className="tabular-nums">
+            {label}
+            <ChevronDownIcon aria-hidden="true" />
+          </Button>
+        }
+        focusOnPick={pageTitle}
+        className="w-sidebar pt-2"
       >
-        <PopoverTrigger render={<Button variant="ghost" size="sm" className="tabular-nums" />}>
-          {label}
-          <ChevronDownIcon aria-hidden="true" />
-        </PopoverTrigger>
-        <PopoverContent align="start" sideOffset={4} finalFocus={picked ? pageTitle : "trigger"} className={cn(OVERLAY, OVERLAY_MOTION, "flex max-h-[70vh] w-sidebar flex-col overflow-hidden pt-2")}>
-          <PopoverTitle className="sr-only">{RUNS}</PopoverTitle>
-          {children(pick)}
-        </PopoverContent>
-      </Popover>
+        {children}
+      </ListPopover>
       <LostConnection className="ml-auto" />
     </div>
   );

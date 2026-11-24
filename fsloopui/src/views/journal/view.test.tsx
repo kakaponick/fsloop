@@ -422,7 +422,7 @@ describe("live and empty", () => {
 });
 
 describe("craft-2: the stage rail — the groups' index, by pass", () => {
-  test("from 52 rem: each pass said once as a heading, each stage its word and its count, opening its first entry; «Последнее решение» the newest, in the toolbar's line", async () => {
+  test("from 52 rem: each pass said once as a heading, each stage its word, its count in its title, opening its first entry; «Последнее решение» the newest, in the toolbar's line", async () => {
     const user = userEvent.setup({ delay: null });
     const view = renderView(fx, KEY, path(), JournalView);
     await loaded();
@@ -432,7 +432,8 @@ describe("craft-2: the stage rail — the groups' index, by pass", () => {
     // j49, ux 2: a pass carries no count of its own — «проход 2 44» over «ревью 44» said one count twice
     expect(headings(rail).map((h) => h.textContent)).toEqual(["проход 1", "проход 2"]);
     const items = within(rail).getAllByRole("link");
-    expect(items.map((a) => a.textContent)).toEqual(["карта59", "ревью40", "ревью44"]);
+    // p1-fix-f2-implement#open-3: a stage's count is its group heading's in the list beside — said once there (ux 2)
+    expect(items.map((a) => a.textContent)).toEqual(["карта", "ревью", "ревью"]);
     for (const a of items) expect(a).toHaveAttribute("data-slot", "list-row");
     expect(items[0]).toHaveAttribute("href", runPath(KEY, { view: "journal", entry: "1" }));
     expect(items[1]).toHaveAttribute("href", runPath(KEY, { view: "journal", entry: "60" }));
@@ -454,7 +455,7 @@ describe("craft-2: the stage rail — the groups' index, by pass", () => {
     expect(go).toHaveValue("");
   });
 
-  test("table #10: every rail label shows whole in the rail's width — the longest stage word «проверка исправлений», its count beside it", async () => {
+  test("table #10: every rail label shows whole in the rail's width — the longest stage word «проверка исправлений»", async () => {
     const steps = Object.keys(STAGE_WORDS).filter((s) => !["init", "integrate", "finish"].includes(s));
     const stages = ["init", ...steps.map((s) => `p3-${s}`), "integrate", "finish"];
     const journal: JournalEntry[] = stages.map((stage, k) => ({ n: String(k + 1), stage, question: `Question ${k + 1}?`, decision: "way", why: "because", refs: [] }));
@@ -472,8 +473,8 @@ describe("craft-2: the stage rail — the groups' index, by pass", () => {
       // the line's room: the rail less its gutter, the row's padding and the 24 px margin cell beside the content
       const room = innerWidth(line, rail, width) - 24;
       const name = line.firstElementChild?.textContent ?? "";
-      const count = line.lastElementChild?.textContent ?? "";
-      expect(textWidth(name, { size: 13, weight: 600 }) + 8 + Math.max(textWidth(count, { size: 12 }), 21)).toBeLessThanOrEqual(room);
+      expect(line.children).toHaveLength(1);
+      expect(textWidth(name, { size: 13, weight: 600 })).toBeLessThanOrEqual(room);
     }
   });
 
@@ -672,6 +673,17 @@ describe("f8: decisions in number order, reachable narrow, measured", () => {
     // a stage the run comes back to is a group of its own, each heading its own total
     renderOver(fx, { ...run, journal: [entry(1, "p1-map"), entry(2, "p1-map"), entry(4, "p1-spike"), entry(5, "p1-map"), entry(3, "p1-map")] }, path(), JournalView);
     expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта3", "проход 1 · разведка1", "проход 1 · карта1"]);
+  });
+
+  test("p1-fix-f2-implement#open-3: a journal of one stage says its count once — the view's tab says it, the status bar what a search keeps; its heading counts nothing, a search or not", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderOver(fx, { ...run, journal: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => entry(n, "p1-map")) }, path(), JournalView);
+    const [only] = headings(scroller());
+    expect(only).toHaveTextContent(/^проход 1 · карта$/);
+    expect(only.querySelector("[data-slot=group-count]")).not.toHaveClass("min-w-count");
+    await user.type(screen.getByRole("searchbox"), "way 7");
+    expect(bar()).toHaveTextContent("1 из 12 решений");
+    expect(headings(scroller())[0]).toHaveTextContent(/^проход 1 · карта$/);
   });
 
   test("p1-review-critic-code-2#code-13: the real run's 57 decisions — at 1440×900 under the run header of at most 230 px the list holds 10 whole rows or more", async () => {

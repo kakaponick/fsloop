@@ -14,6 +14,7 @@ export { LIST_ROW, OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
 export { baseName, fileFailure, folderFailure } from "./failure.ts";
 export { FactList, MORE, type Fact, type FactListProps, type LeadFact } from "./fact-list.tsx";
 export { FIELD } from "./field.tsx";
+export { GUTTER, VIEW_FRAME } from "./frame.ts";
 export { FieldCap, type FieldCapProps } from "./field-cap.tsx";
 export { InToolbar } from "./in-toolbar.ts";
 export { OverflowCue, pastEdge, useOverflowCue, type CueEdge } from "./overflow-cue.tsx";
@@ -21,11 +22,13 @@ export { Fold, FoldTrigger, useFold, type FoldProps } from "./fact-list.tsx";
 export { flatItem, FlatList, type FlatListProps } from "./flat-list.tsx";
 export { InView, inViewText, itemsInView, useInView, type InViewOptions, type InViewProps, type InViewRange } from "./in-view.tsx";
 export { FrameStrip, FrameThumb, FrameViewer, THUMB, WHEEL_GESTURE_GAP, type Frame } from "./frames.tsx";
+export { ListPopover, type ListPopoverProps } from "./list-popover.tsx";
 export { HeldStrip, heldStripText, heldVerb, type HeldCounts, type HeldLeftKind, type HeldNoun, type HeldVerb } from "./held-strip.tsx";
 export { keyLabel, Keys } from "./kbd.tsx";
 export { LINK_LOOK, LinkButton } from "./link-button.tsx";
 export { Loading, LOADING_WORD } from "./loading.tsx";
 export {
+  ExpandChevron,
   ExpandRow,
   FOUND_INSIDE,
   GROUP_HEADING,
@@ -34,6 +37,7 @@ export {
   ListRow,
   MarginCell,
   ROW_RULE,
+  rowLine,
   useOpenRows,
   type ExpandRowProps,
   type GroupHeadingProps,

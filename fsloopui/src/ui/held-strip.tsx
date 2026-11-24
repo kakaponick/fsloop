@@ -77,7 +77,8 @@ export function HeldStrip({ counts, noun, leftKind = "filter", onApply, classNam
   const full = heldStripText(counts, noun, { leftKind });
   const compact = heldStripText(counts, noun, { compact: true, leftKind });
   return (
-    <div data-slot="held-strip" aria-live="polite" className={cn("@container flex h-strip shrink-0 items-center border-t text-xs", className)}>
+    // the rule marks rows waiting; with none the strip keeps its box and draws nothing (craft-3, Strict 1)
+    <div data-slot="held-strip" aria-live="polite" className={cn("@container flex h-strip shrink-0 items-center text-xs", full && "border-t", className)}>
       {full && (
         <button
           type="button"

@@ -4,17 +4,15 @@
 // the sources as a tree at the left, the open address in the reader, the status bar under both. Below a 52 rem
 // container the tree folds into a popover over the reader. The address is the URL's `at`; `/env` with none opens the
 // first row that waits on the operator, else fsloop's own copy. The page writes nothing.
-import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
 import { ChevronDownIcon, LoaderCircleIcon, RotateCwIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { DEPS, depLine, ENV_STATE, envHome, type EnvSnapshot } from "../../shared/env.ts";
 import { cn } from "@/lib/utils";
 import { StatusBar } from "@/table";
-import { Button, FactList, Loading, MarginCell, NotRecorded, OVERLAY, OVERLAY_MOTION, PartFailed, SCROLLER, type Fact } from "@/ui";
+import { Button, FactList, GUTTER, ListPopover, Loading, NotRecorded, PartFailed, SCROLLER, type Fact } from "@/ui";
 import { useNow } from "../app/clock.tsx";
 import { envPath } from "../app/routes.ts";
-import { GUTTER } from "../app/run-page.tsx";
 import { usePageTitle } from "../app/title.ts";
 import { DepValue, EnvReader } from "./reader.tsx";
 import { useEnv, type EnvFolders, type EnvStore } from "./state.tsx";
@@ -90,18 +88,15 @@ function Identity({ store }: { store: EnvStore | null }) {
 }
 
 /** The six rows in their fixed order — a re-read changes values in place and never moves a row. Each opens with the
- * margin cell and its dot, as the tree's rows below do (DESIGN.md → The margin column): one 28 px cell per fact row. */
+ * margin cell and its dot, as the tree's rows below do (DESIGN.md → The margin column): FactList's own margin. */
 function Status({ snap }: { snap: EnvSnapshot }) {
-  const rows = DEPS.map(({ id, label }) => ({ id, label, dep: snap.deps.find((d) => d.id === id) ?? null }));
-  const facts: Fact[] = rows.map(({ id, label, dep }) => ({ key: id, label, value: dep ? <DepValue dep={dep} line={depLine(dep)} /> : <NotRecorded /> }));
+  const facts: Fact[] = DEPS.map(({ id, label }) => {
+    const dep = snap.deps.find((d) => d.id === id) ?? null;
+    return { key: id, label, tone: dep ? ENV_STATE[dep.state].tone : undefined, value: dep ? <DepValue dep={dep} line={depLine(dep)} /> : <NotRecorded /> };
+  });
   return (
-    <div data-slot="env-status" className="flex pb-2">
-      <div aria-hidden="true" className="flex flex-col">
-        {rows.map(({ id, dep }) => (
-          <MarginCell key={id} tone={dep ? ENV_STATE[dep.state].tone : undefined} className="h-7 py-1" />
-        ))}
-      </div>
-      <FactList facts={facts} label={STATUS_LABEL} className="min-w-0 flex-1 pl-2" />
+    <div data-slot="env-status" className="pb-2">
+      <FactList facts={facts} label={STATUS_LABEL} margin className="min-w-0" />
     </div>
   );
 }
@@ -136,37 +131,33 @@ function Browser({ snap, version, folders, at }: { snap: EnvSnapshot; version: n
 /** Below 52 rem: a 28 px line at the browser's top that reads the open path and opens the same tree in a popover;
  * choosing a node closes it and puts focus on the reader's title. An overlay moves nothing (Strict 1). */
 function NarrowTree({ snap, folders, at, onOpen, title, className }: { snap: EnvSnapshot; folders: EnvFolders; at: string | null; onOpen: (at: string) => void; title: React.RefObject<HTMLHeadingElement | null>; className?: string }) {
-  const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState(false);
   return (
     <div data-slot="env-narrow" className={cn("flex h-9 shrink-0 items-center border-b border-border", className)}>
-      <Popover
-        open={open}
-        onOpenChange={(next) => {
-          if (next) setPicked(false);
-          setOpen(next);
-        }}
+      <ListPopover
+        label={TREE_LABEL}
+        trigger={
+          <Button variant="ghost" size="sm" className="max-w-full min-w-0 font-mono text-xs">
+            <span className="min-w-0 truncate">{openPath(at, snap.sources)}</span>
+            <ChevronDownIcon aria-hidden="true" />
+          </Button>
+        }
+        focusOnPick={() => title.current}
+        className="w-[min(24rem,90vw)] py-1"
       >
-        <PopoverTrigger render={<Button variant="ghost" size="sm" className="max-w-full min-w-0 font-mono text-xs" />}>
-          <span className="min-w-0 truncate">{openPath(at, snap.sources)}</span>
-          <ChevronDownIcon aria-hidden="true" />
-        </PopoverTrigger>
-        <PopoverContent align="start" sideOffset={4} finalFocus={picked ? () => title.current : "trigger"} className={cn(OVERLAY, OVERLAY_MOTION, "flex max-h-[70vh] w-[min(24rem,90vw)] flex-col overflow-hidden py-1")}>
-          <PopoverTitle className="sr-only">{TREE_LABEL}</PopoverTitle>
+        {(pick) => (
           <div className={cn(SCROLLER, "flex-1")}>
             <EnvTree
               sources={snap.sources}
               folders={folders}
               current={at}
               onOpen={(next) => {
-                setPicked(true);
-                setOpen(false);
+                pick();
                 onOpen(next);
               }}
             />
           </div>
-        </PopoverContent>
-      </Popover>
+        )}
+      </ListPopover>
     </div>
   );
 }

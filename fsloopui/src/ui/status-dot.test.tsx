@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import "./test-setup.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { LIVENESS, livenessOf } from "../../shared/liveness.ts";
 import { SEVERITY, UNIT_STATE, type UnitState } from "../../shared/states.ts";
 import { Dash, NotFound, NotRecorded, notFoundText } from "./absent.tsx";
-import { EDGE_MARK, markProps, OutOfFilter, TARGET_MARK } from "./marks.tsx";
+import { markProps, OutOfFilter } from "./marks.tsx";
 import { StatusDot } from "./status-dot.tsx";
 
 describe("status dot", () => {
@@ -102,12 +104,21 @@ describe("change marks", () => {
   test("the edge mark and the target mark differ, neither in a signal tone, both inside the row's box", () => {
     const edge = markProps({ edge: true }).className;
     const target = markProps({ target: true }).className;
-    expect(edge).toBe(EDGE_MARK);
-    expect(target).toBe(TARGET_MARK);
-    expect(edge).not.toBe(target);
+    // p1-verdict-critic-code-verdict#cand-3: the marks DESIGN.md → Shadow Vocabulary names, never the constants themselves
+    expect(edge).toBe("shadow-edge");
+    expect(target).toBe("bg-muted shadow-current");
+    expect(markProps({ edge: true, target: true }).className).toBe("bg-muted shadow-current");
     for (const cls of [edge, target]) expect(cls).not.toMatch(/warning|success|destructive|info|border-l/);
     expect(markProps({}).className).toBe("");
     expect(markProps({ edge: true, target: true })["data-target"]).toBe("");
+  });
+
+  test("p1-review-critic-code-2#code-22: every list row that wears the current or the edge mark takes it from `markProps`, never by hand", () => {
+    const read = (rel: string) => readFileSync(join(import.meta.dirname, "..", rel), "utf8").replace(/\r\n/g, "\n");
+    for (const rel of ["app/run-card.tsx", "app/sidebar.tsx", "views/reports/rail.tsx", "views/journal/index.tsx"]) {
+      expect(read(rel), rel).toMatch(/\bmarkProps\(/);
+      expect(read(rel), rel).not.toMatch(/\b(TARGET_MARK|EDGE_MARK)\b/);
+    }
   });
 
   test("«вне фильтра» is plain muted text", () => {

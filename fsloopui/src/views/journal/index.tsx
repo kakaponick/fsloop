@@ -14,13 +14,13 @@
 // under its group's heading in the list's own scroller — nothing above the list moves —, marks it and moves focus to
 // it; hidden by the filters it shows anyway, «вне фильтра»; still held in the strip, it is placed at once; an address
 // the journal lacks reads the shared «не найдено» line. The row's menu copies the address.
-import { memo, useContext, useId, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { memo, useContext, useId, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type RefObject } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Input, InputGroup } from "@ui-sdk/react/input";
 import { ToolbarInput, ToolbarLink } from "@ui-sdk/react/toolbar";
 import type { JournalEntry } from "../../../shared/model.ts";
 import { stageOf, STEPS, type Step } from "../../../shared/states.ts";
-import { count, NOUNS, num } from "../../../shared/text.ts";
+import { count, NOUNS } from "../../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import {
   AddressMenu,
@@ -48,12 +48,14 @@ import {
   OutOfFilter,
   PartFailed,
   REVEAL_GAP,
+  rowLine,
   RunningText,
+  markProps,
   SCROLLER,
-  TARGET_MARK,
   useInView,
   useOpenRows,
   useReveal,
+  VIEW_FRAME,
   type HeldNoun,
   type InViewRange,
   type ListLine,
@@ -62,6 +64,7 @@ import { AdaptiveToolbar, filterSummary, FilterControl, Highlight, pushHistory, 
 import { useNow } from "../../app/clock.tsx";
 import { resolverFor, routerLink } from "../../app/links.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
+import { isoOf } from "../../app/time.ts";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { isRef, RefLink } from "./ref-link.tsx";
@@ -238,6 +241,9 @@ function Journal({ run }: { run: LoadedRun }) {
   // the in-view box's widest form is the journal's, never the rows a filter keeps (code-15)
   const highest = journal.length ? journal[journal.length - 1].n : null;
   const groups = listGroups(shown, q.rows);
+  // a journal of one stage says its count once, in the status bar (ux 2, p1-fix-f2-implement#open-3); read off every
+  // entry shown, not the filtered ones, so a search never makes the count come and go
+  const counted = listGroups(shown, shown).length > 1;
   const hrefOf = (n: string) => runPath(run.key, { view: JOURNAL_VIEW, entry: n });
   const missText = miss && shownRange ? gotoMissText(miss, shownRange) : undefined;
 
@@ -284,7 +290,7 @@ function Journal({ run }: { run: LoadedRun }) {
   const empty = emptyWhen(run, emptyStep(run));
 
   return (
-    <div data-slot="journal-view" className="absolute inset-0 flex flex-col gap-2 px-4 pt-3 pb-1 @min-[60rem]/view:px-6">
+    <div data-slot="journal-view" className={VIEW_FRAME}>
       <AdaptiveToolbar items={toolbar} label={TOOLBAR_LABEL} />
       <div data-slot="journal-body" className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-x-6 @min-[52rem]/view:grid-cols-[minmax(0,1fr)_auto]">
         <div ref={list} data-slot="journal-scroll" className={cn(SCROLLER, GROUP_HEADING.scrollPad.plain)}>
@@ -316,7 +322,7 @@ function Journal({ run }: { run: LoadedRun }) {
                 <FlatList label={JOURNAL_PART}>
                   {groups.map((g) => (
                     <div key={`${g.stage}:${g.rows[0].n}`} data-slot="journal-group" className="flex flex-col">
-                      <GroupHeading label={<Highlight text={stageOf(g.stage).full} tokens={toks} />} count={g.total} shown={g.rows.length} noun={DECISION_NOUN} />
+                      <GroupHeading label={<Highlight text={stageOf(g.stage).full} tokens={toks} />} {...(counted && { count: g.total, shown: g.rows.length, noun: DECISION_NOUN })} />
                       <ol role="list" className="m-0 flex list-none flex-col p-0">
                         {g.rows.map((e) => (
                           <li key={e.n}>
@@ -336,8 +342,8 @@ function Journal({ run }: { run: LoadedRun }) {
             <FlatList label={RAIL_LABEL}>
               {rail.map((g) => (
                 <div key={g.stages[0].stage} className="flex flex-col">
-                  {/* a pass is said once, without a count: its stages' counts are beside it, and a pass of one stage
-                      would say its count twice (ux 2, j49) */}
+                  {/* a pass is said once, and its stages without counts: each stage's count is its group's heading's in
+                      the list beside, said twice here (ux 2, j49, p1-fix-f2-implement#open-3); the title keeps it */}
                   <GroupHeading label={passHeading(g.pass)} />
                   {g.stages.map((s) => (
                     <RailRow
@@ -347,7 +353,6 @@ function Journal({ run }: { run: LoadedRun }) {
                       current={s.stage === current}
                       title={`${s.full}: ${numberRange("entry", s.first, s.last)}, ${count(s.count, DECISION_NOUN)}`}
                       name={s.label}
-                      fact={<span className="inline-block min-w-count text-right">{num(s.count)}</span>}
                       onOpen={() => open(s.first)}
                     />
                   ))}
@@ -365,7 +370,7 @@ function Journal({ run }: { run: LoadedRun }) {
           setPlaced(new Set(run.journal.map((e) => e.n)));
         }}
       />
-      <StatusBar counted counts={<InView kind="entry" range={range} last={highest} />} shown={q.matched} total={q.total} noun={DECISION_NOUN} updatedAt={updated === null ? null : new Date(updated).toISOString()} now={now} />
+      <StatusBar counted counts={<InView kind="entry" range={range} last={highest} />} shown={q.matched} total={q.total} noun={DECISION_NOUN} updatedAt={isoOf(updated)} now={now} />
     </div>
   );
 }
@@ -437,8 +442,8 @@ function LatestLink({ href, n, onOpen }: { href: string; n: string; onOpen: () =
 }
 
 /** A rail row: one link of the list idiom, a line of 32 px; the stage in view wears the current mark. */
-function RailRow({ href, item, current = false, title, name, fact, onOpen }: { href: string; item: string; current?: boolean; title?: string; name: ListLine; fact?: ReactNode; onOpen: () => void }) {
-  return <ListRow {...flatItem(item)} name={name} fact={fact} aria-current={current ? "location" : undefined} className={cn(current && TARGET_MARK)} render={<Link to={href} replace title={title} onClick={inPlace(onOpen)} />} />;
+function RailRow({ href, item, current = false, title, name, onOpen }: { href: string; item: string; current?: boolean; title?: string; name: ListLine; onOpen: () => void }) {
+  return <ListRow {...flatItem(item)} name={name} aria-current={current ? "location" : undefined} {...markProps({ target: current })} render={<Link to={href} replace title={title} onClick={inPlace(onOpen)} />} />;
 }
 
 interface EntryProps {
@@ -453,9 +458,6 @@ interface EntryProps {
   onOpenChange: (n: string, open: boolean) => void;
 }
 
-/** A decision's text on one line of its row: the run writes it in a table cell, so a break is a space. */
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
-
 /** One decision: its question, its decision and its number on the row; why and its basis open under it. The search's
  * hits wear the table's one mark (`Highlight`) in all the text the search looks in, never in a label (table #12). Text
  * the run wrote in English is marked so (craft-9). */
@@ -463,7 +465,7 @@ const Entry = memo(function Entry({ entry: e, run, resolve, toks, open, target, 
   const refs = e.refs.filter(isRef);
   const hl = (text: string) => <Highlight text={text} tokens={toks} />;
   const written = (text: string) => <span lang={writtenLang(text)}>{hl(text)}</span>;
-  const decision = oneLine(e.decision);
+  const decision = rowLine(e.decision);
   const own = numberText("entry", e.n);
   const href = runPath(run.key, { view: JOURNAL_VIEW, entry: e.n });
   return (

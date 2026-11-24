@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "./test-setup.ts";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { settle } from "@ui-sdk/core/testing";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
@@ -9,7 +9,8 @@ import { describe, expect, test } from "vitest";
 import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
 import { NOUNS } from "../../shared/text.ts";
 import { flatItem, FlatList } from "./flat-list.tsx";
-import { ExpandRow, FOUND_INSIDE, GROUP_HEADING, GroupHeading, ListCaption, ListRow, MarginCell, ROW_RULE, useOpenRows } from "./list.tsx";
+import { ExpandRow, FOUND_INSIDE, GROUP_HEADING, GroupHeading, ListCaption, ListRow, MarginCell, ROW_RULE, rowLine, useOpenRows } from "./list.tsx";
+import { ListPopover } from "./list-popover.tsx";
 import { copyItem, Menu } from "./menu.tsx";
 import { useReveal } from "./reveal.ts";
 import { drawnShadows, LIGHT } from "./test-marks.ts";
@@ -181,6 +182,44 @@ describe("p1-decompose-design-check#design-1: GroupHeading — the sticky group 
     expect(count()).toHaveTextContent(/^64$/);
   });
 
+  test("p1-verdict-critic-craft-verdict#cand-2: a heading that takes no count keeps no room for one; one that counts, or whose count is unknown, keeps its three-digit box", () => {
+    const { container } = render(
+      <div>
+        <GroupHeading label="Ревью" ground="raised" />
+        <GroupHeading label="Проверка дизайна, проход 1" noun={NOUNS.convention} />
+        <GroupHeading label="разведка" count={1} noun={NOUNS.decision} />
+      </div>,
+    );
+    const [plain, unknown, one] = [...container.querySelectorAll<HTMLElement>("[data-slot=group-heading]")].map((h) => h.querySelector("[data-slot=group-count]") as HTMLElement);
+    expect(plain).not.toHaveClass("min-w-count");
+    expect(plain).toHaveTextContent(/^$/);
+    expect(unknown).toHaveClass("min-w-count");
+    // p1-assess-craft-journal#cand-3, decided: a group of one row keeps its «1» — a heading without the number its
+    // neighbours carry would ask «why none here?» (ux 0 rung 2)
+    expect(one).toHaveTextContent(/^1$/);
+    expect(one).toHaveClass("min-w-count");
+  });
+
+  test("p1-verdict-critic-craft-verdict#craft-6: on the raised ground a heading under a ruled row draws no rule of its own — a row is never ruled twice; after rows that end on no rule (a dialog's list) it draws it", async () => {
+    const { container } = render(
+      <div className="flex flex-col">
+        <GroupHeading label="Ждут вас" ground="raised" level={2} />
+        <ListRow name="tga" />
+        <GroupHeading label="Открытые" ground="raised" level={2} />
+        <ul className="m-0 p-0">
+          <li>модель</li>
+        </ul>
+        <GroupHeading label="Оценки A и B" ground="raised" level={2} />
+      </div>,
+    );
+    const [first, underRow, underList] = [...container.querySelectorAll<HTMLElement>("[data-slot=group-heading]")];
+    await applyStylesheet();
+    expect(getComputedStyle(first).borderTopWidth).toBe("1px");
+    expect(getComputedStyle(underRow).borderTopWidth).toBe("0px");
+    expect(getComputedStyle(underList).borderTopWidth).toBe("1px");
+    expect(usedBlockSize(underRow)).toBe(GROUP_HEADING.height);
+  });
+
   test("an optional fixed 20 px second line holds the group's shared fact, whole in its title: 48 px in all", async () => {
     const fact = "итог у 15 из 16: исправлено, коммит отправлен";
     const { container } = render(
@@ -253,6 +292,36 @@ describe("p1-decompose-design-check#design-1: ExpandRow — the row expanded in 
     await act(settle);
     expect(row).toHaveAttribute("aria-expanded", "false");
     expect(document.querySelector("[data-slot=running-text]")).toBeNull();
+  });
+
+  test("p1-assess-craft-journal#craft-3, p1-assess-craft-conventions#craft-2: a row of lines and a row of cells say they open the same way — one chevron in the margin, turning as the row opens (ux 0)", async () => {
+    const user = userEvent.setup();
+    const c = CONVENTIONS[0];
+    render(
+      <div>
+        <ExpandRow name={c.name} second={c.second} detail={c.detail} />
+        <ExpandRow line={<span>craft-3 · major</span>} toggle={(open) => (open ? "Свернуть находку craft-3" : "Развернуть находку craft-3")} detail="Подробно" />
+      </div>,
+    );
+    const lines = trigger(c.name);
+    const cells = screen.getByRole("button", { name: "Развернуть находку craft-3" }).closest("[data-slot=expand-line]") as HTMLElement;
+    const chevronOf = (row: HTMLElement) => margin(row).querySelector<HTMLElement>("[data-slot=expand-chevron]");
+    for (const row of [lines, cells]) {
+      const chevron = chevronOf(row);
+      expect(chevron, row.textContent ?? "").not.toBeNull();
+      expect(chevron?.querySelector("svg.lucide-chevron-right")).not.toBeNull();
+      expect(chevron).toHaveAttribute("aria-hidden", "true");
+      expect(chevron).not.toHaveClass("rotate-90");
+    }
+    // the two forms draw the one glyph in the one box
+    expect(chevronOf(lines)?.className).toBe(chevronOf(cells)?.className);
+    await user.click(lines);
+    await user.click(screen.getByRole("button", { name: "Развернуть находку craft-3" }));
+    await act(settle);
+    expect(chevronOf(lines)).toHaveClass("rotate-90");
+    expect(chevronOf(cells)).toHaveClass("rotate-90");
+    // the row of lines stays one Tab stop: its chevron is a glyph, not a control
+    expect(margin(lines).querySelectorAll("button, a, [tabindex]")).toHaveLength(0);
   });
 
   test("Enter and Space toggle it from the keyboard; Enter opens no menu", async () => {
@@ -561,5 +630,48 @@ describe("f2: the list idiom composed once", () => {
     expect(flat).not.toMatch(/ArrowDown|ArrowUp|"Home"|"End"/);
     // the stale lines of the removed idiom: Enter opening an item's menu
     expect(flat).not.toMatch(/opens its menu/);
+  });
+
+  test("p1-review-critic-code-2#cand-20: a row's line from text written for running text is one function — «Соглашения» and «Журнал» both take it", () => {
+    expect(rowLine("решает `confirmMode`:\n  - Разрушающее действие → `ConfirmDialog`.\n  - Внутри окна → взвод.")).toBe("решает confirmMode: Разрушающее действие → ConfirmDialog. Внутри окна → взвод.");
+    expect(rowLine("Взять\n`ExpandRow`  в обоих видах")).toBe("Взять ExpandRow в обоих видах");
+    for (const site of ["views/journal/index.tsx", "views/conventions/index.tsx"]) {
+      expect(source(site), site).toMatch(/\browLine\(/);
+      expect(source(site), site).not.toMatch(/const (oneLine|rowLine) =/);
+    }
+  });
+
+  test("p1-review-critic-code-2#cand-6: the sidebar's band and the environment's narrow tree open their list in one popover part, capped by a token", async () => {
+    for (const site of ["app/sidebar.tsx", "env/index.tsx"]) {
+      const text = source(site);
+      expect(text, site).toMatch(/<ListPopover\b/);
+      expect(text, site).not.toMatch(/max-h-\[|PopoverContent/);
+    }
+    const user = userEvent.setup();
+    render(
+      <>
+        <h1 tabIndex={-1}>Прогон</h1>
+        <ListPopover label="Прогоны" trigger={<button type="button">2 ждут вас</button>} focusOnPick={() => screen.getByRole("heading", { name: "Прогон" })}>
+          {(pick) => (
+            <button type="button" onClick={pick}>
+              tga
+            </button>
+          )}
+        </ListPopover>
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "2 ждут вас" }));
+    await act(settle);
+    const box = screen.getByRole("dialog", { name: "Прогоны" });
+    expect(box).toHaveClass("max-h-popover", "overflow-hidden");
+    await user.click(within(box).getByRole("button", { name: "tga" }));
+    await act(settle);
+    expect(screen.queryByRole("dialog", { name: "Прогоны" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Прогон" })).toHaveFocus();
+  });
+
+  test("p1-review-critic-code-2#cand-2, p1-verdict-critic-code-verdict#cand-1: src/ui stands under the table kit — none of its parts imports from src/table", () => {
+    const parts = readdirSync(join(process.cwd(), "src", "ui")).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
+    for (const f of parts) expect(source(`ui/${f}`), f).not.toMatch(/from ["'](@\/table|\.\.\/table)\b/);
   });
 });

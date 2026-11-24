@@ -6,6 +6,7 @@
 // left (the verb «убрать»); all are placed on its click.
 import type { RunCard } from "../../shared/model.ts";
 import type { HeldCounts } from "../ui/index.ts";
+import { timeOf } from "./time.ts";
 
 export type Group = "waiting" | "open" | "closed" | "unrecorded";
 export const GROUPS: readonly Group[] = ["waiting", "open", "closed", "unrecorded"];
@@ -19,12 +20,11 @@ export function groupOf(card: RunCard): Group {
   return waits(card) ? "waiting" : "open";
 }
 
-const time = (iso: string | null) => (iso ? Date.parse(iso) || 0 : 0);
 const RANK: Record<Group, (c: RunCard) => number> = {
-  waiting: (c) => time(c.startedAt),
-  open: (c) => time(c.startedAt),
-  closed: (c) => time(c.updatedAt ?? c.lastWriteAt),
-  unrecorded: (c) => time(c.lastWriteAt),
+  waiting: (c) => timeOf(c.startedAt),
+  open: (c) => timeOf(c.startedAt),
+  closed: (c) => timeOf(c.updatedAt ?? c.lastWriteAt),
+  unrecorded: (c) => timeOf(c.lastWriteAt),
 };
 
 const byRank = (group: Group) => (a: RunCard, b: RunCard) => RANK[group](b) - RANK[group](a) || a.key.localeCompare(b.key);

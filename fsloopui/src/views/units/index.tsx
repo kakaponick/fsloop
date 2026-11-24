@@ -12,13 +12,14 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { NOUNS } from "../../../shared/text.ts";
-import { MissingLine, type HeldNoun } from "@/ui";
+import { MissingLine, VIEW_FRAME, type HeldNoun } from "@/ui";
 import { copyAction, DataTable, type BarOrder, type RowAction, type TableNotice } from "@/table";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { countFindings } from "@/finding/facets.ts";
 import { openFindings } from "@/finding/open.ts";
 import { useNow } from "../../app/clock.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
+import { isoOf } from "../../app/time.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { columnsFor } from "./columns.tsx";
 import { UnitDetail } from "./detail.tsx";
@@ -141,7 +142,7 @@ function Units({ run }: { run: LoadedRun }) {
     : null;
 
   return (
-    <div data-slot="units-view" className="absolute inset-0 flex flex-col gap-2 px-4 pt-3 pb-1 @min-[60rem]/view:px-6">
+    <div data-slot="units-view" className={VIEW_FRAME}>
       <DataTable<UnitRow>
         id={UNITS_TABLE}
         runKey={run.key}
@@ -172,7 +173,7 @@ function Units({ run }: { run: LoadedRun }) {
         onOpenChange={onOpenChange}
         target={link.target}
         marks={(u) => ({ edge: edge(u.id) })}
-        updatedAt={updated === null ? null : new Date(updated).toISOString()}
+        updatedAt={isoOf(updated)}
         now={now}
         className="min-h-0 flex-1"
       />

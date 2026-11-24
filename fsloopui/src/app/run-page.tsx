@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
 import { cn } from "@/lib/utils";
-import { Clamp, CONTROL_FOCUS, CountTabs, FactList, Loading, Message, NotRecorded, PartFailed, RunningText, useFold } from "../ui/index.ts";
+import { Clamp, CONTROL_FOCUS, CountTabs, FactList, GUTTER, Loading, Message, NotRecorded, PartFailed, RunningText, useFold } from "../ui/index.ts";
 import { VIEWS, type LoadedRun, type ViewId } from "../views/index.ts";
 import { runFacts } from "./facts.tsx";
 import { resolverFor, routerLink } from "./links.tsx";
@@ -90,9 +90,6 @@ function View({ view, run }: { view: ViewId; run: LoadedRun }) {
   const Component = viewOfId(view).component;
   return <Component run={run} />;
 }
-
-/** The sheet's gutter: 16 px, 24 px from a 60 rem page. */
-export const GUTTER = "px-4 @min-[60rem]/page:px-6";
 
 /** The header's frame: the gutter, 12 px above and 8 px below, the `rule` line under it. */
 const HEADER = cn("shrink-0 border-b border-rule pt-3 pb-2", GUTTER);

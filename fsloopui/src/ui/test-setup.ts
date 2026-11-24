@@ -2,6 +2,8 @@
 // that the library's primitives call (pointer capture, scrollIntoView, ResizeObserver, matchMedia, the popover API).
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
+// core's behaviors ship only from its root (no entry exports them; docs/core.md imports them so): the one exception to
+// Components 1's per-entry imports, beside flat-list.tsx's `definePrimitive` (cand-1)
 import { prepareAnnouncements } from "@ui-sdk/core";
 import { afterEach } from "vitest";
 import { resetPrefsMemory } from "./storage.ts";

@@ -123,23 +123,8 @@ export function searchPasses<R>(row: R, toks: readonly string[], def: SearchDef<
   return text.length > 0 && toks.every((t) => text.some((f) => f.includes(t)));
 }
 
-/** The [start, end) ranges of `text` that hold a token, merged and in order: the search's hits to highlight. */
-export function hitRanges(text: string, toks: readonly string[]): [number, number][] {
-  if (!toks.length || !text) return [];
-  const hay = text.toLowerCase();
-  const ranges: [number, number][] = [];
-  for (const t of toks) {
-    for (let at = hay.indexOf(t); at !== -1; at = hay.indexOf(t, at + t.length)) ranges.push([at, at + t.length]);
-  }
-  ranges.sort((a, b) => a[0] - b[0]);
-  const merged: [number, number][] = [];
-  for (const r of ranges) {
-    const last = merged[merged.length - 1];
-    if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
-    else merged.push([r[0], r[1]]);
-  }
-  return merged;
-}
+// the hits' ranges are `src/ui`'s, which a list row reads too; the search reads them through here
+export { hitRanges } from "@/ui/hits.ts";
 
 const collator = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
 

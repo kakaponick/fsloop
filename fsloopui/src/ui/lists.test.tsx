@@ -35,6 +35,32 @@ describe("fact list", () => {
     expect(container.querySelectorAll("[data-outcome]")).toHaveLength(2);
   });
 
+  test("p1-assess-craft-shell#craft-8: the list takes its name as a named group, with a fold or without", () => {
+    render(
+      <>
+        <FactList facts={facts} label="Прогон" />
+        <FactList facts={facts} more={more} label="Запуск агента" />
+      </>,
+    );
+    for (const name of ["Прогон", "Запуск агента"]) expect(screen.getByRole("group", { name }).tagName).toBe("DL");
+  });
+
+  test("p1-verdict-critic-craft-verdict-2#cand-1: `margin` opens every row with the list's margin cell, a fact's tone its dot there — the environment's status rows", () => {
+    const status = [
+      { key: "fsloop", label: "fsloop", value: "C:/dev/fsloop · 9ac1e69", tone: "success" as const },
+      { key: "ui-sdk", label: "ui-sdk", value: "не найден", tone: "warning" as const },
+      { key: "hooks", label: "Хуки", value: "4 из 4" },
+    ];
+    const { container } = render(<FactList facts={status} label="Состояние" margin />);
+    const margins = [...container.querySelectorAll("dt")].map((dt) => dt.querySelector<HTMLElement>("[data-slot=list-margin]"));
+    expect(margins.every((m) => m !== null)).toBe(true);
+    expect(margins.map((m) => m?.querySelector("[data-slot=dot]")?.getAttribute("data-tone") ?? null)).toEqual(["success", "warning", null]);
+    expect([...container.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual(["fsloop", "ui-sdk", "Хуки"]);
+    // without `margin` no row draws one
+    const plain = render(<FactList facts={facts} label="Прогон" />);
+    expect(plain.container.querySelector("[data-slot=list-margin]")).toBeNull();
+  });
+
   test("«Подробнее» folds the rest at the end and keeps its state in the browser", async () => {
     const user = userEvent.setup();
     const first = render(<FactList facts={facts} more={more} foldKey="run" />);
@@ -201,6 +227,18 @@ describe("held-order strip", () => {
     expect(strip).toHaveClass("h-strip");
     await user.click(screen.getByRole("button", { name: "2 новых прогона · 1 прогон сместился · показать" }));
     expect(onApply).toHaveBeenCalledOnce();
+  });
+
+  test("p1-assess-craft-shell#craft-3, p1-assess-craft-journal#craft-5: with nothing held the strip draws no rule and keeps its 28 px box; holding rows, it draws its rule", async () => {
+    const { container, rerender } = render(<HeldStrip counts={{ fresh: 0, moved: 0, left: 0 }} noun={run} onApply={() => {}} />);
+    const strip = container.querySelector('[data-slot="held-strip"]') as HTMLElement;
+    await applyStylesheet();
+    expect(getComputedStyle(strip).borderTopWidth).toBe("0px");
+    expect(usedBlockSize(strip)).toBe(28);
+    rerender(<HeldStrip counts={{ fresh: 2, moved: 0, left: 0 }} noun={run} onApply={() => {}} />);
+    await applyStylesheet();
+    expect(getComputedStyle(strip).borderTopWidth).toBe("1px");
+    expect(usedBlockSize(strip)).toBe(28);
   });
 
   test("craft-6: the host names what became of a row that left — a list with no filter says «пропал», agreed; «вне фильтра» by default", () => {

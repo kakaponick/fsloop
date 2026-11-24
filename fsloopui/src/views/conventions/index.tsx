@@ -48,13 +48,16 @@ import {
   TOAST_MAX_TITLE,
   useInView,
   useOpenRows,
+  rowLine,
   useReveal,
+  VIEW_FRAME,
   type Resolve,
 } from "@/ui";
 import { AdaptiveToolbar, filterSummary, Highlight, pushHistory, runQuery, SearchBox, StatusBar, tokens, useRunView, useTableView, type SearchDef, type ToolbarItem } from "@/table";
 import { useNow } from "../../app/clock.tsx";
 import { LINK_CLASS, resolverFor, routerLink } from "../../app/links.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
+import { isoOf } from "../../app/time.ts";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { CAPTION, CONVENTIONS_PART, COPIED_LEAD, DESIGN_CHECK_NOUN, GROUP_LINK_TITLE, groupTitle, LABELS, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
@@ -94,15 +97,6 @@ export function copiedWhat(place: string): string {
   while (folders.length && folders[folders.length - 1].length + tail.length + 3 <= COPIED_ROOM) tail = `${folders.pop()}/${tail}`;
   return `…/${tail}`;
 }
-
-/** Text the design check wrote, on one line of a row: its breaks and list marks become spaces, its code marks go — the
- * words stay as written (rules/ui → Copy 1); the open row shows it in its form. */
-export const rowLine = (text: string): string =>
-  text
-    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "")
-    .replace(/`/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
 
 /** Where a line with no split ends its first clause: « — », a colon before its list or its first break. */
 const LEAD_END = /\s(?:—|--)\s|:?[ \t]*\r?\n|:;\s*/;
@@ -228,7 +222,7 @@ function Conventions({ run }: { run: LoadedRun }) {
   ];
 
   return (
-    <div data-slot="conventions-view" className="absolute inset-0 flex flex-col gap-2 px-4 pt-3 pb-1 @min-[60rem]/view:px-6">
+    <div data-slot="conventions-view" className={VIEW_FRAME}>
       {total > 0 && !failed && <AdaptiveToolbar items={toolbar} label={TOOLBAR_LABEL} />}
       <div ref={scroller} data-slot="conventions-scroll" className={cn(SCROLLER, "flex-1", GROUP_HEADING.scrollPad.plain)}>
         {failed ? (
@@ -282,7 +276,8 @@ function Conventions({ run }: { run: LoadedRun }) {
                         // one design check's count is the tab's, or the status bar's under a search, said again (ux 2)
                         count={failure || groups.length === 1 ? undefined : g.conventions.length}
                         shown={failure || groups.length === 1 ? undefined : rows.length}
-                        noun={NOUNS.convention}
+                        // a heading that never counts keeps no empty box (cand-2); the unknown form keeps it
+                        noun={!failure && groups.length === 1 ? undefined : NOUNS.convention}
                       />
                       {failure ? (
                         <PartFailed what={reportPart(failure.file)} cause={failure.cause} className="pr-3 pl-8" />
@@ -305,7 +300,7 @@ function Conventions({ run }: { run: LoadedRun }) {
           </>
         )}
       </div>
-      <StatusBar counted counts={<InView kind="convention" range={inView} last={last} />} shown={q.matched} total={total} noun={NOUNS.convention} updatedAt={updated === null ? null : new Date(updated).toISOString()} now={now} />
+      <StatusBar counted counts={<InView kind="convention" range={inView} last={last} />} shown={q.matched} total={total} noun={NOUNS.convention} updatedAt={isoOf(updated)} now={now} />
     </div>
   );
 }

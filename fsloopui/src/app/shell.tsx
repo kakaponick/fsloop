@@ -7,12 +7,13 @@
 import { useSyncExternalStore } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
-import { Loading, Message, PartFailed } from "../ui/index.ts";
+import { GUTTER, Loading, Message, PartFailed } from "../ui/index.ts";
 import { useLiveStore, useRuns } from "./live.tsx";
 import { ENV_PATH, runKeyOf, runPath } from "./routes.ts";
 import { EnvPage, EnvProvider } from "../env/index.tsx";
 import { cn } from "@/lib/utils";
-import { GUTTER, RunPage } from "./run-page.tsx";
+import { RunPage } from "./run-page.tsx";
+import { timeOf } from "./time.ts";
 import { Sidebar } from "./sidebar.tsx";
 import { useRunTitle } from "./title.ts";
 import { emptyRootText, NO_RUNS, RUN_LIST } from "./words.ts";
@@ -63,14 +64,12 @@ export function Shell() {
   );
 }
 
-const time = (iso: string | null) => (iso ? Date.parse(iso) || 0 : 0);
-
 /** Where `/` leads: the open run written to last, else the run updated last; null when the root holds none. */
 export function defaultRun(cards: readonly RunCard[]): RunCard | null {
   const open = cards.filter((c) => c.recorded && c.closed === false);
   const pool = open.length ? open : cards;
-  const at = (c: RunCard) => (open.length ? time(c.lastWriteAt) : Math.max(time(c.updatedAt), time(c.lastWriteAt)));
-  return [...pool].sort((a, b) => at(b) - at(a) || time(b.startedAt) - time(a.startedAt) || a.key.localeCompare(b.key))[0] ?? null;
+  const at = (c: RunCard) => (open.length ? timeOf(c.lastWriteAt) : Math.max(timeOf(c.updatedAt), timeOf(c.lastWriteAt)));
+  return [...pool].sort((a, b) => at(b) - at(a) || timeOf(b.startedAt) - timeOf(a.startedAt) || a.key.localeCompare(b.key))[0] ?? null;
 }
 
 /** `/`: replaced by the most recently active run (shell → WALK 1), or the empty root's text. */

@@ -283,7 +283,6 @@ describe("the run page's frame", () => {
     const stacked = px(getComputedStyle(factList().parentElement as HTMLElement).rowGap);
     const at1440 = frame + Math.max(identity(2), list) + tabs;
     const at900 = 40 + frame + identity(1) + stacked + list + tabs;
-    console.log(`design-17 · the run header with its tabs: at 1440 ${at1440} px (≤ 230); at 900 with the band ${at900} px (≤ 360)`);
     expect(at1440).toBeLessThanOrEqual(230);
     expect(at900).toBeLessThanOrEqual(360);
   });

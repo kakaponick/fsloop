@@ -16,7 +16,7 @@ import type { Finding } from "../../../shared/model.ts";
 import { SEVERITY, type Tone } from "../../../shared/states.ts";
 import { NOUNS } from "../../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { copyItem, flatItem, FlatList, GROUP_HEADING, GroupHeading, ListRow, markProps, Menu, OutOfFilter, revealIn, TARGET_MARK } from "@/ui";
+import { copyItem, flatItem, FlatList, GROUP_HEADING, GroupHeading, ListRow, markProps, Menu, OutOfFilter, revealIn } from "@/ui";
 import { commonKind, groupResult, groupsOf, groupTitle, itemState, sharedResultText, worstStanding, type HeldItem, type RailItem } from "./model.ts";
 import { reportFindings } from "./sections.ts";
 
@@ -93,7 +93,7 @@ export function Rail({ items, findings, current, outside, arrived, hrefOf, overv
           data-rail="overview"
           aria-current={current === null ? "page" : undefined}
           name={OVERVIEW_ITEM}
-          className={cn("snap-start", current === null && TARGET_MARK)}
+          {...markProps({ target: current === null }, "snap-start")}
           render={<Link to={overviewHref} />}
         />
         {empty}

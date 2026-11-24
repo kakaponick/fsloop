@@ -41,6 +41,8 @@
   --spacing-thumb-w: 118px;
   /* Running text's reading measure (rules/ui → Layout 5). */
   --container-measure: 75ch;
+  /* The container width from which the sheet's gutter grows from 16 to 24 px (DESIGN.md → The grid; `@min-sheet`). */
+  --container-sheet: 60rem;
   /* The cap of an expanded text that scrolls inside (rules/ui → Layout 6). */
   --spacing-text-cap: 20rem;
   /* The frame viewer's stage: the image box never changes between frames. */
@@ -50,6 +52,8 @@
   --spacing-count: 3ch;
   /* A dialog's height cap; its body scrolls inside (ui → A dialog fits its viewport). */
   --spacing-dialog-cap: 85vh;
+  /* A list folded into a popover on a narrow host (the band's runs, the environment's tree); it scrolls inside. */
+  --spacing-popover: 70vh;
   /* A held-order strip's reserved line (rules/ui → Strict 1, Live data 1–2). */
   --spacing-strip: 1.75rem;
 

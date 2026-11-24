@@ -9,8 +9,10 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import type { Tone } from "../../shared/states.ts";
 import { cn } from "@/lib/utils";
 import { CONTROL_FOCUS } from "./button.tsx";
+import { MarginCell } from "./list.tsx";
 import { usePref } from "./storage.ts";
 import { GlossaryTooltip, type GlossaryEntry } from "./tooltip.tsx";
 
@@ -23,6 +25,8 @@ export interface Fact {
   outcome?: boolean;
   /** A stable key when two facts share a label. */
   key?: string;
+  /** In a list with `margin`: the fact's state, its dot in the row's margin cell. */
+  tone?: Tone;
 }
 
 /** The one fact that leads the list: «Ждёт вас», else «Итог», else «Этап» on the run page. */
@@ -41,7 +45,10 @@ export interface FactListProps {
   more?: readonly Fact[];
   /** The storage key of the fold's open state: one per kind of page («run», «report»). */
   foldKey?: string;
+  /** The list's name: it is a named group for assistive technology. */
   label?: string;
+  /** Every row opens with the list idiom's margin cell, a fact's `tone` its dot there (the environment's status). */
+  margin?: boolean;
   className?: string;
 }
 
@@ -101,14 +108,27 @@ function LabelSizer({ text }: { text: string }) {
 /** One sm line of 20 px with 4 px above and below: a 28 px row. */
 const CELL = "min-h-7 py-1 text-sm";
 
-function Row({ fact, sizers = [] }: { fact: Fact; sizers?: readonly string[] }) {
+function Row({ fact, sizers = [], margin = false }: { fact: Fact; sizers?: readonly string[]; margin?: boolean }) {
+  const label = (
+    <>
+      {fact.glossary ? <GlossaryTooltip term={fact.label} entries={fact.glossary} className="text-left" /> : fact.label}
+      {sizers.map((text) => (
+        <LabelSizer key={text} text={text} />
+      ))}
+    </>
+  );
   return (
     <div className="contents" data-slot="fact" data-outcome={fact.outcome ? "" : undefined}>
-      <dt className={cn(CELL, "text-muted-foreground")}>
-        {fact.glossary ? <GlossaryTooltip term={fact.label} entries={fact.glossary} className="text-left" /> : fact.label}
-        {sizers.map((text) => (
-          <LabelSizer key={text} text={text} />
-        ))}
+      <dt className={cn(CELL, "text-muted-foreground", margin && "flex")}>
+        {margin ? (
+          <>
+            {/* the cell spans the row's 28 px, so the margin's rule runs on from row to row */}
+            <MarginCell tone={fact.tone} className="-my-1 py-1" />
+            <span className="self-baseline pl-2">{label}</span>
+          </>
+        ) : (
+          label
+        )}
       </dt>
       <dd className={cn(CELL, "m-0 min-w-0 break-words")}>{fact.value}</dd>
     </div>
@@ -132,32 +152,36 @@ function Lead({ lead }: { lead: LeadFact }) {
 
 const LIST = "m-0 grid grid-cols-[auto_minmax(0,1fr)] content-start items-baseline gap-x-4 gap-y-0";
 
-export function FactList({ facts, lead, more = [], foldKey = "facts", label, className }: FactListProps) {
+export function FactList({ facts, lead, more = [], foldKey = "facts", label, margin = false, className }: FactListProps) {
   const [open, setOpen] = useFold(foldKey);
   const ordered = [...facts.filter((f) => f.outcome), ...facts.filter((f) => !f.outcome)];
   // the folded labels hold their room in the first label's cell, open or closed
   const sizers = [...new Set(more.map((f) => f.label))];
+  // a bare <dl> has no role, so its name would go unread: a named list is a named group (craft-8)
+  const list = <dl data-slot="fact-list" role={label ? "group" : undefined} aria-label={label} className={cn(LIST, className)} />;
   const rows = (
     <>
       {lead && <Lead lead={lead} />}
       {ordered.map((fact, i) => (
-        <Row key={fact.key ?? fact.label} fact={fact} sizers={i === 0 ? sizers : undefined} />
+        <Row key={fact.key ?? fact.label} fact={fact} sizers={i === 0 ? sizers : undefined} margin={margin} />
       ))}
     </>
   );
-  const list = <dl data-slot="fact-list" aria-label={label} className={cn(LIST, className)} />;
-  if (!more.length) return <dl data-slot="fact-list" aria-label={label} className={cn(LIST, className)}>{rows}</dl>;
   return (
     <Collapsible open={open} onOpenChange={(next) => setOpen(next)} render={list}>
       {rows}
-      <div className="col-span-2 flex h-7 items-center">
-        <FoldTrigger />
-      </div>
-      <CollapsiblePanel className="contents">
-        {more.map((fact) => (
-          <Row key={fact.key ?? fact.label} fact={fact} />
-        ))}
-      </CollapsiblePanel>
+      {more.length > 0 && (
+        <>
+          <div className="col-span-2 flex h-7 items-center">
+            <FoldTrigger />
+          </div>
+          <CollapsiblePanel className="contents">
+            {more.map((fact) => (
+              <Row key={fact.key ?? fact.label} fact={fact} margin={margin} />
+            ))}
+          </CollapsiblePanel>
+        </>
+      )}
     </Collapsible>
   );
 }

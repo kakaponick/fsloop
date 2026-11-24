@@ -12,8 +12,8 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type ComponentPr
 import type { Tone } from "../../shared/states.ts";
 import { count as countText, num, ofCount, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { hitRanges } from "../table/query.ts";
 import { Button } from "./button.tsx";
+import { hitRanges } from "./hits.ts";
 import { FOCUS_ROW, markProps, OPEN_FRAME, type MarkState } from "./marks.tsx";
 import { RunningText } from "./running-text.tsx";
 import { Dot } from "./status-dot.tsx";
@@ -53,6 +53,16 @@ export function MarginCell({ tone, className, children, ...rest }: MarginCellPro
   );
 }
 
+/** Text written as running text — a convention's solution, a journal's decision — on one line of a row: its breaks
+ * and list marks become spaces, its code marks go, the words stay as written (rules/ui → Copy 1); the open row shows
+ * it in its form (cand-20). */
+export const rowLine = (text: string): string =>
+  text
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "")
+    .replace(/`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
 /** 4 + 20 + 16 + 16 + 4: one line 32, two 44, three 60. */
 const HEIGHT = ["h-8", "h-11", "h-15"] as const;
 const MIN_HEIGHT = ["min-h-8", "min-h-11", "min-h-15"] as const;
@@ -71,6 +81,8 @@ export interface ListRowProps extends Omit<ComponentPropsWithRef<"div">, "title"
   /** The row's state: its lead dot in the margin, centred on L1. None — a convention, a decision — leaves the margin
    * empty. */
   tone?: Tone;
+  /** A part of the row's own in its margin where it has no state: the chevron of a row that opens in place. */
+  mark?: ReactNode;
   /** The open row of an `ExpandRow`: its lines wrap whole, with no title repeating them, and its frame takes the rule. */
   whole?: boolean;
   /** What the row is: a link (`<a href>`, the router's link), a collapsible's trigger; a `div` by default. */
@@ -87,12 +99,14 @@ function Line({ line, ink, whole, id }: { line: ListLine; ink: string; whole: bo
   );
 }
 
-export function ListRow({ name, fact, second, secondId, third, tone, whole = false, render, className, ...rest }: ListRowProps) {
+export function ListRow({ name, fact, second, secondId, third, tone, mark, whole = false, render, className, ...rest }: ListRowProps) {
   const count = 1 + (second !== undefined ? 1 : 0) + (third !== undefined ? 1 : 0);
   const pad = count === 1 ? "py-1.5" : "py-1";
   const children = (
     <>
-      <MarginCell tone={tone} className={pad} />
+      <MarginCell tone={tone} className={pad}>
+        {mark}
+      </MarginCell>
       <span className={cn("flex min-w-0 flex-1 flex-col pr-3 pl-2", pad)}>
         <span data-slot="list-line" className={cn("flex min-w-0 items-baseline gap-2 text-sm", whole ? "min-h-5" : "h-5")}>
           <span title={whole ? undefined : titleOf(name)} className={cn("min-w-0 font-semibold text-foreground", whole ? "break-words" : "truncate")}>
@@ -109,6 +123,24 @@ export function ListRow({ name, fact, second, secondId, third, tone, whole = fal
     "div",
     { ...rest, "data-slot": "list-row", className: cn("flex w-full min-w-0 text-left hover:bg-muted", FOCUS_ROW, whole ? MIN_HEIGHT[count - 1] : HEIGHT[count - 1], className, !whole && ROW_RULE), children },
     render,
+  );
+}
+
+/** The one mark of a row that opens in place, in its margin on its first line, turning as the row opens: a row of
+ * lines draws it as a glyph (the row is the control), a row of cells inside its chevron button — so every expandable
+ * row says it opens the same way (ux 0; craft-3, craft-2). */
+export function ExpandChevron({ open }: { open: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-slot="expand-chevron"
+      className={cn(
+        "flex size-5 shrink-0 items-center justify-center text-muted-foreground transition-transform duration-(--duration-fast) ease-(--ease) motion-reduce:transition-none [&_svg]:size-3.5",
+        open && "rotate-90",
+      )}
+    >
+      <ChevronRightIcon />
+    </span>
   );
 }
 
@@ -148,8 +180,8 @@ interface ExpandRowBase {
   menu?: (row: ReactElement) => ReactElement;
 }
 
-/** A row of lines (`ListRow`): the row itself is the trigger. */
-export interface ExpandRowOfLines extends ExpandRowBase, Omit<ListRowProps, "render" | "whole" | "onClick" | "secondId"> {
+/** A row of lines (`ListRow`): the row itself is the trigger, its margin holds the chevron. */
+export interface ExpandRowOfLines extends ExpandRowBase, Omit<ListRowProps, "render" | "whole" | "onClick" | "secondId" | "tone" | "mark"> {
   /** The list's search: a row kept only for a hit in its closed detail says so at its fact. */
   search?: RowSearch;
 }
@@ -241,6 +273,7 @@ function LinesTrigger({ row: props, isOpen, ink, marked, secondId, ...area }: { 
           }
           secondId={secondId}
           aria-describedby={row.second !== undefined ? secondId : undefined}
+          mark={<ExpandChevron open={isOpen} />}
           whole={isOpen}
           data-edge={marked["data-edge"]}
           data-target={marked["data-target"]}
@@ -273,7 +306,7 @@ function CellsTrigger({ row: props, isOpen, ink, marked, onToggle, ...area }: { 
           render={(trigger) => (
             <Hint label={name}>
               <Button size="icon-xs" {...mergeProps(chevron, area, trigger)} aria-label={name} className={cn("size-5", ground === "muted" && ON_MUTED, className)}>
-                <ChevronRightIcon aria-hidden="true" className={cn("transition-transform duration-(--duration-fast) ease-(--ease) motion-reduce:transition-none", isOpen && "rotate-90")} />
+                <ExpandChevron open={isOpen} />
               </Button>
             </Hint>
           )}
@@ -335,6 +368,10 @@ export interface GroupHeadingProps {
   className?: string;
 }
 
+/** On the raised ground a heading draws the rule above it, so it opens its group — except under a row, whose own
+ * rule already stands there (a row is never ruled twice, craft-6). */
+const RAISED = "border-t bg-popover [[data-slot=list-row]+&]:border-t-0";
+
 export function GroupHeading({ label, count, shown = count, noun, fact, ground = "sheet", level = 3, className }: GroupHeadingProps) {
   const Heading = `h${level}` as const;
   const known = count !== undefined && shown !== undefined;
@@ -343,13 +380,14 @@ export function GroupHeading({ label, count, shown = count, noun, fact, ground =
   return (
     <div
       data-slot="group-heading"
-      className={cn("sticky top-0 z-10 flex shrink-0 border-b border-rule", { sheet: "bg-background", shell: "bg-shell", raised: "border-t bg-popover" }[ground], fact === undefined ? "h-7" : "h-12", className)}
+      className={cn("sticky top-0 z-10 flex shrink-0 border-b border-rule", { sheet: "bg-background", shell: "bg-shell", raised: RAISED }[ground], fact === undefined ? "h-7" : "h-12", className)}
     >
       <MarginCell />
       <div className="flex min-w-0 flex-1 flex-col pr-3 pl-2">
         <Heading className="m-0 flex min-h-0 flex-1 items-center gap-2 text-xs font-normal">
           <span className="min-w-0 truncate text-xs font-semibold text-ink-2">{label}</span>
-          <span data-slot="group-count" title={title} className="ml-auto min-w-count shrink-0 text-right text-muted-foreground tabular-nums">
+          {/* a heading that never counts (no count, no noun) keeps no room for one (cand-2) */}
+          <span data-slot="group-count" title={title} className={cn("ml-auto shrink-0 text-right text-muted-foreground tabular-nums", (count !== undefined || noun !== undefined) && "min-w-count")}>
             {!known ? null : narrowed ? `${num(shown)} из ${num(count)}` : num(count)}
           </span>
         </Heading>

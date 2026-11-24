@@ -18,7 +18,8 @@ import { FOUND_INSIDE, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from 
 import { applyStylesheet, innerWidth, leftEdge, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
-import { conventionPath, ConventionsView, copiedWhat, emptyFor, partsOf, placesOf, rowLine, SEARCH } from "./index.tsx";
+import { rowLine } from "@/ui";
+import { conventionPath, ConventionsView, copiedWhat, emptyFor, partsOf, placesOf, SEARCH } from "./index.tsx";
 import { CAPTION, DESIGN_CHECK, GROUP_LINK_TITLE, LABELS, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
 
 const N = 40;
@@ -101,7 +102,6 @@ describe("«Соглашения» as an index of conventions", () => {
     expect(head).toBe(GROUP_HEADING.height);
     const step = 44 + px(getComputedStyle(row(1).closest("li") as HTMLElement).borderBottomWidth);
     const whole = Math.floor((list - caption - head) / step);
-    console.log(`craft-1 · conventions whole in view at 1440×900: ${whole} of 15 (${list} px of list, ${step} px a row)`);
     // 15 would need a header of under 100 px — the row height is settled, the count yields (j31, as «Журнал»)
     expect(whole).toBeGreaterThanOrEqual(11);
   });
@@ -396,7 +396,9 @@ describe("the address, the search and the states", () => {
     writePref(`table:conventions:run:${KEY}`, { filters: {}, search: "part-12" });
     renderOver(fx, { ...run, launches: run.launches.filter((l) => l.id !== "p2-decompose-design-check") }, PATH, ConventionsView);
     expect(groups()).toHaveLength(1);
+    // p1-verdict-critic-craft-verdict#cand-2: a heading that never counts keeps no room for a count
     expect(heading("p1-decompose-design-check").querySelector("[data-slot=group-count]")).toHaveTextContent(/^$/);
+    expect(heading("p1-decompose-design-check").querySelector("[data-slot=group-count]")).not.toHaveClass("min-w-count");
     expect(bar()).toHaveTextContent("1 из 26 соглашений");
   });
 

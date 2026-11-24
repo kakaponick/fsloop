@@ -27,13 +27,15 @@ export interface HintProps {
   /** Where it opens: above the control unless said — below where what stands above the control is what the control
    * answers (the verdict toggles under «Ваша оценка»; craft-5). */
   side?: "top" | "bottom";
+  /** A control with a text label that runs now: no reason to give, the tooltip stays shut, and the control keeps its
+   * element (and its focus) as its state turns. */
+  disabled?: boolean;
   /** The control itself: it takes the tooltip's trigger props and forwards them to its element. */
   children: ReactElement;
 }
 
-/** The name of an icon-only control, or a blocked action's reason. `disabled` — a control with a text label that runs
- * now: no reason to give, the tooltip stays shut, and the control keeps its element (and its focus) as its state turns. */
-export function Hint({ label, keys, side = "top", disabled = false, children }: HintProps & { disabled?: boolean }) {
+/** The name of an icon-only control, or a blocked action's reason. */
+export function Hint({ label, keys, side = "top", disabled = false, children }: HintProps) {
   return (
     <Tooltip delay={HINT_DELAY} container={tipHost()} disabled={disabled}>
       <TooltipTrigger render={children} />

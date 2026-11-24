@@ -19,10 +19,9 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { count, num, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-// the file, not the table's index: the packing is pure and the index reaches back into this folder
-import { pack } from "@/table/pack.ts";
 import { Button } from "./button.tsx";
 import { Menu } from "./menu.tsx";
+import { pack } from "./pack.ts";
 
 export interface CountTab {
   value: string;

@@ -11,10 +11,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { NOUNS } from "../../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { CountCombobox, EmptyState, emptyWhen, GROUP_HEADING, HeldStrip, MissingLine, SCROLLER, type HeldNoun } from "@/ui";
+import { CountCombobox, EmptyState, emptyWhen, GROUP_HEADING, HeldStrip, MissingLine, SCROLLER, VIEW_FRAME, type HeldNoun } from "@/ui";
 import { AdaptiveToolbar, FilterControl, filterSummary, pushHistory, runQuery, SearchBox, StatusBar, useRunView, useTableView, type FilterDef, type ToolbarItem } from "@/table";
 import { useNow } from "../../app/clock.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
+import { isoOf } from "../../app/time.ts";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { filtersFor, groupsOf, heldItems, itemState, pickerLabel, placeItems, railItems, REPORTS_VIEW, resolveItem, SEARCH, type RailItem } from "./model.ts";
@@ -186,7 +187,7 @@ function Reports({ run }: { run: LoadedRun }) {
   const arrived = new Set(held.arrived);
 
   return (
-    <div data-slot="reports-view" className="@container/reports absolute inset-0 flex flex-col gap-2 px-5 pt-3 pb-1">
+    <div data-slot="reports-view" className={cn("@container/reports", VIEW_FRAME)}>
       <AdaptiveToolbar items={toolbar} label="Фильтры отчётов" />
       <div className="flex min-h-0 flex-1 border-t">
         <nav ref={rail} aria-label={RAIL_LABEL} data-slot="report-rail" className={cn("mr-6 hidden w-66 shrink-0 flex-col border-r", WIDE.rail)}>
@@ -243,7 +244,7 @@ function Reports({ run }: { run: LoadedRun }) {
       </div>
       {/* the total is the run's one launch count, the tab's number (Conventions 3), so the bar says it only while a
           filter narrows the rail (`counted`); a launch still in the strip is counted there and not yet shown */}
-      <StatusBar counted shown={q.matched} total={run.launchCount} noun={NOUNS.launch} updatedAt={updated === null ? null : new Date(updated).toISOString()} now={now} />
+      <StatusBar counted shown={q.matched} total={run.launchCount} noun={NOUNS.launch} updatedAt={isoOf(updated)} now={now} />
     </div>
   );
 }

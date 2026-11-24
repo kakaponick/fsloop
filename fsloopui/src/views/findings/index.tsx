@@ -17,7 +17,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Finding, Run } from "../../../shared/model.ts";
 import { stageOf, STEPS, type Step, type Verdict } from "../../../shared/states.ts";
 import { NOUNS } from "../../../shared/text.ts";
-import { emptyWhen, MissingLine, PLACE_WHAT, type HeldNoun } from "@/ui";
+import { emptyWhen, MissingLine, PLACE_WHAT, VIEW_FRAME, type HeldNoun } from "@/ui";
 import { copyAction, DataTable, type EmptyWhen, type RowAction, type TableHandle, type TableNotice } from "@/table";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { FindingArticle } from "@/finding/article.tsx";
@@ -27,6 +27,7 @@ import { RATE_ACTION } from "@/finding/words.ts";
 import { useNow } from "../../app/clock.tsx";
 import { objectHref } from "../../app/links.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
+import { isoOf } from "../../app/time.ts";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { COLUMNS } from "./columns.tsx";
@@ -281,7 +282,7 @@ function Findings({ run }: { run: LoadedRun }) {
 
   return (
     // the sheet's gutter: 24 px from a 60 rem view, 16 px below (DESIGN.md → Layout, The grid)
-    <div ref={root} data-slot="findings-view" className="absolute inset-0 flex flex-col gap-2 px-4 pt-3 pb-1 @min-[60rem]/view:px-6">
+    <div ref={root} data-slot="findings-view" className={VIEW_FRAME}>
       <ShortIds value={short}>
         <DataTable<Finding>
           id={FINDINGS_TABLE}
@@ -310,7 +311,7 @@ function Findings({ run }: { run: LoadedRun }) {
           onCurrentChange={setCurrent}
           handle={table}
           marks={(f) => ({ edge: edge(f.id) })}
-          updatedAt={updated === null ? null : new Date(updated).toISOString()}
+          updatedAt={isoOf(updated)}
           now={now}
           className="min-h-0 flex-1"
         />

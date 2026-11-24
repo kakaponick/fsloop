@@ -60,6 +60,7 @@ import {
   type HeldCounts,
 } from "@/ui";
 import { Highlight } from "@/table";
+import { LIVENESS_GLOSSARY } from "../app/words.ts";
 import { PlaceButton } from "../views/conventions/index.tsx";
 import { JumpField } from "../views/journal/index.tsx";
 import { FINDING_TEXT, frames, GOAL, REPORT_TEXT, RUNS, type KitRun } from "./fixtures.ts";
@@ -223,7 +224,7 @@ function FactsSection() {
         lead={{ label: "Ждёт вас", value: "проверка этапа не пройдена", detail: "u7 — tsc упал на fsloopui/src/app" }}
         facts={[
           { label: "Этап", value: <StatusDot state={{ tone: "neutral", label: "проход 1 · юниты в работе" }} detail="с 03:04 МСК" />, outcome: true },
-          { label: "Активность", glossary: glossaryFrom(LIVENESS, ["working", "quiet", "silent"]), value: <StatusDot state={LIVENESS.working} />, outcome: true },
+          { label: "Активность", glossary: LIVENESS_GLOSSARY, value: <StatusDot state={LIVENESS.working} />, outcome: true },
           { label: "Юниты", value: "2 из 20 закоммичено · 3 пишутся", outcome: true },
         ]}
         more={[
