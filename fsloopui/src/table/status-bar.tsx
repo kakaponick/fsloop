@@ -6,14 +6,13 @@
 // its slots is the caller's prop (`order`); the slots it packs at the right end never move with the strip's width,
 // the age never shrinks, and the counts strip shows the form its own room holds whole (`stripFit`): every state,
 // else the view's groups, else the groups that fit and «ещё N» — never a clipped count, never a wordless entry.
+import { Pagination, PaginationItem, PaginationList, PaginationNext, PaginationPrevious } from "@ui-sdk/react/pagination";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ago, count, mskDateTime, num, ofCount, type Forms } from "../../shared/text.ts";
-import { Button } from "@/components/ui/button";
-import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import { cn } from "@/lib/utils";
-import { CountSelect, Dot, Hint, type HeldNoun } from "@/ui";
+import { Button, CountSelect, Dot, Hint, type HeldNoun } from "@/ui";
 import type { Tone } from "../../shared/states.ts";
 import { ALL_ROWS, FILL_ROWS, type PageSize } from "./query.ts";
 
@@ -55,16 +54,19 @@ export interface PagerProps {
   onPageSize: (size: PageSize) => void;
 }
 
+/** A step of the pager: `@/ui`'s 24 px ghost button; at its end it stays in its place, focusable and inert, dimmed. */
+const STEP = <Button variant="ghost" size="icon-xs" />;
+
 export function Pager({ page, pageCount, onPage, pageSize, onPageSize, className }: PagerProps & { className?: string }) {
   return (
     <div data-slot="pager" className={cn("flex items-center gap-2", className)}>
-      <Pagination aria-label="Страницы" className="mx-0 w-auto">
-        <PaginationContent>
+      <Pagination aria-label="Страницы" page={page} pageCount={pageCount} onPageChange={(p) => onPage(p)}>
+        <PaginationList className="m-0 flex list-none items-center gap-0.5 p-0">
           <PaginationItem>
             <Hint label={PREV_PAGE} keys={["ArrowLeft"]}>
-              <Button variant="ghost" size="icon-xs" aria-label={PREV_PAGE} aria-disabled={page <= 1 || undefined} className={cn(page <= 1 && "text-muted-foreground")} onClick={() => page > 1 && onPage(page - 1)}>
-                <ChevronLeftIcon />
-              </Button>
+              <PaginationPrevious aria-label={PREV_PAGE} render={STEP}>
+                <ChevronLeftIcon aria-hidden="true" />
+              </PaginationPrevious>
             </Hint>
           </PaginationItem>
           <PaginationItem className="px-1 tabular-nums">
@@ -72,12 +74,12 @@ export function Pager({ page, pageCount, onPage, pageSize, onPageSize, className
           </PaginationItem>
           <PaginationItem>
             <Hint label={NEXT_PAGE} keys={["ArrowRight"]}>
-              <Button variant="ghost" size="icon-xs" aria-label={NEXT_PAGE} aria-disabled={page >= pageCount || undefined} className={cn(page >= pageCount && "text-muted-foreground")} onClick={() => page < pageCount && onPage(page + 1)}>
-                <ChevronRightIcon />
-              </Button>
+              <PaginationNext aria-label={NEXT_PAGE} render={STEP}>
+                <ChevronRightIcon aria-hidden="true" />
+              </PaginationNext>
             </Hint>
           </PaginationItem>
-        </PaginationContent>
+        </PaginationList>
       </Pagination>
       <CountSelect
         label={PAGE_SIZE_LABEL}

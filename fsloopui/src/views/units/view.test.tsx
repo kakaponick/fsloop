@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { NOUNS } from "../../../shared/text.ts";
 import { emptyStateText, glossaryLines, missingText, readPref } from "@/ui";
-import { assertLayout, fitsRegion, FRAME, headerWidth, isSelectFilter, mergeWidths, pack, presetDetail, runQuery, StatusBar, tableMinWidth, type FilterDef, type PackItem } from "@/table";
+import { assertLayout, fitsRegion, FRAME, headerWidth, isSelectFilter, mergeWidths, pack, presetDetail, runQuery, SELECT_WIDTH, StatusBar, tableMinWidth, type FilterDef, type PackItem } from "@/table";
 import { GAP, OVERFLOW_WIDTH } from "../../table/toolbar.tsx";
 import { runKey as viewKey, type RunPrefs } from "../../table/view-state.ts";
 import { applyStylesheet, contentWidth, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
@@ -68,7 +68,8 @@ describe("the view's configuration at the production shape", () => {
     ]);
     for (const c of COLUMNS) if (c.width !== undefined) expect(fits(c), c.id).toBeLessThanOrEqual(c.width);
     // the 1440 px frame and the 1280 px view hold every column without a sideways scroll
-    expect(tableMinWidth(COLUMNS, mergeWidths(COLUMNS, null)) + FRAME).toBe(922);
+    // 890 px of columns and frame, then the 24 px margin column (design-15): 914
+    expect(tableMinWidth(COLUMNS, mergeWidths(COLUMNS, null)) + FRAME).toBe(890 + SELECT_WIDTH);
     expect(fitsRegion(COLUMNS, mergeWidths(COLUMNS, null), REGION)).toBe(true);
     expect(fitsRegion(COLUMNS, mergeWidths(COLUMNS, null), 1440 - 316 - 40)).toBe(true);
   });

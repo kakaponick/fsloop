@@ -11,7 +11,7 @@ import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
 import { OPEN_FRAME, TARGET_MARK } from "../ui/marks.tsx";
 import { UiProvider } from "../ui/provider.tsx";
 import { COLLAPSE_BLOCKED, collapseAllLabel } from "./collapse-all.tsx";
-import { arrivedText, DataTable, revealRow, type DataTableProps, type TableColumn, type TableHandle } from "./data-table.tsx";
+import { arrivedText, DataTable, revealRow, SELECT_ALL, type DataTableProps, type TableColumn, type TableHandle } from "./data-table.tsx";
 import { filterSummary, presetFills } from "./filters.tsx";
 import type { FilterDef, Preset, SearchDef } from "./query.ts";
 import { copyAction, type RowAction } from "./row-menu.tsx";
@@ -133,7 +133,7 @@ describe("states (rules/ui → Tables 2, Strict 1–2; Conventions 14, 15)", () 
     const { rerender, container } = renderUi(view({ rows: null }));
     const loading = screen.getByRole("status");
     expect(loading).toHaveTextContent("Загрузка…");
-    expect(loading).toHaveClass("size-full", "border", "rounded-lg");
+    expect(loading).toHaveClass("size-full", "border", "border-border", "rounded-md");
     expect(container.querySelector("[data-slot=table-region]")).toContainElement(loading);
     expect(container.querySelector("[data-slot=skeleton]")).toBeNull();
     const bar = container.querySelector("[data-slot=status-bar]");
@@ -198,7 +198,7 @@ describe("states (rules/ui → Tables 2, Strict 1–2; Conventions 14, 15)", () 
 
   test("late parts keep their box: the clear button, the key cap and the sort icons are laid out before they show", () => {
     const { container } = renderUi(view());
-    expect(container.querySelector('[aria-label="Очистить поиск"]')).toHaveClass("invisible");
+    expect(container.querySelector("[data-slot=search-clear-box]")).toHaveClass("invisible", "size-6");
     expect(container.querySelector("[data-slot=table-search] kbd")?.parentElement).not.toHaveClass("invisible");
     for (const name of ["Серьёзность", "ID", "Отчёт", "Состояние"]) expect(within(header(name)).getByRole("button").querySelector("svg")).not.toBeNull();
     expect(container.querySelector("[data-slot=held-strip]")).toBeEmptyDOMElement();
@@ -210,7 +210,7 @@ describe("columns (table #3, #10, #15; rules/ui → Tables 5)", () => {
     const { container } = renderUi(view());
     const cols = [...container.querySelectorAll("colgroup col")].map((c) => [(c as HTMLElement).dataset.col ?? "select", (c as HTMLElement).style.width]);
     expect(cols).toEqual([
-      ["select", "32px"],
+      ["select", "24px"],
       ["severity", "112px"],
       ["id", "84px"],
       ["summary", ""],
@@ -218,7 +218,7 @@ describe("columns (table #3, #10, #15; rules/ui → Tables 5)", () => {
       ["state", "136px"],
     ]);
     expect(container.querySelector("table")).toHaveClass("table-fixed");
-    expect((container.querySelector("table") as HTMLElement).style.minWidth).toBe(`${32 + 112 + 84 + 240 + 160 + 136}px`);
+    expect((container.querySelector("table") as HTMLElement).style.minWidth).toBe(`${24 + 112 + 84 + 240 + 160 + 136}px`);
   });
 
   test("a cell is one line, truncated, its full text in its title", () => {
@@ -828,10 +828,12 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
     width = 700;
     act(() => callbacks.forEach((cb) => cb()));
     expect(items()).toEqual(["preset", "search", "filter-severity", "filter-status", "columns"]);
-    const more = container.querySelector("[data-slot=toolbar-overflow]") as HTMLElement;
+    const more = within(container.querySelector("[data-slot=toolbar-overflow]") as HTMLElement).getByRole("button");
     expect(more).toHaveAccessibleName("Ещё фильтры: есть выбранные");
     await userEvent.setup().click(more);
-    expect(within(await screen.findByRole("group", { name: "Ещё фильтры" })).getByRole("combobox", { name: "Юнит: u2" })).toBeInTheDocument();
+    const group = await screen.findByRole("group", { name: "Ещё фильтры" });
+    expect(group.closest("[data-slot=popover-content]")).not.toBeNull();
+    expect(within(group).getByRole("combobox", { name: "Юнит: u2" })).toBeInTheDocument();
   });
 });
 
@@ -1104,11 +1106,12 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
       const style = document.head.querySelector("style[data-product-stylesheet]") as HTMLStyleElement;
       style.textContent = (style.textContent ?? "").replaceAll(":focus-visible", ":not(*)");
     };
+    // design-15: the focused row is `shadow-focus-row` — 2 px of pencil inside the row's box
     await asAfterClick();
-    expect(getComputedStyle(row("f-002")).getPropertyValue("--tw-ring-shadow")).toMatch(/2px/);
+    expect(getComputedStyle(row("f-002")).getPropertyValue("--tw-shadow")).toMatch(/inset 0 0 0 2px/);
     act(() => row("f-002").blur());
     await asAfterClick();
-    expect(getComputedStyle(row("f-002")).getPropertyValue("--tw-ring-shadow")).not.toMatch(/2px/);
+    expect(getComputedStyle(row("f-002")).getPropertyValue("--tw-shadow")).not.toMatch(/2px/);
   });
 
   test("improve-3 (3), code-29: a hairline cue at the box's bottom edge while its rows or a detail run past it (scrollHeight > clientHeight), hidden once the box is scrolled to its end; drawn over the box, it takes no room", async () => {
@@ -1483,9 +1486,9 @@ describe("p2-assess-critic-improve#improve-4: «Вид» with its states and «�
     expect(await box()).toEqual(["28px", "28px", "visible"]);
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button).not.toBeDisabled();
-    fireEvent.focus(button);
+    act(() => button.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Нет открытых строк — откройте строку$/);
-    fireEvent.blur(button);
+    act(() => button.blur());
     await user.click(button);
     expect(onOpenChange).not.toHaveBeenCalled();
     await user.click(within(row("f-001")).getByText("f-001"));
@@ -1604,5 +1607,129 @@ describe("p3-review: the notice slot holds its line through a live change, and t
     expect(slot()).not.toBeNull();
     rerender(view({ notice: null }));
     expect(slot()).toBeNull();
+  });
+});
+
+describe("u4: the kit on ui-sdk, in the «Поля» world (craft-4, design-9, design-15)", () => {
+  test("craft-4: no part of the kit imports a shadcn component", () => {
+    const dir = join(process.cwd(), "src/table");
+    const kit = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/\.test\./.test(f));
+    // the path is built, so `git grep` over the kit (the done-criterion) finds no match in this test either
+    const shadcn = ["components", "ui", ""].join("/");
+    expect(kit.filter((f) => readFileSync(join(dir, f), "utf8").includes(shadcn))).toEqual([]);
+  });
+
+  test("design-15: the selection column is the ruled margin — 24 px with its rule, on every row and the header; the row's box is ui-sdk's checkbox, no Tab stop of its own, pencil when checked; the header's is mixed while part is selected", async () => {
+    const user = userEvent.setup();
+    const { container } = renderUi(view({ rows: FEW }));
+    expect((container.querySelector("colgroup col") as HTMLElement).style.width).toBe("24px");
+    const box = within(row("f-001")).getByRole("checkbox");
+    expect(box.closest("td")).toHaveClass("w-margin", "border-r", "border-r-rule");
+    expect(container.querySelector("thead th")).toHaveClass("w-margin", "border-r", "border-r-rule");
+    expect(box).toHaveAttribute("data-slot", "checkbox");
+    expect(box).toHaveAttribute("tabindex", "-1");
+    await user.click(box);
+    expect(box).toHaveAttribute("data-checked");
+    expect(row("f-001").dataset.state).toBe("selected");
+    const all = screen.getByRole("checkbox", { name: SELECT_ALL });
+    expect(all).toHaveAttribute("data-indeterminate");
+    await applyStylesheet();
+    // the pencil of the light theme (#3552d4): a checked box is the operator's own
+    expect(getComputedStyle(box).backgroundColor).toBe("rgb(53, 82, 212)");
+    await user.click(all);
+    expect(all).toHaveAttribute("data-checked");
+    expect(within(row("f-020")).getByRole("checkbox")).toHaveAttribute("data-checked");
+  });
+
+  test("design-9: a ranked column yields to the table's box, measured — the columns menu keeps it checked and says why it is hidden; a wider box brings it back", async () => {
+    const callbacks: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          callbacks.push(cb);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    let region = 700;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.slot === "table-region" ? region : 0;
+    });
+    // 24 + 112 + 84 + 240 + 160 + 136 and the frame's 18 = 774: at 700 «Состояние» (rank 1) yields, 638 fits
+    const ranked = COLUMNS.map((c) => (c.id === "state" ? { ...c, yields: 1 } : c));
+    const user = userEvent.setup();
+    renderUi(view({ rows: FEW, columns: ranked }));
+    act(() => callbacks.forEach((cb) => cb()));
+    expect(screen.queryByRole("columnheader", { name: /Состояние/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Столбцы" }));
+    const menu = await screen.findByRole("dialog");
+    expect(within(menu).getByRole("checkbox", { name: "Состояние" })).toHaveAttribute("data-checked");
+    expect(within(menu).getByText("скрыт по ширине окна")).toBeInTheDocument();
+    expect(window.localStorage.getItem("fsloopui:table:findings")).toBeNull();
+    region = 1124;
+    act(() => callbacks.forEach((cb) => cb()));
+    expect(header("Состояние")).toBeInTheDocument();
+    expect(within(menu).queryByText("скрыт по ширине окна")).toBeNull();
+  });
+
+  test("the toolbar is ui-sdk's: the kit's own controls are one Tab stop — the search field — and ←/→ walk them: the history, «Свернуть все», the columns menu", async () => {
+    const user = userEvent.setup();
+    const { container } = renderUi(view({ rows: FEW, collapseAll: "находки" }));
+    const toolbar = within(container.querySelector("[data-slot=adaptive-toolbar]") as HTMLElement).getByRole("toolbar", { name: "Фильтры: Находки" });
+    expect(toolbar).toHaveAttribute("data-slot", "toolbar");
+    const search = screen.getByRole("searchbox");
+    const history = screen.getByRole("button", { name: "Недавние запросы" });
+    const collapse = screen.getByRole("button", { name: "Свернуть все находки" });
+    const columns = screen.getByRole("button", { name: "Столбцы" });
+    expect([search, history, collapse, columns].map((el) => el.getAttribute("tabindex"))).toEqual(["0", "-1", "-1", "-1"]);
+    act(() => search.focus());
+    await user.keyboard("{ArrowRight}");
+    expect(history).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(collapse).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(columns).toHaveFocus();
+    expect(columns).toHaveAttribute("tabindex", "0");
+  });
+
+  test("search with history on ui-sdk: ↓ in the field opens the menu of recent terms, a term chosen fills the field; before any, the menu says how one is kept", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ rows: FEW }));
+    const search = screen.getByRole("searchbox");
+    await user.click(search);
+    await user.keyboard("{ArrowDown}");
+    const empty = await screen.findByRole("menu");
+    expect(empty).toHaveAttribute("data-slot", "menu-content");
+    expect(within(empty).getByRole("menuitem", { name: "Запросов ещё нет — Enter в поле поиска сохраняет запрос" })).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Escape}");
+    await user.click(search);
+    await user.paste("f-01");
+    await user.keyboard("{Enter}{Escape}");
+    expect(search).toHaveValue("");
+    await user.keyboard("{ArrowDown}");
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "f-01" }));
+    expect(search).toHaveValue("f-01");
+    expect(pageIds()).toHaveLength(10);
+  });
+
+  test("the pager is ui-sdk's pagination: ‹ is inert on the first page and › on the last, both kept in their place", async () => {
+    const user = userEvent.setup();
+    const { container } = renderUi(view());
+    const bar = container.querySelector("[data-slot=status-bar]") as HTMLElement;
+    const prev = within(bar).getByRole("button", { name: "Предыдущая страница" });
+    const next = within(bar).getByRole("button", { name: "Следующая страница" });
+    // ui-sdk's pagination step drawn as `@/ui`'s button
+    expect(prev.closest("[data-slot=pagination-item]")?.parentElement).toHaveAttribute("data-slot", "pagination-list");
+    expect(prev).toHaveAttribute("aria-disabled", "true");
+    expect(next).not.toHaveAttribute("aria-disabled");
+    await user.click(next);
+    expect(within(bar).getByRole("navigation", { name: "Страницы" })).toHaveTextContent("стр. 2 из 2");
+    expect(next).toHaveAttribute("aria-disabled", "true");
+    expect(prev).not.toHaveAttribute("aria-disabled");
+    await user.click(next);
+    expect(pageIds()[0]).toBe("f-051");
   });
 });

@@ -3,20 +3,19 @@
 // fields and row actions as configuration; the table owns the machinery — the query (query.ts), the held order of a
 // live list, selection, the row menu and its pin, expanding rows, keyboard and wheel, widths, the view state.
 //
-// Built on the library's table with @tanstack/react-table as the column model (the shadcn data-table recipe);
-// sorting, filtering, searching and paging stay in query.ts, never in the table model.
+// ui-sdk ships no table: the markup is the product's own, with @tanstack/react-table as the column model; sorting,
+// filtering, searching and paging stay in query.ts, never in the table model. The controls in it are ui-sdk's.
 import { getCoreRowModel, useReactTable, type ColumnDef, type VisibilityState } from "@tanstack/react-table";
+import { Button } from "@ui-sdk/react/button";
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, ChevronRightIcon } from "lucide-react";
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import { capital } from "../../shared/text.ts";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { CLOSE, EmptyState, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, OverflowCue, PartFailed, TARGET_MARK, useOverflowCue, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
+import { CLOSE, CONTROL_FOCUS, EmptyState, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, OverflowCue, PartFailed, TARGET_MARK, useOverflowCue, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
 import { clampWidth, mergeWidths, placeColumns, RESIZE_STEP, SELECT_WIDTH, sameColumns, sameWidths, tableMinWidth, type ColumnLayout } from "./columns.ts";
 import { ColumnsMenu } from "./columns-menu.tsx";
 import { CollapseAll } from "./collapse-all.tsx";
+import { KitButton, KitCheckbox } from "./controls.tsx";
 import { CUSTOM_LABEL, FilterControl, filterSummary, PRESET_LABEL, presetFills, PresetSelect } from "./filters.tsx";
 import { FILL_ROWS, nextSort, normalizeFilters, pageOf, pageOfIndex, presetOf, runQuery, tokens as toTokens, type FilterDef, type Preset, type Rank, type RowsPerPage, type SearchDef, type SortSpec } from "./query.ts";
 import { OPEN_ACTION, pinnable, RowMenu, type RowAction } from "./row-menu.tsx";
@@ -164,9 +163,15 @@ const FILL_FALLBACK = 50;
 // `ExpandingFindings` draws too (design-4): the row its top and sides, the detail its sides and bottom; a link's
 // target keeps its ink mark on the row, and the ink frames its detail too.
 
-/** The current item of a list (the design check of pass 3): the muted ground plus 1 px of ink — on a table row the
- * inset `shadow-target`, the target mark's own form; it wins over an edge mark, as on the rail. */
+/** The current item of a list (design-15): the muted ground and the pencil bar on the margin (`shadow-current`), the
+ * target mark's own form; it wins over an edge mark, as on the rail. */
 const CURRENT_MARK = TARGET_MARK;
+
+/** A row in focus — on every focus, a mouse click's too (DESIGN.md → Data Table): 2 px of pencil inside its box. */
+const ROW_FOCUS = "outline-none focus:shadow-focus-row";
+
+/** The ruled margin every row and the header open with (design-15): 24 px, its `--rule` line on the right. */
+const MARGIN_CELL = "w-margin border-r border-r-rule p-0 align-middle";
 
 /** The events that end a drag over the selection column. */
 const ENDS = ["pointerup", "pointercancel", "blur"] as const;
@@ -174,6 +179,9 @@ const ENDS = ["pointerup", "pointercancel", "blur"] as const;
 /** The sort icon in the header's muted ink at full strength (improve-3): a dimmed idle icon fell to about 2:1 on the
  * dark paper, so a column's sort read only on hover. */
 const sortIcon = (dir: false | "asc" | "desc") => (dir === "desc" ? <ArrowDownIcon /> : dir === "asc" ? <ArrowUpIcon /> : <ArrowUpDownIcon />);
+
+/** A header's sort control: the header's own ink, ink-1 on hover, the full focus ring (j23). */
+const SORT_LOOK = cn("flex shrink-0 cursor-pointer items-center rounded-sm hover:text-foreground [&_svg]:size-3.5 [&_svg]:shrink-0", CONTROL_FOCUS);
 
 /** Focus on a table row, brought into the table's own box (improve-3): only that box scrolls, through `revealIn` — a
  * row under the sticky header to just under it, a row past the box's end by as little as brings it in, a row in view
@@ -519,8 +527,21 @@ export function DataTable<R>(props: DataTableProps<R>) {
     window.addEventListener("blur", cancel);
   };
 
-  // ── columns: the placed order and visibility, as the table model's state ─────────────────────
-  const placed = placeColumns(columns, tprefs.columns);
+  // ── columns: the placed order and visibility, as the table model's state; the ranked columns yield to the region's
+  // measured width (design-9), never stored, so the columns menu's state stays the user's ─────────────
+  const [regionWidth, setRegionWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = region.current;
+    if (!el) return;
+    // not laid out (a test without layout): nothing yields
+    const measure = () => setRegionWidth(el.clientWidth > 0 ? el.clientWidth : null);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const placed = placeColumns(columns, tprefs.columns, regionWidth === null ? null : { box: regionWidth, widths });
+  const yielded = placed.filter((p) => p.yielded).map((p) => p.column.id);
   const visible = placed.filter((p) => p.visible).map((p) => p.column as TableColumn<R>);
   const columnVisibility: VisibilityState = Object.fromEntries(placed.map((p) => [p.column.id, p.visible]));
   const columnDefs = useMemo<ColumnDef<R>[]>(() => columns.map((c) => ({ id: c.id, header: c.label, accessorFn: (row: R) => c.text?.(row) ?? "" })), [columns]);
@@ -590,6 +611,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
         id={id}
         columns={columns}
         state={tprefs.columns}
+        yielded={yielded}
         onChange={(c) => setT({ columns: c })}
         paged={tprefs.paged}
         onPagedChange={(paged) => setT({ paged })}
@@ -732,11 +754,11 @@ export function DataTable<R>(props: DataTableProps<R>) {
 
   // ── the body ───────────────────────────────────────────────────────────────────────────────
   let body: ReactNode;
-  if (failed) body = <div className="flex size-full items-center justify-center rounded-lg border p-4"><PartFailed what={failed.what} cause={failed.cause} gender={failed.gender} onRetry={failed.onRetry} /></div>;
+  if (failed) body = <div className="flex size-full items-center justify-center rounded-md border p-4"><PartFailed what={failed.what} cause={failed.cause} gender={failed.gender} onRetry={failed.onRetry} /></div>;
   else if (!rows || !result) body = <Loading framed />;
   else if (!rows.length)
     body = (
-      <div className="flex size-full items-center justify-center rounded-lg border">
+      <div className="flex size-full items-center justify-center rounded-md border">
         {empty.form === "not-yet" ? <EmptyState form="not-yet" noun={noun.forms} step={empty.step} lead={empty.lead} subject={empty.subject} /> : <EmptyState form="never" noun={noun.forms} description={empty.description} />}
       </div>
     );
@@ -749,7 +771,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
     const hid = term && result.unsearched > 0 ? { search: term, count: result.unsearched } : undefined;
     const view = named && Object.keys(normalizeFilters(named.filters)).length ? { label: named.label, fills: presetFills(named, filters), hid } : undefined;
     body = (
-      <div className="flex size-full items-center justify-center rounded-lg border">
+      <div className="flex size-full items-center justify-center rounded-md border">
         <EmptyState
           form="filtered"
           noun={noun.forms}
@@ -770,9 +792,9 @@ export function DataTable<R>(props: DataTableProps<R>) {
           measurePast();
           measureEnd();
         }}
-        className="size-full scroll-pt-8 overflow-auto rounded-lg border [scrollbar-gutter:stable] [&>[data-slot=table-container]]:overflow-visible"
+        className="size-full scroll-pt-8 overflow-auto rounded-md border [scrollbar-gutter:stable]"
       >
-        <Table aria-label={label} className="table-fixed border-separate border-spacing-0" style={{ minWidth }}>
+        <table aria-label={label} className="w-full table-fixed border-separate border-spacing-0 text-sm" style={{ minWidth }}>
           <colgroup>
             <col style={{ width: SELECT_WIDTH }} />
             {ordered.map((c) => (
@@ -780,17 +802,17 @@ export function DataTable<R>(props: DataTableProps<R>) {
             ))}
             {!slack && <col data-col="spacer" />}
           </colgroup>
-          <TableHeader className="sticky top-0 z-10 bg-background">
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="h-8 border-b px-2">
-                <Checkbox aria-label={SELECT_ALL} checked={allSelected ? true : someSelected ? "indeterminate" : false} onCheckedChange={() => setSelected(allSelected ? new Set() : new Set(filteredIds))} />
-              </TableHead>
+          <thead className="sticky top-0 z-10 bg-background">
+            <tr>
+              <th className={cn(MARGIN_CELL, "h-8 border-b border-b-rule")}>
+                <KitCheckbox aria-label={SELECT_ALL} checked={allSelected ? true : someSelected ? "indeterminate" : false} onCheckedChange={() => setSelected(allSelected ? new Set() : new Set(filteredIds))} className="mx-auto" />
+              </th>
               {ordered.map((c) => (
                 <HeaderCell key={c.id} column={c} sort={tprefs.sort} onSort={() => setSort(nextSort(tprefs.sort, c.id))} width={widths[c.id]} onResizeStart={startResize} onResizeKey={(delta) => setWidth(c, (widths[c.id] ?? 0) + delta)} onResizeReset={() => setWidth(c, null)} />
               ))}
-              {!slack && <TableHead className="h-8 border-b" aria-hidden="true" />}
-            </TableRow>
-          </TableHeader>
+              {!slack && <th className="h-8 border-b border-rule" aria-hidden="true" />}
+            </tr>
+          </thead>
           <RowMenu
             rows={menuRows}
             requested={menuFor.length}
@@ -802,7 +824,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
             onOpenChange={setMenuOpen}
             label={`Действия: ${label}`}
           >
-            <TableBody onKeyDown={onBodyKey}>
+            <tbody onKeyDown={onBodyKey}>
               {model.getRowModel().rows.map((mrow) => {
                 const row = mrow.original;
                 const rid = mrow.id;
@@ -814,7 +836,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
                 const current = Boolean(onCurrentChange) && aside && rid === tabRow;
                 return (
                   <Fragment key={rid}>
-                    <TableRow
+                    <tr
                       ref={(el) => {
                         if (el) rowEls.current.set(rid, el);
                         else rowEls.current.delete(rid);
@@ -831,30 +853,30 @@ export function DataTable<R>(props: DataTableProps<R>) {
                       onClick={(e) => onRowClick(e, row)}
                       onFocus={(e) => e.target === e.currentTarget && setFocusId(rid)}
                       onContextMenu={() => onContextMenu(rid)}
-                      className={cn("h-8 outline-none focus:ring-2 focus:ring-ring focus:ring-inset data-[menu]:bg-muted", pin ? "cursor-pointer" : "cursor-default", isOpen && [OPEN_FRAME.muted, OPEN_FRAME.row], mp.className, current && CURRENT_MARK)}
+                      className={cn("h-8 hover:bg-muted data-[menu]:bg-muted data-[state=selected]:bg-muted", ROW_FOCUS, pin ? "cursor-pointer" : "cursor-default", isOpen && [OPEN_FRAME.muted, OPEN_FRAME.row], mp.className, current && CURRENT_MARK)}
                     >
-                      <TableCell
-                        className="border-b px-2 py-0"
+                      <td
+                        className={cn(MARGIN_CELL, "relative border-b")}
                         onPointerDown={(e) => {
                           if (e.button === 0) startDrag(rid);
                         }}
                         onPointerEnter={() => dragOver(rid)}
                       >
-                        <Checkbox
+                        <KitCheckbox
                           aria-label={`${SELECT_ROW}: ${rowTitle(row)}`}
                           checked={isSelected}
-                          tabIndex={-1}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (e.shiftKey) selectRange(rid);
+                          tabStop={false}
+                          onCheckedChange={(_, details) => {
+                            if ((details.event as MouseEvent | undefined)?.shiftKey) selectRange(rid);
                             else toggleSelect(rid);
                           }}
+                          className="mx-auto"
                         />
-                      </TableCell>
+                      </td>
                       {ordered.map((c) => {
                         const full = c.text?.(row) ?? undefined;
                         return (
-                          <TableCell key={c.id} data-col={c.id} className={cn("border-b px-2 py-0", c.numeric && "text-right tabular-nums")}>
+                          <td key={c.id} data-col={c.id} className={cn("border-b px-2 py-0 align-middle whitespace-nowrap", c.numeric && "text-right tabular-nums")}>
                             {c === slack && (outside || detail) ? (
                               <div className="flex min-w-0 items-center gap-1.5">
                                 {detail && <ExpandMark open={isOpen} onToggle={() => toggleOpen(rid)} />}
@@ -868,35 +890,35 @@ export function DataTable<R>(props: DataTableProps<R>) {
                                 {c.cell(row, ctx)}
                               </div>
                             )}
-                          </TableCell>
+                          </td>
                         );
                       })}
                       {!slack && (
-                        <TableCell className="border-b p-0">
+                        <td className="border-b p-0 align-middle">
                           {(outside || detail) && (
                             <div className="flex items-center justify-end gap-1.5 px-2">
                               {outside && <OutOfFilter />}
                               {detail && <ExpandMark open={isOpen} onToggle={() => toggleOpen(rid)} />}
                             </div>
                           )}
-                        </TableCell>
+                        </td>
                       )}
-                    </TableRow>
+                    </tr>
                     {isOpen && detail && (
-                      <TableRow data-detail-for={rid} className="hover:bg-transparent">
-                        <TableCell colSpan={ordered.length + (slack ? 1 : 2)} className={cn("border-b bg-muted p-0 whitespace-normal", rid === target ? OPEN_FRAME.target : OPEN_FRAME.muted, OPEN_FRAME.detail)}>
+                      <tr data-detail-for={rid}>
+                        <td colSpan={ordered.length + (slack ? 1 : 2)} className={cn("border-b bg-muted p-0 whitespace-normal", rid === target ? OPEN_FRAME.target : OPEN_FRAME.muted, OPEN_FRAME.detail)}>
                           <div data-slot="row-detail" className="sticky left-0 px-4 py-3" style={boxWidth === null ? undefined : { width: boxWidth }}>
                             {detail(row)}
                           </div>
-                        </TableCell>
-                      </TableRow>
+                        </td>
+                      </tr>
                     )}
                   </Fragment>
                 );
               })}
-            </TableBody>
+            </tbody>
           </RowMenu>
-        </Table>
+        </table>
       </div>
     );
 
@@ -910,8 +932,8 @@ export function DataTable<R>(props: DataTableProps<R>) {
       )}
       <div ref={region} data-slot="table-region" className="relative min-h-0 flex-1">
         {body}
-        {tableShown && <OverflowCue edge="bottom" shown={past} className="rounded-lg" />}
-        {tableShown && <OverflowCue edge="end" shown={pastEnd} className="rounded-lg" />}
+        {tableShown && <OverflowCue edge="bottom" shown={past} className="rounded-md" />}
+        {tableShown && <OverflowCue edge="end" shown={pastEnd} className="rounded-md" />}
       </div>
       <HeldStrip counts={held.counts} noun={noun} onApply={() => setFrozen({ key: queryKey, ids: resultIds })} className="-mt-2 border-t-0" />
       <StatusBar
@@ -940,12 +962,12 @@ function ArrivedLine({ noun, id, onOpen, onClose }: { noun: HeldNoun; id: string
       <span className="min-w-0 truncate" title={text}>
         {word} <span className="font-mono text-xs">{id}</span> {verb}.
       </span>
-      <Button variant="ghost" size="xs" className="shrink-0" onClick={onOpen}>
+      <KitButton size="xs" onClick={onOpen}>
         {OPEN_LABEL}
-      </Button>
-      <Button variant="ghost" size="xs" className="shrink-0" onClick={onClose}>
+      </KitButton>
+      <KitButton size="xs" onClick={onClose}>
         {CLOSE}
-      </Button>
+      </KitButton>
     </p>
   );
 }
@@ -982,10 +1004,10 @@ function HeaderCell<R>({ column, sort, onSort, width, onResizeStart, onResizeKey
   const sortable = Boolean(column.rank);
   const sortLabel = `Сортировать: ${column.label}`;
   return (
-    <TableHead
+    <th
       data-col={column.id}
       aria-sort={dir === "desc" ? "descending" : dir === "asc" ? "ascending" : sortable ? "none" : undefined}
-      className={cn("relative h-8 border-b px-2 text-xs font-normal text-muted-foreground", column.numeric && "text-right")}
+      className={cn("relative h-8 border-b border-rule px-2 text-left align-middle text-xs font-normal whitespace-nowrap text-muted-foreground", column.numeric && "text-right")}
     >
       <div className={cn("flex min-w-0 items-center gap-1", column.numeric && "justify-end")}>
         {column.glossary ? (
@@ -994,16 +1016,16 @@ function HeaderCell<R>({ column, sort, onSort, width, onResizeStart, onResizeKey
                 underline's 4 px offset inside it, so the term keeps its mark (craft-4), centred in the 32 px header */}
             <GlossaryTooltip term={column.label} entries={column.glossary} className="truncate py-1" />
             {sortable && (
-              <button type="button" aria-label={sortLabel} onClick={onSort} className="flex size-4 shrink-0 items-center justify-center rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-3.5">
+              <Button aria-label={sortLabel} onClick={onSort} className={cn(SORT_LOOK, "size-4 justify-center")}>
                 {sortIcon(dir)}
-              </button>
+              </Button>
             )}
           </>
         ) : sortable ? (
-          <button type="button" aria-label={sortLabel} onClick={onSort} className={cn("flex min-w-0 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 [&_svg]:size-3.5 [&_svg]:shrink-0", column.numeric && "flex-row-reverse")}>
+          <Button aria-label={sortLabel} onClick={onSort} className={cn(SORT_LOOK, "min-w-0 gap-1", column.numeric && "flex-row-reverse")}>
             <span className="truncate">{column.label}</span>
             {sortIcon(dir)}
-          </button>
+          </Button>
         ) : (
           <span className="truncate">{column.label}</span>
         )}
@@ -1031,6 +1053,6 @@ function HeaderCell<R>({ column, sort, onSort, width, onResizeStart, onResizeKey
           <span className="my-1.5 w-px bg-border group-hover/resize:w-0.5 group-hover/resize:bg-muted-foreground group-focus-visible/resize:w-0.5 group-focus-visible/resize:bg-ring group-active/resize:w-0.5 group-active/resize:bg-foreground" />
         </div>
       )}
-    </TableHead>
+    </th>
   );
 }

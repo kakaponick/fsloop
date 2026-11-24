@@ -88,9 +88,10 @@ describe("the view's configuration at the production shape", () => {
     expect(textWidth("не записано") + DOT + CELL_PAD).toBeLessThanOrEqual(widthOf("severity"));
     // the sentence's room at 1440 beside the 316 px sidebar: the region less the frame, the checkbox and the fixed columns
     const fixed = COLUMNS.filter((c) => !c.hidden && c.width !== undefined).reduce((s, c) => s + (c.width ?? 0), 0);
-    expect(REGION_1440 - FRAME - SELECT_WIDTH - fixed).toBe(334);
-    // the 112 px «ID» gave it 314
-    expect(REGION_1440 - FRAME - SELECT_WIDTH - fixed - (112 - widthOf("id"))).toBe(314);
+    // 366 px less the margin column: 342 beside the 24 px margin (design-15)
+    expect(REGION_1440 - FRAME - SELECT_WIDTH - fixed).toBe(366 - SELECT_WIDTH);
+    // the 112 px «ID» gave it 346 less the margin
+    expect(REGION_1440 - FRAME - SELECT_WIDTH - fixed - (112 - widthOf("id"))).toBe(346 - SELECT_WIDTH);
   });
 
   test("gap 6 (f12; table #10): «Оценка» clears its widest value, «не та серьёзность», by the same measure — the table still whole at 1280 and 1440", () => {

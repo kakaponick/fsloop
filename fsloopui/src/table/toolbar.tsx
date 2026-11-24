@@ -2,14 +2,17 @@
 // left — ordinary items first, sticky ones after them, pinned ones never. It measures its own box and its items (a
 // container's width, never the viewport's: rules/ui → Layout 1) and asks the packing module which items fold; the
 // change commits before the frame paints, so nothing shows unfolded and then jumps (Strict 1). A folded control that
-// holds a non-default value marks the «…» trigger, so no one is filtered by a control they cannot see.
+// holds a non-default value marks the «…» trigger, so no one is filtered by a control they cannot see. The line is
+// ui-sdk's toolbar: the kit's own controls in it — the search field, its history, «Свернуть все», the columns menu,
+// «…» — are one Tab stop, walked by ←/→ (`InToolbar`); a control that does not join keeps its own stop.
+import { Popover, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover";
+import { Toolbar } from "@ui-sdk/react/toolbar";
 import { EllipsisIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { Dot, Hint } from "@/ui";
+import { Dot, Hint, OVERLAY, OVERLAY_MOTION } from "@/ui";
+import { InToolbar, KitButton } from "./controls.tsx";
 import { pack, type PackKind } from "./pack.ts";
 
 export interface ToolbarItem {
@@ -134,32 +137,38 @@ export function AdaptiveToolbar({ items, label, className }: AdaptiveToolbarProp
   };
 
   const overflow = (
-    <Popover key="…">
-      <Hint label={MORE_LABEL}>
-        <PopoverTrigger asChild>
-          <Button variant="outline" size="icon-sm" aria-label={marked ? `${MORE_LABEL}: есть выбранные` : MORE_LABEL} data-slot="toolbar-overflow" className="relative shrink-0">
-            <EllipsisIcon />
+    <span key="…" data-slot="toolbar-overflow" className="flex shrink-0">
+      <Popover>
+        <Hint label={MORE_LABEL}>
+          <KitButton variant="outline" size="icon-sm" aria-label={marked ? `${MORE_LABEL}: есть выбранные` : MORE_LABEL} trigger={<PopoverTrigger />} className="relative">
+            <EllipsisIcon aria-hidden="true" />
             {marked && <Dot tone="neutral" className="absolute top-1 right-1" />}
-          </Button>
-        </PopoverTrigger>
-      </Hint>
-      <PopoverContent align="start" className="w-64 p-1">
-        <div role="group" aria-label={MORE_LABEL} className="flex flex-col gap-1" onKeyDown={onOverflowKey}>
-          {foldedItems.map((item) => (
-            <div key={item.id} data-overflow-row={item.id} className="flex w-full [&>*]:w-full [&>*]:justify-between">
-              {item.node}
+          </KitButton>
+        </Hint>
+        <PopoverContent align="start" sideOffset={4} className={cn(OVERLAY, OVERLAY_MOTION, "w-64 p-1")}>
+          <InToolbar.Provider value={false}>
+            <div role="group" aria-label={MORE_LABEL} className="flex flex-col gap-1" onKeyDown={onOverflowKey}>
+              {foldedItems.map((item) => (
+                <div key={item.id} data-overflow-row={item.id} className="flex w-full [&>*]:w-full [&>*]:justify-between">
+                  {item.node}
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      </PopoverContent>
-    </Popover>
+          </InToolbar.Provider>
+        </PopoverContent>
+      </Popover>
+    </span>
   );
 
   return (
-    <div ref={root} role="toolbar" aria-label={label} data-slot="adaptive-toolbar" className={cn("flex h-7 min-w-0 shrink-0 items-center gap-2 overflow-hidden", className)}>
-      {items.map((item, i) => (
-        <ItemSlot key={item.id} item={item} hidden={hidden.has(item.id)} cap={caps[item.id]} after={i === lastFoldable && folded.length > 0 ? overflow : null} />
-      ))}
+    <div ref={root} data-slot="adaptive-toolbar" className={cn("flex h-7 min-w-0 shrink-0 overflow-hidden", className)}>
+      <Toolbar aria-label={label} className="flex min-w-0 flex-1 items-center gap-2">
+        <InToolbar.Provider value={true}>
+          {items.map((item, i) => (
+            <ItemSlot key={item.id} item={item} hidden={hidden.has(item.id)} cap={caps[item.id]} after={i === lastFoldable && folded.length > 0 ? overflow : null} />
+          ))}
+        </InToolbar.Provider>
+      </Toolbar>
     </div>
   );
 }

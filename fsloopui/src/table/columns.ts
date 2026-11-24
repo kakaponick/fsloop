@@ -21,6 +21,14 @@ export interface ColumnLayout {
   primary?: boolean;
   /** Hidden until the user shows it in the columns menu. */
   hidden?: boolean;
+  /** Its place in the order columns yield to a narrow box, 1 first; absent — it never yields. */
+  yields?: number;
+}
+
+/** What a placement fits: the table's box, measured, and the widths its columns have now. */
+export interface ColumnFit {
+  box: number;
+  widths: Readonly<Record<string, number>>;
 }
 
 /** The persisted placement: the full order and the hidden ids. */
@@ -29,8 +37,8 @@ export interface ColumnsState {
   hidden: string[];
 }
 
-/** The selection column's width (table #5; the design check: 32 px). */
-export const SELECT_WIDTH = 32;
+/** The selection column is the ruled margin every list opens with (`--spacing-margin`, 1.5rem; design-15). */
+export const SELECT_WIDTH = 24;
 /** A width-free column's floor when it names none. */
 export const SLACK_MIN = 200;
 /** A resizable column's bounds when it names none. */
@@ -52,8 +60,31 @@ export function assertLayout(columns: readonly ColumnLayout[]): void {
 
 export const defaultColumns = (columns: readonly ColumnLayout[]): ColumnsState => ({ order: columns.map((c) => c.id), hidden: columns.filter((c) => c.hidden && !c.primary).map((c) => c.id) });
 
-/** The columns in their placed order, each with its visibility. */
-export function placeColumns<C extends ColumnLayout>(columns: readonly C[], state: ColumnsState | null | undefined): { column: C; visible: boolean }[] {
+/** A placed column: shown, hidden by the user, or yielded to a box too narrow for it (`yielded`, never stored). */
+export interface Placed<C> {
+  column: C;
+  visible: boolean;
+  yielded?: boolean;
+}
+
+/** The columns in their placed order, each with its visibility. Given the box (`fit`), the ranked columns the user
+ * keeps yield in their rank while the table is wider than the box; the primary and the width-free column never do. */
+export function placeColumns<C extends ColumnLayout>(columns: readonly C[], state: ColumnsState | null | undefined, fit?: ColumnFit | null): Placed<C>[] {
+  const placed = placeByState(columns, state);
+  if (!fit) return placed;
+  const ranked = placed
+    .filter((p) => p.visible && p.column.yields !== undefined && !p.column.primary && p.column.width !== undefined)
+    .sort((a, b) => (a.column.yields as number) - (b.column.yields as number));
+  const shown = () => placed.filter((p) => p.visible).map((p) => p.column);
+  for (const p of ranked) {
+    if (fitsRegion(shown(), fit.widths, fit.box)) break;
+    p.visible = false;
+    p.yielded = true;
+  }
+  return placed;
+}
+
+function placeByState<C extends ColumnLayout>(columns: readonly C[], state: ColumnsState | null | undefined): Placed<C>[] {
   const byId = new Map(columns.map((c) => [c.id, c]));
   const base = defaultColumns(columns);
   const stored = state ? state.order.filter((id) => byId.has(id)) : base.order;

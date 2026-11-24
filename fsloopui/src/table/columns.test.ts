@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { assertLayout, clampWidth, fitsRegion, FRAME, headerWidth, mergeWidths, moveColumn, placeColumns, sameColumns, tableMinWidth, toggleColumn, type ColumnLayout } from "./columns.ts";
+import { assertLayout, clampWidth, fitsRegion, FRAME, headerWidth, mergeWidths, moveColumn, placeColumns, sameColumns, SELECT_WIDTH, tableMinWidth, toggleColumn, type ColumnLayout } from "./columns.ts";
 import { pack } from "./pack.ts";
 
 const COLS: ColumnLayout[] = [
@@ -56,11 +56,15 @@ describe("widths (table #10, #15)", () => {
     expect(mergeWidths(COLS, null).report).toBe(160);
   });
 
-  test("the table's minimum width sums the selection column, the fixed widths and the free column's floor", () => {
+  test("the table's minimum width sums the margin column, the fixed widths and the free column's floor", () => {
     const visible = placeColumns(COLS, null)
       .filter((p) => p.visible)
       .map((p) => p.column);
-    expect(tableMinWidth(visible, mergeWidths(COLS, null))).toBe(32 + 112 + 84 + 240 + 160 + 136 + 128);
+    expect(tableMinWidth(visible, mergeWidths(COLS, null))).toBe(24 + 112 + 84 + 240 + 160 + 136 + 128);
+  });
+
+  test("design-15: the selection column is the 24 px margin (`--spacing-margin`, 1.5rem)", () => {
+    expect(SELECT_WIDTH).toBe(24);
   });
 
   test("a header clears its label at the header size plus the sort icon", () => {
@@ -77,7 +81,7 @@ describe("the production shape (surfaces/findings.md, surfaces/units.md → RANG
 
   test("the findings budget fits the 964 px region without a horizontal scroll, and wider", () => {
     const visible = COLS.filter((c) => !c.hidden);
-    expect(tableMinWidth(visible, mergeWidths(COLS, null)) + FRAME).toBe(910);
+    expect(tableMinWidth(visible, mergeWidths(COLS, null)) + FRAME).toBe(902);
     expect(fitsRegion(visible, mergeWidths(COLS, null), REGION)).toBe(true);
     expect(fitsRegion(visible, mergeWidths(COLS, null), 1440 - 316)).toBe(true);
     // showing «Место» (200 px) costs the region its fit: the table scrolls sideways in its own box
@@ -97,8 +101,44 @@ describe("the production shape (surfaces/findings.md, surfaces/units.md → RANG
     ];
     expect(() => assertLayout(units)).not.toThrow();
     for (const c of units) if (c.width !== undefined) expect(headerWidth(c.label), c.id).toBeLessThanOrEqual(c.width);
-    expect(tableMinWidth(units, mergeWidths(units, null)) + FRAME).toBe(902);
+    expect(tableMinWidth(units, mergeWidths(units, null)) + FRAME).toBe(894);
     expect(fitsRegion(units, mergeWidths(units, null), REGION)).toBe(true);
+  });
+});
+
+describe("design-9: columns yield by the container (table #3, rules/ui → Layout 1)", () => {
+  // The table's region at 1440 beside the 316 px sidebar, and at 900, where the sidebar is a band and the region's
+  // box is 830 px (p3-verdict-critic-craft-verdict#craft-1)
+  const AT_1440 = 1440 - 316;
+  const AT_900 = 830;
+  // «Оценка» yields first, then «Отчёт», then «Состояние»; «Серьёзность» leads and has no rank
+  const RANKED: ColumnLayout[] = COLS.map((c) => ({ ...c, yields: { verdict: 1, report: 2, state: 3 }[c.id] }));
+  const shown = (box: number | null, state: Parameters<typeof placeColumns>[1] = null, widths = mergeWidths(RANKED, null)) =>
+    placeColumns(RANKED, state, box === null ? null : { box, widths }).map((p) => `${p.column.id}${p.visible ? "" : p.yielded ? "~" : "-"}`);
+
+  test("at 1440 every column the user keeps shows; unmeasured, nothing yields", () => {
+    expect(shown(AT_1440)).toEqual(["severity", "id", "summary", "report", "state", "verdict", "location-"]);
+    expect(shown(null)).toEqual(shown(AT_1440));
+  });
+
+  test("at 900 the ranked columns hide in their rank until the table fits its box: 902 px less «Оценка» is 774", () => {
+    expect(shown(AT_900)).toEqual(["severity", "id", "summary", "report", "state", "verdict~", "location-"]);
+    // 700: «Оценка» and «Отчёт» (902 − 128 − 160 = 614)
+    expect(shown(700)).toEqual(["severity", "id", "summary", "report~", "state", "verdict~", "location-"]);
+  });
+
+  test("the primary column and the width-free column never yield, nor an unranked one, however narrow the box", () => {
+    expect(shown(300)).toEqual(["severity", "id", "summary", "report~", "state~", "verdict~", "location-"]);
+  });
+
+  test("a yield is measured, never stored: the state the columns menu writes is untouched, and a column the user hid is not counted", () => {
+    const state = toggleColumn(RANKED, null, "verdict", false);
+    const before = JSON.stringify(state);
+    // without «Оценка» the table is 774 px: it fits 830, so nothing yields
+    expect(shown(AT_900, state)).toEqual(["severity", "id", "summary", "report", "state", "verdict-", "location-"]);
+    expect(JSON.stringify(state)).toBe(before);
+    // a widened «Отчёт» (360) costs the fit again: «Оценка» is the user's own hidden column, so «Отчёт» itself yields
+    expect(shown(AT_900, state, { ...mergeWidths(RANKED, null), report: 360 })).toEqual(["severity", "id", "summary", "report~", "state", "verdict-", "location-"]);
   });
 });
 
