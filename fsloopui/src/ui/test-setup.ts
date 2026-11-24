@@ -1,5 +1,5 @@
 // The jsdom side of a component test: jest-dom matchers, cleanup between cases, and the browser APIs jsdom lacks
-// that the library's primitives call (pointer capture, scrollIntoView, ResizeObserver, matchMedia).
+// that the library's primitives call (pointer capture, scrollIntoView, ResizeObserver, matchMedia, the popover API).
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
@@ -27,6 +27,14 @@ proto.hasPointerCapture ??= () => false;
 proto.setPointerCapture ??= () => {};
 proto.releasePointerCapture ??= () => {};
 proto.scrollIntoView ??= () => {};
+
+// ui-sdk's popups (popover, menu, tooltip, dialog) sit in the top layer, which jsdom lacks: these let them open and
+// close, nothing more — placement and the top layer are a real browser's to check (ui-sdk references/testing.md →
+// jsdom). Assigned, not `??=`: jsdom has some of them without the parts that matter.
+proto.showPopover = () => {};
+proto.hidePopover = () => {};
+(window.Element.prototype as unknown as Record<string, unknown>).getAnimations = () => [];
+document.head.append(Object.assign(document.createElement("style"), { textContent: "[popover] { display: block !important }" }));
 
 class NoopResizeObserver {
   observe() {}
