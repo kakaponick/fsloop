@@ -300,7 +300,7 @@ function Conventions({ run }: { run: LoadedRun }) {
           </>
         )}
       </div>
-      <StatusBar counted counts={<InView kind="convention" range={inView} last={last} />} shown={q.matched} total={total} noun={NOUNS.convention} updatedAt={isoOf(updated)} now={now} />
+      <StatusBar counted counts={<InView kind="convention" range={inView} last={last} />} shown={q.matched} total={total} noun={NOUNS.convention} updatedAt={isoOf(updated)} now={now} closed={run.closed === true} />
     </div>
   );
 }

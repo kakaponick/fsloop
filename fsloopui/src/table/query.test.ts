@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { ALL_ROWS, hitRanges, nextSort, pageOf, pageOfIndex, presetDetail, presetOf, runQuery, tokens, type FilterDef, type Preset, type QueryState, type SearchDef, type SortColumn } from "./query.ts";
+import { hitRanges } from "@/ui/hits.ts";
+import { ALL_ROWS, nextSort, pageOf, pageOfIndex, presetDetail, presetOf, runQuery, tokens, type FilterDef, type Preset, type QueryState, type SearchDef, type SortColumn } from "./query.ts";
 
 interface Row {
   id: string;

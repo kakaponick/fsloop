@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // p3-review-critic-code#code-3: a key that focuses a field shows as that field's in-field cap (the design check of
-// pass 3: a key's cap) — one part, `FieldCap`, for the table's search («/») and the journal's jump field («G»).
+// pass 3: a key's cap) — one part, `FieldCap`, for the table's search («/») and the journal's jump field («G»). The
+// table's search, its other host, is proven in the table kit's own search test: src/ui reaches nothing of the kit.
 import "./test-setup.ts";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -8,7 +9,6 @@ import { useRef, useState } from "react";
 import { describe, expect, test } from "vitest";
 import { applyStylesheet } from "../app/layout-testing.ts";
 import { FieldCap } from "./field-cap.tsx";
-import { UiProvider } from "./provider.tsx";
 
 function Field({ enabled = true }: { enabled?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -54,14 +54,5 @@ describe("p3-review-critic-code#code-3: one in-field key cap", () => {
     expect(cap()).toBeNull();
     fireEvent.keyDown(document.body, { code: "KeyG", key: "g" });
     expect(screen.getByRole("textbox")).not.toHaveFocus();
-  });
-
-  test("both hosts draw it: the table's search with «/»", async () => {
-    const { SearchBox } = await import("../table/search.tsx");
-    render(<SearchBox value="" onChange={() => {}} placeholder="Текст, id, юнит" history={[]} onCommit={() => {}} />, { wrapper: UiProvider });
-    expect(cap()).toHaveTextContent(/^\/$/);
-    fireEvent.keyDown(document.body, { code: "Slash", key: "." });
-    expect(screen.getByRole("searchbox")).toHaveFocus();
-    expect(cap()).toHaveAttribute("aria-hidden", "true");
   });
 });

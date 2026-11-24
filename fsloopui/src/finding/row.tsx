@@ -1,10 +1,12 @@
 // The compact read-only finding row (j12): one line per finding where another view lists findings — a unit's
 // findings in «Юниты», a report's in «Отчёты». Severity · id as a link to the finding in «Находки» · its first
-// sentence · its state; the same parts as the findings table's cells, so a finding reads the same everywhere. The
-// severity and id columns are as wide as their values (craft-10: «critical» after its dot, a local id like
-// «design-10»), the state as its usual word and unit, and the sentence takes the slack and truncates, its whole text
-// in the title (rules/ui → Tables 5). In one report's list the id is the report's own («craft-6»); where the rows come
-// from several reports — a unit's «Закрывает» — it is the run's compact id that tells them apart (craft-7, `FindingId`).
+// sentence · its state; the same parts as the findings table's cells, so a finding reads the same everywhere. Each
+// fixed column is as wide as its widest real value (table #10; craft-10, verdict-3 craft-1): the severity «critical»
+// after its dot, a local id of ten mono characters («improve-14»), the state with a three-character unit («исправлена ·
+// u12»); the sentence takes the slack and truncates, its whole text in the title (rules/ui → Tables 5). In one
+// report's list the id is the report's own («craft-6»); where the rows come from several reports — a unit's
+// «Закрывает» — it is the run's compact id that tells them apart (craft-7, `FindingId`), whole at 34 mono characters —
+// `p2-decompose-design-check#design-5`, which two passes' design checks keep whole (assess craft-2).
 import type { Finding, Run } from "../../shared/model.ts";
 import { cn } from "@/lib/utils";
 import { ObjectLink } from "../app/links.tsx";
@@ -13,7 +15,7 @@ import { FindingId, SeverityCell, StateCell, stateTextIn } from "./cells.tsx";
 type RowRun = Pick<Run, "findings" | "units" | "launches" | "journal"> & { key: string };
 
 /** Severity · id · sentence · state: the local id's column, or the run's compact id's. */
-const GRID = { local: "grid-cols-[3.75rem_4.25rem_minmax(0,1fr)_6rem]", run: "grid-cols-[3.75rem_9rem_minmax(0,1fr)_6rem]" } as const;
+const GRID = { local: "grid-cols-[3.75rem_4.5rem_minmax(0,1fr)_7.75rem]", run: "grid-cols-[3.75rem_15.5rem_minmax(0,1fr)_7.75rem]" } as const;
 
 /** `host` — the unit whose detail lists the row: its rows come from several reports, so the id is the run's
  * (`FindingId`), and its state leaves that unit out («исправлена», not «исправлена · u22»), since the page already

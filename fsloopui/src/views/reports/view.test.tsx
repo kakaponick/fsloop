@@ -319,11 +319,12 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     renderView(fx, KEY, reportsPath(), ReportsView);
     await loaded();
     expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search", "filter-agent", "filter-lens", "filter-surface", "report-picker"]);
-    expect(screen.getByRole("combobox", { name: "Агент" })).toHaveTextContent(/^Агент:все$/);
+    // «all» in the kit's one form, the «Вид» preset's (p1-assess-craft-units#craft-7)
+    expect(screen.getByRole("combobox", { name: "Агент" })).toHaveTextContent(/^Агент:Все$/);
     // p1-fix-own#3: nothing filtered — the tab «Отчёты 98» counts the total, so the bar repeats no bare «98 запусков агента»
     expect(bar()).not.toHaveTextContent("запусков агента");
 
-    await user.click(screen.getByRole("combobox", { name: "Раздел: все" }));
+    await user.click(screen.getByRole("combobox", { name: "Раздел: Все" }));
     await user.click(await screen.findByRole("option", { name: /^accounts/ }));
     await waitFor(() => expect(railLinks().map((a) => a.dataset.flatItem)).toEqual(["p1-map-craft-accounts"]));
     expect(bar()).toHaveTextContent("1 из 98 запусков агента");

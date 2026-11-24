@@ -210,8 +210,10 @@ describe("columns (table #3, #10, #15; rules/ui → Tables 5)", () => {
   test("fixed widths reach head and cell through one colgroup; one column is width-free; the table's floor is their sum", () => {
     const { container } = renderUi(view());
     const cols = [...container.querySelectorAll("colgroup col")].map((c) => [(c as HTMLElement).dataset.col ?? "select", (c as HTMLElement).style.width]);
+    // the margin column takes the theme's `w-margin` (cand-9); the others their widths
+    expect(container.querySelector("colgroup col")).toHaveClass("w-margin");
     expect(cols).toEqual([
-      ["select", "24px"],
+      ["select", ""],
       ["severity", "112px"],
       ["id", "84px"],
       ["summary", ""],
@@ -441,13 +443,15 @@ describe("rows expand in place (rules/ui → Tables 3, Live data 3)", () => {
     const user = userEvent.setup();
     renderUi(view());
     const chevron = (id: string) => row(id).querySelector("[data-slot=row-expand]") as HTMLElement;
+    // the turn is `@/ui`'s one chevron's (p2-fix-f16-implement#open-1)
+    const glyph = (id: string) => chevron(id).querySelector("[data-slot=expand-chevron]") as HTMLElement;
     expect(chevron("f-001")).toHaveAttribute("aria-hidden", "true");
     expect(chevron("f-001").closest("td")).toHaveAttribute("data-col", "summary");
-    expect(chevron("f-001")).not.toHaveClass("rotate-90");
+    expect(glyph("f-001")).not.toHaveClass("rotate-90");
     expect(row("f-001")).toHaveClass("cursor-pointer");
     await user.click(chevron("f-002"));
     expect(screen.getByText("Деталь f-002")).toBeInTheDocument();
-    expect(chevron("f-002")).toHaveClass("rotate-90");
+    expect(glyph("f-002")).toHaveClass("rotate-90");
   });
 
   test("cand-6: rows with no detail draw no chevron", () => {
@@ -713,7 +717,7 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
     screen.getByRole("combobox", { name: "Серьёзность" }).focus();
     await user.keyboard("{Enter}");
     // counts over the set without the severity filter: candidates are i % 3 = 0 — critical where i % 30 = 0 (0, 30), the other 18 major
-    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["все20", "critical2", "major18", "minor0"]);
+    expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["Все20", "critical2", "major18", "minor0"]);
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent("Вид:Свой набор"));
     expect(pageIds()).toHaveLength(18);
@@ -722,7 +726,7 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
   test("a filter over more than six values is a combobox of several values", async () => {
     const user = userEvent.setup();
     renderUi(view());
-    const unit = screen.getByRole("combobox", { name: "Юнит: все" });
+    const unit = screen.getByRole("combobox", { name: "Юнит: Все" });
     unit.focus();
     await user.keyboard("{Enter}");
     await screen.findByPlaceholderText("Найти юнит");
@@ -1670,7 +1674,8 @@ describe("u4: the kit on ui-sdk, in the «Поля» world (craft-4, design-9, d
   test("design-15: the selection column is the ruled margin — 24 px with its rule, on every row and the header; the row's box is ui-sdk's checkbox, no Tab stop of its own, pencil when checked; the header's is mixed while part is selected", async () => {
     const user = userEvent.setup();
     const { container } = renderUi(view({ rows: FEW }));
-    expect((container.querySelector("colgroup col") as HTMLElement).style.width).toBe("24px");
+    // the margin's width is the theme's token, drawn by its utility (p1-review-critic-code-2#cand-9)
+    expect(container.querySelector("colgroup col")).toHaveClass("w-margin");
     const box = within(row("f-001")).getByRole("checkbox");
     expect(box.closest("td")).toHaveClass("w-margin", "border-r", "border-r-rule");
     expect(container.querySelector("thead th")).toHaveClass("w-margin", "border-r", "border-r-rule");
@@ -1733,7 +1738,7 @@ describe("u4: the kit on ui-sdk, in the «Поля» world (craft-4, design-9, d
     const history = screen.getByRole("button", { name: "Недавние запросы" });
     const severity = screen.getByRole("combobox", { name: "Серьёзность" });
     const status = screen.getByRole("combobox", { name: "Состояние" });
-    const unit = screen.getByRole("combobox", { name: "Юнит: все" });
+    const unit = screen.getByRole("combobox", { name: "Юнит: Все" });
     const collapse = screen.getByRole("button", { name: "Свернуть все находки" });
     const columns = screen.getByRole("button", { name: "Столбцы" });
     const walk = [preset, search, history, severity, status, unit, collapse, columns];
@@ -1789,5 +1794,68 @@ describe("u4: the kit on ui-sdk, in the «Поля» world (craft-4, design-9, d
     expect(prev).not.toHaveAttribute("aria-disabled");
     await user.click(next);
     expect(pageIds()[0]).toBe("f-051");
+  });
+});
+
+describe("f17: the table kit's shared form, distilled", () => {
+  const AGE = { updatedAt: "2026-11-16T04:00:00Z", now: "2026-11-16T04:05:00Z" };
+
+  test("p1-assess-craft-conventions#craft-9, p1-assess-craft-journal#craft-7, p1-assess-craft-units#craft-10, #craft-9, p1-assess-craft-findings#craft-7: a closed run's table draws no data age and no held-strip box — its folder changes no more; an open run's keeps both", () => {
+    const { container, rerender } = renderUi(view(AGE));
+    expect(container.querySelector("[data-slot=age]")).toHaveTextContent("обновлено 5 мин назад");
+    expect(container.querySelector("[data-slot=held-strip]")).not.toBeNull();
+    rerender(view({ ...AGE, closed: true }));
+    expect(container.querySelector("[data-slot=age]")).toBeNull();
+    expect(container.querySelector("[data-slot=held-strip]")).toBeNull();
+    // the bar itself stays: the pager and what the filters keep
+    expect(within(container.querySelector("[data-slot=status-bar]") as HTMLElement).getByRole("navigation", { name: "Страницы" })).toBeInTheDocument();
+  });
+
+  test("craft-9 (conventions), craft-7 (journal): a view's own status bar on a closed run shows no age either", () => {
+    const { container, rerender } = render(<StatusBar shown={3} total={3} noun={NOUNS.convention} {...AGE} />);
+    expect(container.querySelector("[data-slot=age]")).toHaveTextContent("обновлено 5 мин назад");
+    rerender(<StatusBar shown={3} total={3} noun={NOUNS.convention} {...AGE} closed />);
+    expect(container.querySelector("[data-slot=age]")).toBeNull();
+  });
+
+  test("p2-fix-f16-implement#open-1: an expandable row draws `@/ui`'s one `ExpandChevron`, as every row that opens in place", () => {
+    renderUi(view());
+    const mark = row("f-001").querySelector("[data-slot=row-expand]") as HTMLElement;
+    expect(mark.querySelector("[data-slot=expand-chevron]")).not.toBeNull();
+  });
+
+  test("p1-map-craft-units#craft-11: a glossary header is one Tab stop — its term, which opens the glossary and sorts by a click, Enter or Space", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ columns: GLOSSED }));
+    const th = header("Серьёзность");
+    const stops = [...th.querySelectorAll<HTMLElement>("button, [tabindex]")].filter((el) => el.tabIndex >= 0);
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toHaveAttribute("data-slot", "glossary-term");
+    await user.click(stops[0]);
+    expect(th).toHaveAttribute("aria-sort", "descending");
+    stops[0].focus();
+    await user.keyboard("{Enter}");
+    expect(th).toHaveAttribute("aria-sort", "ascending");
+    await user.keyboard(" ");
+    expect(th).toHaveAttribute("aria-sort", "descending");
+  });
+
+  test("p1-assess-craft-units#craft-7: «all» reads one way across the kit — «Вид: Все», «Состояние: Все», «Юнит: Все»", () => {
+    renderUi(view());
+    expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Все$/);
+    expect(screen.getByRole("combobox", { name: "Состояние" })).toHaveTextContent(/^Состояние:Все$/);
+    expect(screen.getByRole("combobox", { name: "Юнит: Все" })).toBeInTheDocument();
+  });
+
+  test("p1-verdict-critic-code-verdict#cand-4: «Столбцы» is a ghost icon button, as «…» and every icon-only control of the line", () => {
+    renderUi(view());
+    expect(screen.getByRole("button", { name: "Столбцы" })).toHaveAttribute("data-variant", "ghost");
+  });
+
+  test("p1-review-critic-code-2#cand-9: the margin column's width is the theme's `--spacing-margin`, drawn by its utility, never a literal", () => {
+    renderUi(view());
+    const col = document.querySelector("colgroup > col") as HTMLElement;
+    expect(col).toHaveClass("w-margin");
+    expect(col.style.width).toBe("");
   });
 });

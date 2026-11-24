@@ -123,7 +123,7 @@ describe("a critic's report", () => {
     expect(glossaryLines(DECIDED_GLOSSARY).map((l) => l.split(" — ")[0])).toEqual(["исправлена", "закрыта", "кандидат", "дубликат", "отклонена", "отброшена"]);
   });
 
-  test("craft-10: a finding row's id and severity columns are sized to their values, and the sentence takes the slack — at the 1440 reader a typical sentence shows ≥ 80 characters", async () => {
+  test("craft-10: a finding row's id and severity columns are sized to their values, and the sentence takes the slack — at the 1440 reader a typical sentence shows ≥ 75 characters", async () => {
     open("p1-review-critic-craft");
     await applyStylesheet();
     const row = reader().querySelector("[data-slot=report-findings] [data-slot=finding-row]") as HTMLElement;
@@ -143,8 +143,9 @@ describe("a critic's report", () => {
     const gap = Number.parseFloat(grid.columnGap);
     const sentence = cells - px(severity) - px(id) - px(state) - 3 * gap;
     // 6 px a character: p1-final-reports-fixture.png shows «The «leads» page shows state 6 as a bare word with no» —
-    // 53 characters — in 317 px of Segoe UI at 13 px
-    expect(Math.floor(sentence / 6)).toBeGreaterThanOrEqual(80);
+    // 53 characters — in 317 px of Segoe UI at 13 px. p1-verdict-critic-craft-verdict-3#craft-1 gives the state its
+    // ordinary value («исправлена · u12») and the id ten mono characters, the sentence keeping about 75 (was 80)
+    expect(Math.floor(sentence / 6)).toBeGreaterThanOrEqual(75);
   });
 
   test("craft-2: the meta line's separators keep their spaces — each «·» its own element, its spaces held by white-space: pre", () => {

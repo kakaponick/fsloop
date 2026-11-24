@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { assertLayout, clampWidth, fitsRegion, FRAME, headerWidth, mergeWidths, moveColumn, placeColumns, sameColumns, SELECT_WIDTH, tableMinWidth, toggleColumn, type ColumnLayout } from "./columns.ts";
-import { pack } from "./pack.ts";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { pack } from "@/ui/pack.ts";
 
 const COLS: ColumnLayout[] = [
   { id: "severity", label: "Серьёзность", width: 112 },
@@ -63,8 +65,11 @@ describe("widths (table #10, #15)", () => {
     expect(tableMinWidth(visible, mergeWidths(COLS, null))).toBe(24 + 112 + 84 + 240 + 160 + 136 + 128);
   });
 
-  test("design-15: the selection column is the 24 px margin (`--spacing-margin`, 1.5rem)", () => {
-    expect(SELECT_WIDTH).toBe(24);
+  test("design-15, p1-review-critic-code-2#cand-9: the selection column is the margin — the theme's `--spacing-margin`, read from the theme, at 16 px a rem", () => {
+    const css = readFileSync(fileURLToPath(new URL("../styles/index.css", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+    const rem = /--spacing-margin:\s*([\d.]+)rem;/.exec(css)?.[1];
+    expect(rem).toBeDefined();
+    expect(SELECT_WIDTH).toBe(Number(rem) * 16);
   });
 
   test("a header clears its label at the header size plus the sort icon", () => {

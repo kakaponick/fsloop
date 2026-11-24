@@ -1,7 +1,7 @@
 // The status bar (table #8; ui → Page chrome; the design check): the one bottom strip of every view, with a table or
 // without — pagination or a counts strip, then «<shown> из <total noun>», then the selection «Выбрано N <noun>» in a
 // place reserved before anything is selected (table #5), then «обновлено <compact past>» with the full Moscow time in
-// its title, the age given by the caller's shared clock. It holds no actions but paging. Its height is fixed and
+// its title, the age given by the caller's shared clock — on an open run only (f17 distill). It holds no actions but paging. Its height is fixed and
 // every number keeps its box, so it never moves what is above it or beside it (rules/ui → Strict 1). The order of
 // its slots is the caller's prop (`order`); the slots it packs at the right end never move with the strip's width,
 // the age never shrinks, and the counts strip shows the form its own room holds whole (`stripFit`): every state,
@@ -249,12 +249,15 @@ export interface StatusBarProps {
   /** The data's last update and the shared clock; absent — no age is shown. */
   updatedAt?: string | null;
   now?: string | number;
+  /** The run is closed: its folder changes no more, so the age of the last read says nothing — and the run's header
+   * already says when it closed (ux 2, ux 0 rung 2). No age is shown. */
+  closed?: boolean;
   /** The slots' order, the caller's: a view never reaches into the bar's slots. */
   order?: BarOrder;
   className?: string;
 }
 
-export function StatusBar({ pager, strip, counts, shown, total, counted = false, noun, selected, updatedAt, now, order = DEFAULT_BAR_ORDER, className }: StatusBarProps) {
+export function StatusBar({ pager, strip, counts, shown, total, counted = false, noun, selected, updatedAt, now, closed = false, order = DEFAULT_BAR_ORDER, className }: StatusBarProps) {
   const loaded = shown !== undefined && total !== undefined;
   const bar = useRef<HTMLDivElement | null>(null);
   const [fit, setFit] = useState<StripFit | null>(null);
@@ -313,7 +316,7 @@ export function StatusBar({ pager, strip, counts, shown, total, counted = false,
           </span>
         ) : null;
       case "age":
-        return updatedAt && now !== undefined ? (
+        return updatedAt && now !== undefined && !closed ? (
           <span key={name} data-slot="age" className={cn("shrink-0", at)} title={mskDateTime(updatedAt)}>
             {ageText(updatedAt, now)}
           </span>

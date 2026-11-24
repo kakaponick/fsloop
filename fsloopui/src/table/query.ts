@@ -123,9 +123,6 @@ export function searchPasses<R>(row: R, toks: readonly string[], def: SearchDef<
   return text.length > 0 && toks.every((t) => text.some((f) => f.includes(t)));
 }
 
-// the hits' ranges are `src/ui`'s, which a list row reads too; the search reads them through here
-export { hitRanges } from "@/ui/hits.ts";
-
 const collator = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
 
 /** Compares two ranks: numbers before strings, an absent rank after both. */

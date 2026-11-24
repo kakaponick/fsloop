@@ -175,6 +175,7 @@ function Units({ run }: { run: LoadedRun }) {
         marks={(u) => ({ edge: edge(u.id) })}
         updatedAt={isoOf(updated)}
         now={now}
+        closed={run.closed === true}
         className="min-h-0 flex-1"
       />
     </div>

@@ -37,7 +37,8 @@ export interface ColumnsState {
   hidden: string[];
 }
 
-/** The selection column is the ruled margin every list opens with (`--spacing-margin`, 1.5rem; design-15). */
+/** The selection column is the ruled margin every list opens with (design-15): the table draws it with the theme's
+ * `w-margin`; this is that token's width in px for the sums below, and columns.test.ts holds it to the theme (cand-9). */
 export const SELECT_WIDTH = 24;
 /** A width-free column's floor when it names none. */
 export const SLACK_MIN = 200;

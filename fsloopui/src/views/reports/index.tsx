@@ -244,7 +244,7 @@ function Reports({ run }: { run: LoadedRun }) {
       </div>
       {/* the total is the run's one launch count, the tab's number (Conventions 3), so the bar says it only while a
           filter narrows the rail (`counted`); a launch still in the strip is counted there and not yet shown */}
-      <StatusBar counted shown={q.matched} total={run.launchCount} noun={NOUNS.launch} updatedAt={isoOf(updated)} now={now} />
+      <StatusBar counted shown={q.matched} total={run.launchCount} noun={NOUNS.launch} updatedAt={isoOf(updated)} now={now} closed={run.closed === true} />
     </div>
   );
 }

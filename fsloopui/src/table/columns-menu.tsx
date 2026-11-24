@@ -53,7 +53,7 @@ export function ColumnsMenu({ columns, state, onChange, yielded = [], paged, onP
   return (
     <Popover>
       <Hint label={COLUMNS_LABEL}>
-        <KitButton variant="outline" size="icon-sm" aria-label={COLUMNS_LABEL} trigger={<PopoverTrigger />}>
+        <KitButton size="icon-sm" aria-label={COLUMNS_LABEL} trigger={<PopoverTrigger />}>
           <Columns3Icon aria-hidden="true" />
         </KitButton>
       </Hint>

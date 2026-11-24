@@ -6,12 +6,12 @@
 // ui-sdk ships no table: the markup is the product's own, with @tanstack/react-table as the column model; sorting,
 // filtering, searching and paging stay in query.ts, never in the table model. The controls in it are ui-sdk's.
 import { getCoreRowModel, useReactTable, type ColumnDef, type VisibilityState } from "@tanstack/react-table";
-import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, ChevronRightIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import { capital } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { Button, CLOSE, EmptyState, FOCUS_ROW, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, OverflowCue, PartFailed, TARGET_MARK, useOverflowCue, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
-import { clampWidth, mergeWidths, placeColumns, RESIZE_STEP, SELECT_WIDTH, sameColumns, sameWidths, tableMinWidth, type ColumnLayout } from "./columns.ts";
+import { Button, CLOSE, EmptyState, ExpandChevron, FOCUS_ROW, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, OverflowCue, PartFailed, TARGET_MARK, useOverflowCue, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
+import { clampWidth, mergeWidths, placeColumns, RESIZE_STEP, sameColumns, sameWidths, tableMinWidth, type ColumnLayout } from "./columns.ts";
 import { ColumnsMenu } from "./columns-menu.tsx";
 import { CollapseAll } from "./collapse-all.tsx";
 import { KitButton, KitCheckbox } from "./controls.tsx";
@@ -104,6 +104,9 @@ export interface DataTableProps<R> {
   /** The data's last update and the shared clock, for the status bar's age. */
   updatedAt?: string | null;
   now?: string | number;
+  /** The run is closed: no live change can move its rows, so no held strip waits at the table's foot and the status
+   * bar shows no data age (f17 distill: ux goal → Compact, ux 2). */
+  closed?: boolean;
   /** The ids the table shows, on every page, in its held order — a live row waiting in the strip is not one of them —
    * reported whenever they change: what a view counts as the list the user reads (code-1). */
   onShownChange?: (ids: readonly string[]) => void;
@@ -197,7 +200,7 @@ const ownClick = (target: EventTarget | null, row: HTMLElement): boolean => {
 };
 
 export function DataTable<R>(props: DataTableProps<R>) {
-  const { id, runKey, label, rows, failed, rowId, rowTitle, noun, columns, filters = [], presets = [], search, actions = [], detail, defaultSort = null, defaultPaged = true, empty, counts, barOrder, toolbarEnd, collapseAll, notice, marks, updatedAt, now, searchShortcut = true, className } = props;
+  const { id, runKey, label, rows, failed, rowId, rowTitle, noun, columns, filters = [], presets = [], search, actions = [], detail, defaultSort = null, defaultPaged = true, empty, counts, barOrder, toolbarEnd, collapseAll, notice, marks, updatedAt, now, closed = false, searchShortcut = true, className } = props;
   const [tprefs, setT] = useTableView(id, { sort: defaultSort, paged: defaultPaged });
   const [rprefs, setR] = useRunView(id, runKey);
   // the row the notice's «Открыть» brought in (craft-2): shown, opened and marked as a link's row is, while the caller
@@ -793,7 +796,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
       >
         <table aria-label={label} className="w-full table-fixed border-separate border-spacing-0 text-sm" style={{ minWidth }}>
           <colgroup>
-            <col style={{ width: SELECT_WIDTH }} />
+            <col className="w-margin" />
             {ordered.map((c) => (
               <col key={c.id} data-col={c.id} style={c.width === undefined ? undefined : { width: widths[c.id] }} />
             ))}
@@ -932,9 +935,10 @@ export function DataTable<R>(props: DataTableProps<R>) {
         {tableShown && <OverflowCue edge="bottom" shown={past} className="rounded-md" />}
         {tableShown && <OverflowCue edge="end" shown={pastEnd} className="rounded-md" />}
       </div>
-      <HeldStrip counts={held.counts} noun={noun} onApply={() => setFrozen({ key: queryKey, ids: resultIds })} className="-mt-2 border-t-0" />
+      {!closed && <HeldStrip counts={held.counts} noun={noun} onApply={() => setFrozen({ key: queryKey, ids: resultIds })} className="-mt-2 border-t-0" />}
       <StatusBar
         counted
+        closed={closed}
         noun={noun.forms}
         shown={result?.matched}
         total={result?.total}
@@ -970,19 +974,13 @@ function ArrivedLine({ noun, id, onOpen, onClose }: { noun: HeldNoun; id: string
   );
 }
 
-/** The mark of a row that expands (ux 0: the row carries its own meaning): a chevron before the row's name that
- * turns as the detail opens. The row itself is the control — its click, Enter and «Открыть» in its menu; a click on
- * the mark opens the detail whatever action is pinned. */
+/** The mark of a row that expands (ux 0: the row carries its own meaning): `@/ui`'s one `ExpandChevron` before the
+ * row's name, turning as the detail opens — every row that opens in place says so the same way. The row itself is the
+ * control — its click, Enter and «Открыть» in its menu; a click on the mark opens the detail whatever action is pinned. */
 function ExpandMark({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   return (
-    <span
-      aria-hidden="true"
-      data-slot="row-expand"
-      data-no-row-click=""
-      onClick={onToggle}
-      className={cn("flex size-4 shrink-0 items-center justify-center text-muted-foreground transition-transform motion-reduce:transition-none [&_svg]:size-3.5", open && "rotate-90")}
-    >
-      <ChevronRightIcon />
+    <span aria-hidden="true" data-slot="row-expand" data-no-row-click="" onClick={onToggle} className="flex shrink-0">
+      <ExpandChevron open={open} />
     </span>
   );
 }
@@ -1001,20 +999,23 @@ function HeaderCell<R>({ column, sort, onSort, width, onResizeStart, onResizeKey
   const dir = sort?.id === column.id ? (sort.desc ? "desc" : "asc") : false;
   const sortable = Boolean(column.rank);
   const sortLabel = `Сортировать: ${column.label}`;
+  // a glossary header is one Tab stop (craft-11): its term opens the glossary and sorts — a click, Enter or Space on
+  // it reaches the header's box here; the icon beside it stays the pointer's, out of the Tab order
+  const termSorts = column.glossary && sortable ? (event: ReactMouseEvent<HTMLDivElement>) => (event.target as Element).closest("[data-slot=glossary-term]") && onSort() : undefined;
   return (
     <th
       data-col={column.id}
       aria-sort={dir === "desc" ? "descending" : dir === "asc" ? "ascending" : sortable ? "none" : undefined}
       className={cn("relative h-8 border-b border-rule px-2 text-left align-middle text-xs font-normal whitespace-nowrap text-muted-foreground", column.numeric && "text-right")}
     >
-      <div className={cn("flex min-w-0 items-center gap-1", column.numeric && "justify-end")}>
+      <div onClickCapture={termSorts} className={cn("flex min-w-0 items-center gap-1", column.numeric && "justify-end")}>
         {column.glossary ? (
           <>
             {/* the box that truncates the term clips at its padding edge: 4 px above and below hold the dotted
                 underline's 4 px offset inside it, so the term keeps its mark (craft-4), centred in the 32 px header */}
-            <GlossaryTooltip term={column.label} entries={column.glossary} className="truncate py-1" />
+            <GlossaryTooltip term={column.label} entries={column.glossary} className={cn("truncate py-1", sortable && "cursor-pointer")} />
             {sortable && (
-              <Button {...SORT} aria-label={sortLabel} onClick={onSort} className="size-4">
+              <Button {...SORT} tabIndex={-1} aria-label={sortLabel} onClick={onSort} className="size-4">
                 {sortIcon(dir)}
               </Button>
             )}

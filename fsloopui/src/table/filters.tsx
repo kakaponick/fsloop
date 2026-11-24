@@ -1,14 +1,15 @@
 // Filter controls (table #11; ui → Choosing from a list; rules/ui → Conventions 16): a filter over a fixed set that
-// fits a select with its «все» — at most 6 values — is u2's select, a longer one u2's combobox with several values;
+// fits a select with its «Все» — at most 6 values — is u2's select, a longer one u2's combobox with several values;
 // every option carries its count over the set without its own filter, from the query module. The «Вид» select
 // names a preset of filters: choosing one replaces the filters and leaves sort, columns and search alone; filters
 // changed by hand read «Свой набор».
 import { CountCombobox, CountSelect, SELECT_MAX_OPTIONS, type CountOption } from "@/ui";
 import { normalizeFilters, presetDetail, presetOf, type FilterDef, type Filters, type Preset } from "./query.ts";
 
-/** The select's value for «все»: a select cannot hold an empty value. */
+/** The select's value for «Все»: a select cannot hold an empty value. */
 export const ANY = "*";
-export const ANY_LABEL = "все";
+/** «all», one form across the kit (craft-7, ux 1): the «Вид» preset's own word — «Вид: Все» beside «Состояние: Все». */
+export const ANY_LABEL = "Все";
 export const PRESET_LABEL = "Вид";
 export const CUSTOM_PRESET = "custom";
 export const CUSTOM_LABEL = "Свой набор";

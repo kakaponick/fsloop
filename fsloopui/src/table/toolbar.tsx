@@ -15,7 +15,7 @@ import { flushSync } from "react-dom";
 import { cn } from "@/lib/utils";
 import { Dot, Hint, InToolbar, OVERLAY, OVERLAY_MOTION } from "@/ui";
 import { KitButton } from "./controls.tsx";
-import { pack, type PackKind } from "./pack.ts";
+import { pack, type PackKind } from "@/ui/pack.ts";
 
 export interface ToolbarItem {
   /** Required and stable: the packing remembers widths by it. */

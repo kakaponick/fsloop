@@ -15,7 +15,7 @@ import { Fragment, useContext, useRef, useState, type ComponentProps, type React
 import { cn } from "@/lib/utils";
 import { FIELD, FieldCap, Hint, InToolbar, LIST_ROW, OVERLAY, OVERLAY_MOTION, RESET_SEARCH } from "@/ui";
 import { KitButton } from "./controls.tsx";
-import { hitRanges } from "./query.ts";
+import { hitRanges } from "@/ui/hits.ts";
 
 export const SEARCH_LABEL = "Поиск";
 export const HISTORY_LABEL = "Недавние запросы";

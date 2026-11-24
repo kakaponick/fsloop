@@ -313,6 +313,7 @@ function Findings({ run }: { run: LoadedRun }) {
           marks={(f) => ({ edge: edge(f.id) })}
           updatedAt={isoOf(updated)}
           now={now}
+          closed={run.closed === true}
           className="min-h-0 flex-1"
         />
       </ShortIds>

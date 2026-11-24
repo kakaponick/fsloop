@@ -6,11 +6,12 @@ export { CollapseAll, COLLAPSE_BLOCKED, collapseAllLabel, type CollapseAllProps 
 export { ColumnsMenu, COLUMNS_LABEL, YIELDED, type ColumnsMenuProps } from "./columns-menu.tsx";
 export { arrivedText, CLOSE_LABEL, DataTable, OPEN_LABEL, revealRow, type CellContext, type DataTableProps, type EmptyWhen, type PartFailure, type TableColumn, type TableHandle, type TableNotice } from "./data-table.tsx";
 export { ANY, ANY_LABEL, CUSTOM_LABEL, FilterControl, filterSummary, isSelectFilter, PRESET_LABEL, presetFills, PresetSelect } from "./filters.tsx";
-export { pack, type PackItem, type PackKind } from "./pack.ts";
+// the packing and the hits are `src/ui`'s (f16); a view that reads the kit finds them here too
+export { pack, type PackItem, type PackKind } from "@/ui/pack.ts";
+export { hitRanges } from "@/ui/hits.ts";
 export {
   ALL_ROWS,
   FILL_ROWS,
-  hitRanges,
   nextSort,
   pageOf,
   pageOfIndex,

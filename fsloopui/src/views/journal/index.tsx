@@ -370,7 +370,7 @@ function Journal({ run }: { run: LoadedRun }) {
           setPlaced(new Set(run.journal.map((e) => e.n)));
         }}
       />
-      <StatusBar counted counts={<InView kind="entry" range={range} last={highest} />} shown={q.matched} total={q.total} noun={DECISION_NOUN} updatedAt={isoOf(updated)} now={now} />
+      <StatusBar counted counts={<InView kind="entry" range={range} last={highest} />} shown={q.matched} total={q.total} noun={DECISION_NOUN} updatedAt={isoOf(updated)} now={now} closed={run.closed === true} />
     </div>
   );
 }
