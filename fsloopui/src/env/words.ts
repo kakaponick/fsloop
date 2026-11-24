@@ -4,19 +4,33 @@ import { DIR_MAX, type EnvSource, type SourceKind } from "../../shared/env.ts";
 import { count, plural, type Forms } from "../../shared/text.ts";
 
 export const ENV_TITLE = "Окружение агента";
-export const ENV_CAPTION = "эта машина · только чтение";
 export const REREAD = "Перечитать";
 export const REREADING = "Перечитываю…";
 /** PartFailed's «<Что> не прочитано: …», neuter. */
 export const ENV_WHAT = "Окружение";
 export const TREE_LABEL = "Папки окружения";
 export const STATUS_LABEL = "Что нужно fsloop";
-export const NOUN_SOURCE: Forms = ["источник", "источника", "источников"];
+/** The status line that folds the rows «установлен» while something waits (p1-assess-craft-env#cand-5). */
+export const INSTALLED_ROW = "Установлены";
+/** What the status bar counts: the tree's top rows (p1-assess-craft-env#craft-8). */
+export const NOUN_ROOT: Forms = ["корневая папка", "корневые папки", "корневых папок"];
+/** What a node chosen in the wide tree announces: the reader now holds it (p1-assess-craft-env#craft-11). */
+export const opened = (name: string): string => `Открыто: ${name}`;
 
 const KIND_WORD: Record<SourceKind, string> = { user: "пользователь", account: "аккаунт", project: "проект", plugin: "плагин" };
+const KIND_WORDS: Record<SourceKind, string> = { user: "пользователи", account: "аккаунты", project: "проекты", plugin: "плагины" };
 
-/** A source's root in the tree: «~/.claude · пользователь», «~/.claude_x · аккаунт, CLAUDE_CONFIG_DIR». */
-export const sourceKind = (s: Pick<EnvSource, "kind" | "configEnv">): string => `${KIND_WORD[s.kind]}${s.configEnv ? ", CLAUDE_CONFIG_DIR" : ""}`;
+/** Each root's kind as the tree shows it, said once per group (p1-assess-craft-env#craft-10): the first root of a run
+ * of one kind names it — «проекты» over several, «проект» alone —, the rest none; the server's own account keeps
+ * «CLAUDE_CONFIG_DIR» wherever it stands. */
+export function rootKinds(sources: readonly Pick<EnvSource, "kind" | "configEnv">[]): string[] {
+  return sources.map((s, i) => {
+    const first = i === 0 || sources[i - 1].kind !== s.kind;
+    const several = sources[i + 1]?.kind === s.kind;
+    const kind = first ? (several ? KIND_WORDS : KIND_WORD)[s.kind] : null;
+    return [kind, s.configEnv ? "CLAUDE_CONFIG_DIR" : null].filter(Boolean).join(", ");
+  });
+}
 
 export const LINK_OUTSIDE = "ведёт за пределы просматриваемых папок";
 export const LINK_BROKEN = "ссылка никуда не ведёт";
@@ -96,7 +110,8 @@ export const SCRIPT_MISSING = "не найден";
 export const NOUN_HOOK: Forms = ["хук", "хука", "хуков"];
 /** A hook row's second line: «PostToolUse · инструменты Edit|Write», or «Stop · любой инструмент» with no matcher. */
 export const hookEvents = (events: readonly string[], matcher: string | null): string => `${events.join(", ")} · ${matcher ? `инструменты ${matcher}` : "любой инструмент"}`;
-export const HOOKS_CAPTION = "Скрипты, которые Claude Code запускает на событиях агента, — по файлам настроек, где они записаны";
+/** p1-assess-craft-env#cand-7: says these hooks are the settings files', not the tree's `hooks` folders. */
+export const HOOKS_CAPTION = "Скрипты, которые Claude Code запускает на событиях агента, — по файлам настроек, где они записаны, а не по папкам hooks";
 export const NO_HOOKS = "Ни один файл настроек не записывает хуков: fsloop без своего spike-guard не защищает .claude/fsloop/spike";
 
 /** The row menu's words: «Скопировать путь», «… путь, куда ведёт ссылка», «… адрес в fsloopUI». */

@@ -2,7 +2,7 @@
 // dependency — value → word, full form, tone, rank (rules/ui → Conventions 1) — the six rows in their fixed order, the
 // rules every surface of it reads, and the shapes the three routes serve. The server computes each state once
 // (rules/ui → Conventions 3); the client reads it.
-import { plural } from "./text.ts";
+import { count, type Forms } from "./text.ts";
 import type { StateEntry, Tone } from "./states.ts";
 
 export type EnvState = "broken" | "missing" | "scriptMissing" | "outdated" | "optional" | "installed";
@@ -12,7 +12,7 @@ export type EnvState = "broken" | "missing" | "scriptMissing" | "outdated" | "op
 export const ENV_STATE: Record<EnvState, StateEntry> = {
   broken: { compact: "сломан", full: "сломан — запуск находит его, но не может использовать", tone: "danger", rank: 0, meaning: "Найден, но запуск не может его использовать: ссылка никуда не ведёт, нет SKILL.md или нужного файла." },
   missing: { compact: "не установлен", full: "не установлен — fsloop без него не работает", tone: "danger", rank: 1, meaning: "Запуск fsloop его не находит, а он нужен." },
-  scriptMissing: { compact: "устарел", full: "устарел — скрипта нет на месте, и на своих событиях хук завершается ошибкой", tone: "warning", rank: 2, meaning: "Файл настроек записывает хук, а его скрипта нет на месте: на своих событиях хук завершается ошибкой." },
+  scriptMissing: { compact: "сбой", full: "сбой — скрипта нет на месте, и на своих событиях хук завершается ошибкой", tone: "warning", rank: 2, meaning: "Файл настроек записывает хук, а его скрипта нет на месте: на своих событиях хук завершается ошибкой." },
   outdated: { compact: "устарел", full: "устарел — работает, но есть версия новее", tone: "warning", rank: 2, meaning: "Работает, но вышла версия новее или где-то лежит копия старше остальных." },
   optional: { compact: "не установлен", full: "не установлен — необязателен: fsloop обходится без него", tone: "neutral", rank: 3, meaning: "Не установлен; fsloop обходится без него." },
   installed: { compact: "установлен", full: "установлен — запуск находит его в каждом месте", tone: "success", rank: 4, meaning: "Каждый запуск находит его, проверки проходят, новее версии нет." },
@@ -75,11 +75,11 @@ export interface EnvPlace {
 export interface EnvDep {
   id: DepId;
   state: EnvState;
-  /** «0.1.16», «скил 4.7.0, вышла 4.10.0», «коммит a606d6d · есть неотправленные коммиты». */
+  /** «0.1.16», «навык 4.7.0, вышла 4.10.0», «коммит a606d6d · есть неотправленные коммиты». */
   version: string | null;
   /** Why the state is not «установлен», naming where. */
   cause: string | null;
-  /** What the operator does to make it «установлен», where the server knows it: «обновите скил и копии проектов». */
+  /** What the operator does to make it «установлен», where the server knows it: «обновите навык и копии проектов». */
   step: string | null;
   /** Where the version is recorded (a display path). */
   recordedIn: string | null;
@@ -152,7 +152,8 @@ export function worstState(states: readonly EnvState[]): EnvState {
 }
 
 const WAITS: readonly Tone[] = ["danger", "warning"];
-const NEEDS = ["требует внимания", "требуют внимания", "требуют внимания"] as const;
+/** A row that waits on the operator, as the foot row counts it (p1-assess-craft-shell#craft-4: a number has its noun). */
+const PROBLEM: Forms = ["проблема", "проблемы", "проблем"];
 
 /** A state that waits on the operator: red or amber. */
 export const waits = (state: EnvState): boolean => WAITS.includes(ENV_STATE[state].tone);
@@ -162,11 +163,20 @@ export function attention(deps: readonly Pick<EnvDep, "state">[]): { count: numb
   const waiting = deps.filter((d) => waits(d.state));
   if (!waiting.length) return { count: 0, tone: null, text: "" };
   const tone = waiting.some((d) => ENV_STATE[d.state].tone === "danger") ? "danger" : "warning";
-  return { count: waiting.length, tone, text: `${waiting.length} ${plural(waiting.length, NEEDS)}` };
+  return { count: waiting.length, tone, text: count(waiting.length, PROBLEM) };
 }
 
 /** A status row's value: «state · version · cause», cause last so truncation cuts only it. */
 export const depLine = (dep: Pick<EnvDep, "state" | "version" | "cause">): string => [ENV_STATE[dep.state].compact, dep.version, dep.cause].filter(Boolean).join(" · ");
+
+/** The status rows that fold into one «Установлены» line (p1-assess-craft-env#cand-5): while a row waits on the
+ * operator, the rows «установлен», in the rows' order — two or more, since one folded row says no less as itself.
+ * Nothing waits: none, every row stands. A folded row's version is the reader's to say, no longer the status line's. */
+export function statusFold(deps: readonly Pick<EnvDep, "id" | "state">[]): DepId[] {
+  if (!deps.some((d) => waits(d.state))) return [];
+  const installed = DEPS.filter(({ id }) => deps.find((d) => d.id === id)?.state === "installed").map(({ id }) => id);
+  return installed.length > 1 ? installed : [];
+}
 
 /** Where `/env` with no address leads: the first row not «установлен» that waits on the operator, else fsloop's copy. */
 export function envHome(deps: readonly Pick<EnvDep, "id" | "state" | "at">[]): string | null {

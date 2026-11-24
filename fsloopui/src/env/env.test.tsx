@@ -11,9 +11,12 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test } from "vitest";
 import { ENV_PLANTED } from "../../fixtures/make.ts";
 import { json, renderShell } from "../app/testing.tsx";
+import { applyStylesheet, flowHeight, textWidth } from "../app/layout-testing.ts";
 import { depValue, envApp, fact, footRow, item, node, readerTitle } from "./testing.tsx";
+import { abortable, isPlaceholder, placeholder } from "./tree.tsx";
+import { FOCUS_TREE_ROW } from "../ui/marks.tsx";
 import { TEXT_MAX, type EnvSnapshot, type EnvSource } from "../../shared/env.ts";
-import { bytes, checksPassed, contentsText, displayPath, hiddenText, moreEntries, openPath, resolveAt, sourceKind, sourceTitle, treeAnnouncement, truncatedText } from "./words.ts";
+import { bytes, checksPassed, contentsText, displayPath, hiddenText, moreEntries, openPath, resolveAt, rootKinds, sourceTitle, treeAnnouncement, truncatedText } from "./words.ts";
 
 const { fx } = envApp();
 afterAll(() => fx.close());
@@ -27,9 +30,9 @@ const open = async (at: string) => {
 const words = (text: string) => text.split(/\s+/).length;
 
 describe("the entry", () => {
-  test("the sidebar's foot row: the amber dot and «2 требуют внимания»; it opens /env, replaced by the first row that waits", async () => {
+  test("the sidebar's foot row: the amber dot and «2 проблемы» (p1-assess-craft-shell#craft-4: the number with its noun); it opens /env, replaced by the first row that waits", async () => {
     const { probe } = renderShell(fx.transport, { path: "/" });
-    await waitFor(() => expect(within(footRow()).getByText("2 требуют внимания")).toBeInTheDocument());
+    await waitFor(() => expect(within(footRow()).getByText("2 проблемы")).toBeInTheDocument());
     expect(footRow().querySelector("[data-slot=dot]")?.getAttribute("data-tone")).toBe("warning");
     expect(footRow().getAttribute("aria-current")).toBeNull();
     await userEvent.click(footRow());
@@ -42,19 +45,25 @@ describe("the entry", () => {
 });
 
 describe("the status rows", () => {
-  test("six rows in a fixed order, each value «state · version · cause» linking to its copy", async () => {
+  test("p1-assess-craft-env#cand-5, craft-1: while something waits, the rows that wait lead in their fixed order, each value «state · version · cause» linking to its copy, and the rows «установлен» fold into one «Установлены» line", async () => {
     await open("user:skills/impeccable");
     const status = document.querySelector("[aria-label='Что нужно fsloop']");
-    expect([...(status?.querySelectorAll("dt") ?? [])].map((d) => d.textContent)).toEqual(["fsloop", "impeccable", "mattpocock-skills", "ui-sdk", "ai-socket", "Хуки настроек"]);
+    expect([...(status?.querySelectorAll("dt") ?? [])].map((d) => d.textContent)).toEqual(["impeccable", "Хуки настроек", "Установлены"]);
     const impeccable = depValue("impeccable");
     expect(impeccable?.textContent).toBe("устарел · навык 4.7.0, вышла 4.10.0 · в 4 проектах своя копия с программой 0.1.14");
     expect(within(impeccable as HTMLElement).getByRole("link").getAttribute("href")).toBe("/env?at=user:skills/impeccable");
     expect(within(depValue("hooks") as HTMLElement).getByRole("link").getAttribute("href")).toBe("/env?at=hooks");
-    expect(depValue("hooks")?.textContent).toBe("устарел · 1 скрипт не найден");
+    // craft-1: a missing script is its own word, not the «устарел» of a newer version
+    expect(depValue("hooks")?.textContent).toBe("сбой · 1 скрипт не найден");
+    // the folded line: each name a link to its copy, its whole «state · version · cause» in its title
+    const folded = [...(status?.querySelectorAll("[data-slot=fact]") ?? [])].find((f) => f.querySelector("dt")?.textContent === "Установлены")?.querySelector("dd") as HTMLElement;
+    expect(folded.textContent).toBe("fsloop · mattpocock-skills · ui-sdk · ai-socket");
+    const fsloop = within(depValue("fsloop") as HTMLElement).getByRole("link");
+    expect(fsloop.getAttribute("href")).toBe("/env?at=project:fsloop:repo-skills/fsloop");
     // the fixture's refs name commits it holds no object of: the walk cannot tell ahead from behind
-    expect(depValue("fsloop")?.textContent).toBe("установлен · коммит a606d6d · расходится с origin");
+    expect(fsloop.title).toBe("установлен · коммит a606d6d · расходится с origin");
     // green rows read in ink-2, a row that waits in ink-1 (The Lead Rule)
-    expect(within(depValue("fsloop") as HTMLElement).getByRole("link").className).toContain("text-ink-2");
+    expect(fsloop.className).toContain("text-ink-2");
     expect(within(impeccable as HTMLElement).getByRole("link").className).toContain("text-foreground");
   });
 
@@ -62,7 +71,7 @@ describe("the status rows", () => {
     await open("user:skills/impeccable");
     const status = document.querySelector("[data-slot=env-status]") as HTMLElement;
     const margins = [...status.querySelectorAll("[data-slot=list-margin]")];
-    expect(margins.map((m) => m.querySelector("[data-slot=dot]")?.getAttribute("data-tone"))).toEqual(["success", "warning", "success", "success", "success", "warning"]);
+    expect(margins.map((m) => m.querySelector("[data-slot=dot]")?.getAttribute("data-tone"))).toEqual(["warning", "warning", "success"]);
     expect(depValue("impeccable")?.querySelector("[data-slot=dot]")).toBeNull();
     expect(node("source:user")?.firstElementChild?.getAttribute("data-slot")).toBe("list-margin");
   });
@@ -80,21 +89,108 @@ describe("the status rows", () => {
     // the account reaches the repo two hops deep
     expect(screen.getByText((_, el) => el?.textContent === " · через 2 ссылки")).toBeInTheDocument();
     expect(fact("Проверки")?.textContent).toBe("все 5 пройдены");
+    // its status row is folded into «Установлены», so the version is the reader's to say (craft-2)
+    expect(fact("Версия")?.textContent).toBe("коммит a606d6d · расходится с origin");
   });
 
-  test("p1-review-critic-craft#craft-5, craft-8: the impeccable copy states each fact once, and its state carries the step that clears it", async () => {
+  test("p1-assess-craft-env#craft-2, craft-6 (after p1-review-critic-craft#craft-5, craft-8): the reader says nothing the status row above it says — no «Версия», and no «Проверки» count when every failed check stands in another row", async () => {
     await open("user:skills/impeccable");
     await waitFor(() => expect(fact("Состояние")).toBeTruthy());
     expect(fact("Состояние")?.textContent).toBe("устарел — работает, но есть версия новее · обновите навык и копии проектов");
-    expect(fact("Версия")?.textContent).toBe("навык 4.7.0, вышла 4.10.0");
-    // the release check failed: its dot leads the row that shows its fact
-    expect(fact("Версия")?.querySelector("[data-slot=dot]")?.getAttribute("data-tone")).toBe("warning");
-    expect(fact("Проверки")?.textContent).toBe("2 из 4 пройдены");
+    expect(fact("Версия")).toBeNull();
+    expect(fact("Проверки")).toBeNull();
     const rows = [...document.querySelectorAll("[data-slot=env-reader] [data-slot=fact]")];
     const holding = (text: string) => rows.filter((r) => r.textContent?.includes(text)).map((r) => r.querySelector("dt")?.textContent);
     expect(holding("0.1.14")).toEqual(["Где находит запуск"]);
     expect(holding("своя копия")).toEqual([]);
-    expect(holding("4.10.0")).toEqual(["Версия"]);
+    expect(holding("4.10.0")).toEqual([]);
+    // the reader's one amber dot is its place's: no second dot repeats the status row's
+    expect([...document.querySelectorAll("[data-slot=env-reader] [data-slot=fact] [data-slot=dot]")].map((d) => d.closest("[data-slot=fact]")?.querySelector("dt")?.textContent)).toEqual(["Состояние", "Где находит запуск"]);
+  });
+
+  test("p1-assess-craft-env#craft-3: every place keeps one dot slot on its first line, filled only where the place has a state, and a path breaks only after «/»", async () => {
+    await open("user:skills/impeccable");
+    await waitFor(() => expect(fact("Где находит запуск")).toBeTruthy());
+    await applyStylesheet();
+    const items = within(fact("Где находит запуск") as HTMLElement).getAllByRole("listitem");
+    expect(items.map((li) => li.firstElementChild?.getAttribute("data-slot"))).toEqual(["dot-slot", "dot-slot"]);
+    expect(items.map((li) => li.firstElementChild?.querySelector("[data-slot=dot]")?.getAttribute("data-tone") ?? null)).toEqual(["warning", null]);
+    for (const li of items) {
+      expect(getComputedStyle(li).alignItems).toBe("flex-start");
+      const slot = li.firstElementChild as HTMLElement;
+      // the slot is the first line's 20 px box, the dot centred in it
+      expect([getComputedStyle(slot).height, getComputedStyle(slot).alignSelf, getComputedStyle(slot).flexShrink]).toEqual(["20px", "auto", "0"]);
+    }
+    const path = items[0].querySelector("[data-slot=path]") as HTMLElement;
+    expect(path.textContent).toBe("<проект>/.claude/skills/impeccable");
+    expect(path.querySelectorAll("wbr")).toHaveLength(3);
+    expect([...path.childNodes].map((n) => n.nodeName === "WBR" ? "|" : n.textContent).join("")).toBe("<проект>/|.claude/|skills/|impeccable");
+    expect(getComputedStyle(path).wordBreak).not.toBe("break-all");
+    // the copy's own path and each link hop break the same way
+    const own = fact("Путь")?.querySelector("[data-slot=path]") as HTMLElement;
+    expect(own.querySelectorAll("wbr")).toHaveLength(3);
+    expect(getComputedStyle(own).wordBreak).not.toBe("break-all");
+    expect(fact("Ссылка ведёт в")?.querySelector("[data-slot=path] wbr")).not.toBeNull();
+  });
+
+  test("p1-assess-craft-env#craft-4: the opened document starts in the first viewport at 1440×900 and at 900×900 — the facts decided by least wait behind «Подробнее»", async () => {
+    const user = userEvent.setup();
+    await open("user:skills/impeccable");
+    const reader = document.querySelector("[data-slot=env-reader]") as HTMLElement;
+    await waitFor(() => expect(reader.textContent).toContain("impeccable — fixture skill."));
+    const labels = () => [...reader.querySelectorAll("[data-slot=fact]")].filter((f) => !f.closest("[hidden]")).map((f) => f.querySelector("dt")?.textContent);
+    expect(labels()).toEqual(["Состояние", "Где находит запуск", "Путь", "Ссылка ведёт в"]);
+    await applyStylesheet();
+    const px = (v: string) => Number.parseFloat(v) || 0;
+    const page = document.querySelector("[data-slot=env-page]") as HTMLElement;
+    const header = page.querySelector("header") as HTMLElement;
+    const browser = header.nextElementSibling as HTMLElement;
+    const [title, list] = [...reader.children] as HTMLElement[];
+    const rs = getComputedStyle(reader);
+    // the document's top inside the reader: its padding, the title, the facts with «Подробнее», a gap before each
+    const intoReader = px(rs.paddingTop) + flowHeight(title) + px(rs.rowGap) + flowHeight(list) + px(rs.rowGap);
+    const top1440 = flowHeight(header) + px(getComputedStyle(browser).borderTopWidth) + intoReader;
+    // at 900 the shell's 40 px band stands above, and the tree is the 36 px line over the reader
+    const top900 = 40 + flowHeight(header) + px(getComputedStyle(browser).borderTopWidth) + flowHeight(document.querySelector("[data-slot=env-narrow]") as HTMLElement) + intoReader;
+    // each place is one line at both widths: the reader at 1440 is 1440 − the 320 px sidebar − two 24 px gutters − the
+    // 264 px rail and its 24 px; at 900, 900 − two 16 px gutters. The widest label, then 16 px, then the value (mono errs wide)
+    const values = (reader: number) => reader - Math.max(...labels().map((l) => textWidth(l ?? ""))) - 16 - 14;
+    for (const li of within(reader).getAllByRole("listitem")) expect(textWidth(li.textContent ?? "", { mono: true })).toBeLessThanOrEqual(values(1440 - 320 - 48 - 264 - 24));
+    expect(values(900 - 32)).toBeGreaterThan(values(1440 - 320 - 48 - 264 - 24));
+    // its first 24 px line inside the 900 px viewport
+    expect(top1440 + 24).toBeLessThanOrEqual(900);
+    expect(top900 + 24).toBeLessThanOrEqual(900);
+    // the header: identity 44 + three status rows + its padding — the six rows no longer stand while something waits
+    expect(flowHeight(header)).toBe(12 + 44 + 3 * 28 + 8);
+    await user.click(within(reader).getByRole("button", { name: "Подробнее" }));
+    expect(labels()).toEqual(["Состояние", "Где находит запуск", "Путь", "Ссылка ведёт в", "Версия записана в", "В папке", "Изменён"]);
+    // closed again, as the next test expects it
+    await user.click(within(reader).getByRole("button", { name: "Подробнее" }));
+  });
+
+  test("p1-assess-craft-env#craft-7, craft-8: the identity line is the title and its action, no caption; the status bar names what it counts", async () => {
+    await open("user:skills/impeccable");
+    const title = document.querySelector("[data-slot=env-title]") as HTMLElement;
+    const line = [...(title.parentElement?.children ?? [])] as HTMLElement[];
+    expect(line).toHaveLength(2);
+    expect(line[0]).toBe(title);
+    expect(within(line[1]).getByRole("button").textContent).toMatch(/^Перечитать/);
+    expect(title.parentElement?.textContent).not.toContain("только чтение");
+    const bar = document.querySelector("[data-slot=env-page] [data-slot=status-bar]") as HTMLElement;
+    expect(bar.querySelector("[data-slot=shown]")?.textContent).toBe("8 корневых папок");
+  });
+
+  test("p1-assess-craft-env#craft-11: in the wide layout a node chosen in the tree is announced, and focus stays in the tree", async () => {
+    const { probe } = await open("user:skills/impeccable");
+    const said = document.querySelector("[data-slot=env-announce]") as HTMLElement;
+    expect(said.getAttribute("aria-live")).toBe("polite");
+    expect(said.textContent).toBe("");
+    const rail = document.querySelector("[data-slot=env-rail]") as HTMLElement;
+    await waitFor(() => expect(rail.querySelector("[data-env-node='user:skills/find-skills']")).not.toBeNull());
+    await userEvent.click(rail.querySelector("[data-env-node='user:skills/find-skills']") as HTMLElement);
+    await waitFor(() => expect(probe.location?.search).toBe("?at=user:skills/find-skills"));
+    await waitFor(() => expect(said.textContent).toBe("Открыто: find-skills"));
+    expect(rail.contains(document.activeElement)).toBe(true);
   });
 
   test("p1-review-critic-craft#craft-7, code-39: a failed check no other row shows leads with its state dot; a list the server sent empty reads «—»", async () => {
@@ -107,8 +203,10 @@ describe("the status rows", () => {
       await waitFor(() => expect(fact("Проверки")).toBeTruthy());
       const failed = within(fact("Проверки") as HTMLElement).getByRole("listitem");
       expect(failed.textContent).toBe("~/bin/socket есть — нет файла");
-      expect(failed.firstElementChild?.getAttribute("data-slot")).toBe("dot");
-      expect(failed.firstElementChild?.getAttribute("data-tone")).toBe("danger");
+      // the dot in the item's slot on its first line (p1-assess-craft-env#craft-3)
+      expect(failed.firstElementChild?.getAttribute("data-slot")).toBe("dot-slot");
+      expect(failed.firstElementChild?.firstElementChild?.getAttribute("data-slot")).toBe("dot");
+      expect(failed.firstElementChild?.firstElementChild?.getAttribute("data-tone")).toBe("danger");
       expect(fact("Где находит запуск")?.querySelector("[data-slot=dash]")).not.toBeNull();
     } finally {
       fx.answer(null);
@@ -121,6 +219,12 @@ describe("the tree", () => {
     await open("user:skills/impeccable");
     await waitFor(() => expect(node("user:skills/impeccable")).not.toBeNull());
     expect(node("user:skills/impeccable")?.textContent).toContain("impeccable⇢ ~/.agents/skills/impeccable");
+    // p1-assess-craft-env#craft-9: a target is cut before its last two parts, so the end that tells targets apart stands
+    const target = node("user:skills/impeccable")?.querySelector("[data-slot=path]") as HTMLElement;
+    expect([...target.children].map((c) => [c.textContent, c.className.includes("truncate")])).toEqual([
+      ["~/.agents", true],
+      ["/skills/impeccable", false],
+    ]);
     const outside = item("user:skills/outside") as HTMLElement;
     expect(outside.getAttribute("aria-expanded")).toBeNull();
     expect(node("user:skills/outside")?.title).toBe("outside — ссылка ведёт за пределы просматриваемых папок");
@@ -135,15 +239,36 @@ describe("the tree", () => {
     const tree = screen.getAllByRole("tree", { name: "Папки окружения" })[0];
     await userEvent.click(screen.getByRole("heading", { level: 1 }));
     await userEvent.tab();
-    while (!tree.contains(document.activeElement)) await userEvent.tab();
+    // p1-review-critic-code-2#cand-24: bounded — the page's Tab stops before the tree are a few
+    for (let stops = 0; stops < 20 && !tree.contains(document.activeElement); stops++) await userEvent.tab();
+    expect(tree.contains(document.activeElement)).toBe(true);
     const focused = document.activeElement as HTMLElement;
     expect(focused.getAttribute("role")).toBe("treeitem");
     expect(focused.firstElementChild?.getAttribute("data-slot")).toBe("tree-label");
-    expect(focused.className).toContain("[&:focus-visible>[data-slot=tree-label]]:shadow-focus-row");
-    expect(focused.className).toContain("outline-none");
+    // p1-verdict-critic-code-verdict#cand-2: the one form of a focused tree item, from marks.tsx
+    for (const c of FOCUS_TREE_ROW.split(" ")) expect(focused.classList).toContain(c);
     await userEvent.keyboard("{ArrowDown}");
     expect(document.activeElement).not.toBe(focused);
     expect(tree.contains(document.activeElement)).toBe(true);
+  });
+
+  test("p1-assess-craft-env#craft-10: each kind of root is named once, on the first root of its group", async () => {
+    await open("user:skills/impeccable");
+    await waitFor(() => expect(node("source:user")).not.toBeNull());
+    const roots = [...(document.querySelector("[data-slot=env-rail]")?.querySelectorAll<HTMLElement>("[data-env-node^='source:']") ?? [])];
+    expect(roots.map((r) => r.textContent)).toEqual(["~/.claude· пользователь", "~/.claude_work· аккаунт", "admin· проекты", "bots", "fsloop", "shop", "trigger", "mattpocock-skills 1.3.2· плагин"]);
+  });
+
+  test("p1-review-critic-code-2#cand-22: a placeholder row is never an address — a file named «x#more» is a node — and a folder's wait gives way to ui-sdk's abort", async () => {
+    expect([isPlaceholder(placeholder("more", "user:skills")), isPlaceholder(placeholder("none", "source:project:fsloop")), isPlaceholder("user:skills/x#more"), isPlaceholder("source:user")]).toEqual([true, true, false, false]);
+    const abort = new AbortController();
+    let finish: () => void = () => {};
+    const read = new Promise<void>((done) => (finish = done));
+    const waited = abortable(read, abort.signal);
+    abort.abort(new Error("expanded again"));
+    await expect(waited).rejects.toThrow("expanded again");
+    finish();
+    await expect(abortable(Promise.resolve(), new AbortController().signal)).resolves.toBeUndefined();
   });
 
   test("a folder loads when it first opens; a failed load says why, and opening it again retries", async () => {
@@ -215,10 +340,12 @@ describe("the reader", () => {
     const found = within(reader).getByText("~/.claude/hooks/fsloop/spike-guard.mjs").closest("a");
     expect(found?.getAttribute("href")).toBe("/env?at=user:hooks/fsloop/spike-guard.mjs");
     // the state says what a missing script does, not that the hook works, and what clears it; the rows below name the script
-    expect(fact("Состояние")?.textContent).toBe("устарел — скрипта нет на месте, и на своих событиях хук завершается ошибкой · верните скрипт или уберите его хук из файла настроек");
-    // the status bar already says when the environment was read; each file's check is the registry's own row
-    expect([...reader.querySelectorAll("[data-slot=fact] dt")].map((d) => d.textContent)).toEqual(["Состояние", "Проверки"]);
-    expect(fact("Проверки")?.textContent).toBe("5 из 6 пройдены");
+    expect(fact("Состояние")?.textContent).toBe("сбой — скрипта нет на месте, и на своих событиях хук завершается ошибкой · верните скрипт или уберите его хук из файла настроек");
+    // the status bar already says when the environment was read; the one failed check is the registry's amber row, so
+    // no count repeats it (p1-assess-craft-env#craft-6)
+    expect([...reader.querySelectorAll("[data-slot=fact] dt")].map((d) => d.textContent)).toEqual(["Состояние"]);
+    // p1-assess-craft-env#cand-7: the caption tells these hooks from the tree's `hooks` folders
+    expect(reader.querySelector("[data-slot=env-hooks-caption]")?.textContent).toBe("Скрипты, которые Claude Code запускает на событиях агента, — по файлам настроек, где они записаны, а не по папкам hooks");
   });
 });
 
@@ -339,9 +466,12 @@ describe("p1-review-critic-code-2#code-11, code-33: the page's words, at their w
     expect(contentsText(0, 0)).toBe("папка пуста");
   });
 
-  test("a source's kind and title: the account the server runs with names why", () => {
-    expect(sourceKind({ kind: "account", configEnv: true })).toBe("аккаунт, CLAUDE_CONFIG_DIR");
-    expect(sourceKind({ kind: "plugin", configEnv: false })).toBe("плагин");
+  test("p1-assess-craft-env#craft-10: a root's kind once per group — the measured machine's 12 roots; the account the server runs with names why", () => {
+    const root = (kind: EnvSource["kind"], configEnv = false) => ({ kind, configEnv });
+    const measured = [root("user"), root("account"), root("account", true), root("account"), ...Array.from({ length: 6 }, () => root("project")), root("plugin"), root("plugin")];
+    expect(rootKinds(measured)).toEqual(["пользователь", "аккаунты", "CLAUDE_CONFIG_DIR", "", "проекты", "", "", "", "", "", "плагины", ""]);
+    expect(rootKinds([root("user"), root("account", true), root("project")])).toEqual(["пользователь", "аккаунт, CLAUDE_CONFIG_DIR", "проект"]);
+    expect(words(rootKinds([root("account", true), root("account")])[0])).toBe(2);
     const title = sourceTitle({ kind: "account", configEnv: true, path: "~/.claude_work" });
     expect(title).toBe("~/.claude_work — папка аккаунта, с которой запущен этот сервер (его CLAUDE_CONFIG_DIR)");
     expect(words(title)).toBe(11);

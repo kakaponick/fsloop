@@ -2,21 +2,39 @@
 // its folders under it, every folder's entries loaded when it first opens. A row is 32 px and opens with the 24 px
 // margin and its rule, a dot there only where the node has a state (a link to nothing, a folder that did not load);
 // then 16 px per level and a chevron on a branch — no file or folder icons, the chevron already tells a branch. Names
-// are mono; a link reads «name ⇢ target», the target cut first. A link the viewer does not follow is a leaf that says
-// why in its title. The open address wears the current mark; the open folders are kept as last left.
+// are mono; a link reads «name ⇢ target», the target cut before its last two parts, so the end that tells targets
+// apart stands whole (craft-9). A root names its kind once for its group (craft-10). A link the viewer does not follow
+// is a leaf that says why in its title. The open address wears the current mark; the open folders are kept as last left.
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { ChevronRightIcon, LoaderCircleIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { EnvEntry, EnvSource } from "../../shared/env.ts";
 import { cn } from "@/lib/utils";
 import { copyItem, Dot, Loading, MarginCell, Menu, TARGET_MARK, usePref, type MenuGroups } from "@/ui";
+import { FOCUS_TREE_ROW } from "@/ui/marks.tsx";
+import { pathEnds } from "../app/facts.tsx";
 import { envPath } from "../app/routes.ts";
 import type { EnvFolders } from "./state.tsx";
-import { COPY, displayPath, folderFailed, LINK_BROKEN, LINK_OUTSIDE, moreEntries, NO_FOLDERS, sourceKind, sourceTitle, splitAt, TREE_LABEL, treeAnnouncement } from "./words.ts";
+import { COPY, displayPath, folderFailed, LINK_BROKEN, LINK_OUTSIDE, moreEntries, NO_FOLDERS, rootKinds, sourceTitle, splitAt, TREE_LABEL, treeAnnouncement } from "./words.ts";
 
 /** The open folders, kept in the browser as last left (`ui` → Persisted preferences). */
 export const TREE_OPEN = "env:tree-open";
 const rootOf = (id: string) => `source:${id}`;
+
+/** A row that is no node — a folder's «и ещё N» or a source with no folders — keyed under a prefix no address has, so
+ * a file named «x#more» stays a node (p1-review-critic-code-2#cand-22). */
+export const placeholder = (kind: "more" | "none", at: string) => `${kind}:${at}`;
+export const isPlaceholder = (value: string) => value.startsWith("more:") || value.startsWith("none:");
+
+/** A folder's read as one tree waits for it: the read itself is the page's, shared by every tree, and runs on; this
+ * tree stops waiting when ui-sdk aborts — its branch expanded again while it loads (cand-22). */
+export function abortable(work: Promise<void>, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((done, fail) => {
+    signal.addEventListener("abort", () => fail(signal.reason), { once: true });
+    work.then(done, fail);
+  });
+}
 
 /** The folders an address lies in, outermost first: its source's root, then each folder down to its parent. */
 export function ancestorsOf(at: string): string[] {
@@ -34,7 +52,7 @@ const ROW = "flex h-8 w-full min-w-0 cursor-pointer items-stretch text-left hove
 const MARGIN = "items-center";
 const BODY = "flex min-w-0 flex-1 items-center gap-1 pr-3 pl-[calc(0.25rem+(var(--tree-level)-1)*1rem)]";
 /** Focus stays on the item: its own row shows it, never the rows of its open group. */
-const ITEM = "outline-none [&:focus-visible>[data-slot=tree-label]]:shadow-focus-row";
+const ITEM = FOCUS_TREE_ROW;
 
 export interface EnvTreeProps {
   sources: readonly EnvSource[];
@@ -60,7 +78,7 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
   }
   const expanded = useMemo(() => [...new Set([...kept, ...forced])], [kept, forced]);
   const setExpanded = (next: string[]) => {
-    keep(next.filter((v) => !v.endsWith("#more")));
+    keep(next.filter((v) => !isPlaceholder(v)));
     setForced((f) => f.filter((v) => next.includes(v)));
   };
 
@@ -97,6 +115,7 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
   };
 
   if (!ready) return <Loading className={className} />;
+  const kinds = rootKinds(sources);
 
   const entryRows = (at: string): ReactNode => {
     const dir = dirs[at];
@@ -105,7 +124,7 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
       <>
         {dir.entries.map((e) => entryNode(`${at}/${e.name}`, e))}
         {dir.more > 0 && (
-          <TreeItem value={`${at}#more`} disabled className={ITEM}>
+          <TreeItem value={placeholder("more", at)} disabled className={ITEM}>
             <TreeItemLabel className={ROW}>
               <MarginCell className={MARGIN} />
               <span className={cn(BODY, "text-xs text-muted-foreground")}>
@@ -130,7 +149,12 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
           <span className={BODY}>
             <Chevron branch={branch} />
             <span className={cn("shrink-0 truncate font-mono text-xs text-foreground", entry.kind === "link" && "max-w-[60%]")}>{entry.name}</span>
-            {entry.kind === "link" && <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">⇢ {entry.broken ? LINK_BROKEN : entry.target}</span>}
+            {entry.kind === "link" && (
+              <span className="flex min-w-0 overflow-hidden font-mono text-xs whitespace-nowrap text-muted-foreground">
+                <span className="shrink-0 whitespace-pre">{"⇢ "}</span>
+                {entry.broken ? <span className="min-w-0 truncate">{LINK_BROKEN}</span> : entry.target && <LinkTarget target={entry.target} />}
+              </span>
+            )}
             {why && <span className="min-w-0 truncate text-xs text-foreground">{folderFailed(why)}</span>}
           </span>
         </TreeItemLabel>
@@ -155,26 +179,26 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
           current={current}
           expanded={expanded}
           onExpandedChange={(next) => setExpanded(next)}
-          loadChildren={(value) => load(value)}
+          loadChildren={(value, { signal }) => abortable(load(value), signal)}
           onAction={(value) => {
-            if (value.startsWith("source:") || value.endsWith("#more")) return;
+            if (value.startsWith("source:") || isPlaceholder(value)) return;
             onOpen(value);
           }}
           announcement={({ type, label }) => treeAnnouncement(type, label)}
         >
-          {sources.map((s) => (
+          {sources.map((s, i) => (
             <TreeItem key={s.id} value={rootOf(s.id)} branch label={s.label} className={ITEM}>
               <TreeItemLabel data-env-node={rootOf(s.id)} title={sourceTitle(s)} className={ROW}>
                 <MarginCell className={MARGIN} />
                 <span className={BODY}>
                   <Chevron branch />
                   <span className="shrink-0 truncate text-sm font-semibold text-foreground">{s.label}</span>
-                  <span className="min-w-0 truncate text-xs text-muted-foreground">· {sourceKind(s)}</span>
+                  {kinds[i] && <span className="min-w-0 truncate text-xs text-muted-foreground">· {kinds[i]}</span>}
                 </span>
               </TreeItemLabel>
               <TreeGroup>
                 {s.folders.length === 0 ? (
-                  <TreeItem value={`${rootOf(s.id)}#more`} disabled className={ITEM}>
+                  <TreeItem value={placeholder("none", rootOf(s.id))} disabled className={ITEM}>
                     <TreeItemLabel className={ROW}>
                       <MarginCell className={MARGIN} />
                       <span className={cn(BODY, "text-xs text-muted-foreground")}>{NO_FOLDERS}</span>
@@ -205,6 +229,19 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
         </Tree>
       </div>
     </Menu>
+  );
+}
+
+/** A link's target cut before its last two parts (p1-assess-craft-env#craft-9): what every target shares
+ * («C:/Users/…», «~/.agents») gives way first, the end that tells it apart stands whole — the run page's own cut
+ * (`pathEnds`); the whole target is the row's title. */
+function LinkTarget({ target }: { target: string }) {
+  const [head, tail] = pathEnds(target);
+  return (
+    <span data-slot="path" className="flex min-w-0">
+      <span className="min-w-0 truncate">{head}</span>
+      <span className="shrink-0">{tail}</span>
+    </span>
   );
 }
 

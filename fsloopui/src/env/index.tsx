@@ -1,23 +1,24 @@
 // «Окружение агента» (surfaces/env.md, CHOSEN E1): the answer to «всё ли, что нужно агенту fsloop, есть на этой машине,
 // откуда каждая часть берётся и какой она версии — и что лежит в папках skills, agents и hooks?». The identity line
-// with «Перечитать», the six status rows in a fixed order — each value a link to its copy — then the «Отчёты» idiom:
+// with «Перечитать», the status rows in a fixed order — each value a link to its copy, the rows in place folded into
+// one line while something waits — then the «Отчёты» idiom:
 // the sources as a tree at the left, the open address in the reader, the status bar under both. Below a 52 rem
 // container the tree folds into a popover over the reader. The address is the URL's `at`; `/env` with none opens the
 // first row that waits on the operator, else fsloop's own copy. The page writes nothing.
 import { ChevronDownIcon, LoaderCircleIcon, RotateCwIcon } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { DEPS, depLine, ENV_STATE, envHome, type EnvSnapshot } from "../../shared/env.ts";
+import { DEPS, depLine, ENV_STATE, envHome, statusFold, type EnvSnapshot } from "../../shared/env.ts";
 import { cn } from "@/lib/utils";
 import { StatusBar } from "@/table";
 import { Button, FactList, GUTTER, ListPopover, Loading, NotRecorded, PartFailed, SCROLLER, type Fact } from "@/ui";
 import { useNow } from "../app/clock.tsx";
 import { envPath } from "../app/routes.ts";
 import { usePageTitle } from "../app/title.ts";
-import { DepValue, EnvReader } from "./reader.tsx";
+import { DepValue, EnvReader, FoldedDeps } from "./reader.tsx";
 import { useEnv, type EnvFolders, type EnvStore } from "./state.tsx";
 import { EnvTree } from "./tree.tsx";
-import { ENV_CAPTION, ENV_TITLE, ENV_WHAT, NOUN_SOURCE, openPath, PICK_NODE, REREAD, REREADING, STATUS_LABEL, TREE_LABEL } from "./words.ts";
+import { ENV_TITLE, ENV_WHAT, HOOKS_TITLE, INSTALLED_ROW, NOUN_ROOT, opened, openPath, PICK_NODE, REREAD, REREADING, splitAt, STATUS_LABEL, TREE_LABEL } from "./words.ts";
 
 export { EnvProvider, useEnv } from "./state.tsx";
 
@@ -54,8 +55,8 @@ export function EnvPage() {
   );
 }
 
-/** The h1 at base 600, what the page is in ink-3, and its one action: «Перечитать», busy while it reads; a failed
- * re-read stands in its place with «Повторить». The line keeps its 44 px whatever it holds (Strict 1). */
+/** The h1 at base 600 and its one action: «Перечитать», busy while it reads; a failed re-read stands in its place
+ * with «Повторить». The line keeps its 44 px whatever it holds (Strict 1). */
 function Identity({ store }: { store: EnvStore | null }) {
   const view = store?.view;
   const refreshing = view?.status === "ready" && view.refreshing;
@@ -65,7 +66,6 @@ function Identity({ store }: { store: EnvStore | null }) {
       <h1 data-slot="env-title" tabIndex={-1} className="m-0 shrink-0 text-base font-semibold outline-none">
         {ENV_TITLE}
       </h1>
-      <span className="min-w-0 truncate text-xs text-muted-foreground">{ENV_CAPTION}</span>
       <div className="ml-auto flex min-w-0 shrink-0 items-center">
         {failed ? (
           <PartFailed what={ENV_WHAT} gender="n" cause={failed} onRetry={() => void store?.reload()} className="min-w-0 [&>span]:min-w-0 [&>span]:truncate" />
@@ -87,13 +87,19 @@ function Identity({ store }: { store: EnvStore | null }) {
   );
 }
 
-/** The six rows in their fixed order — a re-read changes values in place and never moves a row. Each opens with the
- * margin cell and its dot, as the tree's rows below do (DESIGN.md → The margin column): FactList's own margin. */
+/** The rows in their fixed order; while something waits, the rows «установлен» fold into one «Установлены» line
+ * after it, each name a link to its copy (p1-assess-craft-env#cand-5), so what waits leads alone. Each row opens with
+ * the margin cell and its dot, as the tree's rows below do (DESIGN.md → The margin column): FactList's own margin. */
 function Status({ snap }: { snap: EnvSnapshot }) {
-  const facts: Fact[] = DEPS.map(({ id, label }) => {
+  const folded = statusFold(snap.deps);
+  const facts: Fact[] = DEPS.filter(({ id }) => !folded.includes(id)).map(({ id, label }) => {
     const dep = snap.deps.find((d) => d.id === id) ?? null;
     return { key: id, label, tone: dep ? ENV_STATE[dep.state].tone : undefined, value: dep ? <DepValue dep={dep} line={depLine(dep)} /> : <NotRecorded /> };
   });
+  if (folded.length) {
+    const deps = folded.map((id) => snap.deps.find((d) => d.id === id)).filter((d) => d !== undefined);
+    facts.push({ key: "installed", label: INSTALLED_ROW, tone: ENV_STATE.installed.tone, value: <FoldedDeps deps={deps} /> });
+  }
   return (
     <div data-slot="env-status" className="pb-2">
       <FactList facts={facts} label={STATUS_LABEL} margin className="min-w-0" />
@@ -106,6 +112,12 @@ function Browser({ snap, version, folders, at }: { snap: EnvSnapshot; version: n
   const now = useNow();
   const title = useRef<HTMLHeadingElement>(null);
   const open = (next: string) => navigate(envPath(next));
+  // p1-assess-craft-env#craft-11: an address opened after the first says so — the wide tree keeps its focus while the
+  // reader beside it changes; the region stands from first paint, empty, so a screen reader hears each change
+  const [first] = useState(at);
+  const [moved, setMoved] = useState(false);
+  if (!moved && at !== first) setMoved(true);
+  const said = moved && at ? opened(at === "hooks" ? HOOKS_TITLE : (splitAt(at)?.rel.at(-1) ?? at)) : "";
   return (
     <>
       <div className={cn("flex min-h-0 flex-1 border-t border-rule", GUTTER)}>
@@ -122,8 +134,11 @@ function Browser({ snap, version, folders, at }: { snap: EnvSnapshot; version: n
         </div>
       </div>
       <div className={GUTTER}>
-        <StatusBar shown={snap.sources.length} total={snap.sources.length} noun={NOUN_SOURCE} updatedAt={snap.readAt} now={now} />
+        <StatusBar shown={snap.sources.length} total={snap.sources.length} noun={NOUN_ROOT} updatedAt={snap.readAt} now={now} />
       </div>
+      <p data-slot="env-announce" aria-live="polite" className="sr-only">
+        {said}
+      </p>
     </>
   );
 }

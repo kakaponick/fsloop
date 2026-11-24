@@ -2,7 +2,7 @@
 // it reads: the worst state over places, the foot row's attention fact, a dependency's compact line and where `/env`
 // with no address leads. Expected words are written out here, from the surface's own text.
 import { describe, expect, test } from "vitest";
-import { attention, depLine, DEPS, DIR_MAX, ENV_STATE, envHome, TEXT_MAX, waits, worstState, type EnvDep } from "./env.ts";
+import { attention, depLine, DEPS, DIR_MAX, ENV_STATE, envHome, statusFold, TEXT_MAX, waits, worstState, type EnvDep } from "./env.ts";
 
 const dep = (id: EnvDep["id"], state: EnvDep["state"], over: Partial<EnvDep> = {}): EnvDep => ({ id, state, version: null, cause: null, step: null, recordedIn: null, at: `user:skills/${id}`, places: [], checks: [], ...over });
 
@@ -28,9 +28,11 @@ describe("ENV_STATE", () => {
     expect(ENV_STATE.installed).toMatchObject({ compact: "установлен", tone: "success", rank: 4 });
     expect(ENV_STATE.optional.full).toBe("не установлен — необязателен: fsloop обходится без него");
   });
-  test("a hook whose script is gone: amber «устарел», and its full form says what fails — not that it works", () => {
-    expect(ENV_STATE.scriptMissing).toMatchObject({ compact: "устарел", tone: "warning", rank: 2 });
-    expect(ENV_STATE.scriptMissing.full).toBe("устарел — скрипта нет на месте, и на своих событиях хук завершается ошибкой");
+  test("p1-assess-craft-env#craft-1: a hook whose script is gone is amber «сбой» — its own word, never «устарел», the word for a newer version — and its full form says what fails", () => {
+    expect(ENV_STATE.scriptMissing).toMatchObject({ compact: "сбой", tone: "warning", rank: 2 });
+    expect(ENV_STATE.scriptMissing.compact).not.toBe(ENV_STATE.outdated.compact);
+    expect(ENV_STATE.scriptMissing.full).toBe("сбой — скрипта нет на месте, и на своих событиях хук завершается ошибкой");
+    expect(depLine({ state: "scriptMissing", version: null, cause: "1 скрипт не найден" })).toBe("сбой · 1 скрипт не найден");
   });
   test("the limits the server reads under and the page states: 256 KB of a file, 500 entries of a folder", () => {
     expect([TEXT_MAX, DIR_MAX]).toEqual([262_144, 500]);
@@ -61,20 +63,36 @@ describe("worstState — the row's state is the worst over its places", () => {
   });
 });
 
-describe("attention — the sidebar foot row's dot and fact", () => {
-  test("two amber rows: an amber dot and «2 требуют внимания»", () => {
-    const deps = [dep("fsloop", "installed"), dep("impeccable", "outdated"), dep("ai-socket", "optional"), dep("hooks", "outdated")];
-    expect(attention(deps)).toEqual({ count: 2, tone: "warning", text: "2 требуют внимания" });
+describe("attention — the sidebar foot row's dot and fact; p1-assess-craft-shell#craft-4: the number goes with its noun", () => {
+  test("two amber rows: an amber dot and «2 проблемы»", () => {
+    const deps = [dep("fsloop", "installed"), dep("impeccable", "outdated"), dep("ai-socket", "optional"), dep("hooks", "scriptMissing")];
+    expect(attention(deps)).toEqual({ count: 2, tone: "warning", text: "2 проблемы" });
   });
-  test("one red row wins the tone: «1 требует внимания»", () => {
-    expect(attention([dep("impeccable", "outdated"), dep("fsloop", "broken")])).toEqual({ count: 2, tone: "danger", text: "2 требуют внимания" });
-    expect(attention([dep("fsloop", "missing")])).toEqual({ count: 1, tone: "danger", text: "1 требует внимания" });
+  test("one red row wins the tone: «1 проблема»", () => {
+    expect(attention([dep("impeccable", "outdated"), dep("fsloop", "broken")])).toEqual({ count: 2, tone: "danger", text: "2 проблемы" });
+    expect(attention([dep("fsloop", "missing")])).toEqual({ count: 1, tone: "danger", text: "1 проблема" });
   });
   test("everything in place, or only an optional one absent: no dot, no fact", () => {
     expect(attention([dep("fsloop", "installed"), dep("ai-socket", "optional")])).toEqual({ count: 0, tone: null, text: "" });
   });
-  test("five rows: «5 требуют внимания»", () => {
-    expect(attention(["fsloop", "impeccable", "mattpocock-skills", "ui-sdk", "hooks"].map((id) => dep(id as EnvDep["id"], "broken"))).text).toBe("5 требуют внимания");
+  test("five rows, the widest: «5 проблем», two words", () => {
+    const text = attention(["fsloop", "impeccable", "mattpocock-skills", "ui-sdk", "hooks"].map((id) => dep(id as EnvDep["id"], "broken"))).text;
+    expect(text).toBe("5 проблем");
+    expect(text.split(/\s+/)).toHaveLength(2);
+  });
+});
+
+describe("statusFold — p1-assess-craft-env#cand-5: while a row waits, the rows «установлен» fold into one line", () => {
+  test("the measured machine: impeccable and the hooks wait, the other four fold, in the rows' order", () => {
+    const deps = [dep("fsloop", "installed"), dep("impeccable", "outdated"), dep("mattpocock-skills", "installed"), dep("ui-sdk", "installed"), dep("ai-socket", "installed"), dep("hooks", "scriptMissing")];
+    expect(statusFold(deps)).toEqual(["fsloop", "mattpocock-skills", "ui-sdk", "ai-socket"]);
+  });
+  test("nothing waits: every row stands; an optional one absent neither waits nor folds", () => {
+    expect(statusFold([dep("fsloop", "installed"), dep("impeccable", "installed"), dep("ai-socket", "optional")])).toEqual([]);
+    expect(statusFold([dep("fsloop", "installed"), dep("impeccable", "installed"), dep("ai-socket", "optional"), dep("hooks", "broken")])).toEqual(["fsloop", "impeccable"]);
+  });
+  test("one row «установлен» is no fold: it stands as itself", () => {
+    expect(statusFold([dep("fsloop", "installed"), dep("impeccable", "outdated"), dep("hooks", "broken")])).toEqual([]);
   });
 });
 

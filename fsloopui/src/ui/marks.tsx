@@ -54,6 +54,9 @@ export const TARGET_MARK = "bg-muted shadow-current";
 /** A focused row of a table or a list, the one form: the pencil ring inside its box in place of the browser's outline,
  * drawn when the keys brought focus there and not on a mouse click — the click shows its own result. */
 export const FOCUS_ROW = "outline-none focus-visible:shadow-focus-row";
+/** FOCUS_ROW's form for a tree item (p1-verdict-critic-code-verdict#cand-2): the item takes focus but holds its open
+ * group, so the frame goes on its own label row — its direct `tree-label` child — never on the rows under it. */
+export const FOCUS_TREE_ROW = "outline-none [&:focus-visible>[data-slot=tree-label]]:shadow-focus-row";
 
 /** The operator's own mark before his choice — his verdict's word, a setting he changed: a 6 px square of pencil, no
  * radius, so it never reads as a status dot (DESIGN.md → The Pencil Rule). */

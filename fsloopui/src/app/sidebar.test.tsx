@@ -462,7 +462,8 @@ describe("the sidebar over the fixture root of 63", () => {
     expect(link.getAttribute("href")).toBe("/env");
     await applyStylesheet();
     expect(usedBlockSize(link)).toBe(32);
-    await waitFor(() => expect(link.textContent).toBe("Окружение агента2 требуют внимания"));
+    // p1-assess-craft-shell#craft-4: the number with its noun
+    await waitFor(() => expect(link.textContent).toBe("Окружение агента2 проблемы"));
     expect(link.querySelector("[data-slot=dot]")?.getAttribute("data-tone")).toBe("warning");
     expect(link.className).not.toContain("shadow-current");
   });

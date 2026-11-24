@@ -1,14 +1,14 @@
 // The environment's reader (surfaces/env.md → BLOCKS → Reader): what the open address is, outcome first (`ux 9`). Its
 // title in lg, then one fact list — for a dependency's copy its state, where a launch finds it and its checks, then
-// the path, each link hop, the version and where it is recorded, what the folder holds, when it changed, what was
-// hidden — then the document: a folder's SKILL.md or README, an opened markdown file as running text, any other text
+// the path, each link hop, the version where its status row no longer says it, what was masked; behind «Подробнее»
+// where the version is recorded, what the folder holds, when it changed, what was hidden — then the document: a folder's SKILL.md or README, an opened markdown file as running text, any other text
 // as one mono block that scrolls sideways. A binary, a cut, a refused or a missing file says so in its place. The
 // registry (`at=hooks`) lists every hook a settings file registers, grouped by that file, each script linked to its
 // node in the tree. A new read of the environment reads the open address again and replaces it where it stands.
 import { CopyIcon } from "lucide-react";
 import { Fragment, useEffect, useState, type ReactNode, type Ref } from "react";
 import { Link } from "react-router-dom";
-import { ENV_STATE, TEXT_MAX, waits, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvSnapshot } from "../../shared/env.ts";
+import { depLine, DEPS, ENV_STATE, statusFold, TEXT_MAX, waits, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvSnapshot } from "../../shared/env.ts";
 import type { Tone } from "../../shared/states.ts";
 import { mskDateTime, mskTime } from "../../shared/text.ts";
 import { useApi, type EnvRead } from "@/api";
@@ -72,24 +72,49 @@ function Title({ text, titleRef }: { text: string; titleRef?: Ref<HTMLHeadingEle
   );
 }
 
-/** A value led by its state's dot where it has one — a place a launch finds, a failed check, a version behind its
- * release; the caller's element (a list item, a span) takes `MARKED`. */
-const MARKED = "flex min-w-0 items-baseline gap-1.5";
+/** An item of a list led by its state's dot — a place a launch finds, a failed check: one dot slot on every item, the
+ * first line's 20 px box with the dot centred in it, empty where the item has no state, so every item's text starts in
+ * one column and the dot stands on its first line however many it wraps to (p1-assess-craft-env#craft-3). */
+const MARKED = "flex min-w-0 items-start gap-1.5";
 const marked = (tone: Tone | null, children: ReactNode) => (
   <>
-    {tone && <Dot tone={tone} className="self-center" />}
+    <span data-slot="dot-slot" className="flex h-5 w-dot shrink-0 items-center">
+      {tone && <Dot tone={tone} />}
+    </span>
     <span className="min-w-0 break-words">{children}</span>
   </>
 );
 
+/** A path that wraps only after a «/» (p1-assess-craft-env#craft-3): a break opportunity after each separator, and a
+ * part longer than the line still breaks inside it as the last resort, never one cut mid-name for no need. */
+function SlashPath({ path }: { path: string }) {
+  const parts = path.split("/");
+  return (
+    <span data-slot="path" className="font-mono text-xs break-words">
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {part}
+          {i < parts.length - 1 && (
+            <>
+              /<wbr />
+            </>
+          )}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 /** The outcome rows of a dependency's copy, each fact once (`ux 2`): its state with the step that clears it (its
- * cause is the fact of the rows below), where a launch finds it, and the checks whose fact no other row shows. */
+ * cause is the fact of the rows below), where a launch finds it, and the checks whose fact no other row shows — none
+ * at all when every failed check stands in another row, where a count would only ask «which?» (craft-6). */
 function outcomeFacts(dep: EnvDep): Fact[] {
   const failed = dep.checks.filter((c) => !c.ok && !c.shownIn);
+  const shownElsewhere = dep.checks.some((c) => !c.ok && c.shownIn);
   const passed = dep.checks.filter((c) => c.ok).length;
   // a failed check leads with the dot of what it holds up; on a copy still «установлен», the amber of «устарел»
   const tone = waits(dep.state) ? ENV_STATE[dep.state].tone : ENV_STATE.outdated.tone;
-  return [
+  const facts: Fact[] = [
     { key: "state", label: FACT.state, outcome: true, value: <StatusDot state={ENV_STATE[dep.state]} form="full" detail={dep.step ?? undefined} /> },
     {
       key: "places",
@@ -102,7 +127,7 @@ function outcomeFacts(dep: EnvDep): Fact[] {
               {marked(
                 p.state !== "installed" ? ENV_STATE[p.state].tone : null,
                 <>
-                  {p.who} — <span className="font-mono text-xs">{p.path ?? ENV_STATE[p.state].compact}</span>
+                  {p.who} — {p.path ? <SlashPath path={p.path} /> : ENV_STATE[p.state].compact}
                   {p.version && <span className="text-ink-2"> {p.version}</span>}
                   {p.chain.length > 1 && <span className="text-muted-foreground"> · {hops(p.chain.length)}</span>}
                 </>,
@@ -114,7 +139,9 @@ function outcomeFacts(dep: EnvDep): Fact[] {
         <Dash />
       ),
     },
-    {
+  ];
+  if (failed.length || !shownElsewhere)
+    facts.push({
       key: "checks",
       label: FACT.checks,
       outcome: true,
@@ -137,14 +164,16 @@ function outcomeFacts(dep: EnvDep): Fact[] {
       ) : (
         <span className="text-ink-2">{checksPassed(passed, dep.checks.length)}</span>
       ),
-    },
-  ];
+    });
+  return facts;
 }
 
 function PathValue({ path }: { path: string }) {
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-1">
-      <span className="min-w-0 font-mono text-xs break-all">{path}</span>
+      <span className="min-w-0">
+        <SlashPath path={path} />
+      </span>
       <Hint label={copyLabel(COPY.path)}>
         <Button size="icon-xs" aria-label={copyLabel(COPY.path)} onClick={() => void copyText(path, COPY.path)}>
           <CopyIcon />
@@ -195,6 +224,8 @@ function NodeReader({ at, snap, version, now, titleRef }: Omit<EnvReaderProps, "
   const path = displayPath(at, snap.sources);
   const entry = r.kind === "dir" || r.kind === "file" ? r.entry : null;
   const facts: Fact[] = [...(dep ? outcomeFacts(dep) : [])];
+  // the facts the operator decides by least, behind «Подробнее», so the document starts in the first viewport (craft-4)
+  const more: Fact[] = [];
   if (path) facts.push({ key: "path", label: FACT.path, value: <PathValue path={path} /> });
   if (entry?.kind === "link")
     facts.push({
@@ -203,33 +234,31 @@ function NodeReader({ at, snap, version, now, titleRef }: Omit<EnvReaderProps, "
       value: (
         <span className="flex min-w-0 flex-col">
           {entry.chain.map((hop, i) => (
-            <span key={`${i}-${hop}`} className="font-mono text-xs break-all">
-              ⇢ {hop}
+            <span key={`${i}-${hop}`} className="font-mono text-xs">
+              ⇢ <SlashPath path={hop} />
             </span>
           ))}
         </span>
       ),
     });
-  if (dep?.version) {
-    const behind = dep.checks.some((c) => c.shownIn === "version" && !c.ok);
-    facts.push({ key: "version", label: FACT.version, value: <span className={MARKED}>{marked(behind ? ENV_STATE.outdated.tone : null, dep.version)}</span> });
-  }
-  if (dep?.recordedIn) facts.push({ key: "recorded", label: FACT.recorded, value: <span className="font-mono text-xs break-all">{dep.recordedIn}</span> });
+  // a status row holds its version; a row folded into «Установлены» does not, so the reader says it (craft-2)
+  if (dep?.version && statusFold(snap.deps).includes(dep.id)) facts.push({ key: "version", label: FACT.version, value: dep.version });
+  if (dep?.recordedIn) more.push({ key: "recorded", label: FACT.recorded, value: <SlashPath path={dep.recordedIn} /> });
   if (r.kind === "dir") {
     const folders = r.dir.entries.filter(opensAsDir).length;
-    facts.push({ key: "contents", label: FACT.contents, value: contentsText(r.dir.entries.length - folders + r.dir.more, folders) });
-    if (r.dir.hiddenDot) facts.push({ key: "hidden", label: FACT.hidden, value: hiddenText(r.dir.hiddenDot) });
+    more.push({ key: "contents", label: FACT.contents, value: contentsText(r.dir.entries.length - folders + r.dir.more, folders) });
+    if (r.dir.hiddenDot) more.push({ key: "hidden", label: FACT.hidden, value: hiddenText(r.dir.hiddenDot) });
   }
-  if (r.kind === "file") facts.push({ key: "size", label: FACT.size, value: bytes(r.file.size) });
+  if (r.kind === "file") more.push({ key: "size", label: FACT.size, value: bytes(r.file.size) });
   const mtime = r.kind === "file" ? r.file.mtime : entry?.mtime;
-  if (mtime) facts.push({ key: "modified", label: FACT.modified, value: time(mtime, now) });
+  if (mtime) more.push({ key: "modified", label: FACT.modified, value: time(mtime, now) });
   if (r.kind === "file" && r.file.masked) facts.push({ key: "masked", label: FACT.masked, value: maskedText(r.file.masked) });
   if (r.kind === "dir" && r.doc?.read.ok && r.doc.read.value.masked) facts.push({ key: "masked", label: FACT.masked, value: maskedText(r.doc.read.value.masked, r.doc.name) });
 
   return (
     <article data-slot="env-reader" aria-label={name} className="flex min-w-0 flex-col gap-4 pt-4">
       <Title text={name} titleRef={titleRef} />
-      {(r.kind === "dir" || r.kind === "file") && <FactList facts={facts} label={name} />}
+      {(r.kind === "dir" || r.kind === "file") && <FactList facts={facts} more={more} foldKey="env" label={name} />}
       {r.kind === "dir" && (r.doc ? <Document name={r.doc.name} read={r.doc.read} /> : !r.dir.entries.length && <p className="m-0 text-sm text-ink-2">{EMPTY_FOLDER}</p>)}
       {r.kind === "file" && <FileText name={name} file={r.file} />}
       {r.kind === "refused" && (
@@ -283,8 +312,9 @@ function FileText({ name, file }: { name: string; file: EnvFile }) {
 function HooksRegistry({ snap, titleRef }: { snap: EnvSnapshot; titleRef?: Ref<HTMLHeadingElement> }) {
   const dep = snap.deps.find((d) => d.id === "hooks") ?? null;
   const groups = new Map<string, { script: string; matcher: string | null; events: string[]; exists: boolean; at: string | null }[]>();
-  for (const h of snap.hooks as EnvHook[]) {
-    const rows = groups.get(h.settings) ?? groups.set(h.settings, []).get(h.settings) ?? [];
+  for (const h of snap.hooks) {
+    let rows = groups.get(h.settings);
+    if (!rows) groups.set(h.settings, (rows = []));
     const row = rows.find((r) => r.script === h.script && r.matcher === h.matcher);
     if (row) {
       if (!row.events.includes(h.event)) row.events.push(h.event);
@@ -293,7 +323,9 @@ function HooksRegistry({ snap, titleRef }: { snap: EnvSnapshot; titleRef?: Ref<H
   return (
     <article data-slot="env-reader" aria-label={HOOKS_TITLE} className="flex min-w-0 flex-col gap-4 pt-4">
       <Title text={HOOKS_TITLE} titleRef={titleRef} />
-      <p className="-mt-2 m-0 max-w-measure text-xs text-muted-foreground">{HOOKS_CAPTION}</p>
+      <p data-slot="env-hooks-caption" className="-mt-2 m-0 max-w-measure text-xs text-muted-foreground">
+        {HOOKS_CAPTION}
+      </p>
       {dep && <FactList facts={outcomeFacts(dep).filter((f) => f.key !== "places")} label={HOOKS_TITLE} />}
       {groups.size === 0 ? (
         <p className="m-0 text-sm text-ink-2">{NO_HOOKS}</p>
@@ -327,7 +359,6 @@ export function DepValue({ dep, line }: { dep: EnvDep; line: string }) {
   const ink = waits(dep.state) ? "text-foreground" : "text-ink-2";
   return (
     <span data-slot="env-dep" data-dep={dep.id} className="flex min-w-0">
-
       {dep.at ? (
         <Link to={envPath(dep.at)} title={line} className={cn("min-w-0 truncate", LINK_LOOK, ink)}>
           {line}
@@ -340,3 +371,28 @@ export function DepValue({ dep, line }: { dep: EnvDep; line: string }) {
     </span>
   );
 }
+
+/** The «Установлены» line's value (p1-assess-craft-env#cand-5): each folded row's name, a link to its copy in ink-2,
+ * its whole «state · version · cause» in its title; one line, cut at its end. */
+export function FoldedDeps({ deps }: { deps: readonly EnvDep[] }) {
+  return (
+    <span className="block min-w-0 truncate text-ink-2">
+      {deps.map((dep, i) => (
+        <Fragment key={dep.id}>
+          {i > 0 && " · "}
+          <span data-slot="env-dep" data-dep={dep.id}>
+            {dep.at ? (
+              <Link to={envPath(dep.at)} title={depLine(dep)} className={cn(LINK_LOOK, "text-ink-2")}>
+                {DEP_LABEL[dep.id]}
+              </Link>
+            ) : (
+              <span title={depLine(dep)}>{DEP_LABEL[dep.id]}</span>
+            )}
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+const DEP_LABEL = Object.fromEntries(DEPS.map((d) => [d.id, d.label])) as Record<EnvDep["id"], string>;

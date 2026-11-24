@@ -6,7 +6,7 @@ import { act, render, renderHook } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { THRESHOLDS } from "../../shared/liveness.ts";
 import { applyStylesheet } from "../app/layout-testing.ts";
-import { EDGE_MS, FOCUS_ROW, markProps, OPEN_FRAME, OwnMark, useEdgeMarks } from "./marks.tsx";
+import { EDGE_MS, FOCUS_ROW, FOCUS_TREE_ROW, markProps, OPEN_FRAME, OwnMark, useEdgeMarks } from "./marks.tsx";
 import { drawnShadows, LIGHT } from "./test-marks.ts";
 
 interface Row {
@@ -104,6 +104,27 @@ describe("p1-review-critic-code-2#code-24: a focused row — one constant, one b
 
   test("no source but marks.tsx writes a row's focus frame: every table and list row reads FOCUS_ROW", () => {
     expect(others.filter(({ text }) => /(?:^|[\s"'`])(?:[\w-]+:)*focus(?:-visible)?:shadow-focus-row\b/m.test(text)).map(({ file }) => file)).toEqual([]);
+    // p1-verdict-critic-code-verdict#cand-2: nor in an arbitrary variant — the tree's item reads FOCUS_TREE_ROW
+    expect(others.filter(({ text }) => /\]:shadow-focus-row\b/.test(text)).map(({ file }) => file)).toEqual([]);
+  });
+
+  test("p1-verdict-critic-code-verdict#cand-2: a focused tree item frames its own label row, never the open group under it", async () => {
+    const { container } = render(
+      <div role="treeitem" data-part="item" tabIndex={0} className={FOCUS_TREE_ROW}>
+        <div data-slot="tree-label" data-part="label" />
+        <div role="group">
+          <div role="treeitem" tabIndex={-1} className={FOCUS_TREE_ROW}>
+            <div data-slot="tree-label" data-part="child" />
+          </div>
+        </div>
+      </div>,
+    );
+    const part = (name: string) => container.querySelector(`[data-part=${name}]`) as HTMLElement;
+    act(() => part("item").focus());
+    await applyStylesheet();
+    expect(drawnShadows(part("label"))).toEqual([`${LIGHT.pencil} 0px 0px 0px 2px inset`]);
+    expect([drawnShadows(part("item")), drawnShadows(part("child"))]).toEqual([[], []]);
+    expect(getComputedStyle(part("item")).outlineStyle).toMatch(/^(?:none)?$/);
   });
 });
 
