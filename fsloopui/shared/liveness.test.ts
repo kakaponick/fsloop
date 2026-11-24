@@ -21,21 +21,19 @@ describe("livenessOf (rules/ui → Live data 4)", () => {
     expect(livenessOf(before(5 * MIN), NOW).state).toBe("quiet");
   });
 
-  test("past 30 minutes it is «молчит», amber, and long silent from 6 hours", () => {
+  test("past 30 minutes it is «молчит», amber — and stays so: no long-silent kind once the sidebar's group went (design-check cand-1)", () => {
     const l = livenessOf(before(3 * 60 * MIN + 20 * MIN), NOW);
     expect(l.state).toBe("silent");
     expect(l.label).toBe("молчит · 3 ч");
     expect(l.tone).toBe("warning");
-    expect(l.longSilent).toBe(false);
     expect(livenessOf(before(30 * MIN + 1000), NOW).state).toBe("silent");
-    expect(livenessOf(before(6 * 60 * MIN), NOW).longSilent).toBe(true);
+    expect(Object.keys(livenessOf(before(6 * 60 * MIN), NOW)).sort()).toEqual(["age", "label", "state", "tone"]);
   });
 
   test("a closed run is «закрыт» whatever its last write", () => {
     const l = livenessOf(before(MIN), NOW, { closed: true });
     expect(l.state).toBe("closed");
     expect(l.label).toBe("закрыт");
-    expect(l.longSilent).toBe(false);
   });
 
   test("no write time recorded reads «не записано», never a guess", () => {
@@ -46,7 +44,7 @@ describe("livenessOf (rules/ui → Live data 4)", () => {
   });
 
   test("the thresholds live once, beside the function", () => {
-    expect(THRESHOLDS).toEqual({ quiet: 5 * MIN, silent: 30 * MIN, longSilent: 6 * 60 * MIN });
+    expect(THRESHOLDS).toEqual({ quiet: 5 * MIN, silent: 30 * MIN });
     expect(LIVENESS.working.full).toBe("работает — прогон писал в последние 5 минут");
   });
 });

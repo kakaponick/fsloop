@@ -47,7 +47,8 @@ describe("the shell's walk", () => {
     expect(within(header()).getByRole("heading", { level: 1 })).toHaveTextContent("fsloop·077e72d5");
     // the lead row: the stage, since when on its second line — after the settings that did not take (craft-5)
     expect(fact("Этап")).toBe("ревью · проход 1 из 2");
-    expect(leadDetail()).toBe("Модели агентов: 1 роль не на выбранной модели · Критики: 1 настройка не сработала · с 15:38 МСК");
+    // verdict craft-2 · since when first, then the settings that did not take as one amber fact
+    expect(leadDetail()).toBe("с 15:38 МСК · 2 настройки не сработали");
     expect(fact("Юниты")).toBe("0 из 1 юнита закоммичено · 1 в работе");
     expect(within(body()).getByRole("status")).toHaveTextContent("Загрузка…");
     await act(async () => release());
@@ -84,8 +85,13 @@ describe("the shell's walk", () => {
     const before = rowHrefs();
     act(() => app.drop());
     const lost = await screen.findByRole("status", { name: "Нет связи с сервером fsloopUI · данные от 19:41 МСК" });
-    // The shell's own line, in the sidebar's head beside the product: there in every frame of the page.
-    expect(lost.closest("[data-slot=sidebar-head]")).not.toBeNull();
+    // The shell's own line, in the sidebar's head: there in every frame of the page. craft-6 · it stands in the head's
+    // reserved slot in place of the product's name, the search beside it keeping its width.
+    const head = lost.closest("[data-slot=sidebar-head]") as HTMLElement;
+    expect(head).not.toBeNull();
+    expect(lost.closest("[data-slot=head-slot]")).toHaveClass("w-20", "shrink-0");
+    expect(within(head).queryByText("fsloopUI")).toBeNull();
+    expect(lost.lastElementChild).toHaveTextContent(/^Нет связи$/);
     // Forty minutes on the stream is still down: no card turns «молчит», nothing regroups, the page claims nothing
     // past the data's time.
     act(() => setClock(NOW + 40 * MIN));
@@ -180,13 +186,16 @@ describe("the shell's walk", () => {
     expect(sidebar().querySelector("[data-slot=sidebar-list]")).toBeNull();
     expect(within(sidebar()).getByRole("button", { name: "Прогоны · 4" })).toHaveAttribute("aria-expanded", "false");
     expect(sidebar().compareDocumentPosition(screen.getByRole("main")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // The page is the one scroller, its gutter kept; the view takes the page's height under the strip, the header
-    // (no cap of its own) scrolls away and the strip sticks.
+    // review craft-3 cand-9 · on a page at least 40 rem tall the view takes what the header and its tabs leave, so its
+    // pager and status bar stand in the first viewport (900 × 900); only on a shorter page is the page the one scroller,
+    // its gutter kept, the view the page's height under the strip, the header (no cap of its own) scrolling away.
+    const SHORT = "[@media(max-width:979px)_and_(max-height:40rem)]";
     const main = screen.getByRole("main");
-    expect(main).toHaveClass("overflow-y-auto", "max-[979px]:[scrollbar-gutter:stable]", "max-[979px]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)]");
+    expect(main).toHaveClass("overflow-y-auto", `${SHORT}:[scrollbar-gutter:stable]`, `${SHORT}:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)]`);
+    expect(main.className).not.toMatch(/(^| )max-\[979px\]:\[--view-flex/);
     expect(body()).toHaveClass("[flex:var(--view-flex,1_1_0%)]");
-    // craft-17 · one gutter below the breakpoint: the page's; the view keeps its own above it, where it scrolls alone
-    expect(main).toHaveClass("max-[979px]:[--view-gutter:auto]");
+    // craft-17 · one gutter where the page scrolls as one: the page's; the view keeps its own where it scrolls alone
+    expect(main).toHaveClass(`${SHORT}:[--view-gutter:auto]`);
     expect(body()).toHaveClass("[scrollbar-gutter:var(--view-gutter,stable)]");
     expect(body()).not.toHaveClass("[scrollbar-gutter:stable]");
     expect(header().className).not.toMatch(/max-h|overflow/);

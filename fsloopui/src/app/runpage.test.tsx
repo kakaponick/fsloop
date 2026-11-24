@@ -11,9 +11,12 @@ import { PASS_OUTCOME } from "../../shared/states.ts";
 import { readPref } from "../ui/storage.ts";
 import { pathEnds, runFacts } from "./facts.tsx";
 import { ObjectLink, objectHref, resolverFor } from "./links.tsx";
-import { commitsLine, dataAgeText, emptyRootText, lostText, outcomeLine, passesLine, PASSES_GLOSSARY, runLead, runNotFound, settingsGlossary, spendLine, tabTitle, waitsMoreText } from "./words.ts";
+import { commitsLine, dataAgeText, emptyRootText, GOAL_WHAT, leadText, lostText, outcomeLine, passesLine, PASSES_GLOSSARY, runLead, runNotFound, runPart, settingsGlossary, spendLine, tabTitle, waitsMoreText } from "./words.ts";
 import { fixtureApp, keyOf, makeCard, MIN, NOW, renderShell, type FixtureApp } from "./testing.tsx";
-import { applyStylesheet, contentWidth, flexRow, flowHeight } from "./layout-testing.ts";
+import { applyStylesheet, contentWidth, flexRow, flowHeight, textWidth } from "./layout-testing.ts";
+
+/** The run page's «Подробнее» is kept per run (review craft-2 cand-2). */
+const foldOf = (n: number) => `fold:run:${keyOf(n)}`;
 
 const words = (s: string) => s.split(" ").length;
 const px = (value: string) => Number.parseFloat(value) || 0;
@@ -28,52 +31,55 @@ describe("the run page's words, built once", () => {
     expect(outcomeLine(null)).toEqual({ tone: "neutral", text: "не записано" });
   });
 
-  test("ux 9 · the lead fact: «Ждёт вас» while something waits, in plain words; else «Этап», its word and pass, then since when", () => {
+  test("ux 9, shell craft-2 · the lead fact: «Ждёт вас» while something waits, in plain words, its second line what is asked and where; else «Этап», its word and pass, then since when", () => {
     expect(runLead(makeCard({ redGate: GATE, blocked: [{ id: "u23", why: "waits for the user" }] }), NOW)).toEqual({
       label: "Ждёт вас",
       value: "проверка этапа не пройдена",
       tone: "warning",
-      detail: null,
-      detailTone: null,
+      line: [{ text: "решите в сессии прогона" }],
       causes: [
         { kind: "gate", text: "p2-assess-critic-code#code-2 has no decision row" },
         { kind: "blocked", text: "юнит u23 заблокирован: waits for the user" },
       ],
     });
-    expect(runLead(makeCard({ blocked: [{ id: "u7", why: null }] }), NOW)).toMatchObject({ value: "юнит u7 заблокирован" });
+    expect(runLead(makeCard({ blocked: [{ id: "u7", why: null }] }), NOW)).toMatchObject({ value: "юнит u7 заблокирован", line: [{ text: "решите в сессии прогона" }] });
     expect(runLead(makeCard({ blocked: [{ id: "u7", why: null }, { id: "u9", why: null }] }), NOW)).toMatchObject({ value: "2 юнита заблокированы" });
     const stage = runLead(makeCard({ stage: "p2-assess", N: 3, since: "2026-11-15T18:41:00Z", step: "u23 ждёт решения" }), NOW);
-    expect(stage).toEqual({ label: "Этап", value: "приёмка · проход 2 из 3", tone: null, detail: "с 15.11 21:41 МСК · u23 ждёт решения", detailTone: null, causes: null });
+    expect(stage).toEqual({ label: "Этап", value: "приёмка · проход 2 из 3", tone: null, line: [{ text: "с 15.11 21:41 МСК" }, { text: "u23 ждёт решения" }], causes: null });
+    expect(leadText(stage)).toBe("с 15.11 21:41 МСК · u23 ждёт решения");
     expect(words(stage.value)).toBe(6);
-    expect(runLead(makeCard({ stage: "p1-review", N: 2 }), NOW)).toMatchObject({ label: "Этап", value: "ревью · проход 1 из 2", detail: null });
-    expect(runLead(makeCard({ recorded: false, closed: null }), NOW)).toEqual({ label: "Этап", value: "не записано", tone: "neutral", detail: "в папке нет run.json", detailTone: null, causes: null });
+    expect(runLead(makeCard({ stage: "p1-review", N: 2 }), NOW)).toMatchObject({ label: "Этап", value: "ревью · проход 1 из 2", line: [] });
+    expect(runLead(makeCard({ recorded: false, closed: null }), NOW)).toEqual({ label: "Этап", value: "не записано", tone: "neutral", line: [{ text: "в папке нет run.json" }], causes: null });
   });
 
-  test("craft-5 · a setting not taking effect leads with the outcome: on a run that waits, a «Ждёт вас» cause after fsloop's own; else first on «Этап»'s second line, amber; a closed run asks nothing", () => {
+  test("craft-5, verdict craft-2 · a setting not taking effect: on a run that waits, a «Ждёт вас» cause after fsloop's own; else on «Этап»'s second line after since when, folded into one amber fact; a closed run asks nothing", () => {
     const models = { chosen: [{ role: "fsloop-critic" as const, model: "haiku" as const }], missed: 1, error: null };
     const critics = { changed: 4, missed: 1, error: null };
     expect(runLead(makeCard({ redGate: GATE, agentModels: models, critics }), NOW)).toMatchObject({
       label: "Ждёт вас",
       value: "проверка этапа не пройдена",
-      detail: null,
-      detailTone: null,
       causes: [
         { kind: "gate", text: "p2-assess-critic-code#code-2 has no decision row" },
         { kind: "setting", text: "Модели агентов: 1 роль не на выбранной модели" },
         { kind: "setting", text: "Критики: 1 настройка не сработала" },
       ],
     });
-    expect(runLead(makeCard({ stage: "p1-review", N: 2, since: "2026-11-15T18:41:00Z", agentModels: { ...models, missed: 2 } }), NOW)).toEqual({
+    const both = runLead(makeCard({ stage: "p1-review", N: 2, since: "2026-11-15T18:41:00Z", step: "u4 пишется", agentModels: models, critics }), NOW);
+    expect(both).toEqual({
       label: "Этап",
       value: "ревью · проход 1 из 2",
       tone: null,
-      detail: "Модели агентов: 2 роли не на выбранной модели · с 15.11 21:41 МСК",
-      detailTone: "warning",
+      line: [{ text: "с 15.11 21:41 МСК" }, { text: "2 настройки не сработали", tone: "warning" }, { text: "u4 пишется" }],
       causes: null,
     });
+    // the stage's age and the amber fact fit the 28 rem facts column whole, the dot and its gap included; the step after
+    // them is what a cut takes
+    const kept = `${both.line[0].text} · ${both.line[1].text}`;
+    expect(textWidth(kept) + 8 + 8).toBeLessThanOrEqual(448);
+    expect(runLead(makeCard({ stage: "p1-review", N: 2, agentModels: { ...models, missed: 2 } }), NOW).line).toEqual([{ text: "2 настройки не сработали", tone: "warning" }]);
     // an unread file is its row's own failure, not a setting that did not take
-    expect(runLead(makeCard({ agentModels: { chosen: [], missed: 0, error: "bad json" } }), NOW)).toMatchObject({ detail: null, detailTone: null });
-    expect(runLead(makeCard({ closed: true, outcome: { pushed: true, goalMet: true, held: [] }, agentModels: models }), NOW)).toMatchObject({ label: "Итог", detailTone: null, causes: null });
+    expect(runLead(makeCard({ agentModels: { chosen: [], missed: 0, error: "bad json" } }), NOW)).toMatchObject({ line: [] });
+    expect(runLead(makeCard({ closed: true, outcome: { pushed: true, goalMet: true, held: [] }, agentModels: models }), NOW)).toMatchObject({ label: "Итог", causes: null });
   });
 
   test("code-21 · one predicate: `waits` from held.ts, read by the lead and by the real shape — no copy of «a failed stage check or a blocked unit»", () => {
@@ -84,19 +90,41 @@ describe("the run page's words, built once", () => {
     }
   });
 
-  test("craft-4 · a closed run's lead is «Итог», its second line when it closed in МСК and how long ago", () => {
+  test("craft-4, shell craft-2 · a closed run's lead is «Итог»; a goal not met says why and what is left on its second line, then «коммиты не отправлены» only when they were not, then when it closed", () => {
     const closed = makeCard({ closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: true, held: [] }, updatedAt: "2026-11-14T16:41:00Z", redGate: GATE });
     const lead = runLead(closed, NOW);
-    expect(lead).toEqual({ label: "Итог", value: "цель достигнута", tone: "success", detail: "коммиты отправлены · закрыт 14.11 19:41 МСК, 2 д назад", detailTone: null, causes: null });
-    expect(words(lead.detail as string)).toBe(10);
-    // today it reads the time alone
-    expect(runLead({ ...closed, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: new Date(NOW - 3 * HOUR).toISOString() }, NOW)).toMatchObject({
+    expect(lead).toEqual({ label: "Итог", value: "цель достигнута", tone: "success", line: [{ text: "закрыт 14.11 19:41 МСК, 2 д назад" }], causes: null });
+    expect(words(leadText(lead))).toBe(7);
+    // the real shape: tgtrigger b5a3ba57 — two passes, the last at its cap, 14 major left open, pushed
+    const why = "второй проход из двух: 14 major выше планки";
+    const capped = { ...closed, outcome: { pushed: true, goalMet: false, held: [] }, passes: [{ pass: 1, taken: 30, outcome: "next", why: "" }, { pass: 2, taken: 0, outcome: "cap", why }] };
+    const left = runLead(capped, NOW, { left: 14 });
+    expect(left).toEqual({
+      label: "Итог",
       value: "цель не достигнута",
       tone: "neutral",
-      detail: "коммиты не отправлены · закрыт 16:41 МСК, 3 ч назад",
+      line: [{ text: "предел проходов", title: `Проход 2 — предел проходов. ${why}` }, { text: "осталось 14 находок major и выше", left: true }, { text: "закрыт 14.11 19:41 МСК, 2 д назад" }],
+      causes: null,
     });
-    expect(runLead({ ...closed, outcome: { pushed: true, goalMet: null, held: [] } }, NOW)).toMatchObject({ value: "коммиты отправлены", detail: "закрыт 14.11 19:41 МСК, 2 д назад" });
-    expect(runLead({ ...closed, outcome: null, updatedAt: null }, NOW)).toMatchObject({ value: "не записано", tone: "neutral", detail: null });
+    expect(leadText(left)).toBe("предел проходов · осталось 14 находок major и выше · закрыт 14.11 19:41 МСК, 2 д назад");
+    // before the run is read the count is not known: the why alone
+    expect(runLead(capped, NOW).line.map((p) => p.text)).toEqual(["предел проходов", "закрыт 14.11 19:41 МСК, 2 д назад"]);
+    // a goal not met with no pass recorded and nothing left open: the record does not say why, and the line says so
+    expect(runLead({ ...closed, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: new Date(NOW - 3 * HOUR).toISOString() }, NOW, { left: 0 })).toMatchObject({
+      value: "цель не достигнута",
+      tone: "neutral",
+      line: [{ text: "в записи прогона нет причины" }, { text: "коммиты не отправлены" }, { text: "закрыт 16:41 МСК, 3 ч назад" }],
+    });
+    // the real largest run's shape — tga a098a7d4: closed, goal not met, pushed, no pass recorded, nothing major left —
+    // with the run's own why (run.json → outcome.goal.line) it leads the line, the whole of it in the title; its pass
+    // word gives way to it, what is left stays after it
+    const own = "shell 34/40 and 19/20, «Находки» 32/40 and 18/20, under the bar of 38/40 and 19/20 on every surface (j19, j79, j80)";
+    const largest = { ...closed, outcome: { pushed: true, goalMet: false, held: [] }, passes: [], goalWhy: own };
+    expect(runLead(largest, NOW, { left: 0 }).line).toEqual([{ text: own, title: own }, { text: "закрыт 14.11 19:41 МСК, 2 д назад" }]);
+    expect(runLead({ ...capped, goalWhy: own }, NOW, { left: 14 }).line.map((p) => p.text)).toEqual([own, "осталось 14 находок major и выше", "закрыт 14.11 19:41 МСК, 2 д назад"]);
+    expect(runLead({ ...largest, goalWhy: null }, NOW, { left: 0 }).line.map((p) => p.text)).toEqual(["в записи прогона нет причины", "закрыт 14.11 19:41 МСК, 2 д назад"]);
+    expect(runLead({ ...closed, outcome: { pushed: true, goalMet: null, held: [] } }, NOW)).toMatchObject({ value: "коммиты отправлены", line: [{ text: "закрыт 14.11 19:41 МСК, 2 д назад" }] });
+    expect(runLead({ ...closed, outcome: null, updatedAt: null }, NOW)).toMatchObject({ value: "не записано", tone: "neutral", line: [] });
   });
 
   test("p1-decompose-design-check cand-1 · the passes in one line, each with its outcome, the findings it took and why in the title", () => {
@@ -117,11 +145,13 @@ describe("the run page's words, built once", () => {
     ]);
   });
 
-  test("improve-11 (1), design-7 · «Коммиты» never reads «0 коммитов» beside committed units", () => {
-    expect(commitsLine({ commits: 0, units: { committed: 30, implement: 2 } })).toEqual({ recorded: false, text: "не записано: в записи прогона нет коммитов" });
-    expect(commitsLine({ commits: null, units: { implement: 1 } })).toEqual({ recorded: false, text: "не записано" });
-    expect(commitsLine({ commits: 0, units: { implement: 1 } })).toEqual({ recorded: true, text: "0 коммитов" });
-    expect(commitsLine({ commits: 31, units: { committed: 30 } })).toEqual({ recorded: true, text: "31 коммит" });
+  test("improve-11 (1), design-7 · «Коммиты» never reads «0 коммитов» beside committed units; a closed run's push is said here, the lead names only commits not pushed", () => {
+    expect(commitsLine({ commits: 0, units: { committed: 30, implement: 2 }, outcome: null })).toEqual({ recorded: false, text: "не записано: в записи прогона нет коммитов" });
+    expect(commitsLine({ commits: null, units: { implement: 1 }, outcome: null })).toEqual({ recorded: false, text: "не записано" });
+    expect(commitsLine({ commits: 0, units: { implement: 1 }, outcome: null })).toEqual({ recorded: true, text: "0 коммитов" });
+    expect(commitsLine({ commits: 31, units: { committed: 30 }, outcome: null })).toEqual({ recorded: true, text: "31 коммит" });
+    expect(commitsLine({ commits: 31, units: { committed: 30 }, outcome: { pushed: true, goalMet: false, held: [] } })).toEqual({ recorded: true, text: "31 коммит · отправлены" });
+    expect(commitsLine({ commits: 31, units: { committed: 30 }, outcome: { pushed: false, goalMet: false, held: [] } })).toEqual({ recorded: true, text: "31 коммит" });
   });
 
   test("p2-verdict craft-5 · PRODUCT.md → Glossary holds every pass outcome word, with its meaning, and «с возражением» under «оценка»", () => {
@@ -164,11 +194,17 @@ describe("the run page's words, built once", () => {
     expect(waitsMoreText(2)).toBe("ещё 2 · показать");
     expect(runNotFound("077e72d5", ["C:/Users/op/dev"])).toEqual({ title: "Прогон 077e72d5 не найден", text: "Его папки больше нет в C:/Users/op/dev. Откройте другой прогон из списка прогонов." });
     expect(emptyRootText(["C:/Users/op/dev"])).toBe("В C:/Users/op/dev нет прогонов fsloop. Новый появится здесь сам, когда fsloop создаст его папку.");
+    // code-verdict-2 cand-1 · the frame's words live in words.ts, none inline in run-page.tsx
+    expect(runPart("077e72d5")).toBe("Прогон 077e72d5");
+    expect(GOAL_WHAT).toBe("цель прогона");
+    const page = readFileSync(join(process.cwd(), "src", "app", "run-page.tsx"), "utf8");
+    expect(page).not.toMatch(/`Прогон \$\{|"цель прогона"/);
   });
 
   test("lost connection and data age, in МСК through the shared function", () => {
     expect(lostText(NOW - 3 * MIN, NOW)).toBe("Нет связи с сервером fsloopUI · данные от 19:38 МСК");
-    expect(lostText(NOW - 3 * MIN, NOW, { compact: true })).toBe("Нет связи · данные от 19:38 МСК");
+    // craft-6 · the compact form stands in the sidebar head's 80 px slot of the product's name: the data's time is its title
+    expect(lostText(NOW - 3 * MIN, NOW, { compact: true })).toBe("Нет связи");
     expect(lostText(null, NOW)).toBe("Нет связи с сервером fsloopUI");
     expect(dataAgeText(NOW - 5 * MIN, NOW)).toBe("обновлено 5 мин назад");
   });
@@ -200,7 +236,9 @@ describe("the run page's frame", () => {
     for (const part of lead().querySelectorAll(":scope > dt, :scope > dd:not([data-slot=fact-lead-detail])")) expect(part).toHaveClass("title-xl");
     expect(lead().querySelector("dd [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
     const detail = lead().querySelector("[data-slot=fact-lead-detail]") as HTMLElement;
-    expect(detail.querySelector("[data-slot=wait]")).toHaveTextContent(/^p2-assess-critic-code#code-2 has no decision row$/);
+    // shell craft-2 · what is asked and where, then the first cause, on the one line
+    expect(detail.querySelector("[data-slot=wait]")).toHaveTextContent(/^решите в сессии прогона: p2-assess-critic-code#code-2 has no decision row$/);
+    expect(detail.querySelector("[data-slot=wait-ask]")).toHaveTextContent(/^решите в сессии прогона:/);
     expect(within(detail).getByRole("button", { name: "ещё 1 · показать" })).toBeInTheDocument();
     expect(facts().map(([label]) => label)).toEqual(["Этап", "Активность", "Юниты"]);
     expect(facts()[0][1]).toBe("приёмка · проход 2 из 2 · с 15.11 21:41 МСК");
@@ -211,9 +249,23 @@ describe("the run page's frame", () => {
     // the settings lead the fold, their models gone to «Модели агентов» right after them (surfaces/models.md → ENTRY), then
     // «Критики» (surfaces/critics.md → ENTRY)
     expect(facts()[3]).toEqual(["Настройки", "worktree · до 2 проходов · до 3 юнитов сразу"]);
-    expect(facts().slice(4).map(([label]) => label)).toEqual(["Модели агентов", "Критики", "Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Зеркало .spike", "Рабочая копия", "Сессии", "Папка прогона", "Версия run.json"]);
-    expect(readPref("fold:run", false)).toBe(true);
+    // shell cand-2 · run.json's own format version is gone: it tells the operator nothing about the run
+    expect(facts().slice(4).map(([label]) => label)).toEqual(["Модели агентов", "Критики", "Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Зеркало .spike", "Рабочая копия", "Сессии", "Папка прогона"]);
+    expect(readPref(foldOf(40), false)).toBe(true);
     await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
+  });
+
+  test("review craft-2 cand-2 · «Подробнее» is kept per run: opened on one run, the next run opens closed", async () => {
+    const user = userEvent.setup();
+    const first = renderShell(fx.transport, { path: `/r/${keyOf(40)}` });
+    await loaded();
+    await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
+    expect(readPref(foldOf(40), false)).toBe(true);
+    first.unmount();
+    renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
+    await loaded();
+    expect(within(header()).getByRole("button", { name: "Подробнее" })).toHaveAttribute("aria-expanded", "false");
+    expect(facts().map(([label]) => label)).toEqual(["Активность", "Юниты"]);
   });
 
   test("craft-3, code-20 · «Ждёт вас» through Clamp's one-line form: «ещё 1 · показать» opens every cause whole, its unit linked, in the capped region; «свернуть» folds it back to its one line, focus on the count", async () => {
@@ -228,8 +280,10 @@ describe("the run page's frame", () => {
     expect(region).toHaveClass("max-h-text-cap", "overflow-y-auto");
     const list = region.querySelector("[data-slot=waits]") as HTMLElement;
     expect(list).toHaveAttribute("role", "list");
-    expect([...list.querySelectorAll("[data-slot=wait]")].map((r) => r.textContent)).toEqual(["p2-assess-critic-code#code-2 has no decision row", "юнит u23 заблокирован: waits for the user — the empty state's wording (j140)"]);
+    expect([...list.querySelectorAll("[data-slot=wait]")].map((r) => r.textContent)).toEqual(["решите в сессии прогона: p2-assess-critic-code#code-2 has no decision row", "юнит u23 заблокирован: waits for the user — the empty state's wording (j140)"]);
     expect(within(list).getByRole("link", { name: "u23" })).toHaveAttribute("href", "/r/admin/a5b5ec85?view=units&unit=u23");
+    // code-2 cand-7 · the causes are running text at its own size: no call site sets it
+    expect(list.querySelector(".text-sm")).toBeNull();
     expect(within(lead()).getByRole("button", { name: "Свернуть «Ждёт вас»" })).toHaveFocus();
     await user.click(within(lead()).getByRole("button", { name: "Свернуть «Ждёт вас»" }));
     expect(box()).toHaveAttribute("data-state", "closed");
@@ -241,34 +295,54 @@ describe("the run page's frame", () => {
     expect(facts).not.toMatch(/ResizeObserver|toggled/);
   });
 
-  test("craft-4 · a closed run: «Итог: цель не достигнута», its second line the push and when it closed in МСК with its age; nothing else outside «Подробнее»", async () => {
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
+  test("craft-4, shell craft-2 · a closed run: «Итог: цель не достигнута», its second line why, what is left — a link to those findings — the push not made, when it closed; nothing else outside «Подробнее»", async () => {
+    const user = userEvent.setup();
+    const { probe } = renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
     await loaded();
     expect(lead().querySelector("dt")).toHaveTextContent("Итог");
     expect(lead().querySelector("dd")).toHaveTextContent(/^цель не достигнута$/);
-    expect(lead().querySelector("[data-slot=fact-lead-detail]")?.textContent).toMatch(/^коммиты не отправлены · закрыт \d\d:\d\d МСК, 9 ч назад$/);
+    const detail = lead().querySelector("[data-slot=fact-lead-detail]") as HTMLElement;
+    // the fixture's run records no pass: what is left is the why it can give
+    expect(detail.textContent).toMatch(/^осталось \d+ наход\S+ major и выше · коммиты не отправлены · закрыт \d\d:\d\d МСК, 9 ч назад$/);
     expect(facts()).toEqual([]);
     expect(within(header()).getByRole("button", { name: "Подробнее" })).toBeInTheDocument();
+    // fixtures/make.ts: the run left 3 major findings standing
+    const link = within(detail).getByRole("button", { name: "осталось 3 находки major и выше" });
+    await user.click(link);
+    expect(probe.location?.search).toBe("?view=findings");
+    // the view opens on the filter whose count the link showed: major and above, not fixed, closed or set aside
+    expect(readPref<{ filters: Record<string, string[]> } | null>(`table:findings:run:${keyOf(0)}`, null)?.filters).toEqual({
+      severity: ["major+"],
+      state: ["queued", "in-progress", "blocked", "unresolved", "repeated", "open", "undecided"],
+    });
   });
 
-  test("an open run that waits on nothing leads with «Этап», since when on its second line; then Активность and Юниты — craft-5 · with «Подробнее» closed, the settings that did not take stand first on that line, amber", async () => {
+  test("an open run that waits on nothing leads with «Этап», since when on its second line; then Активность and Юниты — verdict craft-2 · the settings that did not take fold into one amber fact after since when", async () => {
     renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
     await loaded();
-    expect(readPref("fold:run", false)).toBe(false);
+    expect(readPref(foldOf(24), false)).toBe(false);
     expect(lead().querySelector("dt")).toHaveTextContent("Этап");
     expect(lead().querySelector("dd")).toHaveTextContent(/^ревью · проход 1 из 2$/);
     const detail = lead().querySelector("[data-slot=fact-lead-detail]") as HTMLElement;
-    expect(detail).toHaveTextContent(/^Модели агентов: 1 роль не на выбранной модели · Критики: 1 настройка не сработала · с 15:38 МСК$/);
-    expect(detail.querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
+    expect(detail).toHaveTextContent(/^с 15:38 МСК · 2 настройки не сработали/);
+    const dot = detail.querySelector("[data-slot=dot]") as HTMLElement;
+    expect(dot).toHaveAttribute("data-tone", "warning");
+    expect(dot.parentElement).toHaveTextContent(/^2 настройки не сработали$/);
     expect(facts().map(([label]) => label)).toEqual(["Активность", "Юниты"]);
   });
 
-  test("findings#craft-3, design-17 · the header with its tab strip takes at most 230 px at 1440 and, under the 40 px band, at most 360 px at 900 — measured on the tallest header, a run that waits", async () => {
+  test("findings#craft-3, design-17, shell cand-1 · the header with its tab strip takes at most 230 px at 1440 and, under the 40 px band, at most 270 px at 900 — two columns from a 52 rem header, which the 900 px page holds — measured on the tallest header, a run that waits", async () => {
     renderShell(fx.transport, { path: `/r/${keyOf(40)}` });
     await loaded();
     await applyStylesheet();
     const h = header();
     const hs = getComputedStyle(h);
+    // shell cand-3 · one rule under the header and its tabs: the tab strip's
+    expect(px(hs.borderBottomWidth)).toBe(0);
+    const grid = factList().parentElement as HTMLElement;
+    expect(grid).toHaveClass("@min-[52rem]/header:grid-cols-[minmax(0,1fr)_var(--spacing-facts)]");
+    // the 900 px page: 900 less its 15 px scrollbar gutter, less the sheet's 16 px gutter on each side below 60 rem
+    expect((900 - 15 - 2 * 16) / 16).toBeGreaterThanOrEqual(52);
     const frame = px(hs.paddingTop) + px(hs.paddingBottom) + px(hs.borderBottomWidth);
     const goal = h.querySelector("[data-slot=clamp]") as HTMLElement;
     const goalLine = px(getComputedStyle(goal).lineHeight);
@@ -280,11 +354,10 @@ describe("the run page's frame", () => {
     expect(list).toBe(56 + 3 * 28 + 28);
     const tabs = flowHeight(screen.getByRole("tablist", { name: "Разделы прогона" }));
     expect(tabs).toBe(40);
-    const stacked = px(getComputedStyle(factList().parentElement as HTMLElement).rowGap);
     const at1440 = frame + Math.max(identity(2), list) + tabs;
-    const at900 = 40 + frame + identity(1) + stacked + list + tabs;
+    const at900 = 40 + frame + Math.max(identity(2), list) + tabs;
     expect(at1440).toBeLessThanOrEqual(230);
-    expect(at900).toBeLessThanOrEqual(360);
+    expect(at900).toBeLessThanOrEqual(270);
   });
 
   test("p3-verdict craft-5 · «Папка прогона» is cut in its middle: the run's own «\\runs\\<id>» stands whole at its end, the whole path in its title", async () => {
@@ -351,7 +424,8 @@ describe("the run page's frame", () => {
       const line = await screen.findByText((_, el) => el?.getAttribute("data-slot") === "goal-line");
       expect(line).toHaveClass("whitespace-pre-line");
       const clamp = line.closest("[data-slot=clamp]") as HTMLElement;
-      expect(clamp).toHaveClass("[--clamp-lines:1]", "@min-[60rem]/header:[--clamp-lines:2]", "text-base", "text-ink-2");
+      // map craft-7 · the cut lines are justified, so «… развернуть» sits at the end of the last one, never 50 px off it
+      expect(clamp).toHaveClass("[--clamp-lines:1]", "@min-[52rem]/header:[--clamp-lines:2]", "text-base", "text-ink-2", "data-[state=closed]:text-justify");
       expect(within(header()).queryByRole("button", { name: "Развернуть цель прогона" })).toBeNull();
       await act(async () => release());
       await loaded();
@@ -445,8 +519,8 @@ describe("u13 · «Модели агентов» in «Подробнее» (surf
     const user = userEvent.setup();
     renderShell(fx.transport, { path: `/r/${keyOf(n)}` });
     await screen.findByRole("tab", { name: /Находки/ });
-    // the fold keeps the state the operator left it in, across runs
-    if (!readPref("fold:run", false)) await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
+    // the fold keeps the state the operator left it in, per run
+    if (!readPref(foldOf(n), false)) await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
     return user;
   }
 
@@ -503,7 +577,7 @@ describe("u14 · «Критики» in «Подробнее» (surfaces/critics.
     const user = userEvent.setup();
     renderShell(fx.transport, { path: `/r/${keyOf(n)}` });
     await screen.findByRole("tab", { name: /Находки/ });
-    if (!readPref("fold:run", false)) await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
+    if (!readPref(foldOf(n), false)) await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
     return user;
   }
 

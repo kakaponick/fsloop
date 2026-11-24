@@ -16,10 +16,11 @@ import { useLiveStore, useRun, useRuns } from "./live.tsx";
 import { useShellClock } from "./lost-connection.tsx";
 import { runPath, splitKey, viewOf } from "./routes.ts";
 import { useRunTitle } from "./title.ts";
-import { goalLines, RUN_FACTS, RUN_VIEW, RUN_VIEWS, runNotFound, stageWord } from "./words.ts";
+import { GOAL_WHAT, goalLines, RUN_FACTS, RUN_VIEW, RUN_VIEWS, runNotFound, runPart, stageWord } from "./words.ts";
 
-/** The run page's «Подробнее»: one open state for every run (FactList keeps it by `useFold`). */
-const FACTS_FOLD = "run";
+/** The run page's «Подробнее»: open or closed as the operator left it on this run (FactList keeps it by `useFold`), so
+ * opening it on one run leaves every other run's header as it was (review craft-2 cand-2). */
+const factsFold = (runKey: string) => `run:${runKey}`;
 
 export function RunPage({ runKey }: { runKey: string }) {
   const list = useRuns();
@@ -58,7 +59,7 @@ export function RunPage({ runKey }: { runKey: string }) {
       {card ? <RunHeader card={card} run={run} now={now} lost={lost} /> : <Identity project={project} id={id} />}
       <ViewTabs run={run} view={view} onView={openView} />
       {/* The view takes what the header leaves (`1 1 0%`), or — where the shell scrolls the page as one — the page's
-          height under the tab strip (`--view-flex`, set by the shell below its breakpoint). */}
+          height under the tab strip (`--view-flex`, set by the shell on a short page below its breakpoint). */}
       <section
         aria-label={RUN_VIEW}
         data-slot="view-body"
@@ -69,7 +70,7 @@ export function RunPage({ runKey }: { runKey: string }) {
         <h2 className="sr-only">{viewLabel(view)}</h2>
         {state.status === "error" ? (
           <div className={GUTTER}>
-            <PartFailed what={`Прогон ${id}`} cause={state.cause} onRetry={() => store.retryRun(runKey)} />
+            <PartFailed what={runPart(id)} cause={state.cause} onRetry={() => store.retryRun(runKey)} />
           </div>
         ) : run ? (
           <View view={view} run={run} />
@@ -91,8 +92,9 @@ function View({ view, run }: { view: ViewId; run: LoadedRun }) {
   return <Component run={run} />;
 }
 
-/** The header's frame: the gutter, 12 px above and 8 px below, the `rule` line under it. */
-const HEADER = cn("shrink-0 border-b border-rule pt-3 pb-2", GUTTER);
+/** The header's frame: the gutter, 12 px above and 8 px below. No rule of its own: the tab strip's, right under it,
+ * closes the header and its tabs as one group (shell cand-3). */
+const HEADER = cn("shrink-0 pt-3 pb-2", GUTTER);
 
 /** The page header's role when no card is read: identity only — «project · id» (shell → BLOCKS). */
 function Identity({ project, id }: { project: string; id: string }) {
@@ -117,21 +119,25 @@ function Title({ project, id }: { project: string; id: string }) {
   );
 }
 
-/** The page header (surfaces/shell.md → BLOCKS): the identity and the goal, the fact list beside them from a 60 rem
- * header in its fixed `w-facts` column, stacked below that. The fact list opens on its lead row at the display step,
- * so the state and what to do lead the first viewport; what is decided by least folds behind «Подробнее», so the
- * view keeps the page — the header with its tabs about 230 px at 1440, about 320 px at 900 (`ux 9`; findings#craft-3). */
+/** The page header (surfaces/shell.md → BLOCKS): the identity and the goal, the fact list beside them from a 52 rem
+ * header — which the 900 px page holds (shell cand-1) — in its fixed `w-facts` column, stacked below that; side by
+ * side the two first lines share a baseline (craft-7). The facts column keeps its fixed width, never its content's:
+ * its values change live, and a column that followed them would move the goal (rules/ui → Strict 1; map cand-1). The
+ * fact list opens on its lead row at the display step, so the state and what to do lead the first viewport; what is
+ * decided by least folds behind «Подробнее», so the view keeps the page — the header with its tabs about 230 px at
+ * 1440 and 270 px under the band at 900 (`ux 9`; findings#craft-3). */
 function RunHeader({ card, run, now, lost }: { card: RunCard; run: LoadedRun | null; now: number; lost: boolean }) {
   const { lead, facts, more } = runFacts(card, now, { run, lost });
-  const ref = useHeldOnClose(card.closed === true);
+  const fold = factsFold(card.key);
+  const ref = useHeldOnClose(card.closed === true, fold);
   return (
     <header ref={ref} data-slot="run-header" className={cn("@container/header", HEADER)}>
-      <div className="grid items-start gap-3 @min-[60rem]/header:grid-cols-[minmax(0,1fr)_var(--spacing-facts)] @min-[60rem]/header:gap-x-8">
+      <div className="grid items-start gap-3 @min-[52rem]/header:grid-cols-[minmax(0,1fr)_var(--spacing-facts)] @min-[52rem]/header:items-baseline @min-[52rem]/header:gap-x-8">
         <div data-slot="run-identity" className="min-w-0">
           <Title project={card.project} id={card.id} />
           <Goal goal={run ? run.goal : card.goal} run={run} />
         </div>
-        <FactList lead={lead} facts={facts} more={more} foldKey={FACTS_FOLD} label={RUN_FACTS} />
+        <FactList lead={lead} facts={facts} more={more} foldKey={fold} label={RUN_FACTS} />
       </div>
     </header>
   );
@@ -140,10 +146,10 @@ function RunHeader({ card, run, now, lost }: { card: RunCard; run: LoadedRun | n
 /** A run that closes while its page is open trades «Активность» and «Ждёт вас» for «Итог»: the header keeps the
  * height it had while running, so the tab strip and the view stay where the operator reads (rules/ui → Strict 1;
  * cand-3). The operator's own «Подробнее» or a new width lets it go; a run opened closed holds nothing. */
-function useHeldOnClose(closed: boolean) {
+function useHeldOnClose(closed: boolean, foldKey: string) {
   const ref = useRef<HTMLElement>(null);
   const running = useRef<number | null>(null);
-  const [fold] = useFold(FACTS_FOLD);
+  const [fold] = useFold(foldKey);
   const foldSeen = useRef(fold);
 
   useLayoutEffect(() => {
@@ -178,7 +184,8 @@ function useHeldOnClose(closed: boolean) {
 
 /** The goal clamped to two lines, each of its own lines kept — from the card's first lines before the run is read,
  * the same lines after; «развернуть» once the whole goal is here and the clamp hides some of it; expanded, the goal
- * is running text with its line breaks and lists, in a capped region that scrolls inside. */
+ * is running text with its line breaks and lists, in a capped region that scrolls inside. The cut lines are set
+ * justified, so the last one runs up to «… развернуть» instead of ending a word's width before it (map craft-7). */
 function Goal({ goal, run }: { goal: string | null; run: LoadedRun | null }) {
   if (!goal)
     return (
@@ -187,7 +194,7 @@ function Goal({ goal, run }: { goal: string | null; run: LoadedRun | null }) {
       </p>
     );
   return (
-    <Clamp what="цель прогона" expandable={run !== null} className="mt-1 max-w-measure text-base text-ink-2 [--clamp-lines:1] @min-[60rem]/header:[--clamp-lines:2]">
+    <Clamp what={GOAL_WHAT} expandable={run !== null} className="mt-1 max-w-measure text-base text-ink-2 [--clamp-lines:1] data-[state=closed]:text-justify @min-[52rem]/header:[--clamp-lines:2]">
       {/* The clamp shows the lines, its open region the running text: one class each, read off the clamp's state. */}
       <span data-slot="goal-line" className="whitespace-pre-line in-[[data-slot=clamp][data-state=open]]:hidden">
         {goalLines(goal)}

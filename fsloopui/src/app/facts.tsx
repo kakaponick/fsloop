@@ -7,8 +7,11 @@
 // «ещё N · показать» — and opens on the operator's click into every cause whole, with links to its finding or unit.
 // The words a new reader may not know are explained on the label that names them (ux 0; `ui` → Glossary): the
 // liveness words on «Активность», the mode, «проход» and the mirror on «Настройки», the pass outcomes on «Проходы».
-import type { ComponentType, ReactElement, ReactNode } from "react";
+import { Fragment, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import type { LivenessValue } from "../../shared/liveness.ts";
+import { countFindings, FIX_STATES, MAJOR_UP, type FindingFilter } from "../finding/facets.ts";
+import { openFindings } from "../finding/open.ts";
 import type { RunCard } from "../../shared/model.ts";
 import { NOT_RECORDED, type Tone } from "../../shared/states.ts";
 import { duration, mskDateTime, mskTime } from "../../shared/text.ts";
@@ -28,6 +31,7 @@ import {
   criticsRow,
   EDIT,
   launchesLine,
+  leadText,
   LIVENESS_GLOSSARY,
   livenessShown,
   MIRROR_GLOSSARY,
@@ -46,6 +50,7 @@ import {
   unitsLine,
   WAITS_LABEL,
   waitsMoreText,
+  type RunLead,
   type WaitCause,
 } from "./words.ts";
 
@@ -108,11 +113,11 @@ function Liveness({ live, lastWriteAt, now }: { live: LivenessValue & { lost: bo
   );
 }
 
-/** What waits under the lead, in Clamp's one-line form: the first cause on the line, whole in its title, then «ещё N ·
- * показать» (or «показать» when that one cause runs past the line), so a cause that arrives live moves nothing (rules/ui
- * → Strict 1). The operator's click opens every cause whole, as fsloop wrote it, its ids linked once the run is read,
- * in Clamp's capped region. */
-function Waits({ causes, run }: { causes: WaitCause[]; run: LoadedRun | null }) {
+/** What waits under the lead, in Clamp's one-line form: what is asked and where («решите в сессии прогона»), then the
+ * first cause on the line, whole in its title, then «ещё N · показать» (or «показать» when that one cause runs past
+ * the line), so a cause that arrives live moves nothing (rules/ui → Strict 1). The operator's click opens every cause
+ * whole, as fsloop wrote it, its ids linked once the run is read, in Clamp's capped region. */
+function Waits({ causes, ask, run }: { causes: WaitCause[]; ask: string; run: LoadedRun | null }) {
   const resolve = run ? resolverFor(run) : undefined;
   const hidden = causes.length - 1;
   return (
@@ -120,13 +125,52 @@ function Waits({ causes, run }: { causes: WaitCause[]; run: LoadedRun | null }) 
       {(open) => (
         <ul data-slot="waits" role="list" className={cn("m-0 list-none p-0", open && "flex flex-col gap-1")}>
           {causes.map((cause, i) => (
-            <li key={`${cause.kind}-${i}`} data-slot="wait" data-kind={cause.kind} title={open ? undefined : cause.text} className="break-words">
-              {open ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} className="text-sm" /> : cause.text}
+            <li key={`${cause.kind}-${i}`} data-slot="wait" data-kind={cause.kind} title={open ? undefined : i === 0 ? `${ask}: ${cause.text}` : cause.text} className="break-words">
+              {i === 0 && <span data-slot="wait-ask" className="text-foreground">{`${ask}: `}</span>}
+              {open ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} /> : cause.text}
             </li>
           ))}
         </ul>
       )}
     </Clamp>
+  );
+}
+
+/** What a closed run left standing, as «Находки» filters it: major and above, still open or back again. */
+const LEFT: FindingFilter = { severity: [MAJOR_UP], state: [...FIX_STATES, "open", "undecided"] };
+
+/** «осталось 14 находок major и выше»: opens «Находки» filtered to them, the count the view then shows (rules/ui →
+ * Conventions 7). */
+function LeftLink({ runKey, text }: { runKey: string; text: string }) {
+  const navigate = useNavigate();
+  return (
+    <LinkButton className="text-sm" onClick={() => openFindings(runKey, LEFT, navigate)}>
+      {text}
+    </LinkButton>
+  );
+}
+
+/** The lead's second line, one line cut at its end, the whole in its title: its parts joined by « · », an amber part
+ * with its dot (verdict craft-2), what was left a link to it (shell craft-2). */
+function LeadLine({ lead, runKey }: { lead: RunLead; runKey: string }) {
+  return (
+    <One title={lead.line.map((p) => p.title ?? p.text).join(" · ")}>
+      {lead.line.map((p, i) => (
+        <Fragment key={p.text}>
+          {i > 0 && " · "}
+          {p.left ? (
+            <LeftLink runKey={runKey} text={p.text} />
+          ) : p.tone ? (
+            <span data-slot="lead-alert" className="inline-flex items-center gap-2 align-baseline">
+              <Dot tone={p.tone} />
+              {p.text}
+            </span>
+          ) : (
+            p.text
+          )}
+        </Fragment>
+      ))}
+    </One>
   );
 }
 
@@ -193,7 +237,7 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
   const live = livenessShown(card, now, lost);
   const activity: Fact = { label: "Активность", outcome: true, glossary: LIVENESS_GLOSSARY, value: <Liveness live={live} lastWriteAt={card.lastWriteAt} now={now} /> };
   const folder: Fact = { label: "Папка прогона", value: <PathValue path={card.dir} /> };
-  const l = runLead(card, now);
+  const l = runLead(card, now, { left: run ? countFindings(run.findings, LEFT) : null });
   const lead: LeadFact = {
     label: l.label,
     value: l.tone ? (
@@ -204,16 +248,7 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
     ) : (
       l.value
     ),
-    detail: l.causes ? (
-      <Waits causes={l.causes} run={run} />
-    ) : l.detail && l.detailTone ? (
-      <span className="flex min-w-0 items-center gap-2">
-        <Dot tone={l.detailTone} />
-        <One title={l.detail}>{l.detail}</One>
-      </span>
-    ) : (
-      l.detail && <One title={l.detail}>{l.detail}</One>
-    ),
+    detail: l.causes ? <Waits causes={l.causes} ask={leadText(l)} run={run} /> : l.line.length ? <LeadLine lead={l} runKey={card.key} /> : null,
   };
 
   if (!card.recorded) return { lead, facts: [activity], more: [...(card.mode ? [settingsFact(card)] : []), folder] };
@@ -266,7 +301,6 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
     { label: "Рабочая копия", value: card.worktree ? text(card.worktree, true) : dash },
     { label: "Сессии", value: card.sessions.length ? text(card.sessions.join(", "), true) : dash },
     folder,
-    { label: "Версия run.json", value: card.version === null ? notRecorded : text(String(card.version)) },
   ];
   return { lead, facts, more };
 }

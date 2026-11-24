@@ -21,6 +21,8 @@ describe("unitCommits", () => {
 });
 
 const NOW = MAKE_NOW;
+/** Six hours: the age past which the fixture root's open runs are «long silent». */
+const LONG_SILENT = 6 * 60 * 60_000;
 // The whole root at NOW, written by makeFixtureRoot once in the global setup (fixtures/global-setup.ts), not in this
 // file's hook; the global setup removes it after the run. This file is its only reader and writes it again last.
 const root = inject("makeFixtureRoot");
@@ -108,7 +110,8 @@ describe("makeFixtureRoot", () => {
   test("3 live, 4 open and long silent, 53 closed, 3 without run.json — liveness from mtimes set by now", () => {
     const states = models.map((run) => {
       const l = livenessOf(lastWrite(run), NOW, { closed: run.closed === true });
-      return run.recorded ? l.state + (l.longSilent ? "-long" : "") : "unrecorded";
+      // the fixture's long-silent runs: silent for 6 hours or more — the fixture's own shape, no state of the product
+      return run.recorded ? l.state + (l.state === "silent" && l.age !== null && l.age >= LONG_SILENT ? "-long" : "") : "unrecorded";
     });
     const tally = (s: string) => states.filter((x) => x === s).length;
     expect({ working: tally("working"), silentLong: tally("silent-long"), closed: tally("closed"), unrecorded: tally("unrecorded") }).toEqual({ working: 3, silentLong: 4, closed: 53, unrecorded: 3 });

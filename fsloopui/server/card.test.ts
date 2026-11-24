@@ -144,6 +144,23 @@ describe("cardOf", () => {
     });
     expect(cardOf({ key: "k", project: "app", run: readRun(closed), lastWriteAt: null })).toMatchObject({ closed: true, stage: null, stageLabel: "прогон закрыт", redGate: null, outcome: { pushed: true, goalMet: true, held: [] } });
   });
+
+  test("shell craft-2 · a closed run whose goal was not met carries the run's own why, run.json → outcome.goal.line; none without it, none on a met goal", () => {
+    const closed = run({
+      gates: ["p1-map", "p1-spike", "p1-decompose", "p1-units", "p1-review", "p1-fix", "p1-verdict", "integrate", "finish"].map((stage) => ({ stage, green: true, at: "2026-11-16T08:00:00Z" })),
+      units: [{ id: "u1", state: "committed 1a2b3c4d", title: "shell", brief: briefText("u1", "shell", []) }],
+      files: { "logs/push.log.lines": "1 push — exit 0 — 4 s — main\n" },
+    });
+    const record = JSON.parse(readFileSync(join(closed, "run.json"), "utf8")) as { outcome: Record<string, unknown> };
+    const card = () => cardOf({ key: "k", project: "app", run: readRun(closed), lastWriteAt: null });
+    expect(card().goalWhy ?? null).toBeNull();
+    // the real line of fsloop 00558d48, as fsl.mjs recorded it
+    const line = "shell 34/40 and 19/20, «Находки» 32/40 and 18/20, under the bar of 38/40 and 19/20 on every surface (j19, j79, j80); written 24.11.2026 by the audit of this run, from the run's own scores";
+    writeFileSync(join(closed, "run.json"), JSON.stringify({ ...record, outcome: { ...record.outcome, goal: { met: false, line }, goalMet: false } }));
+    expect(card()).toMatchObject({ outcome: { goalMet: false }, goalWhy: line });
+    writeFileSync(join(closed, "run.json"), JSON.stringify({ ...record, outcome: { ...record.outcome, goal: { met: false }, goalMet: false } }));
+    expect(card().goalWhy ?? null).toBeNull();
+  });
 });
 
 describe("lastWriteOf — the time liveness counts from", () => {

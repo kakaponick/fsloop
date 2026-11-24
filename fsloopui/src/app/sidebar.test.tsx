@@ -21,7 +21,7 @@ import {
   waitsShort,
 } from "./words.ts";
 import { fixtureApp, json, keyOf, makeCard, MIN, NOW, REAL, renderShell, serveRealShape, type FixtureApp } from "./testing.tsx";
-import { applyStylesheet, usedBlockSize } from "./layout-testing.ts";
+import { applyStylesheet, flexRow, innerWidth, textWidth, usedBlockSize } from "./layout-testing.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const DAY = 24 * 60 * MIN;
@@ -57,7 +57,7 @@ describe("a run's row, in words built once (words.ts)", () => {
       factTitle: null,
       second: { text: "проверка этапа не пройдена · юнит u23 заблокирован", title: "проверка этапа не пройдена · юнит u23 заблокирован" },
       loud: true,
-      third: { text: "worktree · до 2 проходов · до 3 юнитов сразу · opus-5-5", title: "worktree · до 2 проходов · до 3 юнитов сразу · claude-opus-5-5" },
+      third: { text: "worktree · до 2 проходов · 3 юнита сразу", title: "worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-opus-5-5" },
       label: "tga · a1 · работает · проверка этапа не пройдена · юнит u23 заблокирован",
     });
     const calm = runRow(card({ lastWriteAt: iso(NOW - 12 * MIN), units: { committed: 12, implement: 1 }, unitsTotal: 25 }), "open", NOW);
@@ -76,22 +76,22 @@ describe("a run's row, in words built once (words.ts)", () => {
     expect(runRow(card({ lastWriteAt: iso(NOW - 2 * MIN) }), "open", NOW, { gone: true })).toMatchObject({ tone: "neutral", fact: "папки больше нет" });
   });
 
-  test("craft-4 · a closed run, 44 px: its age since close at the right, the МСК moment in its title; its outcome whole, then its settings; green only for a met goal", () => {
+  test("craft-4, shell craft-1 · a closed run, 44 px: its age since close at the right, the МСК moment in its title; its goal, «коммиты не отправлены» only when they were not, its mode; the whole in the title; green only for a met goal", () => {
     const met = card({ closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: true, held: [] }, updatedAt: "2026-11-14T16:41:00Z" });
     expect(runRow(met, "closed", NOW)).toEqual({
       tone: "success",
       fact: "2 д назад",
       factTitle: "закрыт 14.11 19:41 МСК",
       second: {
-        text: "цель достигнута · коммиты отправлены · worktree · до 2 проходов · до 3 юнитов сразу · opus-5-5",
-        title: "цель достигнута · коммиты отправлены · worktree · до 2 проходов · до 3 юнитов сразу · claude-opus-5-5",
+        text: "цель достигнута · worktree",
+        title: "цель достигнута · коммиты отправлены · worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-opus-5-5",
       },
       loud: false,
       third: null,
       label: "tga · a1 · закрыт 14.11 19:41 МСК · цель достигнута · коммиты отправлены",
     });
     // a failed stage check on a closed run asks nothing: no amber
-    expect(runRow({ ...met, redGate: GATE, outcome: { pushed: false, goalMet: false, held: [] } }, "closed", NOW)).toMatchObject({ tone: "neutral", second: { text: expect.stringMatching(/^цель не достигнута · коммиты не отправлены · /) } });
+    expect(runRow({ ...met, redGate: GATE, outcome: { pushed: false, goalMet: false, held: [] } }, "closed", NOW)).toMatchObject({ tone: "neutral", second: { text: "цель не достигнута · коммиты не отправлены · worktree" } });
     const bare = card({ recorded: false, closed: null, stageLabel: "не записано", mode: null, N: null, K: null, models: [] });
     expect(runRow(bare, "unrecorded", NOW)).toEqual({
       tone: "neutral",
@@ -108,17 +108,20 @@ describe("a run's row, in words built once (words.ts)", () => {
     const closed = card({ closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: true, held: [] }, updatedAt: "2026-11-16T16:00:00Z" });
     const held = runRow(closed, "open", NOW);
     expect(held.third).not.toBeNull();
-    expect(held.second.text).toBe("цель достигнута · коммиты отправлены");
+    expect(held.second.text).toBe("цель достигнута");
     const opened = runRow(card({ lastWriteAt: iso(NOW - MIN) }), "closed", NOW);
     expect(opened.third).toBeNull();
   });
 
-  test("the settings, compact for a row: mode · до N проходов · K юнитов сразу · the model without its vendor; whole in the title", () => {
+  test("shell craft-1 · the settings, compact for a row: mode · до N проходов · K юнитов сразу · .spike — the models the run's agents went on only in the title, named as theirs; whole in the title", () => {
     const s = { mode: "worktree", N: 4, K: 1, models: ["claude-opus-5-5", "claude-sonnet-5-5"], mirror: true };
-    expect(settingsCompact(s)).toBe("worktree · до 4 проходов · до 1 юнита сразу · opus-5-5 · sonnet-5-5 · зеркало .spike");
-    expect(settingsLine(s)).toBe("worktree · до 4 проходов · до 1 юнита сразу · claude-opus-5-5 · claude-sonnet-5-5 · зеркало .spike");
-    expect(settingsCompact({ mode: "inline", N: null, K: 5, models: [], mirror: false })).toBe("inline · до 5 юнитов сразу");
+    expect(settingsCompact(s)).toBe("worktree · до 4 проходов · 1 юнит сразу · .spike");
+    expect(settingsLine(s)).toBe("worktree · до 4 проходов · до 1 юнита сразу · зеркало .spike · агенты прогона на claude-opus-5-5, claude-sonnet-5-5");
+    expect(settingsCompact({ mode: "inline", N: null, K: 5, models: [], mirror: false })).toBe("inline · 5 юнитов сразу");
+    expect(settingsLine({ mode: "inline", N: null, K: 5, models: [], mirror: false })).toBe("inline · до 5 юнитов сразу");
+    expect(words(settingsCompact({ mode: "worktree", N: 2, K: 3, models: [], mirror: false }))).toBe(9);
   });
+
 
   test("craft-3 · what waits, in plain words: «проверка этапа не пройдена», «юнит u7 заблокирован» — no internal word in any row, heading or glossary", () => {
     expect(waitsShort(card({ redGate: GATE }))).toBe("проверка этапа не пройдена");
@@ -255,7 +258,7 @@ describe("the sidebar over the fixture root of 63", () => {
     await ready();
     const admin = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(40)}`) as HTMLElement;
     const lines = [...admin.querySelectorAll("[data-slot=list-line]")];
-    expect(lines.map((l) => l.textContent)).toEqual(["admin a5b5ec85работает", "проверка этапа не пройдена · юнит u23 заблокирован", "worktree · до 2 проходов · до 3 юнитов сразу · opus-5-5"]);
+    expect(lines.map((l) => l.textContent)).toEqual(["admin a5b5ec85работает", "проверка этапа не пройдена · юнит u23 заблокирован", "worktree · до 2 проходов · 3 юнита сразу"]);
     expect(lines[1].querySelector(".text-foreground")).toHaveTextContent("проверка этапа не пройдена · юнит u23 заблокирован");
     expect(admin).toHaveAccessibleName("admin · a5b5ec85 · работает · проверка этапа не пройдена · юнит u23 заблокирован");
     const closed = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(0)}`) as HTMLElement;
@@ -269,6 +272,48 @@ describe("the sidebar over the fixture root of 63", () => {
     // nothing focusable inside a row: one link as a whole
     for (const r of rows()) expect(r.querySelectorAll("a, button, input, [tabindex]")).toHaveLength(0);
     expect(sidebar().textContent).not.toMatch(/гейт/);
+  });
+
+  test("shell craft-1 · at 20 rem, at the real runs' longest settings, a row's settings line fits whole: an open run's mode · passes · units, a closed run's goal and mode; the rest in the title", async () => {
+    // the real root's longest settings (C:/Users/kakaponick/Desktop/dev, 24.11.2026): fsloop a64b4978 open — worktree,
+    // N 4, K 3, opus and sonnet; tgtrigger f1e9b903 closed, goal not met — worktree, N 2, K 3, three models
+    const open = card({ mode: "worktree", N: 4, K: 3, models: ["claude-sonnet-5-5", "claude-opus-5-5"], lastWriteAt: iso(NOW - MIN) });
+    const closed = card({ closed: true, stageLabel: "прогон закрыт", mode: "worktree", N: 2, K: 3, models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], outcome: { pushed: true, goalMet: false, held: [] }, updatedAt: "2026-11-14T16:41:00Z" });
+    const o = runRow(open, "open", NOW);
+    const c = runRow(closed, "closed", NOW);
+    expect(o.third).toEqual({ text: "worktree · до 4 проходов · 3 юнита сразу", title: "worktree · до 4 проходов · до 3 юнитов сразу · агенты прогона на claude-sonnet-5-5, claude-opus-5-5" });
+    expect(c.second).toEqual({ text: "цель не достигнута · worktree", title: "цель не достигнута · коммиты отправлены · worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5" });
+    // the line's room, derived from the shell: the 20 rem sidebar, the list's scrollbar gutter, the row's 24 px margin
+    // cell, then its content column less its own padding
+    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
+    await ready();
+    await applyStylesheet();
+    const row = rows()[0];
+    const content = row.querySelector(":scope > span:last-child") as HTMLElement;
+    const cs = getComputedStyle(content);
+    const line = (flexRow(row, innerWidth(row, sidebar(), 320)).get(content) as number) - Number.parseFloat(cs.paddingLeft) - Number.parseFloat(cs.paddingRight);
+    expect(line).toBe(261);
+    for (const text of [o.third?.text ?? "", c.second.text]) expect(textWidth(text, { size: 12 }), text).toBeLessThanOrEqual(line);
+  });
+
+  test("craft-6 · the product's 44 px line holds the search: no line of its own for it; cand-16 · the search is kept as last left, like a view's", async () => {
+    const user = userEvent.setup();
+    const first = renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
+    await ready();
+    const head = sidebar().querySelector("[data-slot=sidebar-head]") as HTMLElement;
+    expect(head).toHaveTextContent("fsloopUI");
+    const search = within(head).getByRole("searchbox", { name: "Поиск: Проект, id, цель" });
+    await applyStylesheet();
+    expect(usedBlockSize(head)).toBe(44);
+    // the list follows the head at once
+    expect(head.nextElementSibling?.getAttribute("data-slot")).toBe("sidebar-list");
+    await user.type(search, "a5b5");
+    expect(rows().map((r) => r.getAttribute("href"))).toEqual([`/r/${keyOf(40)}`]);
+    first.unmount();
+    renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
+    await ready();
+    expect(within(sidebar()).getByRole("searchbox", { name: "Поиск: Проект, id, цель" })).toHaveValue("a5b5");
+    expect(rows().map((r) => r.getAttribute("href"))).toEqual([`/r/${keyOf(40)}`]);
   });
 
   test("the headings' glossaries: «Ждут вас» explains each wait, «Открытые» the liveness words", async () => {
@@ -318,6 +363,14 @@ describe("the sidebar over the fixture root of 63", () => {
         const hr = h.getBoundingClientRect();
         expect(hr.top >= w.bottom || hr.bottom <= w.top, `«${h.textContent}» laid over «Ждут вас»`).toBe(true);
         if (hr.top < r.top) expect(r.top, `the row under «${h.textContent}»`).toBeGreaterThanOrEqual(hr.bottom);
+      }
+      // craft-5 · the reveal lands on a row boundary: no row is cut at the foot of the headings that stand at the top
+      const stuck = [...list().querySelectorAll<HTMLElement>("[data-slot=group-heading]")].filter((h) => h.getBoundingClientRect().top === box.top + (Number.parseFloat(getComputedStyle(h).top) || 0));
+      const foot = Math.max(...stuck.map((h) => h.getBoundingClientRect().bottom));
+      expect(foot).toBe(box.top + 56);
+      for (const el of rows()) {
+        const er = el.getBoundingClientRect();
+        expect(er.top < foot && er.bottom > foot, `${el.getAttribute("href")} cut at the headings' foot`).toBe(false);
       }
     } finally {
       restore();

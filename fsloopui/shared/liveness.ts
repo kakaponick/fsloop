@@ -5,8 +5,8 @@ import { duration } from "./text.ts";
 
 const MIN = 60_000;
 
-/** работает under 5 min, тихо 5–30 min, молчит over 30 min; the sidebar's long-silent group from 6 h. */
-export const THRESHOLDS = { quiet: 5 * MIN, silent: 30 * MIN, longSilent: 6 * 60 * MIN } as const;
+/** работает under 5 min, тихо 5–30 min, молчит over 30 min. */
+export const THRESHOLDS = { quiet: 5 * MIN, silent: 30 * MIN } as const;
 
 export type Liveness = "working" | "quiet" | "silent" | "closed" | "unknown";
 
@@ -25,14 +25,12 @@ export interface LivenessValue {
   tone: StateEntry["tone"];
   /** Milliseconds since the last write; null when none is recorded. */
   age: number | null;
-  /** Open and silent for 6 h or more: the sidebar's «Не закрыты и давно молчат» group. */
-  longSilent: boolean;
 }
 
 export function livenessOf(lastWriteAt: string | null | undefined, now: number | string, { closed = false } = {}): LivenessValue {
   const at = lastWriteAt ? Date.parse(lastWriteAt) : NaN;
   const age = Number.isNaN(at) ? null : Math.max(0, new Date(now).getTime() - at);
-  const of = (state: Liveness, label = LIVENESS[state].compact) => ({ state, label, tone: LIVENESS[state].tone, age, longSilent: state === "silent" && age !== null && age >= THRESHOLDS.longSilent });
+  const of = (state: Liveness, label = LIVENESS[state].compact) => ({ state, label, tone: LIVENESS[state].tone, age });
   if (closed) return of("closed");
   if (age === null) return of("unknown");
   if (age < THRESHOLDS.quiet) return of("working");

@@ -1,5 +1,5 @@
-// The sidebar (surfaces/shell.md → BLOCKS): the product with the lost connection beside it, the search over the runs,
-// then the runs as one ruled list in four groups under sticky headings — «Ждут вас», «Открытые», «Закрытые», «Без
+// The sidebar (surfaces/shell.md → BLOCKS): one head line — the product's name, the lost connection in its place while
+// lost, and the search over the runs — then the runs as one ruled list in four groups under sticky headings — «Ждут вас», «Открытые», «Закрытые», «Без
 // записи прогона» — with no fold, so the open run is never hidden; its row is brought into view in the list's own
 // scroller. The held-order strip stands at the list's foot. Below 980 px the sidebar is a 40 px band: the product, a
 // button that says what waits, and the same list in a popover. The list holds its order under live updates, and while
@@ -14,7 +14,7 @@ import { pushHistory, SearchBox } from "@/table";
 import { Link } from "react-router-dom";
 import { Button, EmptyState, FlatList, GlossaryTooltip, GROUP_HEADING, GroupHeading, HeldStrip, ListPopover, ListRow, Loading, markProps, PartFailed, readPref, revealIn, SCROLLER, usePref, writePref } from "../ui/index.ts";
 import { GROUPS, groupOf, heldView, place, type Group, type PlacedCard, type Placement } from "./held.ts";
-import { useLiveStore, useRuns } from "./live.tsx";
+import { useConnection, useLiveStore, useRuns } from "./live.tsx";
 import { LostConnection, useShellClock } from "./lost-connection.tsx";
 import { RunRow } from "./run-card.tsx";
 import { bandLabel, GROUP_LABEL, NO_RUNS, OPEN_GLOSSARY, PRODUCT, RUN_LIST, runMatches, RUNS, SEARCH_PLACEHOLDER, WAITS_GLOSSARY } from "./words.ts";
@@ -28,6 +28,8 @@ const RUN_NOUN = { forms: NOUNS.run, gender: "m" } as const;
 const SEEN = "runs:seen";
 /** The sidebar search's committed terms. */
 const HISTORY = "runs:search-history";
+/** The sidebar search as last left, kept like a view's (code-2 cand-16). */
+const SEARCH = "runs:search";
 
 /** The list's own scroller: it takes what the column leaves; a keyboard step and a reveal land a row at the sticky
  * heading's foot. */
@@ -74,15 +76,13 @@ export function EnvLink({ current, onPick }: { current: boolean; onPick?: () => 
 export function Sidebar({ openKey, band = false, envOpen = false }: { openKey: string | null; band?: boolean; envOpen?: boolean }) {
   const list = useRuns();
   const store = useLiveStore();
-  // The search is the operator's own narrowing for this visit: kept while the page lives, its terms in the history.
-  const [query, setQuery] = useState("");
+  // The search is the operator's own narrowing, kept as last left like a view's; its terms in the history.
+  const [query, setQuery] = usePref<string>(SEARCH, "");
   const [history, setHistory] = usePref<string[]>(HISTORY, []);
-  const search = (
-    <div className="shrink-0 px-3 pb-2">
-      <SearchBox value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} history={history} onCommit={(term) => setHistory(pushHistory(history, term))} shortcut={false} />
-    </div>
-  );
-  const waiting = (
+  const searchBox = <SearchBox value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} history={history} onCommit={(term) => setHistory(pushHistory(history, term))} shortcut={false} className="flex-1" />;
+  // In the band's popover the search has a line of its own; in the sidebar it rides the head's line (craft-6).
+  const search = band ? <div className="shrink-0 px-3 pb-2">{searchBox}</div> : null;
+  const listState = (
     <>
       <div data-slot="sidebar-list" className={LIST}>
         {list.status === "loading" ? <Loading /> : list.status === "error" ? <PartFailed className="mx-3" what={RUN_LIST} cause={list.cause} onRetry={store.retryList} /> : null}
@@ -93,22 +93,21 @@ export function Sidebar({ openKey, band = false, envOpen = false }: { openKey: s
   return (
     <aside aria-label={RUNS} data-slot="sidebar" className="@container/sidebar flex min-h-0 min-w-0 flex-col bg-shell">
       {list.status === "ready" ? (
-        <Runs cards={list.cards} openKey={openKey} band={band} envOpen={envOpen} search={search} query={query} onReset={() => setQuery("")} />
+        <Runs cards={list.cards} openKey={openKey} band={band} envOpen={envOpen} head={<Head search={searchBox} />} search={search} query={query} onReset={() => setQuery("")} />
       ) : band ? (
         <Band label={RUNS}>
           {(pick) => (
             <>
               {search}
-              {waiting}
+              {listState}
               <EnvLink current={envOpen} onPick={pick} />
             </>
           )}
         </Band>
       ) : (
         <>
-          <Head />
-          {search}
-          {waiting}
+          <Head search={searchBox} />
+          {listState}
           <EnvLink current={envOpen} />
         </>
       )}
@@ -116,12 +115,17 @@ export function Sidebar({ openKey, band = false, envOpen = false }: { openKey: s
   );
 }
 
-/** The product's line, 44 px, holding the lost connection: shell level, in every frame, in a line that is always there. */
-function Head() {
+/** The sidebar's head, 44 px, always there: an 80 px slot — the product's name while connected, the lost connection
+ * in its place while not (rules/ui → Live data 5), so its arrival moves nothing — then the search over the runs, which
+ * gives the line its job (craft-6; `ux goal` → Compact). */
+function Head({ search }: { search: ReactNode }) {
+  const lost = useConnection() === "lost";
   return (
-    <div data-slot="sidebar-head" className="flex h-11 shrink-0 items-center justify-between gap-3 px-3">
-      <p className="m-0 shrink-0 text-sm font-semibold">{PRODUCT}</p>
-      <LostConnection />
+    <div data-slot="sidebar-head" className="flex h-11 shrink-0 items-center gap-2 px-3">
+      <div data-slot="head-slot" className="flex w-20 shrink-0 items-center">
+        {lost ? <LostConnection /> : <p className="m-0 text-sm font-semibold">{PRODUCT}</p>}
+      </div>
+      {search}
     </div>
   );
 }
@@ -156,13 +160,16 @@ interface RunsProps {
   openKey: string | null;
   band: boolean;
   envOpen: boolean;
+  /** The sidebar's head with the search in it. */
+  head: ReactNode;
+  /** The search on a line of its own: the band's popover. */
   search: ReactNode;
   query: string;
   onReset: () => void;
 }
 
 /** The runs once read: their held placement lives here, above the band's popover, so closing it loses no order. */
-function Runs({ cards, openKey, band, envOpen, search, query, onReset }: RunsProps) {
+function Runs({ cards, openKey, band, envOpen, head, search, query, onReset }: RunsProps) {
   const { now, lost } = useShellClock();
   const [placement, setPlacement] = useState<Placement>(() => place(cards));
   const { groups, counts } = heldView(placement, cards);
@@ -190,10 +197,27 @@ function Runs({ cards, openKey, band, envOpen, search, query, onReset }: RunsPro
   }
   return (
     <>
-      <Head />
+      {head}
       {panel()}
     </>
   );
+}
+
+/** craft-5 · after a reveal, the row the headings standing at the list's top would cut is scrolled past, so the list
+ * starts on a row boundary under them. Where they stand is read from the rows, which never stick: «Ждут вас» at the top
+ * while it pins, then the heading of any group whose first row has gone under it. */
+function snapToRow(box: HTMLElement, pinned: boolean) {
+  const top = box.getBoundingClientRect().top;
+  const h = GROUP_HEADING.height;
+  const base = top + (pinned ? h : 0);
+  const headings = [...box.querySelectorAll<HTMLElement>("[data-slot=group-heading]")].slice(pinned ? 1 : 0);
+  const stuck = headings.some((heading) => {
+    const first = heading.nextElementSibling;
+    return first instanceof HTMLElement && first.getBoundingClientRect().top - h < base;
+  });
+  const foot = base + (stuck ? h : 0);
+  const cut = [...box.querySelectorAll<HTMLElement>("[data-flat-item]")].map((el) => el.getBoundingClientRect()).find((r) => r.top < foot && r.bottom > foot);
+  if (cut) box.scrollTop += cut.bottom - foot;
 }
 
 interface RunListProps {
@@ -227,11 +251,13 @@ function RunList({ groups, arrived, now, lost, openKey, query, onReset, onPick, 
     if (!box || !openKey) return;
     const row = [...box.querySelectorAll<HTMLElement>("[data-flat-item]")].find((el) => el.getAttribute("data-flat-item") === openKey);
     // the headings' height is read off the list as drawn: the reveal follows the open run alone, never a live change
-    if (row) revealIn(box, row, { head: Number(box.dataset.head), focus: false });
+    if (!row) return;
+    revealIn(box, row, { head: Number(box.dataset.head), focus: false });
+    snapToRow(box, box.dataset.pinned === "true");
   }, [openKey]);
 
   return (
-    <div ref={scroller} data-slot="sidebar-list" data-head={head} className={cn(LIST, pinned && PINNED.scrollPad)}>
+    <div ref={scroller} data-slot="sidebar-list" data-head={head} data-pinned={pinned} className={cn(LIST, pinned && PINNED.scrollPad)}>
       {none ? (
         <EmptyState form="filtered" noun={NOUNS.run} filters={[`поиск «${query.trim()}»`]} onReset={onReset} onlySearch />
       ) : total === 0 ? (

@@ -367,6 +367,9 @@ export interface RunCard {
   since: string | null;
   closed: boolean | null;
   outcome: Outcome | null;
+  /** A closed run whose goal was not met: why, in the run's own words (run.json → outcome.goal.line); absent or null
+   * when the record does not say (shell craft-2). */
+  goalWhy?: string | null;
   units: Partial<Record<UnitState, number>>;
   unitsTotal: number;
   blocked: { id: string; why: string | null }[];

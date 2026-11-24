@@ -70,17 +70,19 @@ export function settingsParts(card: SettingsFacts): SettingsPart[] {
   return parts;
 }
 
-export const settingsLine = (card: SettingsFacts): string =>
-  settingsParts(card)
-    .map((p) => p.text)
-    .join(" · ");
+/** The settings whole, for a row's title: «worktree · до 4 проходов · до 3 юнитов сразу · зеркало .spike · агенты на
+ * claude-opus-5-5, claude-sonnet-5-5» — the models last, named as what the run's agents went on (shell craft-1). */
+export function settingsLine(card: SettingsFacts): string {
+  const own = settingsParts({ ...card, models: [] }).map((p) => p.text);
+  return joined(...own, card.models.length ? `агенты прогона на ${card.models.join(", ")}` : "");
+}
 
-/** The settings on a row's last line: «worktree · до 4 проходов · до 3 юнитов сразу · opus-5-5» — the model without
- * its vendor; the whole line (`settingsLine`) is the title. */
-export const settingsCompact = (card: SettingsFacts): string =>
-  settingsParts(card)
-    .map((p) => (p.mono ? p.text.replace(/^claude-/, "") : p.text))
-    .join(" · ");
+/** The settings on a sidebar row (shell craft-1): «worktree · до 4 проходов · 3 юнита сразу · .spike», so the line
+ * fits the 20 rem sidebar whole at the real runs' settings; the models — the same on nearly every run — are only the
+ * title's (`settingsLine`). */
+export function settingsCompact(card: SettingsFacts): string {
+  return joined(card.mode ?? "", card.N ? upTo(card.N, NOUNS.pass) : "", card.K ? `${count(card.K, NOUNS.unit)} сразу` : "", card.mirror ? ".spike" : "");
+}
 
 type StageFacts = Pick<RunCard, "recorded" | "closed" | "stage" | "stageLabel" | "N" | "step" | "since">;
 
@@ -131,13 +133,14 @@ function stageUnits(card: Pick<RunCard, "stage" | "N" | "units" | "unitsTotal">)
 /** Why «Коммиты» reads «не записано» while units are committed: fsloopUI reads the run's record, never git (j40). */
 export const NO_COMMITS = "в записи прогона нет коммитов";
 
-/** The run's commits for «Подробнее»: «31 коммит»; a record without them while units are committed reads «не
+/** The run's commits for «Подробнее»: «31 коммит», «31 коммит · отправлены» once a closed run pushed them — the lead
+ * names only commits not pushed (shell craft-1, craft-2); a record without them while units are committed reads «не
  * записано» with its cause — never «0 коммитов» beside committed units (improve-11 (1), design-7); no list at all,
  * «не записано». `recorded` false draws the not-recorded dot. */
-export function commitsLine(card: Pick<RunCard, "commits" | "units">): { recorded: boolean; text: string } {
+export function commitsLine(card: Pick<RunCard, "commits" | "units" | "outcome">): { recorded: boolean; text: string } {
   if ((card.units.committed ?? 0) > 0 && !card.commits) return { recorded: false, text: `${NOT_RECORDED}: ${NO_COMMITS}` };
   if (card.commits === null) return { recorded: false, text: NOT_RECORDED };
-  return { recorded: true, text: count(card.commits, NOUNS.commit) };
+  return { recorded: true, text: joined(count(card.commits, NOUNS.commit), card.outcome?.pushed ? "отправлены" : "") };
 }
 
 /** «98 запусков агента · 1 работает»: every launch, then the running ones. */
@@ -184,6 +187,14 @@ function settingAlerts(card: Pick<RunCard, "closed" | "agentModels" | "critics">
   if (card.agentModels.missed && !card.agentModels.error) alerts.push(`${MODELS_LABEL}: ${modelsRow(card.agentModels).text}`);
   if (card.critics.missed && !card.critics.error) alerts.push(`${CRITICS_LABEL}: ${criticsRow(card.critics).text}`);
   return alerts;
+}
+
+/** The same alerts folded into one compact fact for «Этап»'s second line (verdict craft-2): «2 настройки не сработали»
+ * — a role's model is one setting — whose rows in «Подробнее» name them; null when none. */
+function settingAlert(card: Pick<RunCard, "closed" | "agentModels" | "critics">): string | null {
+  if (card.closed) return null;
+  const n = (card.agentModels.error ? 0 : card.agentModels.missed) + (card.critics.error ? 0 : card.critics.missed);
+  return n ? `${count(n, SETTING_FORMS)} ${plural(n, ["не сработала", "не сработали", "не сработали"])}` : null;
 }
 
 export function waitCauses(card: Pick<RunCard, "redGate" | "blocked">): WaitCause[] {
@@ -236,37 +247,68 @@ export function outcomeLine(outcome: Outcome | null): { tone: Tone; text: string
 }
 
 /** The run page's lead fact (surfaces/shell.md → LEADS; ux 9): «Ждёт вас» while something waits — its value the
- * first wait in plain words, its causes one to a row under it; else «Итог» for a closed run, its second line the push
- * and when it closed in МСК with its age (craft-4); else «Этап», its second line since when and the step. */
+ * first wait in plain words, its second line what is asked of the operator and where, then its causes; else «Итог»
+ * for a closed run, its second line why a goal was not met and what is left, the push only when it was not made, and
+ * when it closed in МСК with its age (craft-4, shell craft-2); else «Этап», its second line since when, the settings
+ * that did not take as one amber fact, the step. */
 export const WAITS_LABEL = "Ждёт вас";
+/** What «Ждёт вас» asks and where: fsloopUI writes no answer, the run takes it in its own session (shell craft-2). */
+export const WAITS_ASK = "решите в сессии прогона";
+/** A goal not met whose record says neither the pass that ended it nor a finding left open (rules/ui → Conventions 4). */
+export const NO_WHY = "в записи прогона нет причины";
+
+/** A part of the lead's second line: a toned part wears its dot; `left` is the count of what was left, a link to it. */
+export interface LeadPart {
+  text: string;
+  tone?: Tone;
+  title?: string;
+  left?: true;
+}
 
 export interface RunLead {
   label: string;
   value: string;
   tone: Tone | null;
-  detail: string | null;
-  /** Amber while the second line opens with a setting that did not take (craft-5). */
-  detailTone: Tone | null;
+  /** The second line, part by part; empty when it has nothing to say. */
+  line: LeadPart[];
   causes: WaitCause[] | null;
 }
 
-export function runLead(card: RunCard, now: number): RunLead {
-  if (!card.recorded) return { label: "Этап", value: NOT_RECORDED, tone: "neutral", detail: NO_RECORD, detailTone: null, causes: null };
+/** The lead's second line whole, for its title. */
+export const leadText = (lead: Pick<RunLead, "line">): string => lead.line.map((p) => p.text).join(" · ");
+
+/** «осталось 14 находок major и выше»: what a closed run left standing, in the findings view's own filter words. */
+export const leftText = (n: number): string => `осталось ${count(n, NOUNS.finding)} major и выше`;
+
+/** Why a closed run's goal was not met, from its record: the run's own words (run.json → outcome.goal.line), else the
+ * last pass's outcome (its why, as fsloop wrote it, in the title); then what it left open; the record holding none of
+ * them says so. `left` is unknown until the run is read. */
+function whyNotMet(card: Pick<RunCard, "passes" | "goalWhy">, left: number | null): LeadPart[] {
+  const last = card.passes.at(-1);
+  const parts: LeadPart[] = [];
+  if (card.goalWhy) parts.push({ text: card.goalWhy, title: card.goalWhy });
+  else if (last) parts.push({ text: passWord(last.outcome), title: `Проход ${num(last.pass)} — ${passWord(last.outcome)}${last.why ? `. ${last.why}` : ""}` });
+  if (left) parts.push({ text: leftText(left), left: true });
+  return parts.length || left === null ? parts : [{ text: NO_WHY }];
+}
+
+export function runLead(card: RunCard, now: number, { left = null }: { left?: number | null } = {}): RunLead {
+  if (!card.recorded) return { label: "Этап", value: NOT_RECORDED, tone: "neutral", line: [{ text: NO_RECORD }], causes: null };
   if (card.closed) {
     const o = card.outcome;
     const at = card.updatedAt ?? card.lastWriteAt;
     const value = !o ? NOT_RECORDED : o.goalMet === null ? outcomeLine(o).text : o.goalMet ? "цель достигнута" : "цель не достигнута";
-    const push = o && o.goalMet !== null ? (o.pushed ? "коммиты отправлены" : "коммиты не отправлены") : "";
-    const closed = at ? `закрыт ${mskTime(at, now)}, ${ago(at, now)}` : "";
-    return { label: "Итог", value, tone: outcomeLine(o).tone, detail: joined(push, closed) || null, detailTone: null, causes: null };
+    const line: LeadPart[] = [...(o?.goalMet === false ? whyNotMet(card, left) : []), ...(o && o.goalMet !== null && !o.pushed ? [{ text: "коммиты не отправлены" }] : [])];
+    if (at) line.push({ text: `закрыт ${mskTime(at, now)}, ${ago(at, now)}` });
+    return { label: "Итог", value, tone: outcomeLine(o).tone, line, causes: null };
   }
-  const alerts = settingAlerts(card);
   if (waits(card)) {
-    const causes = [...waitCauses(card), ...alerts.map((text): WaitCause => ({ kind: "setting", text }))];
-    return { label: WAITS_LABEL, value: waitParts(card)[0], tone: "warning", detail: null, detailTone: null, causes };
+    const causes = [...waitCauses(card), ...settingAlerts(card).map((text): WaitCause => ({ kind: "setting", text }))];
+    return { label: WAITS_LABEL, value: waitParts(card)[0], tone: "warning", line: [{ text: WAITS_ASK }], causes };
   }
-  const detail = joined(...alerts, card.since ? `с ${mskTime(card.since, now)}` : "", card.step ?? "");
-  return { label: "Этап", value: stageHead(card).join(" · "), tone: null, detail: detail || null, detailTone: alerts.length ? "warning" : null, causes: null };
+  const alert = settingAlert(card);
+  const line: LeadPart[] = [...(card.since ? [{ text: `с ${mskTime(card.since, now)}` }] : []), ...(alert ? [{ text: alert, tone: "warning" as const }] : []), ...(card.step ? [{ text: card.step }] : [])];
+  return { label: "Этап", value: stageHead(card).join(" · "), tone: null, line, causes: null };
 }
 
 /** A line of a row: what it shows, and its whole for the title. */
@@ -291,15 +333,23 @@ export interface RowFace {
 
 const joined = (...parts: string[]) => parts.filter(Boolean).join(" · ");
 
+/** A closed run's verdict on its row (shell craft-1): the goal, then «коммиты не отправлены» only when they were not —
+ * pushed is what nearly every run is; the whole verdict is the row's title and name. */
+function verdictShort(outcome: Outcome | null): string {
+  if (!outcome || outcome.goalMet === null) return outcomeLine(outcome).text;
+  return joined(outcome.goalMet ? "цель достигнута" : "цель не достигнута", outcome.pushed ? "" : "коммиты не отправлены");
+}
+
 export function runRow(card: RunCard, group: Group, now: number, { lost = false, gone = false } = {}): RowFace {
   const tall = group === "waiting" || group === "open";
   const settings = { text: settingsCompact(card), title: settingsLine(card) };
   const name = `${card.project} · ${card.id}`;
+  // a closed run's 44 px row holds its verdict and its mode on one line; the rest of its settings are the title's
   const face = (tone: Tone, fact: string | null, factTitle: string | null, state: string, loud: boolean, named = state, whole = state): RowFace => ({
     tone: gone ? "neutral" : tone,
     fact: gone ? VANISHED : fact,
     factTitle: gone ? null : factTitle,
-    second: tall ? { text: state, title: whole } : { text: joined(state, settings.text), title: joined(whole, settings.title) },
+    second: tall ? { text: state, title: whole } : { text: joined(state, card.mode ?? ""), title: joined(whole, settings.title) },
     loud: tall && loud,
     third: tall ? settings : null,
     label: joined(name, gone ? VANISHED : (factTitle ?? fact ?? ""), named),
@@ -308,7 +358,7 @@ export function runRow(card: RunCard, group: Group, now: number, { lost = false,
   if (card.closed) {
     const verdict = outcomeLine(card.outcome);
     const at = card.updatedAt ?? card.lastWriteAt;
-    return face(verdict.tone, at ? ago(at, now) : null, at ? `закрыт ${mskTime(at, now)}` : null, verdict.text, false);
+    return face(verdict.tone, at ? ago(at, now) : null, at ? `закрыт ${mskTime(at, now)}` : null, verdictShort(card.outcome), false, verdict.text, verdict.text);
   }
   const live = livenessShown(card, now, lost);
   const wait = waitsShort(card);
@@ -410,11 +460,18 @@ export const runNotFound = (id: string, roots: readonly string[]): { title: stri
 /** No runs under the root (rules/ui → Conventions 15). */
 export const emptyRootText = (roots: readonly string[]): string => `В ${rootsText(roots)} нет прогонов fsloop. Новый появится здесь сам, когда fsloop создаст его папку.`;
 
-/** The lost connection (rules/ui → Live data 5); compact for a narrow row. */
+/** The lost connection (rules/ui → Live data 5); compact — «Нет связи» alone — for the sidebar head's slot, where the
+ * whole is its title and name (craft-6). */
 export function lostText(at: number | null, now: number, { compact = false } = {}): string {
-  const head = compact ? "Нет связи" : `Нет связи с сервером ${PRODUCT}`;
+  if (compact) return "Нет связи";
+  const head = `Нет связи с сервером ${PRODUCT}`;
   return at === null ? head : `${head} · ${dataFromText(at, now)}`;
 }
+
+/** The run as a part that failed to read: «Прогон 077e72d5 не прочитан: …». */
+export const runPart = (id: string): string => `Прогон ${id}`;
+/** What the run page's clamp holds, for its controls' names: «Развернуть цель прогона». */
+export const GOAL_WHAT = "цель прогона";
 
 /** The status bar's data age: «обновлено 5 мин назад». */
 export const dataAgeText = (at: number, now: number): string => `обновлено ${ago(iso(at), now)}`;

@@ -1,9 +1,10 @@
 // The shell (rules/ui → Layout 1; surfaces/shell.md → CHOSEN S2): two regions on two grounds — the sidebar of runs at
 // a fixed 20 rem on the darker shell, and the opened run's page — or the agent's environment, `/env` — on the sheet in
-// the rest. The shell's grid owns the
-// only viewport breakpoint, 980 px. Above it each region scrolls on its own and the run page's view takes what its
-// header leaves. Below it the sidebar is a 40 px band above the page, its list in a popover, and the run page scrolls
-// as one: its header scrolls away, its tab strip sticks, and its view keeps the page's whole height under the strip.
+// the rest. The shell's grid owns the only viewport breakpoint, 980 px. Above it each region scrolls on its own and
+// the run page's view takes what its header leaves. Below it the sidebar is a 40 px band above the page, its list in a
+// popover; the view still takes what the header leaves, so its pager and status bar stand in the first viewport (review
+// craft-3 cand-9) — only on a page under 40 rem tall does the run page scroll as one: its header scrolls away, its tab
+// strip sticks, and its view keeps the page's whole height under the strip.
 import { useSyncExternalStore } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
@@ -45,12 +46,12 @@ export function Shell() {
     <EnvProvider>
       <div data-slot="shell" className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] min-[980px]:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)] min-[980px]:grid-rows-1">
         <Sidebar openKey={openKey} band={!wide} envOpen={pathname === ENV_PATH} />
-        {/* Below the breakpoint the page is one scroller and its view's flex basis is the page's height less the tab
-            strip (`--view-flex`, read by the run page's view region); above it the view takes the rest. The page's
-            gutter is then the one reserved: the view drops its own (`--view-gutter`, craft-17). */}
+        {/* Below the breakpoint on a short page the page is one scroller and its view's flex basis is the page's height
+            less the tab strip (`--view-flex`, read by the run page's view region); else the view takes the rest. The
+            page's gutter is then the one reserved: the view drops its own (`--view-gutter`, craft-17). */}
         <main
           data-slot="page"
-          className="@container/page flex min-h-0 min-w-0 flex-col overflow-y-auto bg-background max-[979px]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)] max-[979px]:[--view-gutter:auto] max-[979px]:[scrollbar-gutter:stable]"
+          className="@container/page flex min-h-0 min-w-0 flex-col overflow-y-auto bg-background [@media(max-width:979px)_and_(max-height:40rem)]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)] [@media(max-width:979px)_and_(max-height:40rem)]:[--view-gutter:auto] [@media(max-width:979px)_and_(max-height:40rem)]:[scrollbar-gutter:stable]"
         >
           <Routes>
             <Route path="/" element={<Home />} />
