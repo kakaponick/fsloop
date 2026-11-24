@@ -12,15 +12,19 @@ import { LIVENESS, type LivenessValue } from "../../shared/liveness.ts";
 import type { RunCard } from "../../shared/model.ts";
 import { NOT_RECORDED } from "../../shared/states.ts";
 import { duration, mskDateTime, mskTime } from "../../shared/text.ts";
-import { COLLAPSE, CONTROL_FOCUS, Dash, Dot, glossaryFrom, LinkButton, NotRecorded, PartFailed, partFailedText, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
+import { COLLAPSE, CONTROL_FOCUS, Dash, Dot, glossaryFrom, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
 import type { LoadedRun } from "../views/index.ts";
 import { cn } from "@/lib/utils";
 import { resolverFor, routerLink } from "./links.tsx";
+import { SettingsFact } from "./agent-settings.tsx";
+import { CriticsDialog } from "./critics-dialog.tsx";
 import { ModelsDialog } from "./models-dialog.tsx";
 import { SettingsParts } from "./settings.tsx";
 import {
   commitsLine,
   dataFromText,
+  CRITICS_LABEL,
+  criticsRow,
   launchesLine,
   LIVENESS_TERMS,
   livenessShown,
@@ -185,26 +189,17 @@ function Settings({ card }: { card: RunCard }) {
  * One line from the card, so it stands before the run is read; the control keeps its place at the line's end. */
 function Models({ card, run, now }: { card: RunCard; run: LoadedRun | null; now: number }) {
   const fact = card.agentModels;
-  const row = modelsRow(fact);
   const writable = !card.closed && !fact.error;
-  return (
-    <span className="flex h-5 min-w-0 items-center">
-      {fact.error ? (
-        <span data-slot="models-fact" title={partFailedText("models.json", fact.error)} className="min-w-0 truncate">
-          <PartFailed what="models.json" cause={fact.error} className="min-h-0 max-w-full flex-nowrap [&>span:last-child]:truncate" />
-        </span>
-      ) : (
-        <span data-slot="models-fact" title={row.title} className="flex min-w-0 items-center gap-2">
-          {row.tone && <Dot tone={row.tone} />}
-          <span className="min-w-0 truncate">{row.text}</span>
-        </span>
-      )}
-      <span aria-hidden="true" className="shrink-0 whitespace-pre text-muted-foreground">
-        {" · "}
-      </span>
-      <ModelsDialog run={run} now={now} trigger={<LinkButton className="shrink-0 text-sm">{writable ? MODELS_EDIT : MODELS_SHOW}</LinkButton>} />
-    </span>
-  );
+  return <SettingsFact slot="models-fact" file="models.json" error={fact.error} summary={modelsRow(fact)} dialog={<ModelsDialog run={run} now={now} trigger={<LinkButton className="shrink-0 text-sm">{writable ? MODELS_EDIT : MODELS_SHOW}</LinkButton>} />} />;
+}
+
+/** «Критики» (surfaces/critics.md → ENTRY, LEADS): the sibling row of «Модели агентов» — «все по умолчанию», the
+ * settings off their default, or the amber ones a launch contradicted; a critics.json that cannot be read fails in its
+ * place — then the dialog's own control. */
+function Critics({ card, run, now }: { card: RunCard; run: LoadedRun | null; now: number }) {
+  const fact = card.critics;
+  const writable = !card.closed && !fact.error;
+  return <SettingsFact slot="critics-fact" file="critics.json" error={fact.error} summary={criticsRow(fact)} dialog={<CriticsDialog run={run} now={now} trigger={<LinkButton className="shrink-0 text-sm">{writable ? MODELS_EDIT : MODELS_SHOW}</LinkButton>} />} />;
 }
 
 /** The settings' fact, its label explaining the words its row shows. */
@@ -221,7 +216,7 @@ export interface RunFactsOptions {
 }
 
 /** The run's lead, its outcome rows and the facts behind «Подробнее». «Подробнее» opens with the settings, and right
- * after them the agents' models. */
+ * after them the agents' models and the run's critics. */
 export function runFacts(card: RunCard, now: number, { run = null, lost = false }: RunFactsOptions = {}): { lead: LeadFact; facts: Fact[]; more: Fact[] } {
   const live = livenessShown(card, now, lost);
   const activity: Fact = { label: "Активность", outcome: true, glossary: LIVENESS_GLOSSARY, value: <Liveness live={live} lastWriteAt={card.lastWriteAt} now={now} /> };
@@ -252,6 +247,7 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
   const more: Fact[] = [
     settingsFact(card),
     { label: MODELS_LABEL, value: <Models card={card} run={run} now={now} /> },
+    { label: CRITICS_LABEL, value: <Critics card={card} run={run} now={now} /> },
     {
       label: "Начат",
       value: card.startedAt ? (

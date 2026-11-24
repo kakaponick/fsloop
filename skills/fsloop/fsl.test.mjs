@@ -22,8 +22,10 @@ import {
   parseInventory,
   projectsRoots,
   parsePortedLine,
+  parseTable,
   rekey,
   reportTables,
+  save,
   trailersVisible,
   usageLimitStop,
   writeParityParts,
@@ -1349,6 +1351,82 @@ describe("audit 2026-11-24 of run 00558d48", () => {
       "the open row's frame reads as two blocks",
     ]);
     assert.deepEqual(block.FINDINGS.items, ["code-1 [code] minor high wiring a.ts:3 — rule — fix the call wrapped onto a second line"]);
+  });
+});
+
+describe("the critics' locks in run.json (surfaces/critics.md → LAW, CONTRACT «Locks, computed once»)", () => {
+  const BAR = "Bar: craft — critique 36/40 and audit 18/20 per surface";
+  const has = (problems, text) => problems.some((p) => p.includes(text));
+
+  test("this run's shape — N 4, no source, a Bar: line — locks the code critic, both verdicts, the search and the blind assessment; parity never runs", () => {
+    const { run } = runFolder({ source: false, N: 4, head: [BAR], journal: [] });
+    assert.equal(run.common.bar, "craft — critique 36/40 and audit 18/20 per surface");
+    assert.deepEqual(build(run).critics, {
+      locked: { "review.code": "review-gate", "verdict.craft-verdict": "verdict-gate", "verdict.code-verdict": "verdict-gate", "assess.craft-assess": "bar", "assess.improve": "next-pass" },
+      never: { "review.parity": "no-source", "assess.parity-assess": "no-source" },
+    });
+  });
+
+  test("with a source and no N: both review critics locked as the review gate asks for them; no Assess, so its three never run", () => {
+    const { run } = runFolder({ ...committed(), gates: ["p1-map", "p1-spike", "p1-decompose", "p1-units"] });
+    const { critics } = build(run);
+    assert.deepEqual(critics.locked, { "review.code": "review-gate", "review.parity": "source", "verdict.craft-verdict": "verdict-gate", "verdict.code-verdict": "verdict-gate" });
+    assert.deepEqual(critics.never, { "map.craft-assess": "stage-passed", "decompose.shape": "stage-passed", "decompose.design": "stage-passed", "assess.craft-assess": "no-passes", "assess.parity-assess": "no-passes", "assess.improve": "no-passes" });
+    // the gate refuses the same review without them
+    const review = gate(run, "p1-review");
+    assert.ok(has(review, "no critic report saved"));
+    assert.ok(has(review, 'no "critic code" report'));
+    assert.ok(has(review, "LENS: parity"));
+  });
+
+  test("N 1: no pass after this one, so no improvement search; without a Bar: line the blind assessment is free", () => {
+    const { run } = runFolder({ source: false, N: 1, journal: [], gates: ["p1-map"] });
+    const { critics } = build(run);
+    assert.equal(critics.never["assess.improve"], "no-next-pass");
+    assert.equal(critics.locked["assess.craft-assess"], undefined);
+    assert.equal(critics.never["assess.craft-assess"], undefined);
+    // at pass 1 of 1, past Map: its baseline no longer runs
+    assert.equal(critics.never["map.craft-assess"], "stage-passed");
+    assert.equal(critics.never["decompose.shape"], undefined);
+  });
+
+  test("N 4 at pass 1: every stage comes again in a later pass, nothing has passed; the gate asks for the search where the lock says", () => {
+    const { run } = runFolder({ source: false, N: 4, journal: [], gates: ["p1-map", "p1-spike", "p1-decompose", "p1-units"] });
+    const { critics } = build(run);
+    assert.deepEqual(Object.keys(critics.never).sort(), ["assess.parity-assess", "review.parity"]);
+    assert.ok(has(gate(run, "p1-assess"), 'no "critic improve" report'));
+    assert.ok(!has(gate(run, "p1-review"), "LENS: parity"));
+  });
+});
+
+describe("save — the sub-agents' models", () => {
+  test("a launch's row records each sub-agent's model, in the order they started, beside their count", () => {
+    const home = mkdtempSync(join(tmpdir(), "fsl-save-"));
+    const saved = process.env.FSL_PROJECTS_ROOT;
+    try {
+      const sub = join(home, "projects", "proj", "sess", "subagents");
+      mkdirSync(sub, { recursive: true });
+      const line = (model, at, text) => JSON.stringify({ type: "assistant", timestamp: at, agentId: "x", message: { id: `${model}-${at}`, model, content: [{ type: "text", text }], usage: { input_tokens: 10, output_tokens: 5 } } });
+      writeFileSync(join(sub, "agent-c1.jsonl"), line("claude-opus-5-5", "2026-11-24T10:00:00Z", "LENS: craft assess") + "\n");
+      writeFileSync(join(sub, "agent-c1.meta.json"), JSON.stringify({ agentType: "fsloop-critic", description: "craft shell" }));
+      writeFileSync(join(sub, "agent-a1.jsonl"), line("claude-sonnet-5-5", "2026-11-24T10:01:00Z", "A") + "\n");
+      writeFileSync(join(sub, "agent-a1.meta.json"), JSON.stringify({ parentAgentId: "c1", agentType: "general-purpose" }));
+      writeFileSync(join(sub, "agent-b1.jsonl"), line("claude-haiku-4-5", "2026-11-24T10:01:30Z", "B") + "\n");
+      writeFileSync(join(sub, "agent-b1.meta.json"), JSON.stringify({ parentAgentId: "c1", agentType: "general-purpose" }));
+      process.env.FSL_PROJECTS_ROOT = join(home, "projects");
+      const { dir } = runFolder({ source: false, journal: [], gates: [] });
+      rmSync(join(dir, "launches.md"));
+      save(dir, "p1-map", "c1");
+      const row = parseTable(readFileSync(join(dir, "launches.md"), "utf8"))[0];
+      assert.equal(row.children, "2");
+      assert.equal(row["children models"], "claude-sonnet-5-5, claude-haiku-4-5");
+      const [launch] = collect(dir, { git: () => null }).launches;
+      assert.deepEqual(launch.spend.children.models, ["claude-sonnet-5-5", "claude-haiku-4-5"]);
+    } finally {
+      if (saved === undefined) delete process.env.FSL_PROJECTS_ROOT;
+      else process.env.FSL_PROJECTS_ROOT = saved;
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
 

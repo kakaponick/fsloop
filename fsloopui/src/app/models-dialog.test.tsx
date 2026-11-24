@@ -60,16 +60,16 @@ async function open(run: ServedRun | null, api = fakeApi().api) {
   return { user, view, dialog, rerender: (next: ServedRun) => view.rerender(<Tree run={next} api={api} />) };
 }
 
-const rows = (dialog: HTMLElement) => [...dialog.querySelectorAll<HTMLElement>("[data-slot=model-row]")];
-const row = (dialog: HTMLElement, word: string) => rows(dialog).find((r) => r.querySelector("[data-slot=role-word]")?.textContent === word) as HTMLElement;
-const line = (r: HTMLElement) => r.querySelector("[data-slot=role-line]") as HTMLElement;
+const rows = (dialog: HTMLElement) => [...dialog.querySelectorAll<HTMLElement>("[data-slot=setting-row]")];
+const row = (dialog: HTMLElement, word: string) => rows(dialog).find((r) => r.querySelector("[data-slot=setting-word]")?.textContent === word) as HTMLElement;
+const line = (r: HTMLElement) => r.querySelector("[data-slot=setting-line]") as HTMLElement;
 const trigger = (r: HTMLElement) => within(r).getByRole("combobox");
 
 describe("the dialog of the run's agent models", () => {
   test("(2) the title, the reserved description, then the nine roles in their fixed order, each with its model and its launches", async () => {
     const { dialog } = await open(runOf());
-    expect(dialog.querySelector("[data-slot=models-description]")).toHaveTextContent("Выбор действует со следующего запуска роли; запуск, который уже идёт, доработает на прежней модели");
-    expect(rows(dialog).map((r) => r.querySelector("[data-slot=role-word]")?.textContent)).toEqual(["исполнитель", "критик", "отладчик", "карта", "разведка", "проверка текстов интерфейса", "проверка продакшена", "рецепт съёмки кадров", "проверка снятых кадров"]);
+    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent("Выбор действует со следующего запуска роли; запуск, который уже идёт, доработает на прежней модели");
+    expect(rows(dialog).map((r) => r.querySelector("[data-slot=setting-word]")?.textContent)).toEqual(["исполнитель", "критик", "отладчик", "карта", "разведка", "проверка текстов интерфейса", "проверка продакшена", "рецепт съёмки кадров", "проверка снятых кадров"]);
     const first = row(dialog, "исполнитель");
     expect(trigger(first)).toHaveTextContent("opus · по умолчанию");
     expect(trigger(first)).toHaveAccessibleName("исполнитель opus · по умолчанию");
@@ -80,7 +80,7 @@ describe("the dialog of the run's agent models", () => {
     expect(line(row(dialog, "отладчик"))).toHaveTextContent("fsloop-debug · запусков не было");
     // at rest the line is ink-3, and no margin holds a dot
     expect(line(first)).toHaveClass("text-muted-foreground");
-    expect(dialog.querySelector("[data-slot=model-row] [data-slot=dot]")).toBeNull();
+    expect(dialog.querySelector("[data-slot=setting-row] [data-slot=dot]")).toBeNull();
   });
 
   test("(3–5) a choice is saved at once: the pencil square and the word, «со следующего запуска» and the running launch's line; the trigger keeps its width", async () => {
@@ -113,7 +113,7 @@ describe("the dialog of the run's agent models", () => {
     const choices = { "fsloop-implement": { model: "sonnet" as const, at: at(40) } };
     const { dialog } = await open(runOf({ choices, launches: [...BASE, implement(17, 42, "claude-sonnet-5-5"), implement(18, 50, "claude-opus-5-5")], running: [] }));
     const first = row(dialog, "исполнитель");
-    expect(first.querySelector("[data-slot=model-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
+    expect(first.querySelector("[data-slot=setting-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
     expect(line(first)).toHaveTextContent("fsloop-implement · выбран sonnet, запуск u18 · исполнитель ушёл на opus");
     expect(line(first)).toHaveClass("text-foreground");
   });
@@ -173,10 +173,10 @@ describe("the dialog of the run's agent models", () => {
     const { dialog, rerender } = await open(runOf({ choices }));
     rerender(runOf({ choices, closed: true }));
     expect(within(dialog).queryByRole("combobox")).toBeNull();
-    expect(dialog.querySelector("[data-slot=models-description]")).toHaveTextContent("Прогон закрыт — модели больше не меняются");
+    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent("Прогон закрыт — модели больше не меняются");
     const first = row(dialog, "исполнитель");
-    expect(first.querySelector("[data-slot=model-value]")).toHaveTextContent(/^sonnet$/);
-    expect(first.querySelector("[data-slot=model-value] [data-slot=own-mark]")).not.toBeNull();
+    expect(first.querySelector("[data-slot=setting-value]")).toHaveTextContent(/^sonnet$/);
+    expect(first.querySelector("[data-slot=setting-value] [data-slot=own-mark]")).not.toBeNull();
     expect(within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" })).toHaveAttribute("aria-disabled", "true");
   });
 
@@ -184,14 +184,14 @@ describe("the dialog of the run's agent models", () => {
     const { dialog } = await open(runOf({ closed: true, running: [] }));
     expect(within(dialog).queryByRole("combobox")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Вернуть все по умолчанию" })).toBeNull();
-    expect(row(dialog, "исполнитель").querySelector("[data-slot=model-value]")).toHaveTextContent("opus · по умолчанию");
+    expect(row(dialog, "исполнитель").querySelector("[data-slot=setting-value]")).toHaveTextContent("opus · по умолчанию");
     expect(line(row(dialog, "исполнитель"))).toHaveTextContent("fsloop-implement · 16 запусков на opus");
   });
 
   test("(13) models.json cannot be read: the defaults read-only, the description names the file and its cause", async () => {
     const { dialog } = await open(runOf({ error: "Unexpected end of JSON input" }));
     expect(within(dialog).queryByRole("combobox")).toBeNull();
-    expect(dialog.querySelector("[data-slot=models-description]")).toHaveTextContent("models.json в папке прогона не прочитан: Unexpected end of JSON input — исправьте или удалите файл, чтобы выбирать модели");
+    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent("models.json в папке прогона не прочитан: Unexpected end of JSON input — исправьте или удалите файл, чтобы выбирать модели");
     expect(within(dialog).queryByRole("button", { name: "Вернуть все по умолчанию" })).toBeNull();
   });
 

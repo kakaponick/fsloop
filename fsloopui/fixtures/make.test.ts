@@ -177,6 +177,26 @@ describe("makeFixtureRoot", () => {
     expect(closed.models.roles.filter((r) => r.choice).map((r) => [r.key, r.choice?.model, r.applied?.name ?? null, r.missed])).toEqual([["fsloop-critic", "opus", "code", null]]);
   });
 
+  test("u14 · the critics: an open run with one lens off and applied, one off yet launched, A/B changed — and a closed run with one", () => {
+    const at = (key: string) => models[runs.findIndex((r) => r.key === key)];
+    const open = at(`fsloop/${runId(24)}`).critics;
+    expect(open.error).toBeNull();
+    const chosen = open.lenses.filter((r) => r.choice).map((r) => [r.key, r.applied?.kind === "stage" ? r.applied.stage : null, r.missed?.name ?? null]);
+    expect(chosen).toEqual([
+      ["map.craft-assess", null, "craft · schedules"],
+      ["decompose.design", "p1-decompose", null],
+    ]);
+    expect(open.assessments.map((a) => [a.key, a.choice?.mode, a.applied?.name ?? null, a.missed])).toEqual([
+      ["A", "inline", "craft · dialogs", null],
+      ["B", "off", "craft · dialogs", null],
+    ]);
+    // the live run of «fsloop» has N 2 and no source: its locks came from fsl.mjs build
+    expect(open.lenses.find((r) => r.key === "assess.improve")?.locked).toBe("next-pass");
+    expect(open.lenses.find((r) => r.key === "review.parity")?.never).toBe("no-source");
+    const closed = at(`shop/${runId(0)}`).critics;
+    expect(closed.lenses.filter((r) => r.choice).map((r) => [r.key, r.applied?.kind === "stage" ? r.applied.stage : null, r.skipped])).toEqual([["review.runtime", "p1-review", 1]]);
+  });
+
   test("the server answers /api/runs with the 63 cards, bound to 127.0.0.1 only", async () => {
     const s = await startServer({ roots: [root], port: 0, intervalMs: 60_000 });
     try {

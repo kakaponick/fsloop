@@ -259,7 +259,7 @@ const findingIds = (text) => [...new Set(text.match(/[\p{L}\p{N}._-]+#[\p{L}\p{N
 // A Git Bash path (/c/Users/…) is not one `git -C` takes on Windows.
 const nativePath = (p) => (p && process.platform === "win32" ? p.replace(/^\/([a-z])\//i, (_, d) => `${d.toUpperCase()}:/`) : p);
 
-/** The head lines of common.md (`Run:`, `Mode:`, `N:`, `K:`, `Start:`, `Worktree:`, `Started:`, each `Session:`) and its `## Goal`. */
+/** The head lines of common.md (`Run:`, `Mode:`, `N:`, `K:`, `Start:`, `Worktree:`, `Started:`, each `Session:`, `Source:`, `Inventory:`, `Bar:`) and its `## Goal`. */
 export function parseCommon(text) {
   const field = (k) => new RegExp(`^${k}:\\s*(.+)$`, "m").exec(text)?.[1].trim() ?? null;
   const head = text.split(/^## /m)[0];
@@ -277,6 +277,8 @@ export function parseCommon(text) {
     sessions: [...text.matchAll(/^Session:\s*(\S+)/gm)].map((m) => m[1]),
     source: nativePath(headField("Source")),
     inventory: nativePath(headField("Inventory")),
+    // The goal's measurable craft bar, when `## Reading` sets one (run.md → Run folder): it locks the blind assessment.
+    bar: headField("Bar"),
     sourceSection: hasSourceSection(text),
     goal,
   };
@@ -526,10 +528,11 @@ export function readTranscript(path) {
 }
 
 /** The sub-agents a launch started — the craft critic's critique A and B, an implementer's cold-read — and theirs,
- * found beside it by the `parentAgentId` their meta carries, with their tokens summed. */
+ * found beside it by the `parentAgentId` their meta carries, with their tokens summed and each one's model, in the
+ * order they started (fsloopUI reads them against the operator's `critics.json` → assessments). */
 export function childSpend(transcript) {
   const id = agentIdOf(transcript);
-  const sum = { launches: 0, ...emptySpend() };
+  const sum = { launches: 0, ...emptySpend(), models: [] };
   if (!id) return sum;
   const dir = dirname(transcript);
   const parentOf = new Map();
@@ -538,6 +541,7 @@ export function childSpend(transcript) {
     const parent = readMeta(join(dir, file)).parentAgentId;
     if (parent) parentOf.set(file.replace(/^agent-/, "").replace(/\.meta\.json$/, ""), parent);
   }
+  const started = [];
   for (const child of parentOf.keys()) {
     let p = parentOf.get(child);
     for (let depth = 0; p && p !== id && depth < 32; depth++) p = parentOf.get(p);
@@ -545,7 +549,9 @@ export function childSpend(transcript) {
     const t = readTranscript(join(dir, `agent-${child}.jsonl`));
     sum.launches++;
     for (const k of Object.keys(t.spend)) sum[k] += t.spend[k];
+    if (t.model) started.push({ at: t.startedAt ?? "", model: t.model });
   }
+  sum.models = started.sort((a, b) => a.at.localeCompare(b.at)).map((s) => s.model);
   return sum;
 }
 
@@ -714,7 +720,18 @@ export function collect(runDir, { git: runGit = git } = {}) {
         cacheRead: num("cache read"),
         boot: r.boot === undefined ? null : num("boot"),
         // A row saved before the column existed: unknown, not zero.
-        children: r.children === undefined ? null : { launches: num("children"), input: num("children input"), output: num("children output"), cacheWrite: num("children cache write"), cacheRead: num("children cache read") },
+        children:
+          r.children === undefined
+            ? null
+            : {
+                launches: num("children"),
+                input: num("children input"),
+                output: num("children output"),
+                cacheWrite: num("children cache write"),
+                cacheRead: num("children cache read"),
+                // A row saved before the column existed, or with none written: the models are unknown, not none.
+                ...(r["children models"] === undefined || orNull(cell(r, "children models")) === null ? {} : { models: cell(r, "children models").split(",").map((m) => m.trim()).filter(Boolean) }),
+              },
       },
       transcript,
       transcriptGone: Boolean(transcript) && !existsSync(transcript),
@@ -1746,15 +1763,24 @@ function criticCovers(run, l, part) {
   });
 }
 
+// The rules a gate holds a critic launch by, one place for the gates and for the locks `build` writes into run.json →
+// `critics` (criticLocks), so fsloopUI's page and the gate never disagree.
+/** A run that rebuilds a source system: the parity critics at Review and Assess (`source.md`). */
+const parityDue = (run) => Boolean(run.source);
+/** A run with `N` has an Assess every pass (`assess.md`). */
+const passesDue = (run) => Boolean(run.common.N);
+/** Pass `pass` hands the next one its work, built from the improvement search (`assess.md` → Passes). */
+const improveDue = (run, pass) => Boolean(run.common.N) && pass < run.common.N;
+
 function checkParityCritics(run, stage) {
-  if (!run.source) return [];
+  if (!parityDue(run)) return [];
   const { pass, step } = parseStage(stage);
   const upTo = pass ?? lastPass(run);
   const stages = [];
   for (let q = 1; q <= upTo; q++) {
     const past = q < upTo || pass === null;
     if ((past || AFTER_UNITS.includes(step)) && passKind(run, q) !== "carry") stages.push(`p${q}-review`);
-    if (run.common.N && (past || step === "assess")) stages.push(`p${q}-assess`);
+    if (passesDue(run) && (past || step === "assess")) stages.push(`p${q}-assess`);
   }
   const problems = [];
   for (const s of stages) {
@@ -1987,14 +2013,14 @@ export function gate(run, stage, { commitMessage = defaultCommitMessage, exists 
     const N = run.common.N;
     const missing = `${stage}: no "critic improve" report of fsloop-critic with LENS: improve saved — the next pass is built from its improvements (assess.md → Passes)`;
     const searched = searchedAt(run, stage);
-    if (pass === 1 && N > 1) {
+    if (pass === 1 && improveDue(run, pass)) {
       const left = leftByFirstPass(run);
       for (const { f, status } of left)
         problems.push(`${f.id}: pass 1 left it ${status} — pass 2 takes every finding pass 1 left: fix ref p2, or dropped, declined or duplicate`);
       const carries = left.length > 0 || carriedTo(run, 2).length > 0;
       if (carries && searched) problems.push(`${stage}: pass 1 left findings — pass 2 carries them; the improvement search runs from pass 2's Assess`);
       if (!carries && !searched) problems.push(missing);
-    } else if (N && pass < N && !searched) problems.push(missing);
+    } else if (improveDue(run, pass) && !searched) problems.push(missing);
     const row = run.passes.find((p) => p.pass === pass);
     const n = takenFor(run, pass);
     if (!row) problems.push(`passes.md has no row for pass ${pass}`);
@@ -2417,6 +2443,49 @@ function outcomeOf(run, findings, closed) {
 
 /** The goal's own measure as the last Assess judged it: `goal.md`'s first line, `met — …` or `not met — …`; null when
  * the run judged none (its `## Reading` sets no measurable bar) or the line keeps neither form. */
+/** fsloopUI's 13 critic launches, by stage (fsloopui/shared/critics.ts → LENSES; surfaces/critics.md → CONTRACT). */
+export const CRITIC_KEYS = ["map.craft-assess", "decompose.shape", "decompose.design", "review.code", "review.runtime", "review.craft", "review.parity", "verdict.craft-verdict", "verdict.code-verdict", "assess.craft-assess", "assess.parity-assess", "assess.improve", "integrate.craft-verdict"];
+
+/** run.json → `critics`: the critic launches a setting in `critics.json` may not turn off, and those that no longer run
+ * in this run, each with its reason — from the rules the gates check (surfaces/critics.md → LAW). `stage` is where the
+ * run stands; on a closed run nothing has «passed». */
+export function criticLocks(run, stage, closed) {
+  const at = stage ? parseStage(stage) : null;
+  const last = run.common.N ?? 1;
+  const pass = at?.pass ?? (at ? last : 1);
+  const order = [...STEPS, "integrate", "finish"];
+  const past = (step) => {
+    if (closed || !at) return false;
+    if (at.pass === null) return order.indexOf(step) < order.indexOf(at.step);
+    return step !== "integrate" && pass >= last && STEPS.indexOf(step) < STEPS.indexOf(at.step);
+  };
+  const locked = {};
+  const never = {};
+  for (const key of CRITIC_KEYS) {
+    const step = key.split(".")[0];
+    if (/\.parity/.test(key) && !parityDue(run)) never[key] ??= "no-source";
+    if (step === "assess" && !passesDue(run)) never[key] ??= "no-passes";
+    if (key === "assess.improve" && !improveDue(run, pass)) never[key] ??= "no-next-pass";
+    if (past(step)) never[key] ??= "stage-passed";
+  }
+  const lock = (key, why) => {
+    if (!never[key]) locked[key] = why;
+  };
+  // gate p<p>-review: a critic report, `critic code` by name beside a parity critic
+  lock("review.code", "review-gate");
+  // gate p<p>-verdict scores every fixed finding; gate integrate holds a fix nothing checked
+  lock("verdict.craft-verdict", "verdict-gate");
+  lock("verdict.code-verdict", "verdict-gate");
+  if (parityDue(run)) {
+    lock("review.parity", "source");
+    lock("assess.parity-assess", "source");
+  }
+  if (improveDue(run, pass)) lock("assess.improve", "next-pass");
+  // the Assess that ends the passes judges the goal's bar (assess.md → Passes), read from common.md's `Bar:` line
+  if (run.common.bar) lock("assess.craft-assess", "bar");
+  return { locked, never };
+}
+
 export function goalMeasure(runDir) {
   const line = read(join(runDir, "goal.md")).split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
   const m = /^(not met|met)\b\s*(?:[—–:-]+\s*)?(.*)$/i.exec(line.replace(/^[*_`]+(not met|met)[*_`]+/i, "$1"));
@@ -2498,6 +2567,7 @@ export function build(run) {
   // A run is closed by its last stage: finish; /fsloop init by its gate and then its land list's push at exit 0.
   const closed = isGreen(run, "finish") || (isGreen(run, "init") && /exit 0\b/.test(runPushLine(run) ?? ""));
   const startedAt = run.common.started ?? run.launches.map((l) => l.startedAt).filter(Boolean).sort()[0] ?? null;
+  const now = nowOf(run, stages, closed);
   return {
     version: VERSION,
     generator: generator(),
@@ -2513,7 +2583,7 @@ export function build(run) {
     sessions: run.common.sessions,
     startedAt,
     updatedAt: run.updatedAt,
-    now: nowOf(run, stages, closed),
+    now,
     outcome: outcomeOf(run, findings, closed),
     stages,
     closed,
@@ -2532,6 +2602,7 @@ export function build(run) {
     }),
     surfaces: run.surfaces,
     ...(run.source ? { parity: parityCoverage(run) } : {}),
+    critics: criticLocks(run, now.stage, closed),
     audits: run.audits,
     shots: run.shots,
     logs: run.logs,
@@ -2679,7 +2750,7 @@ export function writeReport(runDir) {
 
 const escapeCell = (s) => String(s ?? "—").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 
-export const LAUNCH_COLUMNS = ["launch", "stage", "agent", "description", "model", "started", "ended", "seconds", "input", "output", "cache write", "cache read", "boot", "children", "children input", "children output", "children cache write", "children cache read", "agent id", "transcript", "report"];
+export const LAUNCH_COLUMNS = ["launch", "stage", "agent", "description", "model", "started", "ended", "seconds", "input", "output", "cache write", "cache read", "boot", "children", "children input", "children output", "children cache write", "children cache read", "children models", "agent id", "transcript", "report"];
 
 export const usageLimitStop = (text) => text.trim().length < 200 && /hit your .*limit|usage limit|rate limit/i.test(text);
 
@@ -2750,6 +2821,8 @@ export function save(runDir, stage, ref, descriptionGiven) {
     "children output": delta("children output", c.output),
     "children cache write": delta("children cache write", c.cacheWrite),
     "children cache read": delta("children cache read", c.cacheRead),
+    // A continuation's own sub-agents: the ones its earlier rows did not count.
+    "children models": (continued ? c.models.slice(prior("children")) : c.models).join(", ") || "—",
     "agent id": t.agentId,
     transcript,
     report,

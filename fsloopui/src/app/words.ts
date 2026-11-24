@@ -3,9 +3,10 @@
 // numbers, times and spans from shared/text.ts. Each function is tested against a literal.
 import { LIVENESS, livenessOf, type LivenessValue } from "../../shared/liveness.ts";
 import type { Outcome, Pass, RunCard, RunSpend } from "../../shared/model.ts";
-import { MODEL_WORDS, type ModelsFact, type RoleModels } from "../../shared/models.ts";
+import type { CriticsFact, LensKey, Mode } from "../../shared/critics.ts";
+import { familyOf, MODEL_WORDS, type ModelsFact, type RoleModels } from "../../shared/models.ts";
 import { LAUNCH_STATE, NOT_RECORDED, PASS_OUTCOME, stageOf, UNIT_STATE, type PassOutcome, type Tone } from "../../shared/states.ts";
-import { addSpend, ago, count, genitive, mskTime, NOUNS, num, plural, tokens, type Forms } from "../../shared/text.ts";
+import { addSpend, ago, capital, count, genitive, mskTime, NOUNS, num, plural, tokens, type Forms, type Spend } from "../../shared/text.ts";
 import type { GlossaryEntry } from "../ui/tooltip.tsx";
 import type { Group } from "./held.ts";
 
@@ -401,9 +402,15 @@ const RUN_FORMS: Forms = ["запуск", "запуска", "запусков"];
  * «1 роль не на выбранной модели»; its title names each choice: «fsloop-implement — sonnet; fsloop-debug — haiku». */
 export function modelsRow(fact: ModelsFact): { text: string; tone: Tone | null; title: string } {
   const title = fact.chosen.length ? fact.chosen.map((c) => `${c.role} — ${c.model}`).join("; ") : "все роли — по умолчанию";
-  if (fact.missed) return { text: `${count(fact.missed, ROLE_FORMS)} не на выбранной модели`, tone: "warning", title };
-  if (fact.chosen.length) return { text: `${count(fact.chosen.length, ROLE_FORMS)} не по умолчанию`, tone: null, title };
-  return { text: "все по умолчанию", tone: null, title };
+  return { ...settingsSummary(fact.chosen.length, fact.missed, ROLE_FORMS, ["не на выбранной модели", "не на выбранной модели", "не на выбранной модели"]), title };
+}
+
+/** A settings dialog's fact row (agent-settings.tsx → SettingsFact): «все по умолчанию», «2 роли не по умолчанию», or —
+ * amber — what a launch contradicted, «1 настройка не сработала». */
+export function settingsSummary(changed: number, missed: number, noun: Forms, missedWords: Forms): { text: string; tone: Tone | null } {
+  if (missed) return { text: `${count(missed, noun)} ${plural(missed, missedWords)}`, tone: "warning" };
+  if (changed) return { text: `${count(changed, noun)} не по умолчанию`, tone: null };
+  return { text: "все по умолчанию", tone: null };
 }
 
 /** The dialog's one description line: when a choice acts, why nothing changes on a closed run or an unread file. */
@@ -449,3 +456,104 @@ export const SETUP_PASSED = "Этап «настройка проекта» пр
 /** The failed save's toast title; its cause without the server's own repeat of it. */
 export const MODEL_SAVE_FAILED = "Модель не сохранилась";
 export const modelFailedCause = (cause: string): string => cause.replace(/^Модель не сохранилась:\s*/, "") || "сервер не ответил";
+
+// ── the run's critics (surfaces/critics.md) ─────────────────────────────────────────────────────
+
+export const CRITICS_LABEL = "Критики";
+export const CRITICS_TITLE = "Критики прогона";
+
+const SETTING_FORMS: Forms = ["настройка", "настройки", "настроек"];
+
+/** The fact row's value: «все по умолчанию», «2 настройки не по умолчанию», or — amber — «1 настройка не сработала»;
+ * its title names what differs. */
+export function criticsRow(fact: CriticsFact): { text: string; tone: Tone | null; title: string } {
+  const title = fact.changed ? `не по умолчанию: ${count(fact.changed, SETTING_FORMS)}${fact.missed ? `; не сработали: ${num(fact.missed)}` : ""}` : "все критики — по умолчанию";
+  return { ...settingsSummary(fact.changed, fact.missed, SETTING_FORMS, ["не сработала", "не сработали", "не сработали"]), title };
+}
+
+/** The dialog's one description line: when a choice acts, why nothing changes on a closed run or an unread file. */
+export const CRITICS_DESCRIPTION = "Выбор действует со следующего запуска критика; критик, который уже работает, доработает как был запущен";
+export const CRITICS_CLOSED = "Прогон закрыт — критики больше не меняются";
+export const criticsUnread = (cause: string): string => `critics.json в папке прогона не прочитан: ${cause} — исправьте или удалите файл, чтобы менять критиков`;
+
+/** A lens's two values: the skill's own condition — «запускать» — and off. */
+export const LENS_RUN = "запускать";
+export const LENS_OFF = "не запускать";
+
+/** The group headings' count nouns, for their titles. */
+export const CRITIC_RUNS: Forms = ["запуск критика", "запуска критика", "запусков критика"];
+export const CRAFT_RUNS: Forms = ["запуск критика дизайна", "запуска критика дизайна", "запусков критика дизайна"];
+
+/** A lens's launches in the run: «2 запуска», none — «запусков не было». */
+export const lensLaunches = (n: number): string => (n ? count(n, RUN_FORMS) : "запусков не было");
+
+/** A locked lens's line: «каждое ревью · обязателен · 1 запуск». */
+export const lockedLine = (every: string, launches: number): string => `${every} · обязателен · ${lensLaunches(launches)}`;
+export const NEVER_LINE = "не запускается";
+
+/** The blocked select's reason (ui → Blocked action): why it cannot be turned off, why it never runs here. */
+export const lockHint = (reason: string): string => `Не выключается: ${reason}`;
+export const neverHint = (reason: string, stagePassed: boolean): string => (stagePassed ? `${capital(reason)} — больше не запускается` : `Не запускается: ${reason}`);
+
+/** What turning a lens off leaves undone (ux 1: what changes), after «со следующего ревью — ». */
+export const LENS_CONSEQUENCE: Record<LensKey, string> = {
+  "map.craft-assess": "у поверхностей не будет базовых находок",
+  "decompose.shape": "новая поверхность пойдёт в бриф без формы",
+  "decompose.design": "брифы с интерфейсом не сверят между собой",
+  "review.code": "код юнитов никто не проверит",
+  "review.runtime": "серверную часть юнитов никто не проверит",
+  "review.craft": "дизайн юнитов никто не проверит",
+  "review.parity": "перенос из старой системы никто не сверит",
+  "verdict.craft-verdict": "исправления дизайна никто не проверит",
+  "verdict.code-verdict": "исправления кода никто не проверит",
+  "assess.craft-assess": "итог прохода останется без баллов дизайна",
+  "assess.parity-assess": "перенос никто не сверит вслепую",
+  "assess.improve": "следующий проход не получит улучшений",
+  "integrate.craft-verdict": "изменения слияния никто не проверит",
+};
+
+/** A stage of a pass, as a choice's line names it: «ревью прохода 2»; Integrate has no pass. */
+const ofPass = (stage: string, pass: number | null): string => (pass === null ? stage : `${stage} прохода ${num(pass)}`);
+
+/** Applied: «выключен с ревью прохода 2 · 10:42 МСК». */
+export const offSince = (from: string, pass: number | null, at: string, now: number): string => `выключен с ${ofPass(from, pass)} · ${mskTime(at, now)}`;
+
+/** The mismatch: «выключен, но его запустили на этапе «ревью» прохода 2». */
+export const offMissed = (stage: string, pass: number | null): string => `выключен, но его запустили на этапе «${stage}»${pass === null ? "" : ` прохода ${num(pass)}`}`;
+
+/** «с запуска » + the launch's name + « · 10:42 МСК»: the name is the link to its report. */
+export const sinceLaunch = (startedAt: string | null, now: number): { before: string; after: string } => ({ before: "с запуска ", after: startedAt ? ` · ${mskTime(startedAt, now)}` : "" });
+
+/** A critic of the lens already running when the choice was made: «ревью · критик дизайна уже работает — доработает как
+ * запущен». */
+export const criticRunning = (stage: string, word: string, n: number): string =>
+  `${stage} · ${word.toLowerCase()}${n > 1 ? ` (${num(n)})` : ""} ${plural(n, ["уже работает — доработает", "уже работают — доработают", "уже работают — доработают"])} как запущен`;
+
+// The craft critic's Assessments A and B.
+
+export const AB_GROUP = "Оценки A и B критика дизайна";
+const ASSESSMENT_FORMS: Forms = ["оценка", "оценки", "оценок"];
+/** The group's spend fact: «в этом прогоне 15 оценок · 4,2 млн токенов». */
+export const abSpend = (n: number, spend: Spend): string => (n ? `в этом прогоне ${count(n, ASSESSMENT_FORMS)} · ${tokens(spend).compact}` : "в этом прогоне оценок не было");
+
+export const MODE_LABEL = "Запуск";
+export const MODEL_LABEL = "Модель";
+export const MODE_WORD: Record<Mode, string> = { isolated: "отдельным агентом", inline: "в контексте критика", off: LENS_OFF };
+/** In context, the assessment runs on the critic's own model: its value in the model's box, and why it is not chosen here. */
+export const inlineModel = (model: string | null): string => `модель критика · ${model ?? DEFAULT_MODEL}`;
+export const INLINE_HINT = "В контексте оценка идёт на модели критика — её меняют в «Модели агентов»";
+export const INLINE_LINE = "без независимого взгляда: отчёт критика помечается DEGRADED";
+export const AB_PENDING = "со следующего запуска критика дизайна";
+
+const AGENT_FORMS: Forms = ["отдельного агента", "отдельных агента", "отдельных агентов"];
+/** The A/B mismatch: the recorded sub-agents contradict the mode or the model chosen. */
+export function abMissed(m: { name: string; reason: "mode" | "model"; children: number; models: string[] }, model: string | null): string {
+  if (m.reason === "model") return `выбрана ${model ?? DEFAULT_MODEL}, но ${m.name} запустил оценку на ${[...new Set(m.models.map((id) => familyOf(id) ?? id))].join(", ")}`;
+  return m.children ? `выбрано без отдельных агентов, но ${m.name} запустил ${count(m.children, AGENT_FORMS)}` : `выбрано «отдельным агентом», но ${m.name} не запустил ни одного`;
+}
+
+export const RESET_ALL_CRITICS_BLOCKED = "Всё уже по умолчанию — менять нечего";
+
+/** The failed save's toast title; its cause without the server's own repeat of it. */
+export const CRITICS_SAVE_FAILED = "Критики не сохранились";
+export const criticsFailedCause = (cause: string): string => cause.replace(/^Критики не сохранились:\s*/, "") || "сервер не ответил";

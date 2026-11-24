@@ -14,11 +14,11 @@ Each pass closes what it raises by `loop.md`'s rules: its Review, Fix and Verdic
 
 The outcome, at Assess: `next` — the next pass has work, findings decided `fix` with ref `p<p+1>`; `converged` — it has none; `cap` — this is pass `N`, and what is left stays as Assess decided it: a defect `open`, an improvement `candidate`.
 
-When `## Reading` sets the goal a measurable bar (a score per surface, a time, a count), the Assess that ends the passes — `converged` or `cap` — judges it on the pass's numbers and writes `goal.md` (`run.md` → Run folder): `met — <the numbers>` or `not met — <each miss with its number>`. A bar not met is the goal not met: the verdict, the report's first line and the chat summary say so, whatever was pushed.
+When `## Reading` sets the goal a measurable bar (a score per surface, a time, a count), the Assess that ends the passes — `converged` or `cap` — judges it on the pass's numbers and writes `goal.md` (`run.md` → Run folder); a craft score bar is read from that Assess's blind `LENS: craft assess` launches, one per surface — `assess.craft-assess` in `critics.json`, locked by `common.md`'s `Bar:` line (`run.md` → Critics) — and without a bar the operator may turn them off, a journal row each: `met — <the numbers>` or `not met — <each miss with its number>`. A bar not met is the goal not met: the verdict, the report's first line and the chat summary say so, whatever was pushed.
 
 ## Assess
 
-After the Verdicts, every lane closed. In order:
+After the Verdicts, every lane closed; each critic launch below after `critics.json` is read (`run.md` → Critics). In order:
 
 1. **The end-to-end run** — the goal's scenario run for real, per The end-to-end run below (a page's task walk is its implementer's tests, not part of this run). A failed step is the run's own finding `p<p>-assess-own#<n>` (`bar.md` → Findings).
 2. **Parity** — with `Source:` in `common.md`: `LENS: parity assess`, one launch per part `fsl.mjs parity <run folder> p<p>-assess` prints (`source.md` → Review), each briefed with the goal in the user's words, the spike docs, the production shape of every surface, the run's file list and the part's path — no unit brief, no settled decision, no prior finding: the built result judged as a stranger would, the one decision it carries each drop's and defer's journal why.
@@ -29,7 +29,7 @@ After the Verdicts, every lane closed. In order:
 5. **Decide** this Assess's findings by the bar in `findings/p<p>-assess.md`. The run's own and parity's: critical or major → `fix` with ref `p<p+1>`, `open` at pass `N`; minor → `fix` with ref `p2` after pass 1, else `candidate`. An improvement → `fix` with ref `p<p+1>`, unless it argues against a settled decision (`dropped`), undoes a change of this run with no rule it broke (Bar → Reversals: `candidate`) or repeats one already taken (`duplicate`). A finding that shows an earlier `fix` finding still standing names it under `repeat`.
 6. **The row** in `passes.md`: the pass, `taken` — its findings decided `fix` with ref `p<p+1>`, in whichever stage's file they stand —, the outcome and why.
 
-Done when `gate p<p>-assess` is green: it counts `taken` from the findings files, refuses an outcome the rule does not allow, after pass 1 refuses a finding left neither handed to pass 2 nor settled, and asks for the improvement search wherever it is due.
+Done when every critic launch due ran or, turned off in `critics.json`, has its journal row — parity and the improvement search are locked where they are due, never off — and `gate p<p>-assess` is green: it counts `taken` from the findings files, refuses an outcome the rule does not allow, after pass 1 refuses a finding left neither handed to pass 2 nor settled, and asks for the improvement search wherever it is due.
 
 ## The improvement search
 

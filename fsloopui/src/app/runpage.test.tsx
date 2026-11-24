@@ -160,9 +160,10 @@ describe("the run page's frame", () => {
     expect(facts()[2][1]).toBe("30 из 42 юнитов закоммичено · 2 в работе");
     expect(header().textContent).not.toMatch(/гейт/);
     await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
-    // the settings lead the fold, their models gone to «Модели агентов» right after them (surfaces/models.md → ENTRY)
+    // the settings lead the fold, their models gone to «Модели агентов» right after them (surfaces/models.md → ENTRY), then
+    // «Критики» (surfaces/critics.md → ENTRY)
     expect(facts()[3]).toEqual(["Настройки", "worktree · до 2 проходов · до 3 юнитов сразу"]);
-    expect(facts().slice(4).map(([label]) => label)).toEqual(["Модели агентов", "Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Зеркало .spike", "Рабочая копия", "Сессии", "Папка прогона", "Версия run.json"]);
+    expect(facts().slice(4).map(([label]) => label)).toEqual(["Модели агентов", "Критики", "Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Зеркало .spike", "Рабочая копия", "Сессии", "Папка прогона", "Версия run.json"]);
     expect(readPref("fold:run", false)).toBe(true);
     await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
   });
@@ -415,6 +416,53 @@ describe("u13 · «Модели агентов» in «Подробнее» (surf
     await user.click(screen.getByRole("option", { name: /^sonnet/ }));
     await waitFor(() => expect(value().querySelector("[data-slot=models-fact]")).toHaveTextContent(/^1 роль не по умолчанию$/));
     expect(JSON.parse(readFileSync(join(fx.dirOf(3), "models.json"), "utf8")).roles["fsloop-implement"]).toMatchObject({ model: "sonnet" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(value()).getByRole("button", { name: "изменить" })).toHaveFocus();
+  });
+});
+
+describe("u14 · «Критики» in «Подробнее» (surfaces/critics.md → ENTRY, WALK 1–4, 7, 14, 16)", () => {
+  // 0 closed with the runtime critic off; 3 open and silent with none; 24 live, Map's baseline off yet launched (amber)
+  let fx: FixtureApp;
+  beforeAll(() => {
+    fx = fixtureApp({ only: [0, 3, 24] });
+  });
+  afterAll(() => fx.close());
+
+  const header = () => document.querySelector("[data-slot=run-header]") as HTMLElement;
+  const criticsRow = () => [...header().querySelectorAll<HTMLElement>("[data-slot=fact]")].find((f) => f.querySelector("dt")?.textContent === "Критики") as HTMLElement;
+  const value = () => criticsRow().querySelector("dd") as HTMLElement;
+  async function openFold(n: number) {
+    const user = userEvent.setup();
+    renderShell(fx.transport, { path: `/r/${keyOf(n)}` });
+    await screen.findByRole("tab", { name: /Находки/ });
+    if (!readPref("fold:run", false)) await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
+    return user;
+  }
+
+  test("the row's three values: all on default, a setting a launch contradicted — amber, settings off default on a closed run", async () => {
+    await openFold(3);
+    expect(value()).toHaveTextContent(/^все по умолчанию · изменить$/);
+    cleanup();
+    await openFold(24);
+    expect(value()).toHaveTextContent(/^1 настройка не сработала · изменить$/);
+    expect(value().querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
+    expect(value().querySelector("[data-slot=critics-fact]")).toHaveAttribute("title", "не по умолчанию: 4 настройки; не сработали: 1");
+    cleanup();
+    await openFold(0);
+    expect(value()).toHaveTextContent(/^1 настройка не по умолчанию · показать$/);
+    expect(value().querySelector("[data-slot=dot]")).toBeNull();
+  });
+
+  test("a lens turned off from the dialog: critics.json holds it, the row reads it after the re-read; Escape returns focus to «изменить»", async () => {
+    const user = await openFold(3);
+    await user.click(within(value()).getByRole("button", { name: "изменить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Критики прогона" });
+    await user.click(within(dialog).getByRole("combobox", { name: /^Критик работы системы/ }));
+    await user.click(screen.getByRole("option", { name: /^не запускать/ }));
+    await waitFor(() => expect(value().querySelector("[data-slot=critics-fact]")).toHaveTextContent(/^1 настройка не по умолчанию$/));
+    expect(JSON.parse(readFileSync(join(fx.dirOf(3), "critics.json"), "utf8")).lenses["review.runtime"]).toMatchObject({ run: false });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(within(value()).getByRole("button", { name: "изменить" })).toHaveFocus();

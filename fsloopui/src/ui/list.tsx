@@ -177,8 +177,8 @@ export interface GroupHeadingProps {
   noun?: Forms;
   /** The group's shared fact, on a fixed 20 px second line inside the sticky box (the rail's result line). */
   fact?: string;
-  /** The region's ground under the sticky box: the sheet, or the sidebar's shell. */
-  ground?: "sheet" | "shell";
+  /** The region's ground under the sticky box: the sheet, the sidebar's shell, or an overlay's raised ground. */
+  ground?: "sheet" | "shell" | "raised";
   level?: 2 | 3 | 4;
   className?: string;
 }
@@ -190,7 +190,7 @@ export function GroupHeading({ label, count, shown = count, noun, fact, ground =
   return (
     <div
       data-slot="group-heading"
-      className={cn("sticky top-0 z-10 flex shrink-0 border-b border-rule", ground === "shell" ? "bg-shell" : "bg-background", fact === undefined ? "h-7" : "h-12", className)}
+      className={cn("sticky top-0 z-10 flex shrink-0 border-b border-rule", { sheet: "bg-background", shell: "bg-shell", raised: "bg-popover" }[ground], fact === undefined ? "h-7" : "h-12", className)}
     >
       <span data-slot="list-margin" className={MARGIN} />
       <div className="flex min-w-0 flex-1 flex-col pr-3 pl-2">

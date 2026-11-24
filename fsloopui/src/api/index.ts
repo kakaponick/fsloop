@@ -1,8 +1,9 @@
-// The client's one way to the server: the run list, a run, the tick stream, the two writes, a report's text and
+// The client's one way to the server: the run list, a run, the tick stream, the three writes, a report's text and
 // a frame's address. Every call goes through a transport — the browser's `fetch` and `EventSource` in the app, the
 // server's own handler in the tests — and every refusal reads as an Error carrying the server's own words.
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import type { RunCard, ServedRun, UserVerdict } from "../../shared/model.ts";
+import type { AssessmentKey, CriticChoices, LensKey, Mode } from "../../shared/critics.ts";
 import type { Choices, ModelWord, RoleKey } from "../../shared/models.ts";
 import type { Verdict } from "../../shared/states.ts";
 
@@ -67,6 +68,19 @@ export interface SavedModels {
   at: string;
 }
 
+export interface CriticsBody {
+  run: string;
+  /** The lenses changed: `false` — not launched, `null` — back to the skill's own condition. */
+  lenses?: Partial<Record<LensKey, false | null>>;
+  /** The assessments changed: a mode or a model, `null` — back to its default; an absent one keeps its choice. */
+  assessments?: Partial<Record<AssessmentKey, { mode?: Mode | null; model?: ModelWord | null }>>;
+}
+
+export interface SavedCritics {
+  critics: CriticChoices;
+  at: string;
+}
+
 export interface Api {
   /** The run list with its version. */
   runs(): Promise<RunList>;
@@ -78,6 +92,8 @@ export interface Api {
   verdict(body: VerdictBody): Promise<UserVerdict>;
   /** Saves the operator's models for the roles named; returns the run's whole roles map as the server saved it. */
   models(body: ModelsBody): Promise<SavedModels>;
+  /** Saves the operator's critics for the settings named; returns the run's whole critics.json as the server saved it. */
+  critics(body: CriticsBody): Promise<SavedCritics>;
   /** A launch's report as written. Read again only when the report's record in the run has changed since. */
   report(runKey: string, file: string): Promise<string>;
 }
@@ -177,6 +193,11 @@ export function createApi(transport: Transport): Api {
       const res = await transport.post("/api/models", body);
       if (!res.ok) return refused(res);
       return (await res.json()) as SavedModels;
+    },
+    async critics(body) {
+      const res = await transport.post("/api/critics", body);
+      if (!res.ok) return refused(res);
+      return (await res.json()) as SavedCritics;
     },
     async report(runKey, file) {
       const id = `${runKey}\n${file}`;

@@ -374,3 +374,29 @@ describe("readRun — the agents' models (surfaces/models.md → CONTRACT)", () 
     expect(broken.errors.map((e) => e.file)).not.toContain("models.json");
   });
 });
+
+describe("readRun — the critics (surfaces/critics.md → CONTRACT)", () => {
+  const craft = { id: "p1-map-craft-shell", stage: "p1-map", agent: "fsloop-critic", description: "craft shell", startedAt: "2026-11-16T07:00:00Z", children: { launches: 2, input: 10, output: 900, cacheWrite: 30_000, cacheRead: 400_000, models: ["claude-sonnet-5-5", "claude-sonnet-5-5"] }, report: criticReport({ lens: "craft assess" }) };
+
+  test("critics.json's choices, the locks fsl.mjs built (N 2, no source), the launches with their sub-agents' models", () => {
+    const dir = fixture({ launches: [craft], files: { "critics.json": JSON.stringify({ version: 1, lenses: { "review.runtime": { run: false, at: "2026-11-16T08:00:00Z" } }, assessments: { B: { mode: "off", model: null, at: "2026-11-16T06:30:00Z" } } }) } });
+    const { critics, launches } = readRun(dir);
+    expect(launches[0].children?.models).toEqual(["claude-sonnet-5-5", "claude-sonnet-5-5"]);
+    expect(critics.lenses.find((r) => r.key === "review.runtime")).toMatchObject({ choice: { run: false, at: "2026-11-16T08:00:00Z" }, locked: null, never: null });
+    expect(critics.lenses.find((r) => r.key === "review.code")?.locked).toBe("review-gate");
+    expect(critics.lenses.find((r) => r.key === "assess.improve")?.locked).toBe("next-pass");
+    expect(critics.lenses.find((r) => r.key === "review.parity")?.never).toBe("no-source");
+    expect(critics.lenses[0]).toMatchObject({ key: "map.craft-assess", launches: 1 });
+    // B off, A isolated on the default sonnet: sub-agents ran, on sonnet — no mismatch
+    expect(critics.assessments[1]).toMatchObject({ key: "B", applied: { id: "p1-map-craft-shell" }, missed: null });
+    expect(critics.abDefault).toBe("sonnet");
+    expect(critics.spend).toEqual({ assessments: 2, tokens: { input: 10, output: 900, cacheWrite: 30_000, cacheRead: 400_000 } });
+  });
+
+  test("a critics.json that cannot be read is the critics' own error, never a run error", () => {
+    const broken = readRun(fixture({ launches: [craft], files: { "critics.json": "{" } }));
+    expect(broken.critics.error).toEqual(expect.any(String));
+    expect(broken.critics.lenses.every((r) => r.choice === null)).toBe(true);
+    expect(broken.errors.map((e) => e.file)).not.toContain("critics.json");
+  });
+});

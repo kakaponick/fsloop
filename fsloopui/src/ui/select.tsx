@@ -26,6 +26,8 @@ export interface CountOption {
    * пишется, проверяется, отладка, вливается» (the design check's convention). Never part of `label`, so the closed
    * trigger and a box sized to the labels read the label alone; one line, cut at its cap, whole in its title. */
   detail?: string;
+  /** Why the option cannot be chosen: listed, never chosen, the reason in its title (ui → Blocked action). */
+  disabled?: string;
 }
 
 /** An option's label in ink, then its second part in muted ink, cut at its cap. */
@@ -61,7 +63,7 @@ const OPTION = "relative flex h-7 cursor-default items-center rounded-sm pr-8 pl
 
 function Option({ option, label }: { option: CountOption; label: string }) {
   return (
-    <SelectItem value={option.value} label={label} className={OPTION}>
+    <SelectItem value={option.value} label={label} disabled={option.disabled !== undefined} title={option.disabled} className={OPTION}>
       <span data-slot="option-row" className="flex min-w-0 flex-1 items-baseline gap-4">
         <OptionText option={option} />
         <OptionCount n={option.count} />

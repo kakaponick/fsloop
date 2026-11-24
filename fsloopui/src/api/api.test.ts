@@ -126,6 +126,21 @@ describe("models(body)", () => {
   });
 });
 
+describe("critics(body)", () => {
+  test("posts the settings changed to /api/critics and returns the whole file as saved", async () => {
+    const saved = { critics: { lenses: { "review.runtime": { run: false, at: "2026-11-24T10:40:12.345Z" } }, assessments: { B: { mode: "off", model: null, at: "2026-11-24T10:40:12.345Z" } } }, at: "2026-11-24T10:40:12.345Z" };
+    const fake = fakeTransport(() => json(200, saved));
+    const body = { run: KEY, lenses: { "review.runtime": false as const } };
+    expect(await createApi(fake.transport).critics(body)).toEqual(saved);
+    expect(fake.calls).toEqual([{ method: "POST", path: "/api/critics", body }]);
+  });
+
+  test("a refusal throws the server's words", async () => {
+    const fake = fakeTransport(() => json(409, { error: "Критик кода на этапе «ревью» обязателен: гейт ревью ждёт отчёт критика кода — без него прогон встанет" }));
+    await expect(createApi(fake.transport).critics({ run: KEY, lenses: { "review.code": false } })).rejects.toThrow("Критик кода на этапе «ревью» обязателен");
+  });
+});
+
 describe("report(runKey, file)", () => {
   test("reads /api/report with both names encoded and returns the file as written", async () => {
     const fake = fakeTransport(() => new Response("LENS: craft assess\n"));

@@ -1,6 +1,7 @@
 // The run model the server builds once from a run folder and the client shows (rules/ui → Conventions 3).
 // A field the folder lacks is absent, never guessed (Conventions 4); raw ISO times travel here, formatting is
 // shared/text.ts's.
+import type { CriticsFact, RunCritics } from "./critics.ts";
 import type { ModelsFact, RunModels } from "./models.ts";
 import type { Decision, FindingStatus, Severity, UnitState, Verdict } from "./states.ts";
 import type { Spend, SpendRow } from "./text.ts";
@@ -140,6 +141,8 @@ export interface ChildLaunches {
   output: number;
   cacheWrite: number;
   cacheRead: number;
+  /** Each one's model, in the order they started; absent when launches.md has no `children models` column. */
+  models?: string[];
 }
 
 export interface ReportSection {
@@ -320,6 +323,9 @@ export interface Run {
   /** Each agent role's model in this run: the operator's choice from models.json, the default, the launches by model
    * (surfaces/models.md → CONTRACT). */
   models: RunModels;
+  /** Each critic launch of the run by stage, and the craft critic's Assessments A and B: the operator's choice from
+   * critics.json, the locks from run.json, the launches so far (surfaces/critics.md → CONTRACT). */
+  critics: RunCritics;
 }
 
 /** A run as the server serves it: the model, its key, its project and the store's version of it — a counter that
@@ -370,6 +376,9 @@ export interface RunCard {
   /** The run page's «Модели агентов» row: the roles chosen off their default, the roles not on their choice, a
    * models.json that cannot be read — so the row stands before the run is read. */
   agentModels: ModelsFact;
+  /** The run page's «Критики» row: the settings off their default, those a launch contradicted, a critics.json that
+   * cannot be read — so the row stands before the run is read. */
+  critics: CriticsFact;
   /** The run folder, the worktree and run.json's version: the run page's «Подробнее», drawn before the run is read. */
   dir: string;
   worktree: string | null;

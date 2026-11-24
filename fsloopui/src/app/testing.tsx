@@ -190,6 +190,7 @@ export const makeCard = (over: Partial<RunCard>): RunCard => ({
   lastWriteAt: null,
   errors: 0,
   agentModels: { chosen: [], missed: 0, error: null },
+  critics: { changed: 0, missed: 0, error: null },
   dir: "",
   worktree: null,
   version: 1,

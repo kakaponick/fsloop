@@ -1,11 +1,13 @@
 // The HTTP handler of fsloopUI: a web Request in, a Response out — the run list, one run, the live tick stream,
-// frames, the two writes (the verdict, the agents' models) and the built client. main.ts puts it behind node:http on 127.0.0.1.
+// frames, the three writes (the verdict, the agents' models, the critics) and the built client. main.ts puts it behind node:http on 127.0.0.1.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, resolve, sep } from "node:path";
 import { HUMAN_VERDICTS } from "../../skills/fsloop/fsl.mjs";
 import { VERDICT, type Verdict } from "../shared/states.ts";
 import type { Git } from "./run.ts";
 import { createStore } from "./store.ts";
+import { locksOf } from "../shared/critics.ts";
+import { writeCritics } from "./critics.ts";
 import { writeModels } from "./models.ts";
 import { appendVerdicts, isVerdict } from "./verdict.ts";
 
@@ -75,11 +77,11 @@ const notFound = (key: string) => json(404, { error: `Прогон ${key} не �
 /** A report's file name: no folder, no traversal — looked up among the run's own launches, never joined into a path. */
 export const REPORT_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*\.md$/;
 
-/** The largest models body read: the nine roles, each with a model word, stay far under it. */
+/** The largest run-settings body read: the nine roles, or the 13 lenses and two assessments, stay far under it. */
 const MODELS_BODY_MAX = 16 * 1024;
 const MODELS_TOO_LARGE = "Тело запроса больше 16 КБ";
 
-const ROUTES: Record<string, string> = { "/api/runs": "GET", "/api/run": "GET", "/api/events": "GET", "/api/frame": "GET", "/api/report": "GET", "/api/verdict": "POST", "/api/models": "POST" };
+const ROUTES: Record<string, string> = { "/api/runs": "GET", "/api/run": "GET", "/api/events": "GET", "/api/frame": "GET", "/api/report": "GET", "/api/verdict": "POST", "/api/models": "POST", "/api/critics": "POST" };
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const hostnameOf = (host: string): string | null => {
@@ -264,6 +266,22 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
     });
   }
 
+  /** The operator's critics for the run (surfaces/critics.md → CONTRACT), after the tick in flight: checked against the
+   * locks of the model that tick leaves. */
+  async function critics(req: Request): Promise<Response> {
+    const body = await jsonBody(req, MODELS_BODY_MAX, MODELS_TOO_LARGE);
+    if (body instanceof Response) return body;
+    return serial(async () => {
+      const key = String(body.run ?? "");
+      const run = store.run(key);
+      if (!run) return notFound(key);
+      const saved = writeCritics(run.dir, body, new Date(now()).toISOString(), { key, locks: locksOf(run.critics) });
+      if (saved.status !== 200) return json(saved.status, { error: saved.error });
+      reread(key, "a critics write");
+      return json(200, { critics: saved.critics, at: saved.at });
+    });
+  }
+
   /** The verdict written, after the tick in flight: checked against the model that tick leaves. */
   async function write(body: Record<string, unknown>): Promise<Response> {
     const key = String(body.run ?? "");
@@ -323,6 +341,7 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
       if (url.pathname === "/api/frame") return frame(url);
       if (url.pathname === "/api/report") return report(url);
       if (url.pathname === "/api/models") return models(req);
+      if (url.pathname === "/api/critics") return critics(req);
       return verdict(req);
     }
     if (req.method !== "GET" && req.method !== "HEAD") return new Response(null, { status: 405 });

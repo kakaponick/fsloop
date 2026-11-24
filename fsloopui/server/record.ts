@@ -2,6 +2,7 @@
 // typed readers (code-review cand-1). Every field the server reads is named in a type here, so a mistyped name fails
 // at compile time; a field of another type than fsl.mjs writes reads as absent (rules/ui → Conventions 4), never
 // passed on to the client.
+import { isLensKey, LOCK_REASONS, NEVER_REASONS, type CriticLocks, type LensKey } from "../shared/critics.ts";
 import type { Pass, SurfaceScore, UnitCheck, UnparsedLine } from "../shared/model.ts";
 import type { Spend } from "../shared/text.ts";
 
@@ -19,8 +20,8 @@ const listOf = <T>(v: unknown, read: (o: Obj) => T | null): T[] => objs(v).map(r
 export interface LaunchSpendJson extends Spend {
   /** Absent from a launches.md written before its boot column. */
   boot: number | null;
-  /** Absent from a launches.md written before its children columns. */
-  children: (Spend & { launches: number }) | null;
+  /** Absent from a launches.md written before its children columns; `models` from one before its models column. */
+  children: (Spend & { launches: number; models?: string[] }) | null;
 }
 
 export interface SectionJson {
@@ -150,6 +151,17 @@ export interface RecordJson {
   audits: { surface: string | null; line: string }[];
   journal: JournalJson[];
   passes: Pass[];
+  /** The critics' locks `fsl.mjs build` computed; null from a record written before them. */
+  critics: CriticLocks | null;
+}
+
+/** run.json → `critics`: every key a lens, every reason one this reader knows; any other entry is left out. */
+function locksOf(v: unknown): CriticLocks | null {
+  const o = objOf(v);
+  if (!o) return null;
+  const pick = <R extends string>(m: unknown, reasons: readonly R[]) =>
+    Object.fromEntries(Object.entries(objOf(m) ?? {}).filter((e): e is [LensKey, R] => isLensKey(e[0]) && (reasons as readonly unknown[]).includes(e[1]))) as Partial<Record<LensKey, R>>;
+  return { locked: pick(o.locked, LOCK_REASONS), never: pick(o.never, NEVER_REASONS) };
 }
 
 const spendOf = (o: Obj | null): Spend | null => (o ? { input: num(o.input) ?? 0, output: num(o.output) ?? 0, cacheWrite: num(o.cacheWrite) ?? 0, cacheRead: num(o.cacheRead) ?? 0 } : null);
@@ -160,7 +172,7 @@ function launchSpendOf(v: unknown): LaunchSpendJson | null {
   if (!o || !spend) return null;
   const c = objOf(o.children);
   const children = spendOf(c);
-  return { ...spend, boot: num(o.boot), children: c && children ? { ...children, launches: num(c.launches) ?? 0 } : null };
+  return { ...spend, boot: num(o.boot), children: c && children ? { ...children, launches: num(c.launches) ?? 0, ...(Array.isArray(c.models) ? { models: strs(c.models) } : {}) } : null };
 }
 
 function launchOf(l: Obj): LaunchJson | null {
@@ -325,6 +337,7 @@ export function recordOf(v: unknown): RecordJson | null {
     audits: listOf(o.audits, (a) => ({ surface: str(a.surface), line: text(a.line) ?? "" })),
     journal: listOf(o.journal, journalOf),
     passes: listOf(o.passes, passOf),
+    critics: locksOf(o.critics),
   };
 }
 

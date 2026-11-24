@@ -316,3 +316,70 @@ describe("POST /api/models — the second write (surfaces/models.md → CONTRACT
     rmSync(models);
   });
 });
+
+describe("POST /api/critics — the third write (surfaces/critics.md → CONTRACT)", () => {
+  const critics = join(runs, OPEN, "critics.json");
+  const post = (body: unknown, headers: Record<string, string> = { "content-type": "application/json" }) =>
+    app.handle(new Request("http://127.0.0.1:4747/api/critics", { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) }));
+  const refusal = async (res: Response) => [res.status, await res.json()];
+  const run = async () => (await get(`/api/run?run=${encodeURIComponent(`app/${OPEN}`)}`)).json();
+
+  test("200 with the whole file and its time; the run then carries the critics with their locks, its card the row's fact", async () => {
+    const first = await post({ run: `app/${OPEN}`, lenses: { "review.runtime": false } });
+    expect(first.status).toBe(200);
+    const { at } = await first.json();
+    const second = await post({ run: `app/${OPEN}`, assessments: { B: { mode: "off" } } });
+    const body = await second.json();
+    expect(body).toEqual({ critics: { lenses: { "review.runtime": { run: false, at } }, assessments: { B: { mode: "off", model: null, at: body.at } } }, at: body.at });
+    const served = await run();
+    expect(served.critics.error).toBeNull();
+    expect(served.critics.lenses.map((r: { key: string; locked: string | null; never: string | null }) => [r.key, r.locked ?? r.never])).toEqual([
+      ["map.craft-assess", null],
+      ["decompose.shape", null],
+      ["decompose.design", null],
+      ["review.code", "review-gate"],
+      ["review.runtime", null],
+      ["review.craft", null],
+      ["review.parity", "no-source"],
+      ["verdict.craft-verdict", "verdict-gate"],
+      ["verdict.code-verdict", "verdict-gate"],
+      ["assess.craft-assess", "no-passes"],
+      ["assess.parity-assess", "no-source"],
+      ["assess.improve", "no-passes"],
+      ["integrate.craft-verdict", null],
+    ]);
+    expect(served.critics.lenses[0]).toMatchObject({ key: "map.craft-assess", launches: 2 });
+    expect(served.critics.abDefault).toBe("sonnet");
+    const card = (await (await get("/api/runs")).json()).list.find((c: { key: string }) => c.key === `app/${OPEN}`);
+    expect(card.critics).toEqual({ changed: 2, missed: 0, error: null });
+  });
+
+  test("each refusal with its status and its words, nothing written", async () => {
+    const before = readFileSync(critics, "utf8");
+    expect(await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.craft": false } }, { "content-type": "text/plain" }))).toEqual([415, { error: "Тело запроса — не JSON: нужен content-type application/json" }]);
+    expect(await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.craft": "x".repeat(20_000) } }))).toEqual([413, { error: "Тело запроса больше 16 КБ" }]);
+    expect((await post({ run: `app/${OPEN}`, lenses: { "review.craft": false } }, { "content-type": "application/json", origin: "https://evil.example" })).status).toBe(403);
+    expect(await refusal(await post({ run: "app/nope", lenses: { "review.craft": false } }))).toEqual([404, { error: "Прогон app/nope не найден" }]);
+    expect(await refusal(await post({ run: `app/${CLOSED}`, lenses: { "review.craft": false } }))).toEqual([409, { error: `Прогон app/${CLOSED} закрыт — критики не меняются` }]);
+    expect((await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.lint": false } })))[0]).toBe(400);
+    expect(await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.craft": true } }))).toEqual([400, { error: "Значение true для review.craft неизвестно: false, null" }]);
+    expect(await refusal(await post({ run: `app/${OPEN}`, assessments: { A: { mode: "off" } } }))).toEqual([400, { error: "Оценку A нельзя выключить: без неё нет баллов critique" }]);
+    expect(await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.code": false } }))).toEqual([409, { error: "Критик кода на этапе «ревью» обязателен: гейт ревью ждёт отчёт критика кода — без него прогон встанет" }]);
+    expect(await refusal(await post({ run: `app/${OPEN}`, lenses: { "assess.improve": false } }))).toEqual([409, { error: "Поиск улучшений в этом прогоне не запускается: в прогоне нет проходов — приёмки не будет" }]);
+    expect(readFileSync(critics, "utf8")).toBe(before);
+  });
+
+  test("409 over a critics.json that cannot be read, left as it is; the run serves the read error and every critic on its default", async () => {
+    writeFileSync(critics, "{ hand edit");
+    const [status, body] = await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.craft": false } }));
+    expect(status).toBe(409);
+    expect(body.error).toMatch(/^critics\.json не прочитан: .+ — исправьте или удалите файл$/);
+    expect(readFileSync(critics, "utf8")).toBe("{ hand edit");
+    app.pulse();
+    await app.pulse();
+    const served = await run();
+    expect(served.critics.error).toEqual(expect.any(String));
+    expect(served.critics.lenses.every((r: { choice: unknown }) => r.choice === null)).toBe(true);
+    rmSync(critics);
+  });
+});

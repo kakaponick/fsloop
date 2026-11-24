@@ -22,8 +22,8 @@ export interface LaunchSpec {
   spend?: { input: number; output: number; cacheWrite: number; cacheRead: number };
   /** The tokens of the launch's first request; 0 by default. */
   boot?: number;
-  /** The launches it started itself and their tokens; none by default. */
-  children?: { launches: number; input: number; output: number; cacheWrite: number; cacheRead: number };
+  /** The launches it started itself, their tokens and their models; none by default. */
+  children?: { launches: number; input: number; output: number; cacheWrite: number; cacheRead: number; models?: string[] };
   /** The agent's id; «—» by default. */
   agentId?: string;
   transcript?: string;
@@ -108,7 +108,7 @@ export function dateTree(dir: string, at: number) {
   utimesSync(dir, t, t);
 }
 
-const LAUNCH_HEAD = ["launch", "stage", "agent", "description", "model", "started", "ended", "seconds", "input", "output", "cache write", "cache read", "boot", "children", "children input", "children output", "children cache write", "children cache read", "agent id", "transcript", "report"];
+const LAUNCH_HEAD = ["launch", "stage", "agent", "description", "model", "started", "ended", "seconds", "input", "output", "cache write", "cache read", "boot", "children", "children input", "children output", "children cache write", "children cache read", "children models", "agent id", "transcript", "report"];
 
 /** Writes one run folder as fsloop does and returns its path. */
 export function writeRun(dir: string, spec: RunSpec): string {
@@ -131,7 +131,7 @@ export function writeRun(dir: string, spec: RunSpec): string {
         launches.map((l) => {
           const s = l.spend ?? { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
           const c = l.children ?? { launches: 0, input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
-          return [l.id, l.stage, l.agent, l.description, l.model ?? "claude-opus-5-5", l.startedAt ?? "—", l.endedAt ?? "—", l.seconds ?? "—", s.input, s.output, s.cacheWrite, s.cacheRead, l.boot ?? 0, c.launches, c.input, c.output, c.cacheWrite, c.cacheRead, l.agentId ?? "—", l.transcript ?? "—", l.reportPath ?? `reports/${l.id}.md`];
+          return [l.id, l.stage, l.agent, l.description, l.model ?? "claude-opus-5-5", l.startedAt ?? "—", l.endedAt ?? "—", l.seconds ?? "—", s.input, s.output, s.cacheWrite, s.cacheRead, l.boot ?? 0, c.launches, c.input, c.output, c.cacheWrite, c.cacheRead, c.models?.join(", ") || "—", l.agentId ?? "—", l.transcript ?? "—", l.reportPath ?? `reports/${l.id}.md`];
         }),
       ),
     );
@@ -432,10 +432,24 @@ export function makeFixtureRoot(dir: string, { now, only }: { now: number; only?
     const open = live || r.kind === "silent" || r.kind === "silent-waits";
     const session = `5e55${id}-0000-4000-8000-000000000002`;
     if (r.kind === "live-transcript") writeTranscript(projectsRoot, r.project, session, now - MIN);
-    const models = r.kind === "live" ? "open" : n === 0 ? "closed" : null;
-    return writeRun(runDir, { ...smallRun(n, mtime, open, r.kind === "silent-waits", models), ...base, sessions: live ? [session] : [], record: true, commits: "record" });
+    const settings = r.kind === "live" ? "open" : n === 0 ? "closed" : null;
+    return writeRun(runDir, { ...smallRun(n, mtime, open, r.kind === "silent-waits", settings), ...base, sessions: live ? [session] : [], record: true, commits: "record" });
   });
   return { dir, projectsRoot, runs: plan.length };
+}
+
+/** The operator's critics (surfaces/critics.md → CONTRACT) for the dialog's states: on the open run, the design check
+ * turned off and skipped by Decompose, Map's baseline turned off yet launched after (the mismatch), A in context and B
+ * off; on the closed run, the runtime critic turned off and skipped by Review. */
+function criticsOf(kind: "open" | "closed", started: number): string {
+  const doc =
+    kind === "open"
+      ? {
+          lenses: { "map.craft-assess": { run: false, at: iso(started + 30 * MIN) }, "decompose.design": { run: false, at: iso(started + 75 * MIN) } },
+          assessments: { A: { mode: "inline", model: null, at: iso(started + 20 * MIN) }, B: { mode: "off", model: null, at: iso(started + 20 * MIN) } },
+        }
+      : { lenses: { "review.runtime": { run: false, at: iso(started + 2 * HOUR) } }, assessments: {} };
+  return JSON.stringify({ version: 1, ...doc }, null, 2) + "\n";
 }
 
 /** The operator's models (surfaces/models.md → CONTRACT) for the dialog's states: on the open run, the implementer's
@@ -450,8 +464,8 @@ function modelsOf(kind: "open" | "closed", started: number): string {
 }
 
 /** A run of an ordinary size: a map, two craft critics, a review critic under a v3 name, one or two units; `waits`
- * blocks its first unit on the user; `models` writes the operator's models.json. */
-function smallRun(n: number, at: number, open: boolean, waits = false, models: "open" | "closed" | null = null): Omit<RunSpec, "id" | "mtime" | "now"> {
+ * blocks its first unit on the user; `settings` writes the operator's models.json and critics.json. */
+function smallRun(n: number, at: number, open: boolean, waits = false, settings: "open" | "closed" | null = null): Omit<RunSpec, "id" | "mtime" | "now"> {
   const started = at - 6 * HOUR;
   const s1 = SURFACES[n % SURFACES.length];
   const s2 = SURFACES[(n + 7) % SURFACES.length];
@@ -487,7 +501,7 @@ function smallRun(n: number, at: number, open: boolean, waits = false, models: "
     journal: [{ n: 1, stage: "p1-map", question: "Route: inline or worktree?", decision: "worktree, K=3", why: "two pages and their shared parts" }],
     gates,
     shots: [`p1-baseline-${s1}-1440-light.png`, `p1-baseline-${s1}-1440-dark.png`],
-    files: { ...(open ? {} : { "logs/push.log.lines": `1 push — exit ${n % 5 ? 0 : 1} — 4 s — main\n` }), ...(models ? { "models.json": modelsOf(models, started) } : {}) },
+    files: { ...(open ? {} : { "logs/push.log.lines": `1 push — exit ${n % 5 ? 0 : 1} — 4 s — main\n` }), ...(settings ? { "models.json": modelsOf(settings, started), "critics.json": criticsOf(settings, started) } : {}) },
   };
 }
 

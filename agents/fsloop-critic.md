@@ -33,7 +33,8 @@ Lenses 4, 6 and 7 run impeccable per `<skill>/ui.md` → impeccable in a launch 
      - A's and B's prompts each carry the surface's frame path and this line: `Screen evidence is this frame alone — read it with Read; browser automation, a dev server and live-server are unavailable in this run; report critique's browser steps as skipped: fsloop frames.`;
      - launch A and B in one message with `run_in_background: false`, so both return together;
      - launch each as a `general-purpose` sub-agent with `model: sonnet`;
-     - A and B are read-only: no edit, no write, no further sub-agent.
+     - A and B are read-only: no edit, no write, no further sub-agent;
+     - the prompt's `ASSESSMENTS:` line — the operator's choice (`<skill>/run.md` → Critics), e.g. `ASSESSMENTS: A isolated opus · B off` — overrides the three lines above for each assessment it names: `isolated <model>` — its sub-agent on that model; `inline` — you run it yourself in this thread, no sub-agent, and its Method line says `A inline` or `B inline — DEGRADED: no independent read`; `off` (B only) — no B, `audit` runs the detector itself. A has no `off`: critique's score is A's. No line → the three lines above.
 
      Write the targeted questions, then answer each from the law — priority: P0 and P1 first; tone: `DESIGN.md` and `PRODUCT.md`; scope: every issue; off-limits: the settled decisions — and derive the Recommended Actions from those answers.
    - `audit <surface>` as its reference prescribes, reusing B's detector output.

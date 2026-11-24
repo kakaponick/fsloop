@@ -11,6 +11,8 @@ import { RUN_FOLDER, type Convention, type FileError, type Finding, type Finding
 import { agentKind, DECISION, FINDING_STATUS, launchName, launchNames, unitStateOf, type Decision, type FindingStatus, type Verdict } from "../shared/states.ts";
 import { addSpend, spendBy, type Spend } from "../shared/text.ts";
 import { roleModels } from "../shared/models.ts";
+import { runCritics } from "../shared/critics.ts";
+import { abDefault, readCritics } from "./critics.ts";
 import { firstSentence, framesOf, headOf, splitText } from "./finding-text.ts";
 import { agentDefaults, readModels } from "./models.ts";
 import { recordOf, runSpendOf, type FindingJson, type LaunchJson, type RecordJson, type RunningJson, type UnitJson } from "./record.ts";
@@ -317,6 +319,8 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
   const closed = recorded ? json.closed === true : null;
   const chosen = readModels(runDir);
   const models = roleModels({ defaults: agentDefaults(), choices: chosen.choices, launches, running, error: chosen.error });
+  const picked = readCritics(runDir);
+  const critics = runCritics({ choices: picked.choices, locks: json.critics, launches, running, stages: json.stages, abDefault: abDefault(), error: picked.error });
   return {
     id: json.id ?? runDir.split(/[\\/]/).at(-1) ?? "",
     dir: runDir,
@@ -352,5 +356,6 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
     frames: shots,
     errors,
     models,
+    critics,
   };
 }

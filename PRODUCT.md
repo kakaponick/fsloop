@@ -19,7 +19,7 @@ fsloopUI is the reading interface of fsloop runs. It reads the run folders under
 - **Прогоны** — a sidebar of run cards across projects: the project, the run's settings, its state and liveness.
 - **Прогон** — one run's page: what it is, where it stands, and what it produced, in its views «Находки», «Юниты», «Отчёты», «Соглашения», «Журнал».
 
-It writes two things, both the operator's own: his verdict on a finding («оценка»), to the run's `human.jsonl`; and, on a running run, the model each fsloop agent role runs on from its next launch («Модели агентов»), to the run's `models.json`, which the orchestrator reads before each launch. Success is reading every finding of a run, with the run's decision on it, in comfort, and knowing at a glance what each running run is doing — without opening a run folder.
+It writes three things, all the operator's own: his verdict on a finding («оценка»), to the run's `human.jsonl`; on a running run, the model each fsloop agent role runs on from its next launch («Модели агентов»), to the run's `models.json`, which the orchestrator reads before each launch; and, on a running run, which critic launches the run makes at each stage and how the design critic runs its assessments A and B («Критики»), to the run's `critics.json`, which the orchestrator reads before each critic launch — a critic a gate needs stays on. Success is reading every finding of a run, with the run's decision on it, in comfort, and knowing at a glance what each running run is doing — without opening a run folder.
 
 ## Brand Personality
 
@@ -78,6 +78,7 @@ State words:
 | Соглашения | Which shared design solutions this run agreed for its interface |
 | Журнал | What the run decided without me, why, and on what basis |
 | Модели агентов (диалог) | Which model does each fsloop agent role of this run use now, which of those did I choose instead of the default, and from which launch does my choice apply |
+| Критики прогона (диалог) | Which critics does this run launch at each stage, which of them did I turn off, which can't be turned off and why, and how does the design critic run its assessments A and B |
 | Набор компонентов (`/kit`, dev) | How each shared part of fsloopUI looks and behaves in its states, at production's sizes |
 
 ## Success criteria

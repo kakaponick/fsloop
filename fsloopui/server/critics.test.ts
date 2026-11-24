@@ -1,0 +1,108 @@
+// fsloopUI's third write (surfaces/critics.md → CONTRACT): the operator's critics for a running run, in the run
+// folder's critics.json — every key and value valid or nothing written, written whole through a temp file and a rename,
+// refused on a closed run, over a critics.json that cannot be read, for a locked lens, a lens that never runs here and
+// A off. Called directly against a temp folder.
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+import type { CriticLocks } from "../shared/critics.ts";
+import { abDefault, readCritics, writeCritics } from "./critics.ts";
+
+const temp = mkdtempSync(join(tmpdir(), "fsloopui-critics-"));
+afterAll(() => rmSync(temp, { recursive: true, force: true }));
+let n = 0;
+/** A run folder: open unless `closed`, with critics.json's text when given. */
+function runDir({ closed = false, critics }: { closed?: boolean; critics?: string } = {}) {
+  const dir = join(temp, `run${++n}`);
+  mkdirSync(dir);
+  writeFileSync(join(dir, "run.json"), JSON.stringify({ version: 3, id: `run${n}`, closed }));
+  if (critics !== undefined) writeFileSync(join(dir, "critics.json"), critics);
+  return dir;
+}
+const file = (dir: string) => readFileSync(join(dir, "critics.json"), "utf8");
+const AT = "2026-11-24T10:40:12.345Z";
+const LATER = "2026-11-24T10:52:00.000Z";
+/** This run's locks (surfaces/critics.md → RANGES: N=4, no source, a bar). */
+const LOCKS: CriticLocks = {
+  locked: { "review.code": "review-gate", "verdict.craft-verdict": "verdict-gate", "verdict.code-verdict": "verdict-gate", "assess.improve": "next-pass", "assess.craft-assess": "bar" },
+  never: { "review.parity": "no-source", "assess.parity-assess": "no-source" },
+};
+const opts = (key = "app/x") => ({ key, locks: LOCKS });
+
+describe("writeCritics", () => {
+  test("a valid change writes critics.json as the contract states: version 1, lenses and assessments, each with its time", () => {
+    const dir = runDir();
+    const saved = writeCritics(dir, { lenses: { "review.runtime": false, "map.craft-assess": null }, assessments: { A: { mode: "inline" }, B: { mode: "off" } } }, AT, opts());
+    const critics = {
+      lenses: { "review.runtime": { run: false, at: AT }, "map.craft-assess": { run: null, at: AT } },
+      assessments: { A: { mode: "inline", model: null, at: AT }, B: { mode: "off", model: null, at: AT } },
+    };
+    expect(saved).toEqual({ status: 200, critics, at: AT });
+    expect(JSON.parse(file(dir))).toEqual({ version: 1, ...critics });
+    // written through a temp file and a rename: nothing else is left in the folder
+    expect(readdirSync(dir).sort()).toEqual(["critics.json", "run.json"]);
+  });
+
+  test("two writes keep both; an assessment's mode and model change apart; a key chosen again keeps only its latest choice", () => {
+    const dir = runDir();
+    writeCritics(dir, { lenses: { "review.craft": false }, assessments: { B: { model: "haiku" } } }, AT, opts());
+    writeCritics(dir, { assessments: { B: { mode: "inline" } } }, LATER, opts());
+    writeCritics(dir, { lenses: { "decompose.shape": false } }, LATER, opts());
+    expect(JSON.parse(file(dir))).toEqual({
+      version: 1,
+      lenses: { "review.craft": { run: false, at: AT }, "decompose.shape": { run: false, at: LATER } },
+      assessments: { B: { mode: "inline", model: "haiku", at: LATER } },
+    });
+    writeCritics(dir, { lenses: { "review.craft": null } }, LATER, opts());
+    expect(JSON.parse(file(dir)).lenses["review.craft"]).toEqual({ run: null, at: LATER });
+  });
+
+  test("every refusal of the contract, and nothing written", () => {
+    const dir = runDir();
+    const keys = "map.craft-assess, decompose.shape, decompose.design, review.code, review.runtime, review.craft, review.parity, verdict.craft-verdict, verdict.code-verdict, assess.craft-assess, assess.parity-assess, assess.improve, integrate.craft-verdict, A, B";
+    expect(writeCritics(dir, {}, AT, opts())).toEqual({ status: 400, error: "Не выбрано ни одной настройки" });
+    expect(writeCritics(dir, { lenses: { "review.lint": false } }, AT, opts())).toEqual({ status: 400, error: `Настройка review.lint неизвестна: ${keys}` });
+    expect(writeCritics(dir, { assessments: { C: { mode: "inline" } } }, AT, opts())).toEqual({ status: 400, error: `Настройка C неизвестна: ${keys}` });
+    expect(writeCritics(dir, { assessments: { A: { speed: "fast" } } }, AT, opts())).toEqual({ status: 400, error: "Настройка A.speed неизвестна: A.mode, A.model" });
+    expect(writeCritics(dir, { lenses: { "review.runtime": true } }, AT, opts())).toEqual({ status: 400, error: "Значение true для review.runtime неизвестно: false, null" });
+    expect(writeCritics(dir, { assessments: { B: { mode: "fast" } } }, AT, opts())).toEqual({ status: 400, error: "Значение fast для B.mode неизвестно: isolated, inline, off, null" });
+    expect(writeCritics(dir, { assessments: { A: { model: "gpt-5" } } }, AT, opts())).toEqual({ status: 400, error: "Значение gpt-5 для A.model неизвестно: opus, sonnet, haiku, fable, null" });
+    expect(writeCritics(dir, { assessments: { A: { mode: "off" } } }, AT, opts())).toEqual({ status: 400, error: "Оценку A нельзя выключить: без неё нет баллов critique" });
+    expect(writeCritics(dir, { lenses: { "review.runtime": false, "review.code": false } }, AT, opts())).toEqual({ status: 409, error: "Критик кода на этапе «ревью» обязателен: гейт ревью ждёт отчёт критика кода — без него прогон встанет" });
+    expect(writeCritics(dir, { lenses: { "review.parity": false } }, AT, opts())).toEqual({ status: 409, error: "Критик паритета в этом прогоне не запускается: прогон ничего не переносит из старой системы" });
+    expect(existsSync(join(dir, "critics.json"))).toBe(false);
+    // back to default on a locked lens is no change of what runs: written
+    expect(writeCritics(dir, { lenses: { "review.code": null } }, AT, opts()).status).toBe(200);
+  });
+
+  test("a closed run is refused and its critics.json is untouched", () => {
+    const before = JSON.stringify({ version: 1, lenses: { "review.runtime": { run: false, at: AT } }, assessments: {} });
+    const dir = runDir({ closed: true, critics: before });
+    expect(writeCritics(dir, { lenses: { "review.craft": false } }, LATER, opts("app/run9"))).toEqual({ status: 409, error: "Прогон app/run9 закрыт — критики не меняются" });
+    expect(file(dir)).toBe(before);
+  });
+
+  test("a critics.json that cannot be read is refused and left as it is — a hand edit is never overwritten", () => {
+    const dir = runDir({ critics: '{"version":1,"lenses":{' });
+    const refused = writeCritics(dir, { lenses: { "review.craft": false } }, LATER, opts());
+    expect(refused.status).toBe(409);
+    expect("error" in refused && refused.error).toMatch(/^critics\.json не прочитан: .+ — исправьте или удалите файл$/);
+    expect(file(dir)).toBe('{"version":1,"lenses":{');
+    const offA = runDir({ critics: JSON.stringify({ version: 1, lenses: {}, assessments: { A: { mode: "off", model: null, at: AT } } }) });
+    expect(writeCritics(offA, { lenses: { "review.craft": false } }, LATER, opts())).toEqual({ status: 409, error: "critics.json не прочитан: у оценки A режим off невозможен — исправьте или удалите файл" });
+  });
+});
+
+describe("readCritics", () => {
+  test("no file is every critic on its default; a broken one names its cause; a written one reads back", () => {
+    expect(readCritics(runDir())).toEqual({ choices: { lenses: {}, assessments: {} }, error: null });
+    expect(readCritics(runDir({ critics: JSON.stringify({ version: 2 }) }))).toEqual({ choices: { lenses: {}, assessments: {} }, error: "нужен формат {version: 1, lenses: {…}, assessments: {…}}" });
+    const one = { lenses: { "decompose.design": { run: false, at: AT } }, assessments: { B: { mode: null, model: "haiku", at: AT } } };
+    expect(readCritics(runDir({ critics: JSON.stringify({ version: 1, ...one }) }))).toEqual({ choices: one, error: null });
+  });
+
+  test("the assessments' default model is the one agents/fsloop-critic.md names", () => {
+    expect(abDefault()).toBe("sonnet");
+  });
+});

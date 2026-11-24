@@ -1,5 +1,6 @@
 // The sidebar card of a run and the time its liveness counts from — computed here once, read by every surface.
 import type { Run, RunCard } from "../shared/model.ts";
+import { criticsFact } from "../shared/critics.ts";
 import { modelsFact } from "../shared/models.ts";
 import { NOT_RECORDED, stageOf, type UnitState } from "../shared/states.ts";
 import type { Walk } from "./walk.ts";
@@ -54,6 +55,7 @@ export function cardOf({ key, project, run, lastWriteAt, runningLastAt = running
     lastWriteAt,
     errors: run.errors.length,
     agentModels: modelsFact(run.models),
+    critics: criticsFact(run.critics),
     dir: run.dir,
     worktree: run.worktree,
     version: run.recordVersion,
