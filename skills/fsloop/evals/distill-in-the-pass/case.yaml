@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: distill-in-the-pass
+expected_outcome: |
+  One bounded pass after the build: `harden` for the empty state, `clarify` for the new strings and then `cold-read` on them, `distill` because the change adds elements to a reshaped surface, `polish` last, then `detect`. `distill` works over the elements the change added and the existing ones they now repeat, and removes only what the law calls noise; it changes no width, spacing, palette or structure and removes nothing a done-criterion names.
