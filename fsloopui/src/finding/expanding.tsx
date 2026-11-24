@@ -8,9 +8,8 @@
 import { ChevronRightIcon } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import type { Finding, Run } from "../../shared/model.ts";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { flatItem, FlatList, Hint, NotFound, OPEN_FRAME } from "@/ui";
+import { Button, flatItem, FlatList, Hint, NotFound, OPEN_FRAME } from "@/ui";
 import { ObjectLink } from "../app/links.tsx";
 import { FindingArticle } from "./article.tsx";
 import { FindingRow } from "./row.tsx";
@@ -42,6 +41,12 @@ export interface ExpandingFindingsProps {
  * muted and would show nothing there, so ink over it takes their place — a step off muted in both themes (craft-6). */
 const ON_MUTED = "hover:bg-foreground/8 dark:hover:bg-foreground/8 aria-expanded:bg-foreground/8";
 
+/** The ruled margin every list opens with (DESIGN.md → Layout, The margin column): 24 px, the rule on its right on every
+ * row, its detail and a missing row, so it runs the list's full height; here it holds the row's chevron. */
+const MARGIN = "flex self-stretch items-center justify-center border-r border-rule";
+/** The margin's track, then the row 8 px after the rule: content starts at 32 px. */
+const LINE = "grid grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2";
+
 /** A click on a row's own text toggles it; a link or a button inside the row keeps its own action. */
 const ownClick = (e: MouseEvent<HTMLElement>) => !(e.target as HTMLElement).closest("a, button");
 
@@ -66,8 +71,11 @@ export function ExpandingFindings({ run, items, label, now, slot, ruled = true, 
           if (typeof item === "string")
             return (
               <li key={item} data-finding={item} className={cn("min-w-0", ruled && "border-b")}>
-                <span className="flex h-8 items-center pl-8">
-                  <NotFound kind="finding" id={item} />
+                <span className={cn(LINE, "h-8 items-center pr-2")}>
+                  <span data-slot="list-margin" className={MARGIN} />
+                  <span className="min-w-0">
+                    <NotFound kind="finding" id={item} />
+                  </span>
                 </span>
               </li>
             );
@@ -81,32 +89,36 @@ export function ExpandingFindings({ run, items, label, now, slot, ruled = true, 
                 data-slot="finding-line"
                 data-state={isOpen ? "open" : "closed"}
                 onClick={(e) => ownClick(e) && toggle(f.id)}
-                className={cn("grid cursor-default grid-cols-[1.5rem_minmax(0,1fr)] items-center gap-x-1 pr-2 pl-1", ruled ? "hover:bg-muted" : "hover:bg-foreground/4", isOpen && [OPEN_FRAME.muted, OPEN_FRAME.row])}
+                className={cn(LINE, "cursor-default items-center pr-2", ruled ? "hover:bg-muted" : "hover:bg-foreground/4", isOpen && [OPEN_FRAME.muted, OPEN_FRAME.row])}
               >
-                <Hint label={name}>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    {...flatItem(f.id)}
-                    aria-expanded={isOpen}
-                    aria-controls={isOpen ? panel : undefined}
-                    aria-label={name}
-                    onClick={() => toggle(f.id)}
-                    className={cn(!ruled && ON_MUTED)}
-                  >
-                    <ChevronRightIcon aria-hidden="true" className={cn("transition-transform motion-reduce:transition-none", isOpen && "rotate-90")} />
-                  </Button>
-                </Hint>
+                <span data-slot="list-margin" className={MARGIN}>
+                  <Hint label={name}>
+                    <Button
+                      size="icon-xs"
+                      {...flatItem(f.id)}
+                      aria-expanded={isOpen}
+                      aria-controls={isOpen ? panel : undefined}
+                      aria-label={name}
+                      onClick={() => toggle(f.id)}
+                      className={cn("size-5", !ruled && ON_MUTED)}
+                    >
+                      <ChevronRightIcon aria-hidden="true" className={cn("transition-transform duration-(--duration-fast) ease-(--ease) motion-reduce:transition-none", isOpen && "rotate-90")} />
+                    </Button>
+                  </Hint>
+                </span>
                 <FindingRow run={run} finding={f} host={unit} />
               </div>
               {isOpen && (
-                <div id={panel} data-slot="finding-detail" className={cn("flex flex-col gap-2 pt-1 pr-4 pb-4 pl-8", OPEN_FRAME.muted, OPEN_FRAME.detail)}>
-                  <p className="m-0 flex justify-end">
-                    <ObjectLink run={run} kind="finding" id={f.id} className="text-xs">
-                      {OPEN_IN_FINDINGS}
-                    </ObjectLink>
-                  </p>
-                  <FindingArticle run={run} finding={f} now={now} inRow report={report} />
+                <div id={panel} data-slot="finding-detail" className={cn(LINE, OPEN_FRAME.muted, OPEN_FRAME.detail)}>
+                  <span data-slot="list-margin" className={MARGIN} />
+                  <div className="flex min-w-0 flex-col gap-2 pt-1 pr-4 pb-4">
+                    <p className="m-0 flex justify-end">
+                      <ObjectLink run={run} kind="finding" id={f.id} className="text-xs">
+                        {OPEN_IN_FINDINGS}
+                      </ObjectLink>
+                    </p>
+                    <FindingArticle run={run} finding={f} now={now} inRow report={report} />
+                  </div>
                 </div>
               )}
             </li>

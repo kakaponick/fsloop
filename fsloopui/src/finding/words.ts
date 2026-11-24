@@ -18,6 +18,15 @@ export const SECTION = {
   frames: "Кадры находки",
 } as const;
 
+/** The label of the run's own why under «Решение прогона» (p1 craft-7: «что это за строка?»). */
+export const DECISION_WHY = "Обоснование решения";
+
+/** The «ID» header's glossary (ux 0: an internal id is explained in place): what the run's own id is made of. */
+export const ID_GLOSSARY: readonly { value: string; meaning: string }[] = [
+  { value: "отчёт#номер", meaning: "id отчёта, где критик записал находку, и её номер в нём" },
+  { value: "p1-map-…", meaning: "в id отчёта: проход, этап (map — карта, review — ревью …) и критик" },
+];
+
 /** The fact line's labels: «уверенность критика», «охват правки» (the raw value's title — the line's own words name
  * them: «критик скорее уверен», «правка в общем компоненте»), «отчёт …», «этап проход 1 · карта», «место src/…». */
 export const FACT = {

@@ -41,7 +41,9 @@ describe("p2-assess-critic-improve#improve-1 (1): the fact line", () => {
   test("every fact with its label: the critic's two enums read as phrases that name it, then «отчёт», «этап», «место»", () => {
     const { container } = show();
     const texts = facts(container).map(own);
-    expect(texts).toEqual(["критик скорее уверен", "правка в общем компоненте", "отчёт «craft · accounts»", "этап проход 1 · карта", "место src/web/accounts/page.tsx:17"]);
+    // p1-map-craft-findings#craft-6: a stage of two parts stands in quotes, as the report's name, so its «·» never reads as
+    // the line's — «этап проход 1» and «карта» are not two facts
+    expect(texts).toEqual(["критик скорее уверен", "правка в общем компоненте", "отчёт «craft · accounts»", "этап «проход 1 · карта»", "место src/web/accounts/page.tsx:17"]);
     expect(texts.map(words)).toEqual([3, 4, 4, 5, 2]);
     expect(FACT.stage).toBe("этап");
   });

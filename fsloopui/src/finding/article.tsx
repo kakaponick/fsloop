@@ -8,12 +8,11 @@ import type { ReactNode } from "react";
 import type { Finding, Run } from "../../shared/model.ts";
 import { DECISION, FINDING_STATUS, stageOf, UNIT_STATE } from "../../shared/states.ts";
 import { frameSrc } from "@/api";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { copyLabel, copyText, FrameStrip, Hint, NotRecorded, PLACE_WHAT, RunningText, StatusDot, type Frame } from "@/ui";
+import { Button, copyLabel, copyText, FrameStrip, Hint, NotRecorded, PLACE_WHAT, RunningText, StatusDot, type Frame } from "@/ui";
 import { ObjectLink, resolverFor, routerLink } from "../app/links.tsx";
 import { SeverityCell } from "./cells.tsx";
-import { CAUSE, CONFIDENCE, enumFact, FACT, reportWord, SECTION, verdictValue } from "./words.ts";
+import { CAUSE, CONFIDENCE, DECISION_WHY, enumFact, FACT, reportWord, SECTION, verdictValue } from "./words.ts";
 
 type ArticleRun = Pick<Run, "findings" | "units" | "launches" | "journal"> & { key: string };
 
@@ -62,7 +61,7 @@ export function textSections(f: Pick<Finding, "rule" | "observation" | "fix" | "
 function Section({ title, children, id }: { title: string; children: ReactNode; id: string }) {
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-1">
-      <h3 id={id} className="m-0 text-xs font-normal text-muted-foreground">
+      <h3 id={id} className="m-0 text-xs font-semibold text-ink-2">
         {title}
       </h3>
       {children}
@@ -113,14 +112,15 @@ function FactLine({ run, finding: f, inRow, report }: { run: ArticleRun; finding
         </span>
       ),
     });
-  // the stage says only what the report's name does not: «проход 2» once on the line
+  // the stage says only what the report's name does not: «проход 2» once on the line; a stage of two parts in quotes,
+  // as the report's name, so its own «·» never reads as the line's (p1 craft-6)
   const stage = stageFact(f.stage, f.launch ? f.launchName : null);
   if (stage !== null)
     facts.push({
       key: "stage",
       node: (
         <span>
-          {label(FACT.stage)} {stage}
+          {label(FACT.stage)} {stage.includes(" · ") ? `«${stage}»` : stage}
         </span>
       ),
     });
@@ -130,7 +130,7 @@ function FactLine({ run, finding: f, inRow, report }: { run: ArticleRun; finding
       <span className="inline-flex min-w-0 items-center gap-1">
         {label(FACT.location)} <span className="min-w-0 font-mono text-xs break-all">{f.location}</span>
         <Hint label={copyLabel(PLACE_WHAT)}>
-          <Button variant="ghost" size="icon-xs" aria-label={copyLabel(PLACE_WHAT)} onClick={() => void copyText(f.location ?? "", PLACE_WHAT)}>
+          <Button size="icon-xs" aria-label={copyLabel(PLACE_WHAT)} onClick={() => void copyText(f.location ?? "", PLACE_WHAT)}>
             <CopyIcon />
           </Button>
         </Hint>
@@ -200,7 +200,13 @@ function Decision({ run, finding: f }: { run: ArticleRun; finding: Finding }) {
           повторилась в находке <ObjectLink run={run} kind="finding" id={f.repeatedBy} />
         </p>
       )}
-      {f.why && <RunningText text={f.why} resolve={resolverFor(run)} renderLink={routerLink} className="text-muted-foreground" />}
+      {f.why && (
+        // the run's why under its own label (p1 craft-7), running text at the body step like every text of the article
+        <div data-slot="decision-why" className="flex min-w-0 flex-col gap-0.5">
+          <p className="m-0 text-xs text-muted-foreground">{DECISION_WHY}</p>
+          <RunningText text={f.why} resolve={resolverFor(run)} renderLink={routerLink} />
+        </div>
+      )}
     </div>
   );
 }
@@ -215,6 +221,8 @@ export function FindingArticle({ run, finding: f, verdict, now, inRow = false, r
   return (
     <article data-slot="finding-article" aria-label={`Находка ${f.id}`} className={cn("@container/finding flex flex-col gap-4", className)}>
       <FactLine run={run} finding={f} inRow={inRow} report={report} />
+      {/* from 52 rem the decision and the verdict stand beside the text and its frames, spanning both rows, so the frames
+          follow the text at once and no band waits under it on the side column (p1 craft-8) */}
       <div className="grid items-start gap-x-10 gap-y-4 @min-[52rem]/finding:grid-cols-[minmax(0,var(--container-measure))_minmax(16rem,1fr)]">
         <div data-slot="finding-text" className="flex min-w-0 flex-col gap-3">
           {sections.length ? (
@@ -229,7 +237,7 @@ export function FindingArticle({ run, finding: f, verdict, now, inRow = false, r
             </Section>
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-4">
+        <div data-slot="finding-side" className={cn("flex min-w-0 flex-col gap-4", frames.length > 0 && "@min-[52rem]/finding:row-span-2")}>
           <Section title={SECTION.decision} id={`${base}-d`}>
             <Decision run={run} finding={f} />
           </Section>
@@ -239,12 +247,14 @@ export function FindingArticle({ run, finding: f, verdict, now, inRow = false, r
             </Section>
           )}
         </div>
+        {frames.length > 0 && (
+          <div data-slot="finding-frames" className="min-w-0 @min-[52rem]/finding:col-start-1 @min-[52rem]/finding:row-start-2">
+            <Section title={SECTION.frames} id={`${base}-f`}>
+              <FrameStrip frames={frames} />
+            </Section>
+          </div>
+        )}
       </div>
-      {frames.length > 0 && (
-        <Section title={SECTION.frames} id={`${base}-f`}>
-          <FrameStrip frames={frames} />
-        </Section>
-      )}
     </article>
   );
 }

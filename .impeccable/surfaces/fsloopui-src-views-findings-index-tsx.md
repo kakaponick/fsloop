@@ -12,9 +12,9 @@ SHAPE:
   1. **Enter.** The user opens the «Находки» tab (`?view=findings`). The first load is a framed spinner in the table's place with «Загрузка…» (`rules/ui` → Tables 2).
   2. **Nothing to show.** If the run has no findings yet, the empty state names the stage that fills it: «Критики ещё не писали отчётов — находки появятся на этапе «<next stage that launches a critic>»» (Conventions 15).
   3. **Read the list.** The typical state is the full table, sorted by severity rank. The user reads the rows, narrows them with «Вид», the search (`/` focuses it) or a filter, and gets either the narrowed rows or the filtered-to-none empty state. That state names the active filters and offers «Сбросить фильтры» (`ui` → Empty states).
-  4. **Expand a finding.** A click or Enter expands the row in place (Tables 3); the open row and its detail read as one block inside a 1 px frame of muted ink. Several rows may be open at once, and open rows survive refreshes (Live data 3).
+  4. **Expand a finding.** A click or Enter expands the row in place (Tables 3); the open row and its detail read as one block inside the 1 px `OPEN_FRAME` in `--rule` (pencil on a link's target); the detail is running text at base 15/24 within the measure, with «Решение прогона» and «Ваша оценка» in a second column from 52 rem. Several rows may be open at once, and open rows survive refreshes (Live data 3).
   5. **Look at a frame.** A thumbnail opens the frame viewer: ‹ ›, ←/→ and the wheel step through it; Escape returns focus to the thumbnail (Layout 7).
-  6. **Set a verdict.** The user sets it in the detail, or through «Оценить…» in the row menu, where it applies to one row or to a selection with one note. It shows at once («Ваша оценка: согласен · 19:41 МСК»). Keys 1–4 set the verdict of the finding in focus (its row or its detail; with focus elsewhere in the view — the toolbar, the status bar — the table's current row, which wears the current item's mark there: the muted ground and 1 px of ink, craft-3) and move focus to the next finding with no verdict that the filters keep: on the page, else the page turns and focus lands on the next page's first such row (past the last page, from the first); its detail opens in place of the rated one's when that was open. When none is left, the keys stop on the rated finding, its detail opens and its verdict line reads the saved value and its time, then « · в этом списке всё оценено» («согласен · 19:41 МСК · в этом списке всё оценено», improve-14, craft-4). Each key's cap shows in its own toggle's tooltip («Оценить клавишей 1»), and the dialog has no keys. If the write fails, the row reverts, the note text stays in its field, and a toast «Оценка не сохранилась: <причина>» with «Повторить» stays until closed (Conventions 6).
+  6. **Set a verdict.** The user sets it in the detail, or through «Оценить…» in the row menu, where it applies to one row or to a selection with one note. It shows at once («Ваша оценка: согласен · 19:41 МСК»). Keys 1–4 set the verdict of the finding in focus (its row or its detail; with focus elsewhere in the view — the toolbar, the status bar — the table's current row, which wears the current mark there: the muted ground and the 2 px pencil bar, `TARGET_MARK`, craft-3) and move focus to the next finding with no verdict that the filters keep: on the page, else the page turns and focus lands on the next page's first such row (past the last page, from the first); its detail opens in place of the rated one's when that was open. When none is left, the keys stop on the rated finding, its detail opens and its verdict line reads the saved value and its time, then « · в этом списке всё оценено» («согласен · 19:41 МСК · в этом списке всё оценено», improve-14, craft-4). Each key's cap shows in its own toggle's tooltip («Оценить клавишей 1»), and the dialog has no keys. If the write fails, the row reverts, the note text stays in its field, and a toast «Оценка не сохранилась: <причина>» with «Повторить» stays until closed (Conventions 6).
   7. **Live update.** A changed row updates in place with an edge mark (Conventions 9). New findings, and rows a live change moves, gather in one strip at the table's end: «12 новых находок · показать». A row that left the filter stays where it was, marked «вне фильтра», and the strip says «убрать» or «обновить список» (Live data 2).
   8. **Link to a finding.** `?finding=<id>` opens the run, goes to that finding's page, expands, scrolls the table's own box to the row and marks it; once «по экрану» measures the box, the page re-forms around that row, never around its first row, and the row is placed under the header again. If the filters hide it, it shows anyway, marked «вне фильтра». An id the run does not hold reads the one not-found line of every list, in the table's notice slot under its toolbar: «Находка <id> не найдена: в этом прогоне 723 находки.» and «Закрыть», which drops `finding=` and puts focus on the table (Conventions 5 and 12; improve-13, design-17).
   9. **Shell states.** The lost-connection strip and the read errors belong to the shell and the run frame (u3: Live data 5, Conventions 13). This view adds no copy of them.
@@ -27,17 +27,20 @@ SHAPE:
     - 193 parsed `loose` (27%), which hold only `raw` and no rule, action or location;
     - status: 506 candidate, 163 in-progress, 54 fixed.
   - **Other limits:** text up to 1920 characters. Across all runs, 13 status words (`statusOf`). Units per run 0/14/42. Frames per run 0/8/289, with up to 8 linked to one finding.
+  - **The real shape (24.11.2026, run a64b4978 u5):** 70 runs on this machine, 11 893 findings; the largest run `tga/a098a7d4` holds 1054, the median run 126, p90 368. A first sentence is 105 characters in the median (p10 53, p90 174, max 220). The run's own id (`<report>#<local>`) is 32 characters in the median, p90 38–46; a local id alone repeats across reports (55 repeats in the largest run), and any truncated id collides (5 % even at 24 characters kept), so only the whole id tells two findings apart. No verdict has been written on any real run yet.
   - **Pagination:** 50 rows a page by default, so the volume run is 15 pages (`table #1`). The whole run's data reaches the client and is filtered there (`rules/ui` → Tables 1).
-  - **Width budget at 1280 px,** taking the prototype's 316 px sidebar:
-    - fixed columns: checkbox 32, «Серьёзность» 116, «ID» 92 (it clears «runtime-10», the widest local id), «Отчёт» 200 (resizable; it clears «runtime · проход 1 · приёмка», the widest launch name of the 723-finding run), «Состояние» 156 (it clears «не исправлена · f10»), «Оценка» 136 (it clears «не та серьёзность»);
-    - «Находка» keeps a floor of 154 px, so 1280 px holds the table whole in its 924 px view; at 1440 it gets 334 px.
-    - «Место» (location) is therefore off by default, but searchable and shown in the detail (`table #10`, Tables 5).
+  - **Width budget in the «Поля» shell** (20 rem sidebar from 980 px, the page's 15 px scrollbar, the view's 24 px gutters from a 60 rem view and 16 px below; the table's frame 18 and its 24 px margin):
+    - fixed columns: «Серьёзность» 112 (its header with the sort icon), «ID» 240 (resizable 160–480; the median id whole, a longer report name truncated, `#local` whole), «Состояние» 156 (it clears «исправляется · f10»), «Оценка» 148 (it clears «не та серьёзность» after the 6 px pencil square);
+    - «Находка» is the width-free column with a floor of 400 px (`SENTENCE_MIN`): above it the metadata yields by the table's box (design-9) — a column the user showed first, then «Оценка», then «Состояние»;
+    - at 1440 the sentence gets 491 px of text, 68–80 characters of every sentence it cuts, 73 in the run's median (it was 45); «Оценка» yields. At 900 it gets 435 px, about 65 characters; «Состояние» yields too. From about 1550 px every default column shows.
+    - The brief's «≥ 80 characters at 1440» is out of reach beside a run-unique id: severity, state and verdict take 416 px of the 1015 the columns have, so 80 characters (≈ 568 px) leave the id 31 px. The whole id is the identity the run's documents quote; the verdict is the column that yields first, because no real run has one yet and its «Вид» presets slice by it.
+    - «Отчёт», «Место», «Уверенность», «Охват», «Этап» are off by default, in the columns menu; the report's name is the id's first part (`ux 2`).
 - LEADS:
   - Before any filter, the user first reads the critical and major rows that still need someone, in this sort order:
     1. severity rank, descending;
     2. state rank: blocked / not resolved / repeated, then queued / in progress, then undecided, candidate, fixed / closed;
     3. report order.
-  - Each row reads: severity dot + word · id · the finding's first sentence · its report · its state · the user's verdict.
+  - Each row reads, in the world «Поля» (`surfaces/shell.md` → VIEWS «Находки»): the checkbox margin · severity dot + word · the finding's first sentence, which leads · the run's own id · its state · the user's verdict, its word after a 6 px pencil square.
   - In the first viewport the «Вид» select names the slice and its count («Все · 723»). Sources: `ux 0`, `ux 9` (the product leads), `rules/ui` → Conventions 2 (severity is the one toned category) and Conventions 16.
 - ACTIONS:
   - **Toolbar:** no main action. The view's object is a read-only list, and its one write is per finding (`table` → Contract vs. chrome: no dead chrome; no Refresh, because the data is live).
@@ -87,18 +90,18 @@ SHAPE:
   - **New in u4:**
     - **`FindingRow` cells:**
       - «Серьёзность»: dot + word, with a glossary;
-      - «ID»: mono;
-      - «Находка»: the first sentence as written, width-free; for a loose finding, its `raw`; on a row with frames, a picture icon and their number after the sentence («2 кадра» in its title);
-      - «Отчёт»: compact launch name such as «craft · notifications» or «u2 · реализация»; sorting by it reads the run's reports in order (the stage's rank, then the run's order);
+      - «Находка»: the first sentence as written, width-free and leading; for a loose finding, its `raw`; on a row with frames, a picture icon and their number after the sentence («2 кадра» in its title);
+      - «ID»: the run's own id in mono (`FindingId`), report and local id together, primary; its header's glossary says what the id is made of («отчёт#номер», «p1-map-…»); sorting by it reads the run's reports in order (the stage's rank, then the run's order);
+      - «Отчёт» (hidden by default): compact launch name such as «craft · notifications» or «u2 · реализация»;
       - «Состояние»: the compact form from Conventions 1, e.g. «в работе · u3» or «кандидат»; with a glossary of at most 8 entries for the values that leave a question;
-      - «Оценка»: the compact verdict or «—»;
-      - hidden by default: «Место», «Уверенность», «Охват» (each with a glossary), «Этап».
+      - «Оценка»: the verdict's word after a 6 px pencil square, or «—»;
+      - hidden by default: «Отчёт», «Место», «Уверенность», «Охват» (each with a glossary), «Этап».
     - **`FindingDetail`:**
-      - a fact line: severity · уверенность · охват · отчёт as a link · этап и проход · место with a copy button;
+      - a fact line: severity · уверенность · охват · отчёт as a link · этап и проход (in quotes when it holds «·», p1 craft-6) · место with a copy button;
       - then running-text sections: «Наблюдение», «Правка» (with its command), «Вопрос, который закрывает», «Правило»;
-      - «Решение прогона»: the full status form, each unit as «u3 «title» — закоммичен» linked to `?view=units&unit=u3`, then the why;
+      - «Решение прогона»: the full status form, each unit as «u3 «title» — закоммичен» linked to `?view=units&unit=u3`, then the why under its label «Обоснование решения», as running text (p1 craft-7);
       - «Оценка», using `VerdictControl`;
-      - «Кадры».
+      - «Кадры находки», in the text column's flow right under the text, while the decision and the verdict span both rows beside them (p1 craft-8).
     - **`VerdictControl`:** four options and a note, with the saved line. One component, used by both the detail (the choices first, keys 1–4) and the dialog (the note first, no keys).
 - OPTIONS:
   - **A. One flat findings table** under the full table contract, rows expanding in place. It serves `table #1–15`, `rules/ui` → Tables 1/3/5, Conventions 16 and `ux 6`. It strains one prototype function: map row 35, the group header by surface with its scores. That function moves to the «Отчёт» column and filter plus the «Открыть отчёт» item; the scores live on the «Отчёты» rail (`ux 2`).

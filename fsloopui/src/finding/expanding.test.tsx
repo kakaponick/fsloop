@@ -91,13 +91,18 @@ describe("gap 3: the shared expanding finding rows", () => {
     await applyStylesheet();
     const line = missing.firstElementChild as HTMLElement;
     expect(usedBlockSize(line)).toBe(32);
+    // the ruled margin's 24 px, then 8 px: where a row's text starts, on a found row and on the missing one alike
+    const textStart = (el: HTMLElement) => {
+      const s = getComputedStyle(el);
+      const track = /^([\d.]+)(rem|px)\b/.exec(s.gridTemplateColumns) as RegExpExecArray;
+      return Number.parseFloat(s.paddingLeft || "0") + Number(track[1]) * (track[2] === "rem" ? 16 : 1) + Number.parseFloat(s.columnGap);
+    };
     const row = container.querySelector("[data-slot=finding-line]") as HTMLElement;
-    const s = getComputedStyle(row);
-    const track = /^([\d.]+)(rem|px)\b/.exec(s.gridTemplateColumns) as RegExpExecArray;
-    const chevrons = Number(track[1]) * (track[2] === "rem" ? 16 : 1);
-    const rowText = Number.parseFloat(s.paddingLeft) + chevrons + Number.parseFloat(s.columnGap);
-    expect(Number.parseFloat(getComputedStyle(line).paddingLeft)).toBe(rowText);
-    expect(rowText).toBe(32);
+    expect(textStart(row)).toBe(32);
+    expect(textStart(line)).toBe(32);
+    // the margin's rule runs through the missing row too
+    expect(line.firstElementChild).toHaveAttribute("data-slot", "list-margin");
+    expect(line.firstElementChild).toHaveClass("border-r", "border-rule");
     expect(within(missing).queryByRole("button")).toBeNull();
     expect(screen.getAllByRole("button", { name: /^Развернуть находку / })).toHaveLength(1);
   });

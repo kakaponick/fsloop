@@ -5,14 +5,13 @@
 // field and raises a toast with «Повторить» that stays until closed. A later verdict replaces the earlier one; none
 // is ever cleared. A note being typed is a draft in the view's store, by finding id: it outlives a collapse, a page
 // change and a live re-render, and the detail says, in a line reserved for it, while the note is not saved (ux 4).
-import { useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Finding, UserVerdict } from "../../../shared/model.ts";
 import { VERDICT, type Verdict } from "../../../shared/states.ts";
+import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
+import { Textarea } from "@ui-sdk/react/textarea";
 import { useApi } from "@/api";
-import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Textarea } from "@/components/ui/textarea";
-import { AppDialog, ChoiceToggles, notify, RETRY, useShortcut } from "@/ui";
+import { AppDialog, Button, ChoiceToggles, notify, RETRY, useShortcut } from "@/ui";
 import {
   DIALOG_PROMPT,
   failedCause,
@@ -174,8 +173,12 @@ export interface VerdictControlProps {
   keys?: readonly string[];
 }
 
+/** The note: a 64 px field the user may drag taller, up to 160 px; a hairline that turns pencil on focus, with the
+ * halo beside it (DESIGN.md → Controls, The Focus Rule). */
+const NOTE_FIELD =
+  "field-sizing-fixed h-16 max-h-40 min-h-16 w-full resize-y rounded-md border border-border bg-transparent px-2 py-1 text-sm text-foreground transition-colors duration-(--duration-fast) ease-(--ease) outline-none placeholder:text-muted-foreground focus-visible:border-pencil focus-visible:ring-2 focus-visible:ring-ring/40 motion-reduce:transition-none";
+
 export function VerdictControl({ value, lead, note, onNoteChange, onChoose, order = "choice-first", noteStatus, autoFocusNote = false, keys }: VerdictControlProps) {
-  const id = useId();
   // the shared choice toggles (improve-2): the pressed verdict in ink; each toggle's own key in its own tooltip
   const choice: ReactNode = (
     <div data-slot="verdict-choice" className="flex min-w-0 flex-col gap-1.5">
@@ -186,28 +189,28 @@ export function VerdictControl({ value, lead, note, onNoteChange, onChoose, orde
       <ChoiceToggles label={SECTION.verdict} value={value} choices={VERDICTS.map((v, i) => ({ value: v, label: VERDICT[v].compact, keyCode: keys?.[i] }))} onChoose={onChoose} keyHint={VERDICT_KEY_HINT} />
     </div>
   );
+  // ui-sdk's field: the label names the note, and the note's status line is its description, so the field itself says
+  // when its text is not saved (ux 4)
   const field: ReactNode = (
-    <Field className="gap-1">
-      <FieldLabel htmlFor={`${id}-note`} className="text-xs font-normal text-muted-foreground">
-        {NOTE_LABEL}
-      </FieldLabel>
+    <Field className="flex min-w-0 flex-col gap-1">
+      <FieldLabel className="w-fit text-xs text-muted-foreground">{NOTE_LABEL}</FieldLabel>
       <Textarea
-        id={`${id}-note`}
         value={note}
         maxLength={NOTE_MAX}
         placeholder={NOTE_PLACEHOLDER}
         autoFocus={autoFocusNote}
-        onChange={(e) => onNoteChange(e.target.value)}
-        className="field-sizing-fixed h-16 max-h-40 min-h-16 resize-y bg-background text-sm"
+        onValueChange={(text) => onNoteChange(text)}
+        className={NOTE_FIELD}
       />
       {noteStatus && (
         // reserved whether or not the note is saved: the cue and its button never move a thing (Strict 1)
         <div data-slot="note-status" className="flex h-6 min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          <span role="status" className="min-w-0 truncate">
+          <FieldDescription render={<span role="status" />} className="min-w-0 truncate">
             {noteStatus.unsaved ? (noteStatus.onSave ? NOTE_UNSAVED : NOTE_UNSAVED_FIRST) : null}
-          </span>
+          </FieldDescription>
           {noteStatus.unsaved && noteStatus.onSave && (
-            <Button type="button" variant="outline" size="xs" className="shrink-0" onClick={noteStatus.onSave}>
+            // the operator's own commit: the primary button (DESIGN.md → Controls)
+            <Button type="button" variant="primary" size="xs" onClick={noteStatus.onSave}>
               {NOTE_SAVE}
             </Button>
           )}

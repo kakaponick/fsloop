@@ -256,6 +256,42 @@ describe("setting a verdict over u1's handler", () => {
     ]));
   });
 
+  test("p1-map-craft-findings#craft-4: the note is ui-sdk's field — its status line is the field's description; the keys go toggles → note → «Сохранить заметку», the primary button, and Enter writes", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
+    await loaded();
+    // every row of the page is another case's too: this one reads only the lines it writes
+    const id = bodyRows()[0].dataset.rowId as string;
+    const before = linesOf(id).length;
+    const mine = () => linesOf(id).slice(before);
+    await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
+    const d = () => detail(id);
+    // the choice by the keyboard: onto the group's one stop, → to «не согласен», Enter
+    await user.click(within(d()).getByRole("button", { name: "согласен" }));
+    await waitFor(() => expect(mine()).toHaveLength(1));
+    await user.keyboard("{ArrowRight}{Enter}");
+    await waitFor(() => expect(mine().map((l) => l.verdict)).toEqual(["agree", "disagree"]));
+    // Tab leaves the group for the note, whose label names it
+    await user.tab();
+    const note = within(d()).getByRole("textbox", { name: "Заметка к оценке" });
+    expect(note).toHaveFocus();
+    expect(note).toHaveAttribute("data-slot", "textarea");
+    expect(note).toHaveAccessibleDescription("");
+    await user.clear(note);
+    await user.keyboard("место другое");
+    // the field says itself that its text is not saved, as its description
+    expect(note).toHaveAccessibleDescription(NOTE_UNSAVED);
+    await user.tab();
+    const save = within(d()).getByRole("button", { name: NOTE_SAVE });
+    expect(save).toHaveFocus();
+    // the operator's own commit: the primary button, pencil
+    expect(save).toHaveClass("bg-pencil", "text-primary-foreground");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(mine().map((l) => l.verdict)).toEqual(["agree", "disagree", "disagree"]));
+    expect(mine()[2].note).toBe("место другое");
+    expect(note).toHaveAccessibleDescription("");
+  });
+
   test("a later verdict replaces the earlier one; both stay in human.jsonl", async () => {
     const user = userEvent.setup({ delay: null });
     const view = renderFindings(app, KEY, runPath(KEY, { view: "findings" }));

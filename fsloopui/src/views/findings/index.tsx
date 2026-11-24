@@ -278,7 +278,8 @@ function Findings({ run }: { run: LoadedRun }) {
     : null;
 
   return (
-    <div ref={root} data-slot="findings-view" className="absolute inset-0 flex flex-col gap-2 px-5 pt-3 pb-1">
+    // the sheet's gutter: 24 px from a 60 rem view, 16 px below (DESIGN.md → Layout, The grid)
+    <div ref={root} data-slot="findings-view" className="absolute inset-0 flex flex-col gap-2 px-4 pt-3 pb-1 @min-[60rem]/view:px-6">
       <DataTable<Finding>
         id={FINDINGS_TABLE}
         runKey={run.key}
