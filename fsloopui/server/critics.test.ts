@@ -2,7 +2,7 @@
 // folder's critics.json — every key and value valid or nothing written, written whole through a temp file and a rename,
 // refused on a closed run, over a critics.json that cannot be read, for a locked lens, a lens that never runs here and
 // A off. Called directly against a temp folder.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
@@ -23,6 +23,8 @@ function runDir({ closed = false, critics }: { closed?: boolean; critics?: strin
 const file = (dir: string) => readFileSync(join(dir, "critics.json"), "utf8");
 const AT = "2026-11-24T10:40:12.345Z";
 const LATER = "2026-11-24T10:52:00.000Z";
+/** The time a hand edit was saved: 24.11.2026 13:30 МСК. */
+const EDITED = new Date("2026-11-24T10:30:00.000Z");
 /** This run's locks (surfaces/critics.md → RANGES: N=4, no source, a bar). */
 const LOCKS: CriticLocks = {
   locked: { "review.code": "review-gate", "verdict.craft-verdict": "verdict-gate", "verdict.code-verdict": "verdict-gate", "assess.improve": "next-pass", "assess.craft-assess": "bar" },
@@ -38,7 +40,7 @@ describe("writeCritics", () => {
       lenses: { "review.runtime": { run: false, at: AT }, "map.craft-assess": { run: null, at: AT } },
       assessments: { A: { mode: "inline", model: null, at: AT }, B: { mode: "off", model: null, at: AT } },
     };
-    expect(saved).toEqual({ status: 200, critics, at: AT });
+    expect(saved).toEqual({ status: 200, answer: { critics, at: AT } });
     expect(JSON.parse(file(dir))).toEqual({ version: 1, ...critics });
     // written through a temp file and a rename: nothing else is left in the folder
     expect(readdirSync(dir).sort()).toEqual(["critics.json", "run.json"]);
@@ -72,6 +74,13 @@ describe("writeCritics", () => {
     expect(writeCritics(dir, { lenses: { "review.runtime": false, "review.code": false } }, AT, opts())).toEqual({ status: 409, error: "Критик кода на этапе «ревью» обязателен: гейт ревью ждёт отчёт критика кода — без него прогон встанет" });
     expect(writeCritics(dir, { lenses: { "review.parity": false } }, AT, opts())).toEqual({ status: 409, error: "Критик паритета в этом прогоне не запускается: прогон ничего не переносит из старой системы" });
     expect(existsSync(join(dir, "critics.json"))).toBe(false);
+    // an assessment, or the lenses or assessments as a whole, that is not an object: its value refused, not read as {}
+    expect(writeCritics(dir, { assessments: { A: "off" } }, AT, opts())).toEqual({ status: 400, error: "Значение off для A неизвестно: нужен объект {mode, model}" });
+    expect(writeCritics(dir, { assessments: { A: null } }, AT, opts())).toEqual({ status: 400, error: "Значение null для A неизвестно: нужен объект {mode, model}" });
+    expect(writeCritics(dir, { assessments: { B: [] } }, AT, opts())).toEqual({ status: 400, error: "Значение [] для B неизвестно: нужен объект {mode, model}" });
+    expect(writeCritics(dir, { lenses: "off", assessments: { B: { mode: "off" } } }, AT, opts())).toEqual({ status: 400, error: "Значение off для lenses неизвестно: нужен объект {…}" });
+    expect(writeCritics(dir, { lenses: { "review.runtime": false }, assessments: [] }, AT, opts())).toEqual({ status: 400, error: "Значение [] для assessments неизвестно: нужен объект {…}" });
+    expect(existsSync(join(dir, "critics.json"))).toBe(false);
     // back to default on a locked lens is no change of what runs: written
     expect(writeCritics(dir, { lenses: { "review.code": null } }, AT, opts()).status).toBe(200);
   });
@@ -100,6 +109,15 @@ describe("readCritics", () => {
     expect(readCritics(runDir({ critics: JSON.stringify({ version: 2 }) }))).toEqual({ choices: { lenses: {}, assessments: {} }, error: "нужен формат {version: 1, lenses: {…}, assessments: {…}}" });
     const one = { lenses: { "decompose.design": { run: false, at: AT } }, assessments: { B: { mode: null, model: "haiku", at: AT } } };
     expect(readCritics(runDir({ critics: JSON.stringify({ version: 1, ...one }) }))).toEqual({ choices: one, error: null });
+  });
+
+  test("a hand edit is read as the orchestrator reads it: a BOM, an entry with no time — the file's own —, a key it does not know skipped", () => {
+    const hand = { version: 1, lenses: { "review.runtime": { run: false }, "review.lint": { run: false, at: AT } }, assessments: { B: { mode: "off", model: null }, C: { mode: "inline", model: null, at: AT } } };
+    const dir = runDir({ critics: "﻿" + JSON.stringify(hand) });
+    utimesSync(join(dir, "critics.json"), EDITED, EDITED);
+    const edited = "2026-11-24T10:30:00.000Z";
+    expect(readCritics(dir)).toEqual({ choices: { lenses: { "review.runtime": { run: false, at: edited } }, assessments: { B: { mode: "off", model: null, at: edited } } }, error: null });
+    expect(writeCritics(dir, { lenses: { "decompose.shape": false } }, LATER, opts())).toMatchObject({ status: 200, answer: { critics: { lenses: { "review.runtime": { run: false, at: edited }, "decompose.shape": { run: false, at: LATER } } } } });
   });
 
   test("the assessments' default model is the one agents/fsloop-critic.md names", () => {

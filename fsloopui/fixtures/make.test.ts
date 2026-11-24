@@ -237,8 +237,10 @@ describe("makeFixtureRoot", () => {
       ["A", "inline", "craft · dialogs", null],
       ["B", "off", "craft · dialogs", null],
     ]);
-    // the live run of «fsloop» has N 2 and no source: its locks came from fsl.mjs build
-    expect(open.lenses.find((r) => r.key === "assess.improve")?.locked).toBe("next-pass");
+    // the live run of «fsloop» has N 2 and no source: its locks came from fsl.mjs build. Pass 1 leaves two candidates
+    // (p1-map-craft-dialogs#cand-1, p1-map-craft-schedules#cand-1) for pass 2, so gate p1-assess neither asks for nor
+    // allows the improvement search: «Поиск улучшений» is free, not locked (f12, ef4e2ef)
+    expect(open.lenses.find((r) => r.key === "assess.improve")).toMatchObject({ locked: null, never: null });
     expect(open.lenses.find((r) => r.key === "review.parity")?.never).toBe("no-source");
     const closed = at(`shop/${runId(0)}`).critics;
     expect(closed.lenses.filter((r) => r.choice).map((r) => [r.key, r.applied?.kind === "stage" ? r.applied.stage : null, r.skipped])).toEqual([["review.runtime", "p1-review", 1]]);

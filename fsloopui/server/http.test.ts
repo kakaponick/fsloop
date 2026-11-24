@@ -315,6 +315,20 @@ describe("POST /api/models — the second write (surfaces/models.md → CONTRACT
     expect(run.models.roles.every((r: { choice: unknown }) => r.choice === null)).toBe(true);
     rmSync(models);
   });
+
+  test("a hand edit the orchestrator honours — a BOM, a role with no time, a role it does not know — is read and written over, not refused", async () => {
+    writeFileSync(models, "﻿" + JSON.stringify({ version: 1, roles: { "fsloop-critic": { model: "haiku" }, "fsloop-map": { model: "opus" } } }));
+    const saved = await post({ run: `app/${OPEN}`, models: { "fsloop-debug": "sonnet" } });
+    expect(saved.status).toBe(200);
+    const { models: roles, at } = await saved.json();
+    expect(Object.keys(roles).sort()).toEqual(["fsloop-critic", "fsloop-debug"]);
+    expect(roles["fsloop-critic"].model).toBe("haiku");
+    expect(roles["fsloop-debug"]).toEqual({ model: "sonnet", at });
+    const run = await (await get(`/api/run?run=${encodeURIComponent(`app/${OPEN}`)}`)).json();
+    expect(run.models.error).toBeNull();
+    expect(run.models.roles[1]).toMatchObject({ key: "fsloop-critic", choice: { model: "haiku" } });
+    rmSync(models);
+  });
 });
 
 describe("POST /api/critics — the third write (surfaces/critics.md → CONTRACT)", () => {
@@ -364,6 +378,7 @@ describe("POST /api/critics — the third write (surfaces/critics.md → CONTRAC
     expect((await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.lint": false } })))[0]).toBe(400);
     expect(await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.craft": true } }))).toEqual([400, { error: "Значение true для review.craft неизвестно: false, null" }]);
     expect(await refusal(await post({ run: `app/${OPEN}`, assessments: { A: { mode: "off" } } }))).toEqual([400, { error: "Оценку A нельзя выключить: без неё нет баллов critique" }]);
+    expect(await refusal(await post({ run: `app/${OPEN}`, assessments: { A: "off" } }))).toEqual([400, { error: "Значение off для A неизвестно: нужен объект {mode, model}" }]);
     expect(await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.code": false } }))).toEqual([409, { error: "Критик кода на этапе «ревью» обязателен: гейт ревью ждёт отчёт критика кода — без него прогон встанет" }]);
     expect(await refusal(await post({ run: `app/${OPEN}`, lenses: { "assess.improve": false } }))).toEqual([409, { error: "Поиск улучшений в этом прогоне не запускается: в прогоне нет проходов — приёмки не будет" }]);
     expect(readFileSync(critics, "utf8")).toBe(before);

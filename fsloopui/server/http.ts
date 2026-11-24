@@ -12,6 +12,8 @@ import { locksOf } from "../shared/critics.ts";
 import { writeCritics } from "./critics.ts";
 import { createEnv, type EnvReader } from "./env.ts";
 import { writeModels } from "./models.ts";
+import type { Refusal } from "./run-settings.ts";
+import type { ServedRun } from "../shared/model.ts";
 import { appendVerdicts, isVerdict } from "./verdict.ts";
 
 export interface AppOptions {
@@ -270,36 +272,27 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
     return body instanceof Response ? body : serial(() => write(body));
   }
 
-  /** The operator's models for the run's agent roles (surfaces/models.md → CONTRACT), after the tick in flight. */
-  async function models(req: Request): Promise<Response> {
-    const body = await jsonBody(req, MODELS_BODY_MAX, MODELS_TOO_LARGE);
-    if (body instanceof Response) return body;
-    return serial(async () => {
-      const key = String(body.run ?? "");
-      const dir = store.dirOf(key);
-      if (!dir) return notFound(key);
-      const saved = writeModels(dir, body.models, new Date(now()).toISOString(), { key });
-      if (saved.status !== 200) return json(saved.status, { error: saved.error });
-      reread(key, "a models write");
-      return json(200, { models: saved.models, at: saved.at });
-    });
-  }
-
-  /** The operator's critics for the run (surfaces/critics.md → CONTRACT), after the tick in flight: checked against the
-   * locks of the model that tick leaves. */
-  async function critics(req: Request): Promise<Response> {
+  /** A run setting's route (surfaces/models.md, surfaces/critics.md → CONTRACT): the body read, then — after the tick in
+   * flight — the run looked up, the setting written against the model that tick leaves, and the run re-read. */
+  async function runSetting(req: Request, what: string, save: (run: ServedRun, body: Record<string, unknown>, at: string) => { status: 200; answer: unknown } | Refusal): Promise<Response> {
     const body = await jsonBody(req, MODELS_BODY_MAX, MODELS_TOO_LARGE);
     if (body instanceof Response) return body;
     return serial(async () => {
       const key = String(body.run ?? "");
       const run = store.run(key);
       if (!run) return notFound(key);
-      const saved = writeCritics(run.dir, body, new Date(now()).toISOString(), { key, locks: locksOf(run.critics) });
+      const saved = save(run, body, new Date(now()).toISOString());
       if (saved.status !== 200) return json(saved.status, { error: saved.error });
-      reread(key, "a critics write");
-      return json(200, { critics: saved.critics, at: saved.at });
+      reread(key, what);
+      return json(200, saved.answer);
     });
   }
+
+  /** The operator's models for the run's agent roles. */
+  const models = (req: Request) => runSetting(req, "a models write", (run, body, at) => writeModels(run.dir, body.models, at, { key: run.key }));
+
+  /** The operator's critics for the run, checked against the locks of the model the tick in flight leaves. */
+  const critics = (req: Request) => runSetting(req, "a critics write", (run, body, at) => writeCritics(run.dir, body, at, { key: run.key, locks: locksOf(run.critics) }));
 
   /** The verdict written, after the tick in flight: checked against the model that tick leaves. */
   async function write(body: Record<string, unknown>): Promise<Response> {

@@ -123,6 +123,17 @@ describe("the run's critics, on a launch list of the real shape", () => {
     expect(run.lenses.find((r) => r.key === "review.craft")?.running).toEqual([{ name: "critic craft", startedAt: at(12, 5) }]);
   });
 
+  test("a running launch is keyed by the run's stage: a blind assessment at p1-assess under Assess's row, a merge's craft verdict under Integrate's", () => {
+    const blind = [{ agent: "fsloop-critic", description: "craft shell", name: "craft shell", startedAt: at(12, 5) }];
+    const assess = runCritics({ ...base, running: blind, now: { stage: "p1-assess" } });
+    expect(assess.lenses.find((r) => r.key === "assess.craft-assess")?.running).toEqual([{ name: "craft shell", startedAt: at(12, 5) }]);
+    expect(assess.lenses.find((r) => r.key === "map.craft-assess")?.running).toEqual([]);
+    const merge = [{ agent: "fsloop-critic", description: "critic craft verdict", name: "critic craft verdict", startedAt: at(13) }];
+    const integrate = runCritics({ ...base, running: merge, now: { stage: "integrate" } });
+    expect(integrate.lenses.find((r) => r.key === "integrate.craft-verdict")?.running).toEqual([{ name: "critic craft verdict", startedAt: at(13) }]);
+    expect(integrate.lenses.find((r) => r.key === "verdict.craft-verdict")?.running).toEqual([]);
+  });
+
   test("A/B: the mode mismatch by the recorded sub-agents — «in context» yet 3 ran; isolated yet none; the model by the recorded models", () => {
     const later = [critic("p2-map-craft-shell", "p2-map", "craft shell", "craft assess", at(12), child(3)), critic("p2-review-critic-craft", "p2-review", "critic craft", "craft", at(13), child(0))];
     const inline = runCritics({ ...base, launches: [...MAP, later[0]], choices: { lenses: {}, assessments: { A: { mode: "inline", model: null, at: at(11) }, B: { mode: "off", model: null, at: at(11) } } } });

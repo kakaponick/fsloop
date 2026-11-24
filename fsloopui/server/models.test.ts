@@ -1,7 +1,7 @@
 // fsloopUI's second write (surfaces/models.md → CONTRACT): the operator's models for a running run's agents, in the
 // run folder's models.json — every role and model valid or nothing written, written whole through a temp file and a
 // rename, refused on a closed run and over a models.json that cannot be read. Called directly against a temp folder.
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
@@ -21,12 +21,14 @@ function runDir({ closed = false, models }: { closed?: boolean; models?: string 
 const file = (dir: string) => readFileSync(join(dir, "models.json"), "utf8");
 const AT = "2026-11-24T10:40:12.345Z";
 const LATER = "2026-11-24T10:52:00.000Z";
+/** The time a hand edit was saved: 24.11.2026 13:30 МСК. */
+const EDITED = new Date("2026-11-24T10:30:00.000Z");
 
 describe("writeModels", () => {
   test("a valid map writes models.json as the contract states: version 1, each role's model or null with its time", () => {
     const dir = runDir();
     const saved = writeModels(dir, { "fsloop-implement": "sonnet", "fsloop-debug": null }, AT, { key: "app/run1" });
-    expect(saved).toEqual({ status: 200, models: { "fsloop-implement": { model: "sonnet", at: AT }, "fsloop-debug": { model: null, at: AT } }, at: AT });
+    expect(saved).toEqual({ status: 200, answer: { models: { "fsloop-implement": { model: "sonnet", at: AT }, "fsloop-debug": { model: null, at: AT } }, at: AT } });
     expect(JSON.parse(file(dir))).toEqual({ version: 1, roles: { "fsloop-implement": { model: "sonnet", at: AT }, "fsloop-debug": { model: null, at: AT } } });
     // written through a temp file and a rename: nothing else is left in the folder
     expect(readdirSync(dir).sort()).toEqual(["models.json", "run.json"]);
@@ -36,7 +38,7 @@ describe("writeModels", () => {
     const dir = runDir();
     writeModels(dir, { "fsloop-implement": "sonnet" }, AT, { key: "app/x" });
     const second = writeModels(dir, { Explore: "haiku" }, LATER, { key: "app/x" });
-    expect(second).toEqual({ status: 200, models: { "fsloop-implement": { model: "sonnet", at: AT }, Explore: { model: "haiku", at: LATER } }, at: LATER });
+    expect(second).toEqual({ status: 200, answer: { models: { "fsloop-implement": { model: "sonnet", at: AT }, Explore: { model: "haiku", at: LATER } }, at: LATER } });
     writeModels(dir, { "fsloop-implement": null }, LATER, { key: "app/x" });
     expect(JSON.parse(file(dir)).roles).toEqual({ "fsloop-implement": { model: null, at: LATER }, Explore: { model: "haiku", at: LATER } });
   });
@@ -76,6 +78,14 @@ describe("readModels", () => {
     expect(readModels(runDir())).toEqual({ choices: {}, error: null });
     expect(readModels(runDir({ models: JSON.stringify({ version: 2, roles: {} }) }))).toEqual({ choices: {}, error: "нужен формат {version: 1, roles: {…}}" });
     expect(readModels(runDir({ models: JSON.stringify({ version: 1, roles: { "fsloop-shots": { model: null, at: AT } } }) }))).toEqual({ choices: { "fsloop-shots": { model: null, at: AT } }, error: null });
+  });
+
+  test("a hand edit is read as the orchestrator reads it: a BOM, a role with no time — the file's own —, a role it does not know skipped", () => {
+    const dir = runDir({ models: "﻿" + JSON.stringify({ version: 1, roles: { "fsloop-critic": { model: "opus" }, "fsloop-map": { model: "haiku", at: AT }, "fsloop-debug": { model: "sonnet", at: AT } } }) });
+    utimesSync(join(dir, "models.json"), EDITED, EDITED);
+    const edited = { "fsloop-critic": { model: "opus", at: "2026-11-24T10:30:00.000Z" }, "fsloop-debug": { model: "sonnet", at: AT } };
+    expect(readModels(dir)).toEqual({ choices: edited, error: null });
+    expect(writeModels(dir, { "fsloop-implement": "haiku" }, LATER, { key: "app/x" })).toEqual({ status: 200, answer: { models: { ...edited, "fsloop-implement": { model: "haiku", at: LATER } }, at: LATER } });
   });
 
   test("the defaults come from this repo's agents and run.md", () => {

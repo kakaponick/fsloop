@@ -393,6 +393,19 @@ describe("readRun — the critics (surfaces/critics.md → CONTRACT)", () => {
     expect(critics.spend).toEqual({ assessments: 2, tokens: { input: 10, output: 900, cacheWrite: 30_000, cacheRead: 400_000 } });
   });
 
+  test("a running critic is keyed by the stage the run is in: a blind assessment at p1-assess under Assess's row, not Map's (code-5)", () => {
+    const projects = join(temp, "config-critics", "projects");
+    const session = "5e550000-0000-4000-8000-0000000000c5";
+    const dir = fixture({ sessions: [session] });
+    writeTranscript(projects, "C--proj", session, NOW - 60_000);
+    writeRunningLaunch(projects, "C--proj", session, dir, { agentId: "abc0c5", description: "craft shell", agent: "fsloop-critic", startedAt: NOW - 5 * 60_000, lastAt: NOW - 30_000 });
+    writeRecord(dir, NOW, projects);
+    const run = readRun(dir);
+    expect(run.now?.stage).toBe("p1-assess");
+    expect(run.critics.lenses.find((r) => r.key === "assess.craft-assess")?.running.map((r) => r.startedAt)).toEqual([new Date(NOW - 5 * 60_000).toISOString()]);
+    expect(run.critics.lenses.find((r) => r.key === "map.craft-assess")?.running).toEqual([]);
+  });
+
   test("a critics.json that cannot be read is the critics' own error, never a run error", () => {
     const broken = readRun(fixture({ launches: [craft], files: { "critics.json": "{" } }));
     expect(broken.critics.error).toEqual(expect.any(String));

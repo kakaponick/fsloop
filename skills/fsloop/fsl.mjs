@@ -2686,7 +2686,7 @@ function recordDecisions(run, at) {
 }
 
 /** Written whole or not at all: a UI reading mid-write never sees half a file. */
-function writeAtomic(path, text) {
+export function writeAtomic(path, text) {
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, text);
   for (let i = 0; ; i++)

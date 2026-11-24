@@ -320,7 +320,7 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
   const chosen = readModels(runDir);
   const models = roleModels({ defaults: agentDefaults(), choices: chosen.choices, launches, running, error: chosen.error });
   const picked = readCritics(runDir);
-  const critics = runCritics({ choices: picked.choices, locks: json.critics, launches, running, stages: json.stages, abDefault: abDefault(), error: picked.error });
+  const critics = runCritics({ choices: picked.choices, locks: json.critics, launches, running, stages: json.stages, abDefault: abDefault(), error: picked.error, now: json.now });
   return {
     id: json.id ?? runDir.split(/[\\/]/).at(-1) ?? "",
     dir: runDir,

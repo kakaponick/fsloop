@@ -6,7 +6,7 @@
 // → Conventions 3); the client reads them. The words live here while `shared/states.ts` is closed (j16): the server's
 // refusals name a critic and its stage in them too.
 import type { ChildLaunches, Launch } from "./model.ts";
-import { familyOf, MODEL_WORDS, type ModelWord } from "./models.ts";
+import { after, familyOf, MODEL_WORDS, type ModelWord } from "./models.ts";
 import type { Spend } from "./text.ts";
 
 /** The run's stages that launch critics, in the run's order (rules/ui → Strict 1: never re-sorted live). */
@@ -185,8 +185,6 @@ export interface RunCritics {
   error: string | null;
 }
 
-/** Whether a launch started after a choice made `at`: one with no start recorded did not. */
-const after = (l: { startedAt: string | null }, at: string) => l.startedAt !== null && Date.parse(l.startedAt) > Date.parse(at);
 const named = ({ id, name, startedAt }: NamedLaunch): NamedLaunch => ({ id, name, startedAt });
 const byStart = <T extends { startedAt: string | null }>(xs: readonly T[]) => [...xs].sort((a, b) => Date.parse(a.startedAt ?? "") - Date.parse(b.startedAt ?? ""));
 const modeOf = (c: AssessmentChoice | null | undefined): Mode => c?.mode ?? "isolated";
@@ -213,6 +211,7 @@ export function runCritics({
   stages,
   abDefault,
   error,
+  now = null,
 }: {
   choices: CriticChoices;
   locks: CriticLocks | null;
@@ -221,7 +220,10 @@ export function runCritics({
   stages: readonly { stage: string; green: boolean | null; at: string | null }[];
   abDefault: ModelWord | null;
   error: string | null;
+  /** run.json → `now`: a running launch belongs to the stage the run is in. */
+  now?: { stage: string | null } | null;
 }): RunCritics {
+  const stageNow = now?.stage ?? "";
   const keyed = byStart(launches).map((l) => ({ l, key: lensKeyOf(l) }));
   const lenses = LENSES.map(({ key, stage, word, lens }): LensRow => {
     const mine = keyed.filter((x) => x.key === key).map((x) => x.l);
@@ -241,7 +243,7 @@ export function runCritics({
       choice,
       launches: mine.length,
       skipped: off ? gated.length : 0,
-      running: running.filter((r) => r.agent === "fsloop-critic" && lensKeyOf({ agent: r.agent, description: r.description, sections: {}, stage: "" }) === key).map((r) => ({ name: r.name, startedAt: r.startedAt })),
+      running: running.filter((r) => r.agent === "fsloop-critic" && lensKeyOf({ agent: r.agent, description: r.description, sections: {}, stage: stageNow }) === key).map((r) => ({ name: r.name, startedAt: r.startedAt })),
       applied,
       missed: wrong ? { ...named(wrong), stage: wrong.stage } : null,
     };
