@@ -464,22 +464,32 @@ export function launchesByModel(r: Pick<RoleModels, "launches" | "byModel" | "ru
   return [recorded, running].filter(Boolean).join(" · ") || "запусков не было";
 }
 
+/** The default option's second part, against a model pinned: «opus, если прогон не выберет другую» — a pinned model
+ * goes on every launch of the role, the default lets the run choose another for one. */
+export const defaultDetail = (model: string | null): string => (model ? `${model}, если прогон не выберет другую` : "как выберет прогон");
+
 /** A choice no launch of the role has started on yet. */
 export const PENDING = "со следующего запуска";
 
-/** The role's launches already running when the choice was made: «u4 · исполнитель уже работает — доработает на прежней
- * модели», «u4 · исполнитель и ещё 2 уже работают — доработают на прежней модели». */
-export const runningOn = (names: readonly string[]): string =>
-  names.length === 1 ? `${names[0]} уже работает — доработает на прежней модели` : `${names[0]} и ещё ${num(names.length - 1)} уже работают — доработают на прежней модели`;
+/** A launch's name in its role's own row: the role word goes, the row says it — «u4 · исполнитель» → «u4»; a name
+ * that is the word alone («карта») stays. */
+export function inRoleRow(name: string, word: string): string {
+  const parts = name.split(" · ").filter((part) => part !== word);
+  return parts.length ? parts.join(" · ") : name;
+}
 
-/** «sonnet с запуска » + the launch's name + « · 10:42 МСК»: the name is the link to its report. */
-export const appliedFrom = (model: string | null, startedAt: string | null, now: number): { before: string; after: string } => ({
-  before: `${model ?? DEFAULT_MODEL} с запуска `,
-  after: startedAt ? ` · ${mskTime(startedAt, now)}` : "",
-});
+/** The role's launches already running when the choice was made — the description says they keep their model: «запуск
+ * u4 уже работает», «запуск u4 и ещё 2 уже работают». */
+export const runningOn = (names: readonly string[]): string => (names.length === 1 ? `запуск ${names[0]} уже работает` : `запуск ${names[0]} и ещё ${num(names.length - 1)} уже работают`);
 
-/** The mismatch: «выбран sonnet, запуск u14 · исполнитель ушёл на opus». */
-export const missedText = (chosen: string, launch: string, family: string): string => `выбран ${chosen}, запуск ${launch} ушёл на ${family}`;
+/** The words around a launch's name in a line, the name being the link to its report. */
+export interface AroundLaunch {
+  before: string;
+  after: string;
+}
+
+/** The mismatch, the chosen model being the trigger's: «запуск » + «u14» + « ушёл на opus». */
+export const missedLaunch = (family: string): AroundLaunch => ({ before: "запуск ", after: ` ушёл на ${family}` });
 
 export const RESET_ALL = "Вернуть все по умолчанию";
 /** The reset's reason while it cannot run (ui → Blocked action). */
@@ -554,11 +564,15 @@ const ofPass = (stage: string, pass: number | null): string => (pass === null ? 
 /** Applied: «выключен с ревью прохода 2 · 10:42 МСК». */
 export const offSince = (from: string, pass: number | null, at: string, now: number): string => `выключен с ${ofPass(from, pass)} · ${mskTime(at, now)}`;
 
-/** The mismatch: «выключен, но его запустили на этапе «ревью» прохода 2». */
-export const offMissed = (stage: string, pass: number | null): string => `выключен, но его запустили на этапе «${stage}»${pass === null ? "" : ` прохода ${num(pass)}`}`;
+/** The mismatch, the stage being the heading the row stands under: «выключен, но прогон запустил его: » + the launch +
+ * « · проход 2». */
+export const offMissed = (pass: number | null): AroundLaunch => ({ before: "выключен, но прогон запустил его: ", after: pass === null ? "" : ` · проход ${num(pass)}` });
 
-/** «с запуска » + the launch's name + « · 10:42 МСК»: the name is the link to its report. */
-export const sinceLaunch = (startedAt: string | null, now: number): { before: string; after: string } => ({ before: "с запуска ", after: startedAt ? ` · ${mskTime(startedAt, now)}` : "" });
+/** Applied: «с запуска » + the launch + « · 10:42 МСК», after the model chosen when one is: «sonnet с запуска …». */
+export const sinceLaunch = (startedAt: string | null, now: number, prefix?: string | null): AroundLaunch => ({
+  before: `${prefix ? `${prefix} ` : ""}с запуска `,
+  after: startedAt ? ` · ${mskTime(startedAt, now)}` : "",
+});
 
 /** A critic of the lens already running when the choice was made: «ревью · критик дизайна уже работает — доработает как
  * запущен». */
@@ -582,10 +596,10 @@ export const INLINE_LINE = "без независимого взгляда: от
 export const AB_PENDING = "со следующего запуска критика дизайна";
 
 const AGENT_FORMS: Forms = ["отдельного агента", "отдельных агента", "отдельных агентов"];
-/** The A/B mismatch: the recorded sub-agents contradict the mode or the model chosen. */
-export function abMissed(m: { name: string; reason: "mode" | "model"; children: number; models: string[] }, model: string | null): string {
-  if (m.reason === "model") return `выбрана ${model ?? DEFAULT_MODEL}, но ${m.name} запустил оценку на ${[...new Set(m.models.map((id) => familyOf(id) ?? id))].join(", ")}`;
-  return m.children ? `выбрано без отдельных агентов, но ${m.name} запустил ${count(m.children, AGENT_FORMS)}` : `выбрано «отдельным агентом», но ${m.name} не запустил ни одного`;
+/** The A/B mismatch, around the launch whose recorded sub-agents contradict the mode or the model chosen. */
+export function abMissed(m: { reason: "mode" | "model"; children: number; models: string[] }, model: string | null): AroundLaunch {
+  if (m.reason === "model") return { before: `выбрана ${model ?? DEFAULT_MODEL}, но `, after: ` запустил оценку на ${[...new Set(m.models.map((id) => familyOf(id) ?? id))].join(", ")}` };
+  return m.children ? { before: "выбрано без отдельных агентов, но ", after: ` запустил ${count(m.children, AGENT_FORMS)}` } : { before: "выбрано «отдельным агентом», но ", after: " не запустил ни одного" };
 }
 
 export const RESET_ALL_CRITICS_BLOCKED = "Всё уже по умолчанию — менять нечего";

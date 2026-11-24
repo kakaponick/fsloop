@@ -15,6 +15,8 @@ import { roleModels, type Choices, type RoleLaunch } from "../../shared/models.t
 import { ApiProvider, type Api, type ModelsBody, type SavedModels } from "@/api";
 import { LinkButton } from "../ui/index.ts";
 import { UiProvider } from "../ui/provider.tsx";
+import { ClockProvider } from "./clock.tsx";
+import { textWidth } from "./layout-testing.ts";
 import { ModelsDialog } from "./models-dialog.tsx";
 
 /** 24.11.2026 12:00 МСК. */
@@ -42,12 +44,14 @@ function fakeApi(answer: (body: ModelsBody) => Promise<SavedModels> = async (bod
 function Tree({ run, api, children }: { run: ServedRun | null; api: Api; children?: ReactNode }) {
   return (
     <UiProvider>
-      <ApiProvider value={api}>
-        <MemoryRouter>
-          <ModelsDialog run={run} now={NOW} trigger={<LinkButton>изменить</LinkButton>} />
-          {children}
-        </MemoryRouter>
-      </ApiProvider>
+      <ClockProvider now={NOW}>
+        <ApiProvider value={api}>
+          <MemoryRouter>
+            <ModelsDialog run={run} now={NOW} trigger={<LinkButton>изменить</LinkButton>} />
+            {children}
+          </MemoryRouter>
+        </ApiProvider>
+      </ClockProvider>
     </UiProvider>
   );
 }
@@ -89,33 +93,82 @@ describe("the dialog of the run's agent models", () => {
     const first = row(dialog, "исполнитель");
     const width = trigger(first).className;
     await user.click(trigger(first));
-    expect(screen.getByRole("option", { name: /^по умолчанию/ }).querySelector("[data-slot=option-detail]")).toHaveTextContent("— opus");
+    // craft-13: what the default holds against a pinned model — the default lets the run pick another
+    expect(screen.getByRole("option", { name: /^по умолчанию/ }).querySelector("[data-slot=option-detail]")).toHaveTextContent(/^— opus, если прогон не выберет другую$/);
     expect(screen.getByRole("option", { name: /^opus/ })).toHaveTextContent("opus16");
     await user.click(screen.getByRole("option", { name: /^sonnet/ }));
     expect(trigger(first)).toHaveTextContent(/^sonnet$/);
     expect(trigger(first).querySelector("[data-slot=own-mark]")).toHaveClass("bg-pencil");
     expect(trigger(first).className).toBe(width);
-    expect(line(first)).toHaveTextContent("fsloop-implement · со следующего запуска · u19 · исполнитель уже работает — доработает на прежней модели");
+    // the role word is the row's own, and the description already says a running launch keeps its model (ux 2)
+    expect(line(first)).toHaveTextContent(/^fsloop-implement · со следующего запуска · запуск u19 уже работает$/);
     expect(line(first)).toHaveClass("text-ink-2");
     expect(calls).toEqual([{ run: KEY, models: { "fsloop-implement": "sonnet" } }]);
   });
 
-  test("(6) once the next launch lands: «sonnet с запуска u17 · исполнитель · 11:42 МСК», the launch a link to its report", async () => {
+  test("(6) once the next launch lands: «sonnet с запуска u17 · 11:42 МСК», the launch a link to its report", async () => {
     const choices = { "fsloop-implement": { model: "sonnet" as const, at: at(40) } };
     const { dialog } = await open(runOf({ choices, launches: [...BASE, implement(17, 42, "claude-sonnet-5-5")], running: [] }));
     const first = row(dialog, "исполнитель");
-    expect(line(first)).toHaveTextContent("fsloop-implement · sonnet с запуска u17 · исполнитель · 11:42 МСК");
-    expect(within(line(first)).getByRole("link", { name: "u17 · исполнитель" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-units-u17-implement`);
+    expect(line(first)).toHaveTextContent(/^fsloop-implement · sonnet с запуска u17 · 11:42 МСК$/);
+    expect(within(line(first)).getByRole("link", { name: "u17" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-units-u17-implement`);
     expect(trigger(first).querySelector("[data-slot=own-mark]")).not.toBeNull();
   });
 
-  test("(7) a launch after the choice that went on another model: the amber dot in the margin, its line in ink-1", async () => {
+  test("(7) craft-12: the role's latest launch went on another model — the amber dot in the margin, its line in ink-1, the launch a link to its report", async () => {
     const choices = { "fsloop-implement": { model: "sonnet" as const, at: at(40) } };
     const { dialog } = await open(runOf({ choices, launches: [...BASE, implement(17, 42, "claude-sonnet-5-5"), implement(18, 50, "claude-opus-5-5")], running: [] }));
     const first = row(dialog, "исполнитель");
     expect(first.querySelector("[data-slot=setting-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    expect(line(first)).toHaveTextContent("fsloop-implement · выбран sonnet, запуск u18 · исполнитель ушёл на opus");
+    // the trigger already reads the chosen sonnet (ux 2)
+    expect(line(first)).toHaveTextContent(/^fsloop-implement · запуск u18 ушёл на opus$/);
+    expect(within(line(first)).getByRole("link", { name: "u18" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-units-u18-implement`);
     expect(line(first)).toHaveClass("text-foreground");
+  });
+
+  test("code-1: a choice the run reads back acts like any saved one — «с запуска …» once a later launch lands, amber once the latest goes on another family", async () => {
+    const { api } = fakeApi();
+    const { user, dialog, rerender } = await open(runOf({ running: [] }), api);
+    const first = row(dialog, "исполнитель");
+    await user.click(trigger(first));
+    await user.click(screen.getByRole("option", { name: /^sonnet/ }));
+    await waitFor(() => expect(api.models).toHaveBeenCalledOnce());
+    // the server stamped it 11:45; the run reads it back with u17 started after it on sonnet
+    const choices = { "fsloop-implement": { model: "sonnet" as const, at: at(45) } };
+    rerender(runOf({ choices, launches: [...BASE, implement(17, 50, "claude-sonnet-5-5")], running: [] }));
+    await waitFor(() => expect(line(first)).toHaveTextContent(/^fsloop-implement · sonnet с запуска u17 · 11:50 МСК$/));
+    rerender(runOf({ choices, launches: [...BASE, implement(17, 50, "claude-sonnet-5-5"), implement(18, 55, "claude-opus-5-5")], running: [] }));
+    expect(line(first)).toHaveTextContent(/^fsloop-implement · запуск u18 ушёл на opus$/);
+    expect(first.querySelector("[data-slot=setting-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
+  });
+
+  test("craft-4: at 640 px the applied row and the amber row read whole — no role word in the role's own row, a short mismatch, «МСК» kept", async () => {
+    // the dialog's 640 px, less its border and padding (2 + 32), the row's margin (24), the line's insets (8 + 12) and
+    // the trigger (208); the body's gutter sits in the dialog's right padding
+    const room = 640 - 2 - 32 - 24 - 8 - 12 - 208;
+    const choices = { "fsloop-implement": { model: "sonnet" as const, at: at(40) }, "fsloop-critic": { model: "haiku" as const, at: at(40) } };
+    const schedules = { id: "p1-review-craft-schedules", agent: "fsloop-critic", stage: "p1-review", name: "craft · schedules", model: "claude-opus-5-5", startedAt: at(44) };
+    const { dialog } = await open(runOf({ choices, launches: [...BASE, implement(17, 42, "claude-sonnet-5-5"), schedules], running: [] }));
+    const pinned: [string, string, string][] = [
+      ["исполнитель", "fsloop-implement", " · sonnet с запуска u17 · 11:42 МСК"],
+      ["критик", "fsloop-critic", " · запуск craft · schedules ушёл на opus"],
+    ];
+    for (const [word, id, rest] of pinned) {
+      expect(line(row(dialog, word)).textContent).toBe(`${id}${rest}`);
+      expect(textWidth(id, { size: 12, mono: true }) + textWidth(rest, { size: 12 })).toBeLessThanOrEqual(room);
+    }
+  });
+
+  test("code-16, code-56: before the run is read, the loading box has the rows' height — 9 × 44 px and the list's two borders — and the footer's box is reserved; the reset appears once the run reads writable", async () => {
+    const { dialog, rerender } = await open(null);
+    const loading = dialog.querySelector<HTMLElement>("[data-slot=settings-loading]");
+    expect(loading?.style.height).toBe("398px");
+    expect(loading?.querySelector("[data-slot=loading]")).toHaveTextContent("Загрузка…");
+    const footer = dialog.querySelector("[data-slot=settings-footer]");
+    expect(footer).toHaveClass("h-8");
+    expect(within(dialog).queryByRole("button", { name: "Вернуть все по умолчанию" })).toBeNull();
+    rerender(runOf());
+    expect(within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" })).toBeInTheDocument();
   });
 
   test("(8) a failed save goes back to the saved value and raises «Модель не сохранилась» with its cause and «Повторить», which writes again", async () => {

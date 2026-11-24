@@ -79,6 +79,16 @@ describe("«applied from» and the mismatch, on a launch list of the real shape"
     expect(implementer.missed).toEqual({ id: "p1-units-u18-implement", name: "u18 · исполнитель", model: "claude-opus-5-5", startedAt: at(50), family: "opus" });
   });
 
+  test("craft-9: the mismatch stands while the role's latest launch since the choice contradicts it — a later complying launch clears it", () => {
+    const of = (more: (RoleLaunch & { agent: string })[]) => roleModels({ defaults: {}, choices, launches: [...launches.slice(0, 16), ...more], running: [], error: null }).roles[0].missed;
+    // u17 started just after the choice on the old model, then u18 and u19 went on the chosen one: nothing to check
+    expect(of([implement(17, 41, "claude-opus-5-5"), implement(18, 45, "claude-sonnet-5-5"), implement(19, 50, "claude-sonnet-5-5")])).toBeNull();
+    // the latest went on another model again: it is the mismatch
+    expect(of([implement(17, 41, "claude-opus-5-5"), implement(18, 45, "claude-sonnet-5-5"), implement(19, 50, "claude-haiku-4-5-20251001")])).toMatchObject({ id: "p1-units-u19-implement", family: "haiku" });
+    // a latest launch with no model recorded says nothing: the one before it decides
+    expect(of([implement(17, 41, "claude-opus-5-5"), { ...implement(18, 45, ""), model: null }])).toMatchObject({ id: "p1-units-u17-implement", family: "opus" });
+  });
+
   test("no launch after the choice: applied from none yet, no mismatch; back to default (null) is never a mismatch", () => {
     const later = roleModels({ defaults: {}, choices: { "fsloop-implement": { model: "haiku", at: at(59) } }, launches, running: [], error: null }).roles[0];
     expect([later.applied, later.missed]).toEqual([null, null]);

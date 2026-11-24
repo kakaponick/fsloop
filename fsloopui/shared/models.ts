@@ -1,7 +1,7 @@
 // The models of a run's agents (surfaces/models.md → CONTRACT): the one map of the nine fsloop agent roles — their
 // words, their defaults, a recorded model id → its family word — and the facts the page shows for each role: its
 // launches by model, «applied from» (the first launch of the role that started after the operator's choice) and the
-// mismatch (a later one that went on another model). The server computes them once from the run folder (rules/ui →
+// mismatch (the role's latest launch since the choice, while it went on another model). The server computes them once from the run folder (rules/ui →
 // Conventions 3); the client reads them. The words of the four kinds `agentKind` knows are its own; the other five live
 // here while `shared/states.ts` is closed (j16).
 import { agentKind } from "./states.ts";
@@ -85,7 +85,8 @@ export interface RoleModels {
   running: { name: string; startedAt: string | null }[];
   /** The first launch of the role that started after the choice. */
   applied: RoleLaunch | null;
-  /** The latest launch after an explicit choice that went on another model. */
+  /** The role's latest launch since an explicit choice, when it went on another model; a later complying launch clears
+   * it, and one with no model recorded says nothing. */
   missed: (RoleLaunch & { family: ModelWord }) | null;
 }
 
@@ -121,7 +122,8 @@ export function roleModels({
     }
     const choice = choices[key] ?? null;
     const since = choice ? mine.filter((l) => after(l, choice.at)) : [];
-    const wrong = choice?.model ? since.filter((l) => familyOf(l.model) !== null && familyOf(l.model) !== choice.model).at(-1) : undefined;
+    const latest = since.filter((l) => familyOf(l.model) !== null).at(-1);
+    const wrong = choice?.model && latest && familyOf(latest.model) !== choice.model ? latest : undefined;
     return {
       key,
       word,

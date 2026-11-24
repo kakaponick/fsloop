@@ -6,10 +6,10 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { SearchIcon } from "lucide-react";
 import { useState } from "react";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { LIVENESS } from "../../shared/liveness.ts";
 import { SEVERITY, UNIT_STATE } from "../../shared/states.ts";
-import { applyStylesheet, innerWidth, leftEdge } from "../app/layout-testing.ts";
+import { applyStylesheet, innerWidth, leftEdge, SCROLLBAR } from "../app/layout-testing.ts";
 import { Button } from "./button.tsx";
 import { AppDialog } from "./dialog.tsx";
 import { keyLabel, Keys } from "./kbd.tsx";
@@ -108,6 +108,73 @@ describe("dialog", () => {
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByTestId("list")).toHaveFocus();
+  });
+
+  test("craft-10: a failure toast raised while a dialog is open keeps «Повторить» reachable — by Tab from the dialog, and by click", async () => {
+    const retry = vi.fn();
+    const user = userEvent.setup();
+    // what Tab can reach is what the browser shows: jsdom lays nothing out, so every element reads visible here
+    // (ui-sdk references/testing.md → jsdom)
+    const proto = Element.prototype as unknown as Record<string, unknown>;
+    proto.checkVisibility = () => true;
+    onTestFinished(() => void delete proto.checkVisibility);
+    renderUi(
+      <AppDialog title="Модели агентов" trigger={<Button>изменить</Button>}>
+        <Button>sonnet</Button>
+      </AppDialog>,
+    );
+    await user.click(screen.getByRole("button", { name: "изменить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Модели агентов" });
+    act(() => void notify.error("Модель не сохранилась", { cause: "сервер не ответил", action: { label: "Повторить", onClick: retry } }));
+    const again = await screen.findByRole("button", { name: "Повторить" });
+    expect(dialog).not.toContainElement(again);
+    expect(again.closest("[inert]")).toBeNull();
+    // the keyboard: Tab wraps inside the modal; the toasts' key (F6, ui-sdk toast → Keyboard) leads into them, then
+    // Tab walks to «Повторить»
+    await user.tab();
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    await user.keyboard("{F6}");
+    let reached = false;
+    for (let i = 0; i < 4 && !reached; i++) {
+      reached = document.activeElement === again;
+      if (!reached) await user.tab();
+    }
+    expect(reached).toBe(true);
+    await user.keyboard("{Enter}");
+    expect(retry).toHaveBeenCalledOnce();
+    // and the pointer: a press on the toast is no press outside — the dialog stays open
+    act(() => void notify.error("Модель не сохранилась", { cause: "сервер не ответил", action: { label: "Повторить", onClick: retry } }));
+    await user.click((await screen.findAllByRole("button", { name: "Повторить" })).at(-1) as HTMLElement);
+    expect(retry).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("dialog", { name: "Модели агентов" })).toBeInTheDocument();
+  });
+
+  test("craft-16: the body draws the cue of content past its bottom while rows run past it, gone at the scroll's end; its rows end at the footer's edges", async () => {
+    const user = userEvent.setup();
+    renderUi(
+      <AppDialog title="Критики прогона" trigger={<Button>изменить</Button>} footer={<Button>Вернуть все по умолчанию</Button>}>
+        <p>Тело</p>
+      </AppDialog>,
+    );
+    await user.click(screen.getByRole("button", { name: "изменить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Критики прогона" });
+    const body = within(dialog).getByText("Тело").parentElement as HTMLElement;
+    const cue = dialog.querySelector("[data-slot=overflow-cue]") as HTMLElement;
+    expect(cue).toHaveAttribute("data-cue-edge", "bottom");
+    Object.defineProperties(body, { scrollHeight: { configurable: true, value: 900 }, clientHeight: { configurable: true, value: 600 }, scrollTop: { configurable: true, writable: true, value: 0 } });
+    fireEvent.scroll(body);
+    expect(cue).not.toHaveClass("invisible");
+    body.scrollTop = 300;
+    fireEvent.scroll(body);
+    expect(cue).toHaveClass("invisible");
+    // the rows' right edge: the body frame's negative margin, the scrollbar's stable gutter, the scroller's padding —
+    // the footer's edge is the dialog's padding edge, so the three sum to zero; the left edge likewise without a gutter
+    await applyStylesheet();
+    const frame = getComputedStyle(body.parentElement as HTMLElement);
+    const s = getComputedStyle(body);
+    const px = (v: string) => Number.parseFloat(v) || 0;
+    expect(px(frame.marginRight) + SCROLLBAR + px(s.paddingRight)).toBe(0);
+    expect(px(frame.marginLeft) + px(s.paddingLeft)).toBe(0);
   });
 
   test("its ✕ is named in Russian", async () => {

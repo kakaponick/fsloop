@@ -1,13 +1,16 @@
 // The dialog (ui → Dialogs return focus, A dialog fits its viewport; ux 7) on ui-sdk's dialog: one layer, a title
 // always, the body scrolling inside a height cap, the footer's actions at content width on the right. Escape, ✕ and
 // the backdrop close it, and focus returns to its opener — the trigger, or the element `returnFocus` names. It is
-// raised like every overlay over the dimmed page, and enters and leaves as every overlay does.
+// raised like every overlay over the dimmed page, and enters and leaves as every overlay does. While its rows run past
+// the body's bottom, the cue of content past a box marks that edge. The toasts stay usable over it (ui-sdk's toast
+// region is a persistent layer: a click, or F6 then Tab, reaches a failure's «Повторить»).
 import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog";
 import { XIcon } from "lucide-react";
 import { useRef, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { CLOSE } from "./absent.tsx";
 import { Button } from "./button.tsx";
+import { OverflowCue, useOverflowCue } from "./overflow-cue.tsx";
 import { OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
 import { Hint } from "./tooltip.tsx";
 
@@ -35,6 +38,8 @@ export interface AppDialogProps {
 
 export function AppDialog({ open, onOpenChange, trigger, title, description, children, footer, returnFocus, className }: AppDialogProps) {
   const box = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const cue = useOverflowCue(body, "bottom", open);
   return (
     <Dialog open={open} onOpenChange={(next) => onOpenChange?.(next)}>
       {trigger && <DialogTrigger render={trigger} />}
@@ -53,7 +58,15 @@ export function AppDialog({ open, onOpenChange, trigger, title, description, chi
           <DialogTitle className="m-0 text-base font-semibold text-foreground">{title}</DialogTitle>
           {description && <DialogDescription className="m-0 text-sm text-ink-2">{description}</DialogDescription>}
         </div>
-        {children && <div className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable]">{children}</div>}
+        {children && (
+          // the stable gutter stands in the dialog's right padding, so the rows end where the footer and ✕ end
+          <div className="relative -mx-4 flex min-h-0 flex-1 flex-col">
+            <div ref={body} data-slot="dialog-body" onScroll={cue.measure} className="min-h-0 flex-1 overflow-y-auto pr-px pl-4 [scrollbar-gutter:stable]">
+              {children}
+            </div>
+            <OverflowCue edge="bottom" shown={cue.past} />
+          </div>
+        )}
         {footer && <div className="flex justify-end gap-2">{footer}</div>}
         {/* Last in the focus order: the first focus lands on the dialog's own content, not on ✕ and its tooltip. */}
         <Hint label={CLOSE} keys={["Escape"]}>

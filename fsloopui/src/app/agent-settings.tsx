@@ -1,14 +1,19 @@
 // The parts the run's agent-settings dialogs share — «Модели агентов» and «Критики прогона» (surfaces/critics.md →
 // BLOCKS «The family's shared part»): the fact row that opens one, the dialog with its reserved description and its
-// reset, a setting's 44 px row, the read-only value, the pencil square, and the optimistic save. Both dialogs are one
+// reset, a setting's 44 px row, the read-only value, the pencil square, a line's launch as a link to its report
+// (`LaunchSince`), the loading box at the rows' height, and the optimistic save. Both dialogs are one
 // family because they are built from these: they save the same way (at once, reverting with a toast on failure — rules/ui
 // → Conventions 6; ui → Toggles) and mark the operator's departures from default the same way (DESIGN.md → The Pencil
 // Rule). Nothing in them moves on a change (rules/ui → Strict 1): rows keep their order and height, a value its box.
 import { useState, type ReactElement, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import type { ServedRun } from "../../shared/model.ts";
 import type { Tone } from "../../shared/states.ts";
 import { cn } from "@/lib/utils";
-import { AppDialog, Button, Dot, Hint, MarginCell, notify, OwnMark, PartFailed, partFailedText, RETRY } from "../ui/index.ts";
-import { RESET_ALL } from "./words.ts";
+import { AppDialog, Button, Dot, GROUP_HEADING, Hint, Loading, MarginCell, notify, OwnMark, PartFailed, partFailedText, RETRY } from "../ui/index.ts";
+import { useClock } from "./clock.tsx";
+import { LINK_CLASS, objectHref } from "./links.tsx";
+import { RESET_ALL, type AroundLaunch } from "./words.ts";
 
 /** A chosen value after the pencil square. */
 export const Own = ({ children }: { children: ReactNode }) => (
@@ -37,6 +42,55 @@ export function SettingValue({ children, className }: { children: ReactNode; cla
 /** A setting's second line: ink-3 at rest, ink-2 after the operator's change, ink-1 when a launch contradicts it. */
 export type LineInk = "rest" | "changed" | "missed";
 const INK: Record<LineInk, string> = { rest: "text-muted-foreground", changed: "text-ink-2", missed: "text-foreground" };
+
+/** A row's second line: its ink, its whole text for the title, what it draws. */
+export interface Line {
+  ink: LineInk;
+  title: string;
+  body: ReactNode;
+}
+export const textLine = (ink: LineInk, text: string): Line => ({ ink, title: text, body: text });
+
+/** A launch a line names: the words around it, the launch a link to its report — the launch a choice applied from
+ * («sonnet с запуска u17 · 11:42 МСК», words from `sinceLaunch`), or the one that contradicts it. Following the link
+ * leaves the dialog (`onLeave`). */
+export function LaunchSince({ run, launch, words, onLeave }: { run: ServedRun; launch: { id: string; name: string }; words: AroundLaunch; onLeave: () => void }) {
+  const href = objectHref(run, { kind: "report", id: launch.id });
+  return (
+    <>
+      {words.before}
+      {href ? (
+        <Link to={href} className={LINK_CLASS} onClick={onLeave}>
+          {launch.name}
+        </Link>
+      ) : (
+        launch.name
+      )}
+      {words.after}
+    </>
+  );
+}
+
+export const launchLine = (ink: LineInk, run: ServedRun, launch: { id: string; name: string }, words: AroundLaunch, onLeave: () => void): Line => ({
+  ink,
+  title: `${words.before}${launch.name}${words.after}`,
+  body: <LaunchSince run={run} launch={launch} words={words} onLeave={onLeave} />,
+});
+
+/** A setting's row, 44 px (DESIGN.md → Layout, Heights). */
+export const SETTING_ROW = 44;
+
+/** The height of a dialog's rows before the run is read, so they land without a shift (rules/ui → Strict 1): its rows,
+ * its plain and fact-carrying headings and the list's own borders. */
+export const settingsHeight = ({ rows, headings = 0, factHeadings = 0, borders }: { rows: number; headings?: number; factHeadings?: number; borders: number }): number =>
+  rows * SETTING_ROW + headings * GROUP_HEADING.height + factHeadings * GROUP_HEADING.withFact + borders;
+
+/** «Загрузка…» in the box the rows will fill (`settingsHeight`). */
+export const SettingsLoading = ({ height }: { height: number }) => (
+  <div data-slot="settings-loading" style={{ height }}>
+    <Loading />
+  </div>
+);
 
 export interface SettingRowProps {
   /** The setting's key, as the file and the request name it. */
@@ -90,8 +144,9 @@ export interface SettingsDialogProps {
   title: string;
   /** One running line, two lines reserved for the longest of its texts, so a closing run's shorter one moves no row. */
   description: string;
-  /** Whether the operator can change the settings now; the footer stays for the whole visit it opened writable on. */
-  writable: boolean;
+  /** Whether the operator can change the settings now; null — the run is not read yet. The reset appears once the run
+   * first reads writable and stays for the rest of the visit; until the run is read its box is reserved. */
+  writable: boolean | null;
   /** Why «Вернуть все по умолчанию» cannot run now; null — it can. */
   resetReason: string | null;
   onReset: () => void;
@@ -101,11 +156,12 @@ export interface SettingsDialogProps {
 
 export function SettingsDialog({ open, onOpenChange, trigger, title, description, writable, resetReason, onReset, className, children }: SettingsDialogProps) {
   const [footer, setFooter] = useState(false);
+  if (open && writable && !footer) setFooter(true);
   return (
     <AppDialog
       open={open}
       onOpenChange={(next) => {
-        if (next) setFooter(writable);
+        if (!next) setFooter(false);
         onOpenChange(next);
       }}
       trigger={trigger}
@@ -117,12 +173,16 @@ export function SettingsDialog({ open, onOpenChange, trigger, title, description
       }
       className={className}
       footer={
-        footer && (
-          <Hint label={resetReason ?? ""} disabled={!resetReason}>
-            <Button variant="outline" size="md" aria-disabled={resetReason ? "true" : undefined} onClick={() => !resetReason && onReset()}>
-              {RESET_ALL}
-            </Button>
-          </Hint>
+        (footer || writable === null) && (
+          <span data-slot="settings-footer" className="flex h-8 items-center">
+            {footer && (
+              <Hint label={resetReason ?? ""} disabled={!resetReason}>
+                <Button variant="outline" size="md" aria-disabled={resetReason ? "true" : undefined} onClick={() => !resetReason && onReset()}>
+                  {RESET_ALL}
+                </Button>
+              </Hint>
+            )}
+          </span>
         )
       }
     >
@@ -155,25 +215,39 @@ export function SettingsFact({ slot, file, error, summary, dialog }: { slot: str
   );
 }
 
+/** Whether the run has read back a choice: its saved one is as new as the operator's, or newer. */
+const readBack = (saved: { at: string } | null | undefined, mine: { at: string }) => Boolean(saved) && Date.parse((saved as { at: string }).at) >= Date.parse(mine.at);
+
 /** The optimistic save of a settings dialog: a change shows at once, as the overlay over the run's saved choices, until
- * the run reads it back; a failed write takes its own entries back — a later choice on the same key keeps its place —
- * and raises the failure's toast with «Повторить». */
+ * the run reads it back (its `at` as new as the operator's) — then the entry is dropped and the run's choice stands; a
+ * failed write takes its own entries back — a later choice on the same key keeps its place — and raises the failure's
+ * toast with «Повторить». The optimistic `at` is read from the clock at the moment of the choice. */
 export function useSettingsSave<Change, C extends { at: string }>({
-  now,
+  saved,
   choiceOf,
   write,
   failed,
 }: {
-  now: number;
+  /** The run's saved choices by key, as last read. */
+  saved: Readonly<Record<string, C | null>>;
   choiceOf: (key: string, change: Change, at: string) => C;
   /** The write; it returns the saved choices by key. */
   write: (changes: Record<string, Change>) => Promise<Record<string, C>>;
   failed: { title: string; cause: (message: string) => string };
 }) {
+  const clock = useClock();
   const [overlay, setOverlay] = useState<Record<string, C>>({});
 
+  // an entry the run has read back is dropped as the run's new read renders (React → adjusting state while rendering)
+  const gone = Object.keys(overlay).filter((key) => readBack(saved[key], overlay[key]));
+  if (gone.length) {
+    const next = { ...overlay };
+    for (const key of gone) delete next[key];
+    setOverlay(next);
+  }
+
   function save(changes: Record<string, Change>) {
-    const at = new Date(now).toISOString();
+    const at = new Date(clock()).toISOString();
     const mine = Object.fromEntries(Object.entries(changes).map(([key, change]) => [key, choiceOf(key, change, at)]));
     const settle = (o: Record<string, C>, put: Record<string, C> | null) => {
       const next = { ...o };
@@ -196,11 +270,11 @@ export function useSettingsSave<Change, C extends { at: string }>({
     })();
   }
 
-  /** The choice a row shows: the operator's newer one until the run reads it back. */
-  const shown = (key: string, saved: C | null): C | null => {
+  /** The choice a row shows, and whether it is still the operator's own, not yet read back by the run. */
+  const shown = (key: string): { choice: C | null; local: boolean } => {
     const mine = overlay[key];
-    if (!mine) return saved;
-    return !saved || Date.parse(saved.at) <= Date.parse(mine.at) ? mine : saved;
+    const run = saved[key] ?? null;
+    return mine && !readBack(run, mine) ? { choice: mine, local: true } : { choice: run, local: false };
   };
 
   return { save, shown };

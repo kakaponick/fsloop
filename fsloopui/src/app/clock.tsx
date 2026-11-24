@@ -1,7 +1,7 @@
 // The one shared clock (rules/ui → Live data 4, Conventions 10): every live age — a run's liveness, «идёт 2 ч»,
 // «обновлено 5 мин назад» — ticks on it together, so two surfaces never disagree by a second. A test or the kit
 // fixes it with ClockProvider.
-import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useSyncExternalStore, type ReactNode } from "react";
 
 /** How often the ages move: the coarsest one shown is a minute. */
 export const CLOCK_TICK_MS = 15_000;
@@ -33,6 +33,13 @@ const Fixed = createContext<number | null>(null);
 /** A fixed «now» for everything under it. */
 export function ClockProvider({ now: fixed, children }: { now: number; children: ReactNode }) {
   return <Fixed.Provider value={fixed}>{children}</Fixed.Provider>;
+}
+
+/** The time at the moment it is read — for a moment that is stamped, such as a choice's `at`, which the shared tick
+ * would date up to 15 s early; the fixed «now» under a ClockProvider. */
+export function useClock(): () => number {
+  const fixed = useContext(Fixed);
+  return useCallback(() => fixed ?? Date.now(), [fixed]);
 }
 
 /** The shared clock's «now», in milliseconds. */

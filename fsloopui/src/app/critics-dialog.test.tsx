@@ -17,6 +17,7 @@ import { roleModels } from "../../shared/models.ts";
 import { ApiProvider, type Api, type CriticsBody, type SavedCritics } from "@/api";
 import { LinkButton } from "../ui/index.ts";
 import { UiProvider } from "../ui/provider.tsx";
+import { ClockProvider } from "./clock.tsx";
 import { CriticsDialog } from "./critics-dialog.tsx";
 
 /** 24.11.2026 12:00 МСК. */
@@ -69,11 +70,13 @@ function fakeApi(answer?: (body: CriticsBody) => Promise<SavedCritics>) {
 function Tree({ run, api }: { run: ServedRun | null; api: Api }) {
   return (
     <UiProvider>
-      <ApiProvider value={api}>
-        <MemoryRouter>
-          <CriticsDialog run={run} now={NOW} trigger={<LinkButton>изменить</LinkButton>} />
-        </MemoryRouter>
-      </ApiProvider>
+      <ClockProvider now={NOW}>
+        <ApiProvider value={api}>
+          <MemoryRouter>
+            <CriticsDialog run={run} now={NOW} trigger={<LinkButton>изменить</LinkButton>} />
+          </MemoryRouter>
+        </ApiProvider>
+      </ClockProvider>
     </UiProvider>
   );
 }
@@ -174,8 +177,15 @@ describe("the dialog of the run's critics", () => {
     const { dialog } = await open(runOf({ choices: { lenses: { "review.craft": { run: false, at: at(18) } }, assessments: {} } }));
     const craft = row(dialog, "review.craft");
     expect(craft.querySelector("[data-slot=setting-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    expect(line(craft)).toHaveTextContent("craft · выключен, но его запустили на этапе «ревью» прохода 1");
+    // craft-12: the launch is a link to its report; the stage is the heading the row stands under (ux 2)
+    expect(line(craft)).toHaveTextContent(/^craft · выключен, но прогон запустил его: critic craft · проход 1$/);
+    expect(within(line(craft)).getByRole("link", { name: "critic craft" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-review-critic-craft`);
     expect(line(craft)).toHaveClass("text-foreground");
+  });
+
+  test("code-16: before the run is read, the loading box has the rows' height — 15 × 44 px under 6 headings of 28 and one of 48, and the list's border", async () => {
+    const { dialog } = await open(null);
+    expect(dialog.querySelector<HTMLElement>("[data-slot=settings-loading]")?.style.height).toBe("877px");
   });
 
   test("(7) A/B not applied: chosen in context with B off, yet the design critic started sub-agents — amber, by name and count", async () => {
@@ -184,6 +194,7 @@ describe("the dialog of the run's critics", () => {
     const a = row(dialog, "A");
     expect(a.querySelector("[data-slot=setting-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
     expect(line(a)).toHaveTextContent(/^A · выбрано без отдельных агентов, но critic craft запустил 2 отдельных агента$/);
+    expect(within(line(a)).getByRole("link", { name: "critic craft" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-review-critic-craft`);
     expect(line(a)).toHaveClass("text-foreground");
   });
 
