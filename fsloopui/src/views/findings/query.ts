@@ -6,6 +6,7 @@ import { FINDING_STATUS, NOT_RECORDED, SEVERITY, stageOf, STEPS, VERDICT, type F
 import type { FilterDef, Preset, SearchDef } from "@/table";
 // From the file, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { DISPUTING, DONE_STATES, FACETS, FIX_STATES, MAJOR_UP, NONE, OBJECTED, OWN } from "@/finding/facets.ts";
+import { CAUSE } from "@/finding/words.ts";
 
 // ── ranks (table #2: states by rank, never by alphabet) ─────────────────────────────────────────
 
@@ -86,7 +87,8 @@ export function filtersFor(run: FilterRun): FilterDef<Finding>[] {
     },
     { id: "report", label: "Отчёт", values: FACETS.report, options: reportOptions(run), placeholder: "Найти отчёт" },
     { id: "unit", label: "Юнит", values: FACETS.unit, options: [...unitIds.map((id) => ({ value: id, label: title.has(id) ? `${id} «${title.get(id)}»` : id })), { value: NONE, label: "без юнита" }], placeholder: "Найти юнит" },
-    { id: "cause", label: "Охват", values: FACETS.cause, options: [...CAUSES.map((v) => ({ value: v, label: v })), { value: NONE, label: NOT_RECORDED }] },
+    // the detail's words for the fix's reach, never the critic's raw value (f5 craft-3; ux 1)
+    { id: "cause", label: "Охват", values: FACETS.cause, options: [...CAUSES.map((v) => ({ value: v, label: CAUSE[v].fact })), { value: NONE, label: NOT_RECORDED }] },
     { id: "command", label: "Правка", values: FACETS.command, options: [...commands.map((v) => ({ value: v, label: v })), { value: NONE, label: "без команды" }], placeholder: "Найти команду" },
   ];
 }

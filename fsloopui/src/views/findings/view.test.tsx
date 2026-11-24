@@ -14,6 +14,7 @@ import { tableKey } from "@/table/view-state.ts";
 import { ANY_LABEL, assertLayout, CUSTOM_LABEL, fitsRegion, FRAME, headerWidth, isSelectFilter, mergeWidths, pack, placeColumns, PRESET_LABEL, presetDetail, runQuery, SELECT_WIDTH, toggleColumn, type FilterDef, type PackItem } from "@/table";
 import { FLEX_FLOOR, GAP, OVERFLOW_WIDTH } from "@/table/toolbar.tsx";
 import { CAUSE, CONFIDENCE, countFindings, enumFact, FACT, FindingArticle, openFindings, reportWord, SECTION, stateText, textSections } from "@/finding";
+import { ShortIds, shortIds } from "@/finding/cells.tsx";
 import { DISPUTING, FACETS, FINDINGS_TABLE, OBJECTED } from "@/finding/facets.ts";
 import { applyStylesheet, SCROLLBAR, textWidth as measure, usedBlockSize } from "../../app/layout-testing.ts";
 import { renderShell } from "../../app/testing.tsx";
@@ -82,33 +83,68 @@ describe("the view's configuration at the production shape", () => {
     expect(fits(REGION_1440)).toBe(true);
   });
 
-  test("p2 craft-3, p1 craft-2: each fixed column at its widest ordinary value on the 723-finding run, the excess to «Находка» — 491 px of sentence at 1440", () => {
-    // «ID»: the run's own id in mono at 12 px, 7.2 px a glyph (0.6 em) — the median id of this machine's 70 runs is 32
-    // characters, the fixture's widest local id «runtime-10» keeps its width after a report's part that truncates
+  test("f5 craft-2, code-55: each fixed column at its widest ordinary value — «ID» holds the compact id whole on 96 % of the largest real run; 387 px of sentence at 1440", () => {
+    // «ID»: the compact id in mono at 12 px, 7.2 px a glyph (0.6 em). On tga/a098a7d4 (1054 findings) it is 20 characters
+    // in the median, 25 at the 90th percentile, 26 on 96 % of the findings, 31 at the widest («settings-agent-servers#craft-10»)
     const mono = (text: string) => Math.ceil([...text].length * 7.2);
-    expect(widthOf("id")).toBe(240);
-    expect(mono("p1-map-craft-notifications#craft-1") + CELL_PAD).toBeGreaterThan(widthOf("id"));
-    expect(mono("p1-map-craft-settings#craft-1") + CELL_PAD).toBeLessThanOrEqual(widthOf("id"));
+    expect(widthOf("id")).toBe(208);
+    expect(mono("settings-schedules#craft-1") + CELL_PAD).toBeLessThanOrEqual(widthOf("id"));
+    expect(mono("settings-retention#craft-1") + CELL_PAD).toBeLessThanOrEqual(widthOf("id"));
+    expect(mono("settings-agent-servers#craft-10") + CELL_PAD).toBeGreaterThan(widthOf("id"));
     expect(mono("#runtime-10") + CELL_PAD).toBeLessThan(COLUMNS.find((c) => c.id === "id")?.min ?? 0);
     expect(headerWidth("ID")).toBeLessThanOrEqual(widthOf("id"));
     // «Серьёзность»: its widest value, «не записано» after its dot, under its header — the header is the wider
     expect(textWidth("не записано") + DOT + CELL_PAD).toBeLessThanOrEqual(widthOf("severity"));
     expect(headerWidth("Серьёзность")).toBeLessThanOrEqual(widthOf("severity"));
-    // the sentence's room at 1440 beside the 20 rem sidebar: the region less the frame, the margin and the fixed columns
-    // that stay — «Оценка» yields to it (craft-1)
-    const fixed = ["severity", "id", "state"].reduce((s, id) => s + widthOf(id), 0);
-    expect(REGION_1440 - FRAME - SELECT_WIDTH - fixed - CELL_PAD).toBe(491);
+    // the sentence's room at 1440 beside the 20 rem sidebar: the region less the frame, the margin and the four fixed
+    // columns that stay there — «Оценка» among them (craft-1)
+    const fixed = ["severity", "id", "state", "verdict"].reduce((s, id) => s + widthOf(id), 0);
+    expect(REGION_1440 - FRAME - SELECT_WIDTH - fixed - CELL_PAD).toBe(387);
   });
 
-  test("gap 6 (f12; table #10): «Оценка» clears its widest value, «не та серьёзность», after the verdict's 6 px square — the table still fits at 1280 and 1440", () => {
+  test("gap 6 (f12; table #10), f5 craft-1: «Оценка» clears its widest value, «не та серьёзность» — its word alone, the square stands beside the severity; the table still fits at 1280 and 1440", () => {
     // the 128 px it had cut it: 120 px of text in a cell's 112
     expect(textWidth("не та серьёзность")).toBe(120);
     expect(textWidth("не та серьёзность") + CELL_PAD).toBeGreaterThan(128);
     const verdicts = Object.values(VERDICT).map((v) => v.compact);
     expect(widest(verdicts)).toBe(textWidth("не та серьёзность"));
-    expect(6 + 6 + widest(verdicts) + CELL_PAD).toBeLessThanOrEqual(widthOf("verdict"));
+    expect(widest(verdicts) + CELL_PAD).toBeLessThanOrEqual(widthOf("verdict"));
+    expect(widthOf("verdict")).toBe(136);
     expect(fits(REGION)).toBe(true);
     expect(fits(REGION_1440)).toBe(true);
+  });
+
+  test("f5 craft-1: a rated finding's severity cell carries the operator's square, its verdict in the title and for a screen reader; «Оценка» reads the word alone", () => {
+    const severity = COLUMNS.find((c) => c.id === "severity") as (typeof COLUMNS)[number];
+    const verdict = COLUMNS.find((c) => c.id === "verdict") as (typeof COLUMNS)[number];
+    const ctx = { tokens: [], hl: (t: string | null | undefined) => t };
+    const base = run.findings.find((f) => f.severity === "major") as Finding;
+    const rated: Finding = { ...base, verdict: { verdict: "wrong-severity", note: null, at: null } };
+    const cell = (c: (typeof COLUMNS)[number], f: Finding) => render(<UiProvider>{c.cell(f, ctx)}</UiProvider>).container;
+    const mark = cell(severity, rated).querySelector("[data-slot=verdict-mark]") as HTMLElement;
+    expect(mark).toHaveAttribute("title", "Ваша оценка: не та серьёзность");
+    expect(mark).toHaveTextContent(/^Ваша оценка: не та серьёзность$/);
+    expect(mark.querySelector("[data-slot=own-mark]")).not.toBeNull();
+    // after the severity's word, never before its dot: nothing moves when the square appears (Strict 1)
+    expect(mark.previousElementSibling).toHaveAttribute("data-slot", "status-dot");
+    expect(cell(severity, { ...base, verdict: null }).querySelector("[data-slot=verdict-mark]")).toBeNull();
+    // the square stands once on the row: «Оценка» holds the word
+    const word = cell(verdict, rated);
+    expect(word).toHaveTextContent(/^не та серьёзность$/);
+    expect(word.querySelector("[data-slot=own-mark]")).toBeNull();
+    // the severity header names the square (ux 0)
+    expect(glossaryLines(severity.glossary ?? []).at(-1)).toBe("синий квадрат — вы оценили эту находку");
+  });
+
+  test("f5 craft-3: «Охват» offers the words of the finding's detail, never the critic's raw value", () => {
+    const cause = filtersFor(run).find((f) => f.id === "cause") as FilterDef<Finding>;
+    expect(cause.options.map((o) => [o.value, o.label])).toEqual([
+      ["local", "правка в одном месте"],
+      ["component", "правка в общем компоненте"],
+      ["token", "правка в токене темы"],
+      ["conceptual", "правка в замысле экрана"],
+      ["none", "не записано"],
+    ]);
   });
 
   test("craft-26: at 1440 px «Оценка», the view's own write, stays in the toolbar; «Отчёт», «Юнит», «Охват» and «Правка» fold", () => {
@@ -325,25 +361,31 @@ describe("p1-map-craft-findings#craft-1: the sentence leads — its room at 1440
       .sort((a, b) => a - b);
   const leastShown = (px: number) => cutShown(px)[0];
 
-  // The opening an ordinary first sentence needs (the median sentence of the run is 105 characters): the room left
-  // beside the run-wide id holds 68–80 characters of every sentence it cuts, 73 in the run's median, against 45 before.
-  test("at 1440 «Находка» shows at least 68 characters of every sentence it cuts, 70 in the page's median; «Оценка» yields, «Серьёзность», «ID», «Состояние» stay", () => {
+  // f5 craft-1, code-55: the operator's verdict and the run's decision stay on the row at both of the product's widths.
+  // The box at 900 is 204 px narrower than at 1440 and «Оценка» is 136 px, so a table that keeps «Состояние» at 900 keeps
+  // «Оценка» at 1440 too: the sentence's measure at 1440 is what «ID», «Состояние» and «Оценка» leave — 387 px, at least
+  // 51 characters of every sentence it cuts — short of u5's 80 (an OPEN line of f5).
+  test("at 1440 every default column stays — the verdict's word and the run's decision on the row; «Находка» shows at least 51 characters of every sentence it cuts", () => {
     const at = layout(BOX_1440);
-    expect(at.shown).toEqual(["severity", "summary", "id", "state"]);
-    expect(at.yielded).toEqual(["verdict"]);
-    expect(leastShown(at.text)).toBeGreaterThanOrEqual(68);
+    expect(at.shown).toEqual(["severity", "summary", "id", "state", "verdict"]);
+    expect(at.yielded).toEqual([]);
+    expect(at.text).toBe(387);
+    expect(leastShown(at.text)).toBe(51);
     const cut = cutShown(at.text);
-    expect(cut[cut.length >> 1]).toBeGreaterThanOrEqual(70);
-    // the sentences that fit read whole: every one up to 68 characters
-    for (const [text] of PAGE) if (text.length <= 68) expect(shownChars(text, at.text), text).toBe(text.length);
+    expect(cut[cut.length >> 1]).toBeGreaterThanOrEqual(53);
+    // the sentences that fit read whole: every one up to 51 characters
+    for (const [text] of PAGE) if (text.length <= 51) expect(shownChars(text, at.text), text).toBe(text.length);
   });
 
-  test("at 900 the sentence still leads: at least 60 characters; «Состояние» yields after «Оценка»; the table fits its box", () => {
+  test("at 900 the row keeps the run's decision: «Оценка» alone yields — its square beside the severity stays; the table fits its box", () => {
     const at = layout(BOX_900);
-    expect(at.shown).toEqual(["severity", "summary", "id"]);
-    expect(at.yielded).toEqual(["state", "verdict"]);
-    expect(leastShown(at.text)).toBeGreaterThanOrEqual(60);
-    expect(at.text + CELL_PAD).toBeGreaterThanOrEqual((COLUMNS.find((c) => c.id === "summary")?.min ?? 0));
+    expect(at.shown).toEqual(["severity", "summary", "id", "state"]);
+    expect(at.yielded).toEqual(["verdict"]);
+    expect(at.text).toBe(319);
+    expect(leastShown(at.text)).toBe(40);
+    expect(at.text + CELL_PAD).toBeGreaterThanOrEqual(COLUMNS.find((c) => c.id === "summary")?.min ?? 0);
+    // the severity never yields, so the square it carries is on every row at every width
+    expect(COLUMNS.find((c) => c.id === "severity")?.yields).toBeUndefined();
   });
 
   test("at 1920 every default column shows, the sentence wider still; a column the user shows yields before the defaults", () => {
@@ -353,37 +395,90 @@ describe("p1-map-craft-findings#craft-1: the sentence leads — its room at 1440
     expect(at.text).toBeGreaterThan(layout(BOX_1440).text);
     // «Место» shown by the user at 1440: it yields first, the defaults keep their places
     const placed = placeColumns(COLUMNS, toggleColumn(COLUMNS, null, "location", true), { box: BOX_1440, widths: mergeWidths(COLUMNS, null) });
-    expect(placed.filter((p) => p.yielded).map((p) => p.column.id).sort()).toEqual(["location", "verdict"]);
+    expect(placed.filter((p) => p.yielded).map((p) => p.column.id).sort()).toEqual(["location"]);
   });
 });
 
-describe("p1-map-craft-findings#craft-2: the primary «ID» shows the run's own id — «это одна находка или разные?»", () => {
+describe("p1-map-craft-findings#craft-2, f5 craft-2: the primary «ID» tells reports apart — «это одна находка или разные?»", () => {
   const ID = COLUMNS.find((c) => c.id === "id") as (typeof COLUMNS)[number];
-  const cell = (f: Finding) => render(<>{ID.cell(f, { tokens: [], hl: (t) => t })}</>).container.firstElementChild as HTMLElement;
+  const cell = (f: Finding, forms: ReadonlyMap<string, string> | null = null) =>
+    render(<ShortIds value={forms}>{ID.cell(f, { tokens: [], hl: (t) => t })}</ShortIds>).container.firstElementChild as HTMLElement;
+  /** The reports of the largest real run, tga/a098a7d4 (1054 findings, read 24.11.2026), in its order. */
+  const TGA = [
+    "p1-map-craft-notifications", "p1-map-craft-sign-in", "p1-map-craft-shell", "p1-map-craft-settings-roles", "p1-map-craft-settings-retention",
+    "p1-map-craft-settings-general", "p1-map-craft-settings-users", "p1-map-craft-settings-journal", "p1-map-craft-settings-schedules",
+    "p1-map-craft-settings-agent-servers", "p1-map-craft-t3code", "p1-map-craft-settings-traffic", "p1-map-craft-campaigns",
+    "p1-map-craft-accounts-dialogs", "p1-map-craft-accounts", "p1-map-craft-actions-chats", "p1-map-craft-proxies", "p1-map-craft-bots-manager",
+    "p1-map-craft-bots-health", "p1-map-craft-bots-cards", "p1-map-craft-actions-bots", "p1-map-craft-warmup", "p1-map-craft-chats-creator",
+    "p1-map-craft-bot-starter", "p1-map-craft-chats-farm", "p1-map-craft-seo-analyses", "p1-map-craft-seo", "p1-map-craft-chats-launcher",
+    "p1-decompose-design-check", "p1-units-u2-implement", "p1-units-u3-implement", "p1-units-u18-implement", "p1-units-u11-implement",
+    "p1-units-u13-implement", "p1-units-u12-implement", "p1-units-u16-implement", "p1-units-u17-implement", "p1-units-u5-implement",
+    "p1-units-u8-implement", "p1-units-u7-implement", "p1-review-critic-runtime", "p1-review-critic-code", "p1-review-critic-craft",
+    "p1-fix-f8-implement", "p1-fix-f9-implement", "p1-fix-f14-implement", "p1-verdict-verdict-code", "p1-verdict-verdict-craft",
+    "p1-verdict-f18-implement", "p1-verdict-verdict-craft-integrate", "p1-verdict-verdict-code-integrate", "p1-verdict-verdict-f19",
+    "p1-verdict-verdict-craft-integrate-c1", "p1-verdict-verdict-code-integrate-c1", "p1-verdict-verdict-f19-c1", "p1-map-own",
+  ];
+  const tga = shortIds(TGA.map((r) => `${r}#craft-1`));
 
-  test("report and local id together: two findings with the same local id in different reports read as different", () => {
+  test("the compact id cuts the head the reports share — pass, stage, the critic's lens — and keeps what tells them apart", () => {
+    expect(tga.get("p1-map-craft-settings-roles#craft-1")).toBe("settings-roles#craft-1");
+    expect(tga.get("p1-map-craft-settings-retention#craft-1")).toBe("settings-retention#craft-1");
+    expect(tga.get("p1-map-craft-shell#craft-1")).toBe("shell#craft-1");
+    // «code» alone would read like the fix check's «verdict-code»: both keep the part before it
+    expect(tga.get("p1-review-critic-code#craft-1")).toBe("critic-code#craft-1");
+    expect(tga.get("p1-verdict-verdict-code#craft-1")).toBe("verdict-code#craft-1");
+    expect(tga.get("p1-review-critic-runtime#craft-1")).toBe("runtime#craft-1");
+    // «implement» alone would read like every other unit's: the unit stays
+    expect(tga.get("p1-units-u2-implement#craft-1")).toBe("u2-implement#craft-1");
+    expect(tga.get("p1-fix-f14-implement#craft-1")).toBe("f14-implement#craft-1");
+    // every report of the run reads differently
+    expect(new Set(tga.values()).size).toBe(TGA.length);
+    // the same report in two passes keeps its pass and stage: nothing else tells them apart
+    const passes = shortIds(["p1-review-critic-code#code-3", "p2-review-critic-code#code-3", "p1-map-craft-shell#craft-1"]);
+    expect([...passes.values()]).toEqual(["p1-review-critic-code#code-3", "p2-review-critic-code#code-3", "shell#craft-1"]);
+    // an id outside the run's naming is kept whole
+    expect(shortIds(["critique-3#craft-2", "loose"]).get("critique-3#craft-2")).toBe("critique-3#craft-2");
+  });
+
+  test("the run's eight settings reports: their «craft-1» read differently in the 208 px cell at 1440 and at 900 — the column never yields", () => {
+    const settings = TGA.filter((r) => r.includes("-settings-")).map((r) => `${r}#craft-1`);
+    expect(settings).toHaveLength(8);
+    // what a 208 px cell of 12 px mono shows: 26 characters, the report's part cut first, «#craft-1» whole
+    const room = Math.floor((widthOf("id") - CELL_PAD) / 7.2);
+    expect(room).toBe(26);
+    const seen = settings.map((id) => {
+      const short = tga.get(id) ?? id;
+      const at = short.lastIndexOf("#");
+      return short.length <= room ? short : `${short.slice(0, room - (short.length - at) - 1)}…${short.slice(at)}`;
+    });
+    expect(new Set(seen).size).toBe(8);
+    expect(seen.filter((s) => s.includes("…"))).toEqual(["settings-agent-se…#craft-1"]);
+    expect(ID.yields).toBeUndefined();
+    expect(ID.primary).toBe(true);
+  });
+
+  test("in the view's cells: the compact form shown, the report's part truncating before «#local», the whole id the title, the search and the copy", () => {
     expect(ID.primary).toBe(true);
     const a = run.findings.find((f) => f.local === "craft-1" && f.launch) as Finding;
     const b = run.findings.find((f) => f.local === "craft-1" && f.launch && f.launch !== a.launch) as Finding;
     expect(b).toBeDefined();
-    expect(cell(a)).toHaveTextContent(new RegExp(`^${a.launch}#craft-1$`));
-    expect(cell(b)).toHaveTextContent(new RegExp(`^${b.launch}#craft-1$`));
-    expect(cell(a).textContent).not.toBe(cell(b).textContent);
-    // what the cell shows is the id the run's documents quote, its link and its search: unique in the run
-    expect(new Set(run.findings.map((f) => ID.text?.(f))).size).toBe(run.findings.length);
-    for (const f of run.findings.slice(0, 50)) expect(ID.text?.(f)).toBe(f.id);
-  });
-
-  test("a report's name past the column truncates; the local id after it keeps its width; the whole id is the title", () => {
-    const f = run.findings.find((x) => x.id.length > 31 && x.launch) as Finding;
-    const el = cell(f);
-    expect(el).toHaveAttribute("title", f.id);
+    const forms = shortIds(run.findings.map((f) => f.id));
+    expect(cell(a, forms)).toHaveTextContent(new RegExp(`^${forms.get(a.id)}$`));
+    expect(cell(a, forms).textContent).not.toBe(cell(b, forms).textContent);
+    expect(forms.get("p1-map-craft-accounts#craft-1")).toBe("accounts#craft-1");
+    const el = cell(run.findings.find((f) => f.id === "p1-map-craft-accounts#craft-1") as Finding, forms);
+    expect(el).toHaveAttribute("title", "p1-map-craft-accounts#craft-1");
     expect(el).toHaveClass("font-mono", "text-xs", "flex", "min-w-0");
     const [report, local] = [...el.children] as HTMLElement[];
-    expect(report).toHaveTextContent(f.id.slice(0, f.id.lastIndexOf("#")));
+    expect(report).toHaveTextContent(/^accounts$/);
     expect(report).toHaveClass("min-w-0", "truncate");
-    expect(local).toHaveTextContent(new RegExp(`^#${f.local}$`));
+    expect(local).toHaveTextContent(/^#craft-1$/);
     expect(local).toHaveClass("shrink-0");
+    // what the column gives the title, the search and the copy is the run's own id: unique in the run
+    expect(new Set(run.findings.map((f) => ID.text?.(f))).size).toBe(run.findings.length);
+    for (const f of run.findings.slice(0, 50)) expect(ID.text?.(f)).toBe(f.id);
+    // outside a view that names its run's forms, the cell reads the whole id
+    expect(cell(a)).toHaveTextContent(new RegExp(`^${a.id}$`));
   });
 });
 
@@ -402,9 +497,11 @@ describe("the task walk over u1's handler (surfaces/findings.md → WALK)", () =
     expect(bar).toHaveTextContent("723 находки");
     expect(within(bar).getByRole("navigation", { name: "Страницы" })).toHaveTextContent("стр. 1 из 15");
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent).filter(Boolean)).toEqual(["Серьёзность", "Находка", "ID", "Состояние", "Оценка"]);
-    // p1 craft-2: the «ID» cells read the run's own ids, report and local id together
+    // f5 craft-2: the «ID» cells read the run's ids without the head the reports share, the whole id in the title
     const top = bodyRows()[0];
-    expect(top.querySelector("td[data-col=id]")?.textContent).toBe(top.dataset.rowId);
+    const forms = shortIds(run.findings.map((f) => f.id));
+    expect(top.querySelector("td[data-col=id]")?.textContent).toBe(forms.get(top.dataset.rowId ?? ""));
+    expect(top.querySelector("td[data-col=id] [title]")).toHaveAttribute("title", top.dataset.rowId);
     expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Все$/);
     expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual([
       "preset",
@@ -423,7 +520,7 @@ describe("the task walk over u1's handler (surfaces/findings.md → WALK)", () =
     // a row: severity · first sentence · the run's id, its report first · state · verdict
     const first = run.findings.find((f) => f.id === bodyRows()[0].dataset.rowId) as Finding;
     expect(bodyRows()[0].querySelector("td[data-col=summary]")).toHaveTextContent(first.summary);
-    expect(bodyRows()[0].querySelector("td[data-col=id]")).toHaveTextContent(`${first.launch}#${first.local}`);
+    expect(bodyRows()[0].querySelector("td[data-col=id]")).toHaveTextContent(forms.get(`${first.launch}#${first.local}`) ?? "");
     expect(bodyRows()[0].querySelector("td[data-col=report]")).toBeNull();
 
     const search = screen.getByRole("searchbox");

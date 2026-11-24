@@ -21,10 +21,11 @@ export const SECTION = {
 /** The label of the run's own why under «Решение прогона» (p1 craft-7: «что это за строка?»). */
 export const DECISION_WHY = "Обоснование решения";
 
-/** The «ID» header's glossary (ux 0: an internal id is explained in place): what the run's own id is made of. */
+/** The «ID» header's glossary (ux 0: an internal id is explained in place): what the compact id is made of, and the
+ * head it leaves out (f5 craft-2). */
 export const ID_GLOSSARY: readonly { value: string; meaning: string }[] = [
-  { value: "отчёт#номер", meaning: "id отчёта, где критик записал находку, и её номер в нём" },
-  { value: "p1-map-…", meaning: "в id отчёта: проход, этап (map — карта, review — ревью …) и критик" },
+  { value: "отчёт#номер", meaning: "отчёт, где критик записал находку, и номер находки в нём" },
+  { value: "p1-map-craft-", meaning: "проход, этап и критик: опущены, полный id — в подсказке ячейки" },
 ];
 
 /** The fact line's labels: «уверенность критика», «охват правки» (the raw value's title — the line's own words name
@@ -50,7 +51,8 @@ export const CONFIDENCE: Readonly<Record<string, EnumWord>> = {
   low: { fact: "критик не уверен", meaning: "критик не уверен: находку стоит перепроверить" },
 };
 
-/** The fix's reach: «правка в общем компоненте» on the fact line, the meaning in the column's glossary. */
+/** The fix's reach: «правка в общем компоненте» on the fact line and in the «Охват» filter, the meaning in the column's
+ * glossary. */
 export const CAUSE: Readonly<Record<string, EnumWord>> = {
   local: { fact: "правка в одном месте", meaning: "правка в одном месте экрана" },
   component: { fact: "правка в общем компоненте", meaning: "правка в общем компоненте: меняются все его экраны" },

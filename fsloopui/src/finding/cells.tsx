@@ -2,11 +2,12 @@
 // list and the finding article (rules/ui → Conventions 1, 4, 5): the severity, the run's state with its unit, the
 // user's verdict. Words and tones come from shared/states.ts; an absent field reads «не записано», never a guess.
 import { ImageIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import type { Finding } from "../../shared/model.ts";
-import { FINDING_STATUS, NOT_RECORDED, SEVERITY, VERDICT } from "../../shared/states.ts";
+import { FINDING_STATUS, NOT_RECORDED, SEVERITY, stageOf, VERDICT } from "../../shared/states.ts";
 import { count, NOUNS } from "../../shared/text.ts";
 import { Dash, OwnMark, StatusDot, type DotState } from "@/ui";
+import { verdictLine } from "./words.ts";
 
 type Severe = Pick<Finding, "severity">;
 
@@ -49,12 +50,43 @@ export function FrameCount({ frames }: { frames: number }) {
   );
 }
 
-/** The run's own id of a finding, report and local id together — the id the run's documents quote, its link and its
- * search (p1 craft-2): the report's part truncates, «#local» keeps its width, so two findings of different reports never
- * read alike; the whole id is the title (rules/ui → Tables 5). */
+/** How many parts of a report's name its head may lose: the pass, the stage and the critic's lens or kind. */
+const HEAD = 3;
+
+/** The compact form of each of the run's finding ids (f5 craft-2): the report's head the run's reports share — the pass,
+ * the stage and the part after them («p1-map-craft-») — is cut, «#local» kept; a report whose rest would read like
+ * another's keeps its head part by part until no two read alike, so the compact ids are as distinct as the ids. An id
+ * outside the «p<k>-<stage>-» naming is kept whole. */
+export function shortIds(ids: Iterable<string>): Map<string, string> {
+  const all = [...ids];
+  const reportOf = (id: string) => id.slice(0, Math.max(0, id.lastIndexOf("#")));
+  const reports = [...new Set(all.map(reportOf).filter(Boolean))];
+  const cut = new Map(
+    reports.map((r) => {
+      const parts = r.split("-");
+      return [r, parts.length > 2 && stageOf(`${parts[0]}-${parts[1]}`).pass !== null ? Math.min(HEAD, parts.length - 1) : 0];
+    }),
+  );
+  const form = (r: string) => r.split("-").slice(cut.get(r)).join("-");
+  for (;;) {
+    const by = new Map<string, string[]>();
+    for (const r of reports) by.set(form(r), [...(by.get(form(r)) ?? []), r]);
+    const alike = [...by.values()].filter((g) => g.length > 1).flat().filter((r) => (cut.get(r) ?? 0) > 0);
+    if (!alike.length) break;
+    for (const r of alike) cut.set(r, (cut.get(r) ?? 0) - 1);
+  }
+  return new Map(all.map((id) => [id, reportOf(id) ? form(reportOf(id)) + id.slice(reportOf(id).length) : id]));
+}
+
+/** The run's compact ids, given by the view that shows them; none — the cell reads the whole id. */
+export const ShortIds = createContext<ReadonlyMap<string, string> | null>(null);
+
+/** A finding's id in the run's compact form — what tells it from another report's finding (f5 craft-2): the report's
+ * part truncates, «#local» keeps its width; the whole id is the title (rules/ui → Tables 5). */
 export function FindingId({ id, hl = (t) => t }: { id: string; hl?: (text: string) => ReactNode }) {
-  const at = id.lastIndexOf("#");
-  const [report, local] = at > 0 ? [id.slice(0, at), id.slice(at)] : ["", id];
+  const short = useContext(ShortIds)?.get(id) ?? id;
+  const at = short.lastIndexOf("#");
+  const [report, local] = at > 0 ? [short.slice(0, at), short.slice(at)] : ["", short];
   return (
     <span data-slot="finding-id" title={id} className="flex min-w-0 font-mono text-xs">
       <span className="min-w-0 truncate">{hl(report)}</span>
@@ -63,15 +95,21 @@ export function FindingId({ id, hl = (t) => t }: { id: string; hl?: (text: strin
   );
 }
 
-/** The user's verdict, compact, its word in ink after a 6 px pencil square — the operator's own (DESIGN.md → The Pencil
- * Rule); «—» before one is set. */
-export function VerdictCell({ finding }: { finding: Pick<Finding, "verdict"> }) {
-  return finding.verdict ? (
-    <span className="flex min-w-0 items-center gap-1.5">
+/** The operator's 6 px pencil square after a rated finding's severity — his verdict on the row at every width, «Оценка»
+ * yielding at 900 (f5 craft-1; DESIGN.md → The Pencil Rule); the verdict's words in its title and for a screen reader.
+ * Nothing before it is set; it takes no room from the severity's word. */
+export function VerdictMark({ finding }: { finding: Pick<Finding, "verdict"> }) {
+  if (!finding.verdict) return null;
+  const words = verdictLine({ verdict: finding.verdict.verdict, at: null }, 0);
+  return (
+    <span data-slot="verdict-mark" title={words} className="inline-flex shrink-0">
       <OwnMark />
-      <span className="min-w-0 truncate">{VERDICT[finding.verdict.verdict].compact}</span>
+      <span className="sr-only">{words}</span>
     </span>
-  ) : (
-    <Dash />
   );
+}
+
+/** The user's verdict, compact: its word in ink, the square standing beside the severity; «—» before one is set. */
+export function VerdictCell({ finding }: { finding: Pick<Finding, "verdict"> }) {
+  return finding.verdict ? <span className="truncate">{VERDICT[finding.verdict.verdict].compact}</span> : <Dash />;
 }

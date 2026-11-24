@@ -21,7 +21,7 @@ import { emptyWhen, MissingLine, PLACE_WHAT, type HeldNoun } from "@/ui";
 import { copyAction, DataTable, type EmptyWhen, type RowAction, type TableHandle, type TableNotice } from "@/table";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { FindingArticle } from "@/finding/article.tsx";
-import { stateUnit } from "@/finding/cells.tsx";
+import { ShortIds, shortIds, stateUnit } from "@/finding/cells.tsx";
 import { FINDINGS_TABLE } from "@/finding/facets.ts";
 import { RATE_ACTION } from "@/finding/words.ts";
 import { useNow } from "../../app/clock.tsx";
@@ -97,6 +97,8 @@ function Findings({ run }: { run: LoadedRun }) {
   );
   const filters = useMemo(() => filtersFor(run), [run]);
   const empty = useMemo(() => emptyFor(run), [run]);
+  /** The «ID» cells' compact ids, over every finding of the run so that none reads like another (f5 craft-2). */
+  const short = useMemo(() => shortIds(run.findings.map(rowId)), [run.findings]);
 
   // ── the URL: the open finding and the page ─────────────────────────────────────────────────────
   const param = params.get("finding");
@@ -280,37 +282,39 @@ function Findings({ run }: { run: LoadedRun }) {
   return (
     // the sheet's gutter: 24 px from a 60 rem view, 16 px below (DESIGN.md → Layout, The grid)
     <div ref={root} data-slot="findings-view" className="absolute inset-0 flex flex-col gap-2 px-4 pt-3 pb-1 @min-[60rem]/view:px-6">
-      <DataTable<Finding>
-        id={FINDINGS_TABLE}
-        runKey={run.key}
-        label={`Находки прогона ${run.id}`}
-        rows={rows}
-        rowId={rowId}
-        rowTitle={rowTitle}
-        noun={NOUN}
-        columns={COLUMNS}
-        filters={filters}
-        presets={PRESETS}
-        search={SEARCH}
-        actions={actions}
-        collapseAll={COLLAPSE_WHAT}
-        notice={notice}
-        detail={(f) => <FindingDetail run={run} finding={f} verdicts={writes} now={now} listRated={f.id === listRated && left.length === 0} />}
-        defaultSort={DEFAULT_SORT}
-        empty={empty}
-        page={page}
-        onPageChange={onPageChange}
-        open={open}
-        onOpenChange={onOpenChange}
-        target={link.target}
-        onShownChange={setShown}
-        onCurrentChange={setCurrent}
-        handle={table}
-        marks={(f) => ({ edge: edge(f.id) })}
-        updatedAt={updated === null ? null : new Date(updated).toISOString()}
-        now={now}
-        className="min-h-0 flex-1"
-      />
+      <ShortIds value={short}>
+        <DataTable<Finding>
+          id={FINDINGS_TABLE}
+          runKey={run.key}
+          label={`Находки прогона ${run.id}`}
+          rows={rows}
+          rowId={rowId}
+          rowTitle={rowTitle}
+          noun={NOUN}
+          columns={COLUMNS}
+          filters={filters}
+          presets={PRESETS}
+          search={SEARCH}
+          actions={actions}
+          collapseAll={COLLAPSE_WHAT}
+          notice={notice}
+          detail={(f) => <FindingDetail run={run} finding={f} verdicts={writes} now={now} listRated={f.id === listRated && left.length === 0} />}
+          defaultSort={DEFAULT_SORT}
+          empty={empty}
+          page={page}
+          onPageChange={onPageChange}
+          open={open}
+          onOpenChange={onOpenChange}
+          target={link.target}
+          onShownChange={setShown}
+          onCurrentChange={setCurrent}
+          handle={table}
+          marks={(f) => ({ edge: edge(f.id) })}
+          updatedAt={updated === null ? null : new Date(updated).toISOString()}
+          now={now}
+          className="min-h-0 flex-1"
+        />
+      </ShortIds>
       <VerdictDialog rows={ratingRows} verdicts={writes} now={now} onClose={() => setRating(null)} />
     </div>
   );
