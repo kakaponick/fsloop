@@ -1,13 +1,13 @@
 // The rail's model (surfaces/reading.md → BLOCKS 1–2, 7): every launch of the run in run order — critics of every
 // lens, implementers, the map, research, verdicts — then the launches still running; what each carries for the
-// search and the «Агент», «Линза», «Раздел» filters; the stage groups; the held order of a live rail; the overview's
+// search and the «Агент», «Критик», «Раздел» filters; the stage groups; the held order of a live rail; the overview's
 // ranking of surfaces. Pure functions over the run model: the view and the tests read the same ones.
 import type { Finding, Launch, Run, RunBar, RunningLaunch, Surface, SurfaceScore } from "../../../shared/model.ts";
 import { agentKind, launchState, stageOf, type Severity, type Tone } from "../../../shared/states.ts";
-import { count, NOUNS, num } from "../../../shared/text.ts";
+import { count, duration, NOUNS, num } from "../../../shared/text.ts";
 import type { FilterDef, SearchDef } from "@/table";
 import { ofTotal } from "@/table/status-bar.tsx";
-import { isStanding, lensOf, outcomeOf, outcomeText, reportFindings, reportKind, resultOf, underBar, verdictCounts, verdictText, type OtherCount } from "./sections.ts";
+import { isStanding, lensOf, outcomeOf, outcomeText, reportFindings, reportKind, resultOf, scoreBar, underBar, verdictCounts, verdictText, type OtherCount, type ScoreScale } from "./sections.ts";
 
 export { isFixed, isStanding, STANDING } from "./sections.ts";
 
@@ -68,17 +68,19 @@ export function railItems(run: RunLike): RailItem[] {
 
 const distinct = (xs: readonly string[]) => [...new Set(xs)];
 
-/** «Агент» (a select of at most six kinds), «Линза» and «Раздел» (comboboxes: sets that grow with the run). */
+/** «Агент» (a select of at most six kinds), «Критик» and «Раздел» (comboboxes: sets that grow with the run). «Критик»
+ * filters by the critic's lens, a word of fsloop's the glossary does not hold (craft-10): each value names which
+ * critic wrote the report, a launch of no critic «не критик». */
 export function filtersFor(items: readonly RailItem[], run: Pick<Run, "surfaces">): { agent: FilterDef<RailItem>; lens: FilterDef<RailItem>; surface: FilterDef<RailItem> } {
   const lenses = distinct(items.map((i) => i.lens).filter((x): x is string => Boolean(x)));
   return {
     agent: { id: "agent", label: "Агент", values: (i) => [i.kind], options: distinct(items.map((i) => i.kind)).map((k) => ({ value: k, label: k })) },
     lens: {
       id: "lens",
-      label: "Линза критика",
+      label: "Критик",
       values: (i) => [i.lens ?? NONE],
-      options: [...lenses.map((l) => ({ value: l, label: l })), ...(items.some((i) => !i.lens) ? [{ value: NONE, label: "без линзы" }] : [])],
-      placeholder: "Найти линзу",
+      options: [...lenses.map((l) => ({ value: l, label: l })), ...(items.some((i) => !i.lens) ? [{ value: NONE, label: "не критик" }] : [])],
+      placeholder: "Найти критика",
     },
     surface: {
       id: "surface",
@@ -145,10 +147,11 @@ export function groupResult(items: readonly Pick<RailItem, "launch">[]): { of: n
 }
 
 /** The line under a group's heading: «итог: done — у 15 из 16 отчётов» (of the group's reports, the heading's own
- * count), or «общего итога нет» where no two share one — then every row says its own. */
+ * count), «у всех отчётов» where every report shares it — the heading says how many (craft-6) —, or «общего итога нет»
+ * where no two share one — then every row says its own. */
 export function sharedResultText(shared: { result: string; n: number } | null, total: number): string {
   if (!shared) return "общего итога нет";
-  return `итог: ${shared.result} — у ${num(shared.n)} ${ofTotal(total, NOUNS.report)}`;
+  return `итог: ${shared.result} — у ${shared.n === total ? `всех ${NOUNS.report[2]}` : `${num(shared.n)} ${ofTotal(total, NOUNS.report)}`}`;
 }
 
 /** The narrow view's «Отчёт» option for an item: what the rail shows of it — the description, its stage heading and
@@ -172,6 +175,10 @@ export interface ItemState {
   text: string;
 }
 
+/** How long a finished launch took, alone — «9 мин»: a row with a report has ended, so «завершён» would tell nothing
+ * (craft-6); «завершён» only where the record names no duration. */
+const took = (seconds: number | null, now: number): string => (seconds ? duration(seconds * 1000, { compact: true }) : launchState({ running: false }, now).label);
+
 /** The rail's second line: a critic's findings as `outcomeText` says them — the severity's tone is the row's margin
  * dot; a verdict's counts; an implementer's result — but for the result its group shares (`usual`), where it reads how
  * long it took; «работает · 12 мин» while it runs; «нет отчёта», in its warning tone, when its file is missing. */
@@ -193,11 +200,10 @@ export function itemState(item: RailItem, findings: readonly Finding[], now: num
   if (kind === "implement") {
     const result = resultOf(l);
     const open = own.length ? ` · ${count(own.length, NOUNS.finding)}` : "";
-    return { tone: "neutral", text: result && result !== usual ? `итог: ${result}${open}` : `${launchState({ running: false, seconds: l.seconds }, now).label}${open}` };
+    return { tone: "neutral", text: result && result !== usual ? `итог: ${result}${open}` : `${took(l.seconds, now)}${open}` };
   }
   if (kind === "critic") return { tone: "neutral", text: own.length ? outcomeText(own) : "без находок" };
-  const s = launchState({ running: false, seconds: l.seconds }, now);
-  return { tone: s.tone, text: s.label };
+  return { tone: launchState({ running: false }, now).tone, text: took(l.seconds, now) };
 }
 
 // ── the held order (rules/ui → Live data; ui → Live data) ────────────────────────────────────
@@ -290,9 +296,22 @@ function belowBar(scores: readonly SurfaceScore[], bar: RunBar | null): boolean 
   return Boolean(last && (underBar("audit", last.audit, last.auditMax, bar) || underBar("critique", last.critique, last.critiqueMax, bar)));
 }
 
-/** The surfaces ranked by the critical + major findings still standing, most first; equal ones by their latest score,
- * the lower first, a surface no stage scored after them; then by key. `bar` — the run's own (code-48). */
+/** How far a surface's latest scores stand under the bar: each scale's shortfall as a share of that scale, summed; 0 at
+ * or over the bar; null when no stage scored it (cand-3: with every surface under the bar, the gap still ranks them). */
+function gapToBar(scores: readonly SurfaceScore[], bar: RunBar | null): number | null {
+  const last = scores.at(-1);
+  if (!last) return null;
+  const short = (which: ScoreScale, value: number | null, max: number | null) => (value === null || !max ? null : Math.max(0, scoreBar(bar, which, max) - value) / max);
+  const parts = [short("audit", last.audit, last.auditMax), short("critique", last.critique, last.critiqueMax)].filter((x): x is number => x !== null);
+  // rounded, so two equal gaps compare equal whatever order the floating point summed them in
+  return parts.length ? Math.round(parts.reduce((a, b) => a + b, 0) * 1e6) / 1e6 : null;
+}
+
+/** The surfaces ranked by the critical + major findings still standing, most first; equal ones by how far their latest
+ * scores stand under the bar, the widest gap first (cand-3), then by their latest score, the lower first; a surface no
+ * stage scored after them; then by key. `bar` — the run's own (code-48). */
 export function rankSurfaces(surfaces: readonly Surface[], findings: readonly Pick<Finding, "surface" | "severity" | "effectiveStatus">[], bar: RunBar | null): SurfaceLine[] {
+  const gap = (s: SurfaceLine) => gapToBar(s.scores, bar) ?? Number.NEGATIVE_INFINITY;
   const rank = (s: SurfaceLine) => standing(s.scores) ?? Number.POSITIVE_INFINITY;
   return surfaces
     .map((s) => {
@@ -310,7 +329,7 @@ export function rankSurfaces(surfaces: readonly Surface[], findings: readonly Pi
         below: belowBar(s.scores, bar),
       };
     })
-    .sort((a, b) => b.critical + b.major - (a.critical + a.major) || b.critical - a.critical || rank(a) - rank(b) || a.key.localeCompare(b.key));
+    .sort((a, b) => b.critical + b.major - (a.critical + a.major) || b.critical - a.critical || gap(b) - gap(a) || rank(a) - rank(b) || a.key.localeCompare(b.key));
 }
 
 export interface OverviewGroup {

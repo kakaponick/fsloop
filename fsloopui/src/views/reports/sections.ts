@@ -144,9 +144,21 @@ function partsTab(l: Launch, id: string, label: string, keys: readonly string[],
   return { id, label, count: parts.reduce((n, p) => n + p.items.length, 0), body: { kind: "parts", parts } };
 }
 
+/** The findings of a run by launch, built once per findings list: the rail asks twice per row (p1-review cand-13). */
+const BY_LAUNCH = new WeakMap<readonly object[], Map<string, object[]>>();
+
 /** A report's findings: what its critic or implementer reported — its CANDIDATES lines, which the run also lists as
  * findings, stay under «Идеи вне прогона». */
-export const reportFindings = <F extends Pick<Finding, "launch" | "source">>(findings: readonly F[], launch: string): F[] => findings.filter((f) => f.launch === launch && f.source !== "candidate");
+export function reportFindings<F extends Pick<Finding, "launch" | "source">>(findings: readonly F[], launch: string): F[] {
+  let index = BY_LAUNCH.get(findings) as Map<string, F[]> | undefined;
+  if (!index) {
+    const own = new Map<string, F[]>();
+    for (const f of findings) if (f.launch && f.source !== "candidate") own.set(f.launch, [...(own.get(f.launch) ?? []), f]);
+    BY_LAUNCH.set(findings, own);
+    index = own;
+  }
+  return index.get(launch) ?? [];
+}
 
 const fileTab: ReportTab = { id: FILE_TAB, label: SECTION_LABELS.FILE, count: 1, body: { kind: "file" } };
 
@@ -331,11 +343,15 @@ export function decidedText(o: Pick<Outcome, "fixed" | "other">): string {
 }
 
 /** A report's outcome in one line (the rail, the narrow view's picker): «осталось 1 critical · 2 major · исправлено 15
- * · 5 кандидатов» — what stands, «0» when none does, then what was decided, each part only where it holds any. */
+ * · 5 кандидатов» — what stands, then what was decided, each part only where it holds any. With nothing standing the
+ * line opens on what was decided: the empty margin beside it says the rest (craft-3). */
 export function outcomeText(findings: readonly Pick<Finding, "severity" | "effectiveStatus">[]): string {
   const o = outcomeOf(findings);
-  const standing = `${OUTCOME_WORDS.standing} ${o.standing.length ? severityText(o.standing) : "0"}`;
-  return [standing, ...(o.fixed ? [`${OUTCOME_WORDS.fixed} ${num(o.fixed)}`] : []), ...(o.other.length ? [otherText(o.other)] : [])].join(" · ");
+  return [
+    ...(o.standing.length ? [`${OUTCOME_WORDS.standing} ${severityText(o.standing)}`] : []),
+    ...(o.fixed ? [`${OUTCOME_WORDS.fixed} ${num(o.fixed)}`] : []),
+    ...(o.other.length ? [otherText(o.other)] : []),
+  ].join(" · ");
 }
 
 // ── the scores and the bar they are read against (code-48) ─────────────────────────────────────
@@ -386,12 +402,12 @@ export const OVERVIEW_EMPTY = "Критики craft не оценивали ра
 export const OVERVIEW_LIST = "Разделы интерфейса";
 
 /** The lead's three parts: the glossary term, the bar — the run's own, or impeccable's band named as such —, the jump
- * to the spend (improve-12 (2–4)). The list of reports is a rail in a wide view and a picker in a narrow one: the copy
- * names no side. */
+ * to the spend (improve-12 (2–4)). Each scale is its column's words («Аудит из 20»), so the lead names the floors
+ * alone (cand-6). The list of reports is a rail in a wide view and a picker in a narrow one: the copy names no side. */
 export function overviewLead(bar: RunBar | null): readonly [string, string, string] {
   const f = floors(bar);
   const against = bar ? "планки прогона" : "«отлично» impeccable";
-  return ["Оценки", ` против ${against}: ${SCORE_WORDS.audit} ${f.audit}/20, ${SCORE_WORDS.critique} ${f.critique}/40 · `, SPEND_TITLE];
+  return ["Оценки", ` против ${against}: ${SCORE_WORDS.audit} от ${f.audit}, ${SCORE_WORDS.critique} от ${f.critique} · `, SPEND_TITLE];
 }
 
 /** The two groups' headings: what leads, and the rest. */
@@ -400,8 +416,10 @@ export const GROUP_WORDS = {
   settled: "Не ниже планки, critical и major не осталось",
 } as const;
 
-/** The columns' words, in each group's sticky box: each cell repeats none of them (ux 2). */
-export const COLUMN_WORDS = { surface: "Раздел", open: labelOf(OUTCOME_WORDS.standing), decided: labelOf(OUTCOME_WORDS.decided), audit: "Аудит", critique: "Критика" } as const;
+/** The columns' words, once over the list: each cell repeats none of them (ux 2). «Осталось» names what it counts —
+ * critical and major, the groups' measure (craft-11); each score names its scale (cand-6). What the run decided is the
+ * report's, one click away, and the rail's line beside it (craft-2). */
+export const COLUMN_WORDS = { surface: "Раздел", open: `${labelOf(OUTCOME_WORDS.standing)} critical и major`, audit: "Аудит из 20", critique: "Критика из 40" } as const;
 
 /** «1 resolved · 1 partial · 0 unresolved». */
 export const verdictText = (c: Record<VerdictWord, number>): string => VERDICT_WORDS.map((w) => `${num(c[w])} ${w}`).join(" · ");

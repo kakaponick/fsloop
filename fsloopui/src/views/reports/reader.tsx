@@ -1,24 +1,23 @@
 // The report reader (surfaces/reading.md → BLOCKS 3–6, LEADS; `ux 9`): one launch as an object page — its identity
-// (the description as the title with the way to the previous and the next report, the launch id, the report's path
-// copied on click, then one muted line: agent · model · duration · tokens), then one fact list of the outcome alone
-// (the state; findings by severity, the RESULT, or the verdicts; for a craft report, the scores across stages) with
-// every other fact behind «Подробнее». Then the report's parts as tabs with counts, fixed per agent kind, «Кадры» and
+// (the description as the title, the way to the previous and the next report right beside it (map cand-4), then one
+// muted line: agent · model · duration · tokens; the launch id and the report's path, which restate the title and the
+// rail's menu, are facts behind «Подробнее» — craft-5), then one fact list of the outcome alone (the state; what still
+// stands, only while anything does, and what was decided; the RESULT, or the verdicts; for a craft report, the scores
+// across stages) with every other fact behind «Подробнее». Then the report's parts as tabs with counts, fixed per agent kind, «Кадры» and
 // «Файл отчёта» last; the strip stays in view while the report scrolls, and what does not fit its width folds into
 // «Ещё N». Bodies are running text at the reading measure, each critic's part led by what it holds; ids in them are
 // links; the findings are compact rows that expand in place (craft-13: the product first, in the first viewport).
-import { ChevronDownIcon, ChevronUpIcon, CopyIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { Finding, Launch } from "../../../shared/model.ts";
-import { launchState, NOT_RECORDED, reportWord, SEVERITY, stageOf } from "../../../shared/states.ts";
+import { launchState, NOT_RECORDED, SEVERITY, stageOf } from "../../../shared/states.ts";
 import { ago, count, duration, genitive, mskDateTime, mskTime, NOUNS, num, tokens } from "../../../shared/text.ts";
 import { frameSrc } from "@/api";
 import { shownText } from "@/table";
 import {
   Button,
   ChoiceToggles,
-  copyLabel,
-  copyText,
   CountLink,
   CountTabs,
   CountTabsContent,
@@ -79,12 +78,13 @@ import {
   type TabBody,
 } from "./sections.ts";
 
-export const COPY_PATH_WHAT = "путь к отчёту";
 export const ALL_CONVENTIONS = "Все соглашения прогона";
 /** A design check's line's ordinal: where it leads, for a screen reader. */
 export const conventionLinkLabel = (n: number): string => `Соглашение ${n} в «Соглашениях»`;
 /** A report's tabs are its parts: «раздел» is a part of the interface everywhere in fsloopUI (cand-6, ux 1). */
 export const SECTIONS_LABEL = "Части отчёта";
+/** Which critic wrote the report — its lens's words, each explained in the label's glossary (craft-10). */
+const CRITIC_LABEL = "Критик";
 export const MORE_SECTIONS = "Другие части отчёта";
 /** The strip's fold: «Файл отчёта», where an unread line sends the user, never folds (craft-1). */
 const SECTIONS_OVERFLOW = { label: MORE_SECTIONS, keep: [FILE_TAB], noun: NOUNS.reportPart } as const;
@@ -138,8 +138,8 @@ export function Reader({ run, item, tab, onTab, prev, next, hrefOf, now }: Reade
   // it keeps its row, now «завершён», and a row never appears above what the user reads.
   const [withState] = useState(() => !l || l.reportMissing);
   return (
-    <article data-slot="report-reader" aria-labelledby="report-title" className="flex min-w-0 flex-col gap-4 pt-4">
-      <Identity run={run} item={item} prev={prev} next={next} hrefOf={hrefOf} />
+    <article data-slot="report-reader" data-report={item.id} aria-labelledby="report-title" className="flex min-w-0 flex-col gap-4 pt-4">
+      <Identity item={item} prev={prev} next={next} hrefOf={hrefOf} />
       {l ? <Finished run={run} launch={l} item={item} tab={tab} onTab={onTab} now={now} withState={withState} /> : <Running item={item} now={now} />}
     </article>
   );
@@ -172,39 +172,27 @@ function Neighbours({ prev, next, hrefOf }: { prev: string | null; next: string 
   );
 }
 
-function Identity({ run, item, prev, next, hrefOf }: { run: LoadedRun; item: RailItem; prev: string | null; next: string | null; hrefOf: (id: string) => string }) {
+/** The title, ‹ › right after it (map cand-4), then the meta line. No «отчёт критика» line: the title, the rail's group
+ * and «Подробнее» → «Агент» say whose report it is; the id restated the title in pipeline words, and the path's copy
+ * is the rail's menu item and a fact behind «Подробнее» (craft-5). */
+function Identity({ item, prev, next, hrefOf }: { item: RailItem; prev: string | null; next: string | null; hrefOf: (id: string) => string }) {
   const l = item.launch;
-  const path = l?.report ? reportPath(run.dir, l.report) : null;
   return (
     <header className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-start gap-2">
-        <h2 id="report-title" className="m-0 min-w-0 flex-1 title-lg break-words">
+        <h2 id="report-title" className="m-0 min-w-0 title-lg break-words">
           {item.description}
         </h2>
         <Neighbours prev={prev} next={next} hrefOf={hrefOf} />
       </div>
-      <p className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 text-muted-foreground">
-        <span>{reportWord({ agent: l?.agent ?? item.running?.agent ?? null, description: item.description })}</span>
-        <span data-slot="report-id" className="font-mono text-xs break-all text-foreground">
-          {item.id}
-        </span>
-        {/* the path repeats the id beside it: it shows once, behind its copy button (improve-10 (2)) */}
-        {l?.report && path && (
-          <Hint label={copyLabel(COPY_PATH_WHAT)}>
-            <Button variant="ghost" size="icon-xs" data-copy="report-path" aria-label={copyLabel(COPY_PATH_WHAT)} className="text-muted-foreground hover:text-foreground" onClick={() => void copyText(path, COPY_PATH_WHAT)}>
-              <CopyIcon aria-hidden="true" />
-            </Button>
-          </Hint>
-        )}
-      </p>
       {l && <MetaLine launch={l} />}
     </header>
   );
 }
 
 /** One muted line of what produced the report — agent · model · duration · tokens (the split in the title): the
- * facts the user reads once, kept beside the identity instead of as rows ahead of the outcome. The agent's word is
- * left out where the line above already says it («отчёт критика»); a part the record lacks is left out here and
+ * facts the user reads once, kept beside the identity instead of as rows ahead of the outcome. A critic's word is
+ * left out: its title and the rail's group say it, «Подробнее» → «Агент» names it; a part the record lacks is left out here and
  * reads «не записано» under «Подробнее». No part, no line. Each «·» is a box of its own whose spaces `pre` keeps: a
  * flex item drops the spaces at its start (craft-2: «claude-opus-5-5· 9 мин»). */
 function MetaLine({ launch: l }: { launch: Launch }) {
@@ -264,11 +252,10 @@ function AgentValue({ kind, agent }: { kind: string; agent: string | null }) {
   );
 }
 
-/** «Осталось»: the findings still standing after the run's decisions, each severity with its dot (craft-1); a muted
- * «0» when none stands. */
+/** «Осталось»: the findings still standing after the run's decisions, each severity with its dot (craft-1). The row
+ * stands only while any does: with none, «Решено» carries the whole outcome (craft-4). */
 function StandingLine({ findings }: { findings: readonly Finding[] }) {
   const counts = severityCounts(findings.filter(isStanding));
-  if (!counts.length) return <Muted>0</Muted>;
   return (
     <span data-slot="report-standing" className="inline-flex flex-wrap items-center gap-x-3 tabular-nums">
       {counts.map((c) => (
@@ -312,12 +299,12 @@ function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: L
   const facts: Fact[] = withState ? [{ label: "Состояние", outcome: true, value: <StatusDot state={{ tone: state.tone, label: state.label }} form="full" /> }] : [];
   if (kind === "implement") facts.push({ label: "Итог", outcome: true, value: result ? <span className="font-mono text-xs">{result}</span> : <NotRecorded /> });
   if (verdicts) facts.push({ label: SECTION_LABELS.VERDICT, outcome: true, value: <span className="tabular-nums">{verdictText(verdicts)}</span> });
-  if (findings.length > 0)
-    facts.push(
-      { label: labelOf(OUTCOME_WORDS.standing), glossary: STANDING_GLOSSARY, outcome: true, value: <StandingLine findings={findings} /> },
-      { label: labelOf(OUTCOME_WORDS.decided), glossary: DECIDED_GLOSSARY, outcome: true, value: <DecidedLine run={run} launch={l} findings={findings} linkable={all === findings.length} /> },
-    );
-  else if (kind === "critic" && !verdicts) facts.push({ label: SECTION_LABELS.FINDINGS, outcome: true, value: <Muted>0 — критик не нашёл нарушений</Muted> });
+  if (findings.length > 0) {
+    if (findings.some(isStanding)) facts.push({ label: labelOf(OUTCOME_WORDS.standing), glossary: STANDING_GLOSSARY, outcome: true, value: <StandingLine findings={findings} /> });
+    facts.push({ label: labelOf(OUTCOME_WORDS.decided), glossary: DECIDED_GLOSSARY, outcome: true, value: <DecidedLine run={run} launch={l} findings={findings} linkable={all === findings.length} /> });
+  } else if (kind === "critic" && !verdicts) facts.push({ label: SECTION_LABELS.FINDINGS, outcome: true, value: <Muted>0 — критик не нашёл нарушений</Muted> });
+  // a report of one surface its title names («craft accounts») shows the series alone: the key would say it twice (ux 2)
+  const named = scored.length === 1 && item.description.split(/\s+/).includes(scored[0].key);
   if (scored.length)
     facts.push({
       label: "Оценки раздела",
@@ -327,7 +314,7 @@ function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: L
         <span className="flex flex-col gap-1">
           {scored.map((s) => (
             <span key={s.key} data-slot="report-scores" className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-              <span className="font-mono text-xs">{s.key}</span>
+              {!named && <span className="font-mono text-xs">{s.key}</span>}
               <SurfaceScores scores={s.scores} hrefOf={hrefOf} current={l.id} bar={{ of: run.bar }} />
             </span>
           ))}
@@ -339,9 +326,10 @@ function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: L
   const more: Fact[] = [{ label: "Агент", value: <AgentValue kind={l.kind} agent={l.agent} /> }];
   const lens = l.sections.LENS?.value?.trim();
   if (lens) {
-    // cand-7: the lens's words are the critic's own; the label explains each one it holds
+    // cand-7: the lens's words are the critic's own; the label explains each one it holds — «Критик», the toolbar
+    // filter's word, never fsloop's «линза» (craft-10)
     const glossary = lensGlossary(lens);
-    more.push({ label: "Линза критика", glossary: glossary.length ? glossary : undefined, value: <span className="font-mono text-xs">{lens}</span> });
+    more.push({ label: CRITIC_LABEL, glossary: glossary.length ? glossary : undefined, value: <span className="font-mono text-xs">{lens}</span> });
   }
   more.push({ label: "Этап", value: stageOf(l.stage).full });
   if (l.unit) more.push({ label: "Юнит", value: <ObjectLink run={run} kind="unit" id={l.unit} /> });
@@ -373,6 +361,8 @@ function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: L
   });
   more.push({ label: "Id агента", value: l.agentId ? <span className="font-mono text-xs break-all">{l.agentId}</span> : <NotRecorded cause="запись запуска его не называет" /> });
   more.push({ label: "Транскрипт", value: l.transcript ? <span className="font-mono text-xs break-all">{l.transcript}</span> : <NotRecorded cause="запись запуска не называет файл" /> });
+  // the path the identity's copy button held (craft-5): read and selected here, copied from the rail's menu
+  if (l.report) more.push({ label: SECTION_LABELS.FILE, value: <span className="font-mono text-xs break-all">{reportPath(run.dir, l.report)}</span> });
 
   // The frames of the report's surface; a report without one shows the frames its findings cite.
   const names = item.surfaces.length ? [...new Set(run.surfaces.filter((s) => item.surfaces.includes(s.key)).flatMap((s) => s.frames))] : [...new Set(findings.flatMap((f) => f.frames))];
@@ -663,8 +653,9 @@ function ReportFile({ run, file }: { run: LoadedRun; file: string }) {
 
 const ALL = "all";
 
-/** «Находки»: a severity filter over the report's findings — the shared choice toggles in words alone, their counts
- * are the outcome row's (cand-1) — kept for the view in the browser (cand-3); beside it, on a line of its own fixed
+/** «Находки»: a severity filter over the report's findings — the shared choice toggles, each severity with how many
+ * findings of it the report holds, «все» bare: the tab above says the total (craft-12) — kept for the view in the
+ * browser (cand-3); beside it, on a line of its own fixed
  * 28 px, what a chosen severity hides and the click that shows it all. Then the shared rows that expand in place into
  * the article (`@/finding` → ExpandingFindings: one Tab stop, ↑/↓, Enter; craft-3) — several may stay open, so the
  * list reads like «Находки» and the whole report scans in a screen (rules/ui → Tables 3) — critical first, the
@@ -684,7 +675,7 @@ function FindingsBody({ run, report, findings, now }: { run: LoadedRun; report: 
           <ChoiceToggles
             label={SEVERITY_LABEL}
             value={severity}
-            choices={[ALL, ...counts.map((c) => c.severity)].map((s) => ({ value: s, label: s === ALL ? "все" : SEVERITY[s as keyof typeof SEVERITY].compact }))}
+            choices={[{ value: ALL, label: "все" }, ...counts.map((c) => ({ value: c.severity, label: `${SEVERITY[c.severity].compact} ${num(c.n)}` }))]}
             onChoose={setStored}
             className="shrink-0 flex-nowrap"
           />

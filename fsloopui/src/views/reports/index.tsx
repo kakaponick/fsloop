@@ -19,7 +19,7 @@ import { isoOf } from "../../app/time.ts";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { filtersFor, groupsOf, heldItems, itemState, pickerLabel, placeItems, railItems, REPORTS_VIEW, resolveItem, SEARCH, type RailItem } from "./model.ts";
-import { Overview, Spend } from "./overview.tsx";
+import { Overview } from "./overview.tsx";
 import { Rail, RAIL_LABEL } from "./rail.tsx";
 import { Reader, reportPath } from "./reader.tsx";
 
@@ -189,8 +189,10 @@ function Reports({ run }: { run: LoadedRun }) {
   return (
     <div data-slot="reports-view" className={cn("@container/reports", VIEW_FRAME)}>
       <AdaptiveToolbar items={toolbar} label="Фильтры отчётов" />
-      <div className="flex min-h-0 flex-1 border-t">
-        <nav ref={rail} aria-label={RAIL_LABEL} data-slot="report-rail" className={cn("mr-6 hidden w-66 shrink-0 flex-col border-r", WIDE.rail)}>
+      {/* no hairline under the toolbar or beside the rail: the tab strip's rule above, the margin rule of every row and
+          the 24 px between rail and reader already part them (craft-9; DESIGN.md → Elevation & Depth) */}
+      <div className="flex min-h-0 flex-1">
+        <nav ref={rail} aria-label={RAIL_LABEL} data-slot="report-rail" className={cn("mr-6 hidden w-66 shrink-0 flex-col", WIDE.rail)}>
           {/* each scroller is the containing block of everything in it (`SCROLLER`): a finding row's sr-only never
               hangs below the view to give the page's body an overflow (craft-1) */}
           {/* scroll padding: the sticky stage heading's 28 px, so a focus ↑/↓ moves to is never under it; no top padding,
@@ -219,8 +221,10 @@ function Reports({ run }: { run: LoadedRun }) {
             data-slot="report-reader-scroll"
             onScroll={(e) => scrolls.set(place, e.currentTarget.scrollTop)}
             /* no top padding: a sticky strip or heading pins at the scroller's very top, with nothing showing over it;
-               what the reader shows opens with its own 16 px */
-            className={cn(SCROLLER, "flex-1 pb-4")}
+               what the reader shows opens with its own 16 px. The scroll padding is the overview's sticky head — its
+               20 px column words and a 28 px group heading — so an ↑/↓ step never lands a row under it (verdict-code-2
+               cand-2); a report's 40 px parts strip fits under it too */
+            className={cn(SCROLLER, "flex-1 pb-4", GROUP_HEADING.scrollPad.withFact)}
           >
             {empty ? (
               emptyFor(run) === "never" ? (
@@ -235,8 +239,7 @@ function Reports({ run }: { run: LoadedRun }) {
               <div className="flex flex-col gap-6 pt-4">
                 {/* the one not-found line of every list, with the rail's report count (craft-11) */}
                 {reportId && <MissingLine kind="report" id={reportId} count={items.length} slot="report-missing" onClose={closeMissing} />}
-                <Overview surfaces={run.surfaces} findings={run.findings} bar={run.bar} hrefOf={(launch) => (run.launches.some((l) => l.id === launch) ? hrefOf(launch) : null)} />
-                <Spend tokens={run.tokens} />
+                <Overview surfaces={run.surfaces} findings={run.findings} bar={run.bar} tokens={run.tokens} hrefOf={(launch) => (run.launches.some((l) => l.id === launch) ? hrefOf(launch) : null)} />
               </div>
             )}
           </div>

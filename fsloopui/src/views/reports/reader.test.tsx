@@ -42,22 +42,26 @@ const factRows = () => [...reader().querySelectorAll<HTMLElement>("[data-slot=fa
 const at = (probe: { location: { search: string } | null }) => new URLSearchParams(probe.location?.search).get("report");
 
 describe("a critic's report", () => {
-  test("identity, improve-10 (2): the description as title, the launch id, the report's path once — behind its copy button", async () => {
+  test("craft-5, map cand-4: the identity is the title with ‹ › beside it, then one muted line — no «отчёт критика», no id restating the title, no copy button the rail's menu already holds; the file's path is a fact behind «Подробнее»", async () => {
     const user = userEvent.setup({ delay: null });
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     open("p1-map-craft-accounts");
-    expect(within(reader()).getByRole("heading", { level: 2 })).toHaveTextContent("craft accounts");
-    expect(reader()).toHaveTextContent("отчёт критика");
-    expect(reader().querySelector("[data-slot=report-id]")).toHaveTextContent("p1-map-craft-accounts");
-    // the id names the report on the line; its path, which repeats the id, is what the button copies
-    const path = within(reader()).getByRole("button", { name: "Скопировать путь к отчёту" });
-    expect(path).toHaveAttribute("data-copy", "report-path");
-    expect(path).toHaveTextContent(/^$/);
-    expect(reader()).not.toHaveTextContent("reports/p1-map-craft-accounts.md");
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    await user.click(path);
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(reportPath(run.dir, "reports/p1-map-craft-accounts.md")));
+    const title = within(reader()).getByRole("heading", { level: 2 });
+    expect(title).toHaveTextContent("craft accounts");
+    const identity = title.closest("header") as HTMLElement;
+    expect(identity).not.toHaveTextContent("отчёт критика");
+    expect(identity).not.toHaveTextContent("p1-map-craft-accounts");
+    expect(within(identity).queryByRole("button", { name: "Скопировать путь к отчёту" })).toBeNull();
+    // two lines: the title's, then agent · model · duration · tokens
+    expect(identity.children).toHaveLength(2);
+    expect(identity.lastElementChild).toHaveAttribute("data-slot", "report-meta");
+    // cand-4: ‹ › right after the title, not at the reader's far edge
+    expect(title.nextElementSibling).toHaveAttribute("data-slot", "report-neighbours");
+    await applyStylesheet();
+    expect(getComputedStyle(title).flexGrow).toBe("0");
+    // the report is named for the page by its id, off screen
+    expect(reader()).toHaveAttribute("data-report", "p1-map-craft-accounts");
+    await user.click(screen.getByRole("button", { name: "Подробнее" }));
+    expect(factRows().find((r) => r[0] === "Файл отчёта")).toEqual(["Файл отчёта", reportPath(run.dir, "reports/p1-map-craft-accounts.md")]);
     expect(reportPath("C:\\runs\\a5", "reports/x.md")).toBe("C:\\runs\\a5\\reports\\x.md");
     expect(reportPath("/home/op/runs/a5/", "reports/x.md")).toBe("/home/op/runs/a5/reports/x.md");
   });
@@ -65,16 +69,16 @@ describe("a critic's report", () => {
   test("craft-13, improve-10 (2): the reader opens on its outcome — the outcome rows, «Состояние» only when not «завершён», one muted line agent · model · duration · tokens, the rest behind «Подробнее»", async () => {
     const user = userEvent.setup({ delay: null });
     open("p1-map-craft-accounts");
-    // the run fixed its 3 critical and 6 major and kept its 9 minor as ideas: nothing stands; the scores against the bar
+    // the run fixed its 3 critical and 6 major and kept its 9 minor as ideas: nothing stands, so «Решено» carries the
+    // whole outcome (craft-4); the scores against the bar, the surface's key left out — the title names it
     expect(factRows()).toEqual([
-      ["Осталось", "0"],
       ["Решено", "18 из 18 находок: исправлено 9 · 9 кандидатов"],
-      ["Оценки раздела", "accountsаудит 8 из 20, планка 18·критика 18 из 40, планка 36"],
+      ["Оценки раздела", "аудит 8 из 20, планка 18·критика 18 из 40, планка 36"],
     ]);
     const meta = reader().querySelector("[data-slot=report-meta]") as HTMLElement;
-    // «отчёт критика» on the line above names the agent, so this line starts at the model
+    // a critic's line starts at the model: the rail's group and «Подробнее» → «Агент» say whose report it is
     expect(meta).toHaveTextContent(/^claude-opus-5-5 · 9 мин · 3,4 млн токенов$/);
-    expect(meta.previousElementSibling).toHaveTextContent(/^отчёт критика/);
+    expect(meta.previousElementSibling).toHaveTextContent(/^craft accounts/);
     expect(meta).toHaveClass("text-muted-foreground");
     // the line sits in the identity, above the fact list
     expect(meta.compareDocumentPosition(reader().querySelector("[data-slot=fact-list]") as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -83,9 +87,9 @@ describe("a critic's report", () => {
     // the current report's score is marked, not a link
     expect(reader().querySelector("[data-slot=score-audit] [aria-current]")).toHaveTextContent("8");
     await user.click(screen.getByRole("button", { name: "Подробнее" }));
-    expect(factRows().slice(3, 7)).toEqual([
+    expect(factRows().slice(2, 6)).toEqual([
       ["Агент", "критикfsloop-critic"],
-      ["Линза критика", "craft assess"],
+      ["Критик", "craft assess"],
       ["Этап", "проход 1 · карта"],
       ["Начало", "14.11 20:01 МСК"],
     ]);
@@ -93,8 +97,12 @@ describe("a critic's report", () => {
     expect(factRows().map((r) => r[0])).not.toContain("Модель");
   });
 
-  test("design-10 (reader): the title at `title-lg`; its outcome — what still stands by severity, what is fixed — a FactList before its parts strip", () => {
+  test("design-10 (reader): the title at `title-lg`; its outcome — what still stands by severity, what is fixed — a FactList before its parts strip", async () => {
+    const user = userEvent.setup({ delay: null });
     open("p1-assess-critic-craft");
+    await user.hover(within(reader()).getByRole("button", { name: "Осталось" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^осталось — без решения, открытые и в исправлении: прогон их ещё не закрыл$/);
+    await user.unhover(within(reader()).getByRole("button", { name: "Осталось" }));
     expect(within(reader()).getByRole("heading", { level: 2 })).toHaveClass("title-lg");
     // 20 findings: 3 critical, 6 major and 5 minor still open or in their units, 6 fixed
     expect(factRows()).toEqual([
@@ -106,17 +114,11 @@ describe("a critic's report", () => {
     expect(facts.compareDocumentPosition(within(reader()).getByRole("tablist", { name: "Части отчёта" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  test("craft-8: the outcome rows account for every finding — 30 = 0 standing + 20 fixed + 10 ideas, each named; the glossaries say what «Осталось» and «Решено» count", async () => {
+  test("craft-8, craft-4: the outcome rows account for every finding — 30 = 20 fixed + 10 ideas, each named; with nothing standing «Решено» carries it alone; the glossaries say what «Осталось» and «Решено» count", async () => {
     const user = userEvent.setup({ delay: null });
     // the fixture's «critic craft» of pass 1: 30 findings, every third kept as an idea (5 of them critical), the rest fixed
     open("p1-review-critic-craft");
-    expect(factRows()).toEqual([
-      ["Осталось", "0"],
-      ["Решено", "30 из 30 находок: исправлено 20 · 10 кандидатов"],
-    ]);
-    await user.hover(within(reader()).getByRole("button", { name: "Осталось" }));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^осталось — без решения, открытые и в исправлении: прогон их ещё не закрыл$/);
-    await user.unhover(within(reader()).getByRole("button", { name: "Осталось" }));
+    expect(factRows()).toEqual([["Решено", "30 из 30 находок: исправлено 20 · 10 кандидатов"]]);
     await user.hover(within(reader()).getByRole("button", { name: "Решено" }));
     await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("кандидат — Находка остаётся в отчёте как идея: прогон её не исправляет."));
     // every word the value can hold, the map's own, within the glossary's bounds
@@ -266,7 +268,9 @@ describe("a critic's report", () => {
     const user = userEvent.setup({ delay: null });
     const view = open("p1-map-map");
     await user.click(screen.getByRole("button", { name: "Подробнее" }));
-    expect(factRows().slice(-8)).toEqual([
+    // craft-5: the report's path, last — the line the identity's copy button stood for
+    expect(factRows().at(-1)?.[0]).toBe("Файл отчёта");
+    expect(factRows().slice(-9, -1)).toEqual([
       ["Вход", "900 токенов"],
       // a number from five digits groups its thousands with a no-break space
       ["Выход", "40 000 токенов"],
@@ -284,7 +288,7 @@ describe("a critic's report", () => {
     delete old.children;
     delete old.agentId;
     open(old.id, {}, { ...run, launches: run.launches.map((l) => (l.id === old.id ? old : l)) });
-    expect(factRows().slice(-4, -1)).toEqual([
+    expect(factRows().slice(-5, -2)).toEqual([
       ["Первый запрос", "не записано: в записи запуска нет этой колонки"],
       ["Дочерние запуски", "не записано: в записи запуска нет этой колонки"],
       ["Id агента", "не записано: запись запуска его не называет"],
@@ -339,7 +343,7 @@ describe("a critic's report", () => {
     expect(lead()).toBeNull();
   });
 
-  test("cand-7: «Линза критика» is a glossary term — each word of the lens explained, within the glossary's bounds", async () => {
+  test("cand-7, craft-10: «Критик» is a glossary term — each word of the lens explained, within the glossary's bounds", async () => {
     const user = userEvent.setup({ delay: null });
     expect(lensGlossary("craft assess")).toEqual([
       { value: "craft", meaning: "интерфейс раздела: критика и аудит impeccable по кадру и коду" },
@@ -354,8 +358,9 @@ describe("a critic's report", () => {
     expect(lensGlossary("smoke")).toEqual([]);
     open("p1-map-craft-accounts");
     await user.click(screen.getByRole("button", { name: "Подробнее" }));
-    const row = [...reader().querySelectorAll<HTMLElement>("[data-slot=fact]")].find((r) => r.querySelector("dt")?.textContent === "Линза критика") as HTMLElement;
-    expect(within(row).getByRole("button", { name: "Линза критика" })).toHaveAttribute("data-slot", "glossary-term");
+    const row = [...reader().querySelectorAll<HTMLElement>("[data-slot=fact]")].find((r) => r.querySelector("dt")?.textContent === "Критик") as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Критик" })).toHaveAttribute("data-slot", "glossary-term");
+    expect(reader()).not.toHaveTextContent(/линз/i);
   });
 
   test("«Находки»: a severity filter over the report's rows", async () => {
@@ -370,15 +375,15 @@ describe("a critic's report", () => {
     const user = userEvent.setup({ delay: null });
     open("p1-review-critic-craft");
     const group = severities();
-    await user.click(within(group).getByRole("button", { name: "critical" }));
+    await user.click(within(group).getByRole("button", { name: /^critical/ }));
     // the theme's pencil, whatever its value: read off a span that wears the token
     const pencil = document.body.appendChild(Object.assign(document.createElement("span"), { className: "bg-pencil" }));
     await applyStylesheet();
     // the pressed item in pencil, as on the verdict's
-    expect(getComputedStyle(within(group).getByRole("button", { name: "critical" })).backgroundColor).toBe(getComputedStyle(pencil).backgroundColor);
+    expect(getComputedStyle(within(group).getByRole("button", { name: /^critical/ })).backgroundColor).toBe(getComputedStyle(pencil).backgroundColor);
     expect(getComputedStyle(within(group).getByRole("button", { name: "все" })).backgroundColor).not.toBe(getComputedStyle(pencil).backgroundColor);
     pencil.remove();
-    await user.hover(within(group).getByRole("button", { name: "major" }));
+    await user.hover(within(group).getByRole("button", { name: /^major/ }));
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
@@ -397,7 +402,7 @@ describe("a critic's report", () => {
     expect(usedBlockSize(line)).toBe(28);
     expect(line.firstElementChild).toBe(group);
     expect(shown).toHaveTextContent(/^$/);
-    await user.click(within(group).getByRole("button", { name: "critical" }));
+    await user.click(within(group).getByRole("button", { name: /^critical/ }));
     await applyStylesheet();
     expect(usedBlockSize(line)).toBe(28);
     expect(line.firstElementChild).toBe(group);
@@ -452,7 +457,7 @@ describe("a critic's report", () => {
     view.unmount();
     // «показать все» beside a chosen severity
     view = open("p1-review-critic-craft");
-    await user.click(within(severities()).getByRole("button", { name: "critical" }));
+    await user.click(within(severities()).getByRole("button", { name: /^critical/ }));
     const all = within(reader().querySelector("[data-slot=severity-shown]") as HTMLElement).getByRole("button", { name: "показать все" });
     await applyStylesheet();
     expect(underline(all)).toBe("underline");
@@ -476,7 +481,7 @@ describe("a critic's report", () => {
     const live = open("aa5b5ec85u30");
     expect(factRows()[0]).toEqual(["Состояние", "работает · 12 мин"]);
     live.again({ ...run, version: 2, running: [] });
-    expect(document.querySelector("[data-slot=report-id]")).toHaveTextContent("p2-units-u30-implement");
+    expect(reader()).toHaveAttribute("data-report", "p2-units-u30-implement");
     expect(factRows()[0]).toEqual(["Состояние", "завершён"]);
   });
 
@@ -518,9 +523,9 @@ describe("a critic's report", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent("планка — полоса «отлично» impeccable: аудит от 18, критика от 36");
   });
 
-  test("cand-1: the severity filter carries no counts — the outcome row above holds them, the tab the total", () => {
+  test("craft-12: each severity toggle carries its count — how many findings of it the report holds; «все» none, the tab above says the total", () => {
     open("p1-map-craft-accounts");
-    expect(within(severities()).getAllByRole("button").map((r) => r.textContent)).toEqual(["все", "critical", "major", "minor"]);
+    expect(within(severities()).getAllByRole("button").map((r) => r.textContent)).toEqual(["все", "critical 3", "major 6", "minor 9"]);
     expect(reader().querySelector("[data-slot=report-decided]")).toHaveTextContent("18 из 18 находок: исправлено 9 · 9 кандидатов");
     expect(screen.getByRole("tab", { name: /^Находки/ })).toHaveTextContent("Находки18");
   });
@@ -528,11 +533,11 @@ describe("a critic's report", () => {
   test("cand-3: the severity chosen stays for the view — another report opens on it; one without that severity shows all", async () => {
     const user = userEvent.setup({ delay: null });
     const view = open("p1-map-craft-accounts");
-    await user.click(within(severities()).getByRole("button", { name: "critical" }));
+    await user.click(within(severities()).getByRole("button", { name: /^critical/ }));
     expect(readPref(SEVERITY_PREF, "all")).toBe("critical");
     view.unmount();
     open("p1-map-craft-bots");
-    expect(within(severities()).getByRole("button", { name: "critical" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(severities()).getByRole("button", { name: /^critical/ })).toHaveAttribute("aria-pressed", "true");
     expect(reader().querySelectorAll("[data-slot=report-findings] [data-slot=finding-row]")).toHaveLength(3);
   });
 
@@ -740,15 +745,14 @@ describe("other kinds", () => {
     expect(tabNames()).toEqual(["Итог1", "Файлы1", "Тесты2", "Заметки0", "Находки1", "Паритет0", "Проверка кода1", "Файл отчёта"]);
     expect(factRows()).toEqual([
       ["Итог", "done"],
-      ["Осталось", "0"],
-      // its one finding the run kept as an idea: it does not stand, and the row names it
+      // its one finding the run kept as an idea: it does not stand, and the row names it (craft-4: no «Осталось 0»)
       ["Решено", "1 из 1 находки: 1 кандидат"],
     ]);
-    // «отчёт запуска» does not name the agent: the line does
+    // the line names the agent
     expect(reader().querySelector("[data-slot=report-meta]")).toHaveTextContent(/^исполнитель · claude-opus-5-5 · /);
     await user.click(screen.getByRole("button", { name: "Подробнее" }));
     expect(reader().querySelector("[data-slot=fact] a[href*='unit=u1']")).toHaveTextContent("u1");
-    expect(reader()).toHaveTextContent("отчёт запуска");
+    expect(reader()).not.toHaveTextContent("отчёт запуска");
   });
 
   test("cand-5: the map — no sections, so no one-tab strip: its free text with its eight tables, each scrolling sideways in its own box", async () => {
