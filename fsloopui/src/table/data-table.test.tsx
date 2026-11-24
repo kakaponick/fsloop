@@ -485,7 +485,7 @@ describe("rows expand in place (rules/ui → Tables 3, Live data 3)", () => {
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     const contrast = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
-    expect([token("--background"), token("--muted"), token("--muted-foreground")]).toEqual(["#101111", "#1b1c1c", "#98988f"]);
+    expect([token("--background"), token("--muted"), token("--muted-foreground")]).toEqual(["#15141c", "#22212e", "#908da6"]);
     expect(contrast(token("--muted"), token("--background"))).toBeLessThan(1.2);
     expect(contrast(token("--muted-foreground"), token("--muted"))).toBeGreaterThanOrEqual(3);
     expect(contrast(token("--muted-foreground"), token("--background"))).toBeGreaterThanOrEqual(3);
@@ -1088,8 +1088,8 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     await applyStylesheet();
     const idle = within(header("Отчёт")).getByRole("button").querySelector("svg") as SVGElement;
     expect(getComputedStyle(idle).opacity || "1").toBe("1");
-    // the header's own muted ink (light #6d6d69, DESIGN.md → Colors), which the icon takes
-    expect(getComputedStyle(header("Отчёт")).color).toBe("rgb(109, 109, 105)");
+    // the header's own muted ink (light #625f78, DESIGN.md → Colors), which the icon takes
+    expect(getComputedStyle(header("Отчёт")).color).toBe("rgb(98, 95, 120)");
   });
 
   test("improve-3 (2): a row clicked with the mouse shows its focus ring — the row keys 1–4 will rate; it leaves with the focus", async () => {
@@ -1126,8 +1126,8 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     const s = getComputedStyle(cue());
     expect(s.visibility).toBe("visible");
     expect([s.position, s.top, s.right, s.bottom, s.left, s.pointerEvents]).toEqual(["absolute", "0px", "0px", "0px", "0px", "none"]);
-    // one inset hairline under the box's content, in the muted ink (light #6d6d69, DESIGN.md → Colors); nothing else
-    expect(s.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px, /g, "")).toBe("rgb(109, 109, 105) 0px -1px inset");
+    // one inset hairline under the box's content, in the muted ink (light #625f78, DESIGN.md → Colors); nothing else
+    expect(s.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px, /g, "")).toBe("rgb(98, 95, 120) 0px -1px inset");
     expect(cue()).toHaveAttribute("aria-hidden", "true");
     expect(getComputedStyle(container.querySelector("[data-slot=table-region]") as HTMLElement).position).toBe("relative");
     // scrolled to the end: nothing runs past the bottom edge any more
@@ -1175,12 +1175,12 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     const s = getComputedStyle(content);
     // pinned to the box's left edge, as wide as the box shows: «Решение прогона» and the verdict's toggles stand in it
     expect([s.position, s.left, s.width, s.boxSizing]).toEqual(["sticky", "0px", "830px", "border-box"]);
-    // the box's right edge: one inset hairline of muted ink over the box (light #6d6d69), taking no room
+    // the box's right edge: one inset hairline of muted ink over the box (light #625f78), taking no room
     const end = container.querySelector("[data-slot=overflow-cue][data-cue-edge=end]") as HTMLElement;
     const c = getComputedStyle(end);
     expect(c.visibility).toBe("visible");
     expect([c.position, c.top, c.right, c.bottom, c.left, c.pointerEvents]).toEqual(["absolute", "0px", "0px", "0px", "0px", "none"]);
-    expect(c.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px, /g, "")).toBe("rgb(109, 109, 105) -1px 0px inset");
+    expect(c.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px, /g, "")).toBe("rgb(98, 95, 120) -1px 0px inset");
     expect(end.parentElement).toHaveAttribute("data-slot", "table-region");
     // scrolled to the table's end: nothing runs past the right edge — the cue hides; back, it shows again
     const box = container.querySelector("[data-slot=table-scroll]") as HTMLElement;
@@ -1366,10 +1366,10 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     expect([...document.querySelectorAll<HTMLElement>("tr[data-current]")].map((tr) => tr.dataset.rowId)).toEqual(["f-005"]);
     await applyStylesheet();
     const s = getComputedStyle(row("f-005"));
-    // the current item's form (the design check of pass 3): the muted ground (light #f0f0ed) and an inset 1 px of
-    // ink (light #1b1b1a) — drawn inside, so the row keeps its 32 px and nothing moves (Strict 1)
-    expect(s.backgroundColor).toBe("rgb(240, 240, 237)");
-    expect(s.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px, /g, "")).toBe("rgb(27, 27, 26) 0px 0px 0px 1px inset");
+    // the current item's form (the design check of pass 3): the muted ground (light #ecebf2) and an inset 1 px of
+    // pencil (light #3552d4) — drawn inside, so the row keeps its 32 px and nothing moves (Strict 1)
+    expect(s.backgroundColor).toBe("rgb(236, 235, 242)");
+    expect(s.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px, /g, "")).toBe("rgb(53, 82, 212) 0px 0px 0px 1px inset");
     expect(usedBlockSize(row("f-005"))).toBe(32);
     // the status bar is the table's part too
     act(() => within(screen.getByRole("navigation", { name: "Страницы" })).getAllByRole("button")[0].focus());

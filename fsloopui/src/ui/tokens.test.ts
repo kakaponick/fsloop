@@ -1,9 +1,12 @@
-// The theme's contract (DESIGN.md → Colors, Typography; rules/ui → Components 3): every colour, radius, space and
-// type size a shared component uses is a token of src/styles/index.css; the light and the dark set define the same
-// tokens; text on its ground meets 4.5:1 and a signal tone, used only as a dot, 3:1 — computed here from the
-// token values themselves.
+// The theme's contract (DESIGN.md → Colors, Typography; rules/ui → Components 3): the world «Поля» lives in
+// src/styles/index.css; every colour, radius, space and type size a shared component uses is a token of it; the light
+// and the dark set define the same tokens; text on its ground meets 4.5:1 and a mark (a dot, the pencil, the focus
+// ring) 3:1 — computed here from the token values themselves; every name of the run's token contract
+// (common.md → Token contract) resolves to a Tailwind utility, built by Tailwind's own compiler.
 import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { compile } from "tailwindcss";
 import { describe, expect, test } from "vitest";
 import { MORE_INK, TAB_INK, ZERO_TAB } from "./count-tabs.tsx";
 
@@ -58,6 +61,11 @@ function contrast(fg: string, bg: string): number {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
+const THEMES = [
+  ["light", light],
+  ["dark", dark],
+] as const;
+
 describe("theme tokens", () => {
   test("light and dark define the same colour tokens, every one a colour", () => {
     const lightColours = [...light.keys()].filter((k) => k !== "--radius").sort();
@@ -76,15 +84,6 @@ describe("theme tokens", () => {
     for (const name of ["background", "foreground", "muted", "muted-foreground", "border", "primary", "primary-foreground", "destructive", "warning", "success", "info", "code"]) expect(colours.has(name), name).toBe(true);
   });
 
-  test("the base type, radius and fonts are the prototype's: 13px/1.45, 8px, system faces", () => {
-    expect(theme.get("--text-sm")).toBe("0.8125rem");
-    expect(theme.get("--text-sm--line-height")).toBe("1.45");
-    expect(light.get("--radius")).toBe("8px");
-    expect(theme.get("--font-sans")).toBe('system-ui, "Segoe UI", sans-serif');
-    expect(theme.get("--font-mono")).toBe('ui-monospace, "Cascadia Mono", Consolas, monospace');
-    expect(css).not.toMatch(/@fontsource|Geist/);
-  });
-
   test("no component writes a raw colour, a palette colour or an arbitrary size", () => {
     for (const { file, text } of components) {
       expect(text, file).not.toMatch(/#[0-9a-fA-F]{3,8}\b(?![\w-])|\brgba?\(|\bhsla?\(|\boklch\(/);
@@ -96,7 +95,7 @@ describe("theme tokens", () => {
 
   test("every colour, size and shadow utility a component uses is a theme token", () => {
     const colourPrefixes = /^(?:[\w-]+:)*(?:bg|text|border|ring|decoration|outline|fill|stroke)-([a-z][\w-]*?)(?:\/\d+)?$/;
-    const notColour = new Set(["xs", "sm", "base", "lg", "left", "right", "center", "balance", "b", "t", "l", "r", "x", "y", "0", "transparent", "current", "inherit", "dotted", "dashed", "inset", "hidden", "none", "clip", "full", "collapse", "separate"]);
+    const notColour = new Set(["xs", "sm", "base", "lg", "xl", "left", "right", "center", "balance", "b", "t", "l", "r", "x", "y", "0", "transparent", "current", "inherit", "dotted", "dashed", "inset", "hidden", "none", "clip", "full", "collapse", "separate"]);
     const sizePrefixes = /^(?:[\w-]+:)*(?:size|h|w|min-w|max-w|min-h|max-h)-([a-z][\w-]*)$/;
     const sizeKeywords = new Set(["full", "fit", "auto", "screen", "min", "max", "px", "none", "prose", "max-content", "min-content"]);
     for (const { file, token } of classTokens) {
@@ -110,6 +109,153 @@ describe("theme tokens", () => {
       const type = /^(?:[\w-]+:)*text-(xs|sm|base|lg|xl|\dxl)$/.exec(token);
       if (type) expect(theme.has(`--text-${type[1]}`), `${file}: ${token}`).toBe(true);
     }
+  });
+});
+
+// The world «Поля» as surfaces/shell.md → WORLD colour dark and light writes it: [dark, light].
+const WORLD_COLOURS: Record<string, [string, string]> = {
+  "--shell": ["#0d0c12", "#e9e8ef"],
+  "--background": ["#15141c", "#f6f5f9"],
+  "--card": ["#15141c", "#f6f5f9"],
+  "--popover": ["#1e1d28", "#ffffff"],
+  "--muted": ["#22212e", "#ecebf2"],
+  "--secondary": ["#22212e", "#ecebf2"],
+  "--accent": ["#22212e", "#ecebf2"],
+  "--code": ["#22212e", "#ecebf2"],
+  "--border": ["#2e2c3c", "#dddbe6"],
+  "--input": ["#2e2c3c", "#dddbe6"],
+  "--rule": ["#3d3a52", "#c6c3d4"],
+  "--foreground": ["#eceaf3", "#18171f"],
+  "--ink-2": ["#bcb9cc", "#47445a"],
+  "--muted-foreground": ["#908da6", "#625f78"],
+  "--pencil": ["#8ea7ff", "#3552d4"],
+  "--primary": ["#8ea7ff", "#3552d4"],
+  "--ring": ["#8ea7ff", "#3552d4"],
+  "--primary-foreground": ["#0d0c12", "#ffffff"],
+  "--destructive": ["#f0675e", "#c4372c"],
+  "--warning": ["#e0a640", "#a36a0d"],
+  "--success": ["#4fa874", "#2a8547"],
+  "--info": ["#6db3d6", "#2b7fa8"],
+  "--overlay": ["#08070cb8", "#18171f99"],
+};
+
+// WORLD type faces and scale, density, radius, motion and shadows (surfaces/shell.md; common.md → Token contract).
+const WORLD_THEME: Record<string, string> = {
+  "--font-sans": '"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
+  "--font-display": '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif',
+  "--font-mono": '"Cascadia Mono", ui-monospace, Consolas, monospace',
+  "--text-xs": "0.75rem",
+  "--text-xs--line-height": "1rem",
+  "--text-sm": "0.8125rem",
+  "--text-sm--line-height": "1.25rem",
+  "--text-base": "0.9375rem",
+  "--text-base--line-height": "1.5rem",
+  "--text-lg": "1.125rem",
+  "--text-lg--line-height": "1.5rem",
+  "--text-lg--font-weight": "600",
+  "--text-xl": "1.375rem",
+  "--text-xl--line-height": "1.75rem",
+  "--text-xl--font-weight": "600",
+  "--spacing-dot": "8px",
+  "--spacing-margin": "1.5rem",
+  "--spacing-sidebar": "20rem",
+  "--spacing-facts": "28rem",
+  "--radius-sm": "4px",
+  "--radius-md": "6px",
+  "--radius-lg": "8px",
+  "--ease": "cubic-bezier(0.2, 0, 0, 1)",
+  "--duration-fast": "120ms",
+  "--duration-base": "180ms",
+  "--shadow-overlay": "0 12px 32px -12px rgb(0 0 0 / 0.7)",
+  "--shadow-current": "inset 2px 0 0 var(--pencil)",
+  "--shadow-edge": "inset 2px 0 0 var(--muted-foreground)",
+  "--shadow-focus-row": "inset 0 0 0 2px var(--pencil)",
+};
+
+// common.md → Token contract, each name as the utility a unit writes.
+const CONTRACT = [
+  ...["bg-shell", "bg-background", "bg-card", "bg-popover", "bg-muted", "bg-secondary", "bg-accent", "bg-code"],
+  ...["border-border", "border-input", "border-rule"],
+  ...["text-foreground", "text-ink-2", "text-muted-foreground"],
+  ...["text-pencil", "bg-pencil", "bg-primary", "text-primary-foreground", "ring-ring", "outline-ring"],
+  ...["bg-destructive", "bg-warning", "bg-success", "bg-info", "bg-overlay"],
+  ...["font-sans", "font-display", "font-mono", "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "title-lg", "title-xl"],
+  ...["size-dot", "w-margin", "w-sidebar", "w-facts", "w-thumb-w", "h-thumb-h", "min-w-count", "h-strip", "max-w-measure", "max-h-text-cap", "w-stage-w", "h-stage-h", "max-h-dialog-cap"],
+  ...["rounded-sm", "rounded-md", "rounded-lg"],
+  ...["ease", "duration-fast", "duration-base"],
+  ...["shadow-overlay", "shadow-current", "shadow-edge", "shadow-focus-row", "shadow-open-row", "shadow-open-detail", "shadow-overflow", "shadow-overflow-end", "shadow-target"],
+];
+
+/** The stylesheet as Tailwind builds it for `candidates` — the library's imports beside the framework read as empty. */
+async function built(candidates: string[]): Promise<string> {
+  const require = createRequire(import.meta.url);
+  const framework = require.resolve("tailwindcss/index.css");
+  const compiler = await compile(css, {
+    base: fileURLToPath(new URL("../styles/", import.meta.url)),
+    loadStylesheet: async (id, base) => ({ path: id === "tailwindcss" ? framework : id, base, content: id === "tailwindcss" ? readFileSync(framework, "utf8") : "" }),
+  });
+  return compiler.build(candidates);
+}
+
+/** The declarations of `.<name>` in a built stylesheet, or undefined when Tailwind drew no rule for it. */
+function rule(out: string, name: string): string | undefined {
+  if (!/^[\w-]+$/.test(name)) throw new Error(`a class name to escape: ${name}`);
+  const at = out.search(new RegExp(`^\\s*\\.${name} \\{`, "m"));
+  return at < 0 ? undefined : blockAt(out, out.indexOf("{", at));
+}
+
+describe("the world «Поля» (surfaces/shell.md → WORLD; common.md → Token contract)", () => {
+  test("the colour tokens carry the world's values, dark and light", () => {
+    for (const [name, [d, l]] of Object.entries(WORLD_COLOURS)) {
+      expect(dark.get(name), `${name} dark`).toBe(d);
+      expect(light.get(name), `${name} light`).toBe(l);
+    }
+  });
+
+  test("the type faces and scale, the spaces, radii, motion and shadows carry the world's values", () => {
+    for (const [name, value] of Object.entries(WORLD_THEME)) expect(theme.get(name), name).toBe(value);
+    expect(css).not.toMatch(/@fontsource|Geist/);
+  });
+
+  test("every name of the token contract resolves to a Tailwind utility of the theme", async () => {
+    const out = await built(CONTRACT);
+    expect(CONTRACT.filter((name) => rule(out, name) === undefined)).toEqual([]);
+    for (const name of ["shell", "rule", "ink-2", "pencil"]) expect(inline.get(`--color-${name}`), name).toBe(`var(--${name})`);
+    expect(rule(out, "duration-fast")).toContain("transition-duration: var(--transition-duration-fast)");
+    expect(theme.get("--transition-duration-fast")).toBe("var(--duration-fast)");
+    expect(theme.get("--transition-duration-base")).toBe("var(--duration-base)");
+  });
+
+  test("design-20: title-lg and title-xl are the display face at lg and xl, 600, xl tightened to −0.01em", async () => {
+    const out = await built(["title-lg", "title-xl"]);
+    const [lg, xl] = [rule(out, "title-lg")!, rule(out, "title-xl")!];
+    for (const [body, step] of [
+      [lg, "lg"],
+      [xl, "xl"],
+    ] as const) {
+      expect(body, step).toContain("font-family: var(--font-display)");
+      expect(body, step).toContain(`font-size: var(--text-${step})`);
+      expect(body, step).toContain(`line-height: var(--text-${step}--line-height)`);
+      expect(body, step).toContain("font-weight: 600");
+    }
+    expect(lg).not.toContain("letter-spacing");
+    expect(xl).toContain("letter-spacing: -0.01em");
+  });
+
+  test("motion stops under reduced motion: both durations 0, and every transition takes the world's ease and fast step", () => {
+    const reduced = blockAt(css, css.indexOf("{", css.indexOf("@media (prefers-reduced-motion: reduce)")));
+    const root = props(reduced);
+    expect(root.get("--duration-fast")).toBe("0ms");
+    expect(root.get("--duration-base")).toBe("0ms");
+    expect(theme.get("--default-transition-timing-function")).toBe("var(--ease)");
+    expect(theme.get("--default-transition-duration")).toBe("var(--duration-fast)");
+  });
+
+  test("the ui-sdk layer is declared above Tailwind, and ui-sdk's own look is not imported", () => {
+    const layer = css.indexOf("@layer ui-sdk;");
+    expect(layer).toBeGreaterThanOrEqual(0);
+    expect(layer).toBeLessThan(css.indexOf('@import "tailwindcss"'));
+    expect(css).not.toContain("@ui-sdk/core/web.css");
   });
 });
 
@@ -127,10 +273,7 @@ function textInk(classes: string, set: Map<string, string>, isDark: boolean): st
 }
 
 describe("p3-review-critic-craft-2#craft-3: the tabs' inks, computed from the tokens — every tab holds 4.5:1 on the page, a zero tab quieter than a tab that holds something", () => {
-  for (const [name, set] of [
-    ["light", light],
-    ["dark", dark],
-  ] as const) {
+  for (const [name, set] of THEMES) {
     test(`${name}: the chosen tab in ink, then a tab that holds something, then a zero tab — each ≥ 4.5:1; «Ещё N» ≥ 4.5:1`, () => {
       const on = (classes: string) => contrast(textInk(classes, set, name === "dark"), set.get("--background")!);
       const [chosen, holds, zero, more] = [on("text-foreground"), on(TAB_INK), on(ZERO_TAB), on(MORE_INK)];
@@ -156,60 +299,62 @@ function over(fg: string, alpha: number, ground: string): string {
 const src = fileURLToPath(new URL("..", import.meta.url));
 const sources = (readdirSync(src, { recursive: true }) as string[])
   .filter((f) => /\.(?:tsx?|css)$/.test(f) && !/\.test\.tsx?$/.test(f))
-  .map((f) => read(`../${f.replace(/\\/g, "/")}`));
+  .map((f) => f.replace(/\\/g, "/"))
+  .map((file) => ({ file, text: read(`../${file}`) }));
+
+/** The grounds a focus indicator or a mark is drawn on: the shell, the sheet, a muted row, a raised overlay, code. */
+const GROUNDS = ["--shell", "--background", "--muted", "--popover", "--code"];
 
 describe("p3-verdict-critic-craft-verdict#craft-2: the focus ring, computed from the tokens — every focus indicator holds 3:1 on every ground it is drawn on", () => {
-  // Every utility that draws in a ring token, at the strength the source writes it: the halo (`ring-ring/50`, the
-  // theme's `outline-ring/50`), the full ring and the focused field's border.
-  const drawn = new Set(sources.flatMap((text) => [...text.matchAll(/\b(?:ring|outline|border)-(ring|sidebar-ring)(?:\/(\d+))?(?![\w-])/g)].map((m) => `${m[1]}/${m[2] ?? 100}`)));
-  const GROUNDS = ["--background", "--muted", "--popover", "--code"];
+  // One element's focus indicator is one class string — a quoted literal, or a stylesheet's `@apply` — and it is as
+  // strong as its strongest draw in a ring token: a translucent halo beside a full pencil border (a focused field,
+  // DESIGN.md → The Focus Rule) is the border's, a halo alone is the halo's.
+  const draw = /(?<![\w-])(?:ring|outline|border)-(ring|sidebar-ring|pencil)(?:\/(\d+))?(?![\w-])/g;
+  const indicators = sources.flatMap(({ file, text }) =>
+    [...text.matchAll(/"[^"\n]*"|'[^'\n]*'|`[^`]*`|@apply[^;]*;/g)].flatMap((m) => {
+      const draws = [...m[0].matchAll(draw)].map((d) => ({ token: d[1], strength: Number(d[2] ?? 100) }));
+      if (!draws.length) return [];
+      const top = draws.reduce((a, b) => (b.strength > a.strength ? b : a));
+      return [{ file, classes: m[0], ...top }];
+    }),
+  );
 
-  test("the scan finds the halo at half strength, in the theme and in the controls", () => {
-    expect(drawn).toContain("ring/50");
-    expect(drawn).toContain("ring/100");
-    expect(drawn).toContain("sidebar-ring/100");
+  test("the scan finds the theme's own outline at full strength, and the shared parts' indicators", () => {
+    expect(indicators.some((i) => i.file === "styles/index.css" && i.token === "ring" && i.strength === 100)).toBe(true);
+    expect(indicators.some((i) => i.file.startsWith("ui/"))).toBe(true);
   });
 
-  for (const [name, set] of [
-    ["light", light],
-    ["dark", dark],
-  ] as const) {
-    test(`${name}: each ring token at each strength the product draws it holds 3:1 on the page, a muted row, a popover and the code ground`, () => {
-      for (const use of drawn) {
-        const [token, strength] = use.split("/");
-        for (const ground of GROUNDS) {
-          const ink = over(set.get(`--${token}`)!, Number(strength) / 100, set.get(ground)!);
-          expect(contrast(ink, set.get(ground)!), `${token} at ${strength} % on ${ground}`).toBeGreaterThanOrEqual(3);
-        }
-      }
+  for (const [name, set] of THEMES) {
+    test(`${name}: every element's focus indicator holds 3:1 on the shell, the sheet, a muted row, an overlay and the code ground`, () => {
+      const weak = indicators.flatMap(({ file, classes, token, strength }) => {
+        const worst = Math.min(...GROUNDS.map((ground) => contrast(over(set.get(`--${token}`)!, strength / 100, set.get(ground)!), set.get(ground)!)));
+        return worst < 3 ? [`${file}: ${token}/${strength} ${worst.toFixed(2)}:1 — ${classes.slice(0, 90)}`] : [];
+      });
+      expect(weak).toEqual([]);
     });
   }
 });
 
 describe("contrast, computed from the tokens", () => {
+  // Every ink step and the pencil as text, on every ground it sits on (rules/ui → Components 3; law/ui → contrast).
+  const INKS = ["--foreground", "--ink-2", "--muted-foreground", "--pencil"];
   const TEXT: [fg: string, bg: string][] = [
-    ["--foreground", "--background"],
-    ["--muted-foreground", "--background"],
-    ["--foreground", "--muted"],
-    ["--muted-foreground", "--muted"],
-    ["--foreground", "--code"],
-    ["--foreground", "--popover"],
-    ["--muted-foreground", "--popover"],
+    ...INKS.flatMap((ink) => GROUNDS.map((ground): [string, string] => [ink, ground])),
     ["--primary-foreground", "--primary"],
     ["--background", "--foreground"],
     ["--destructive", "--background"],
   ];
-  const DOTS = ["--warning", "--success", "--destructive", "--info", "--muted-foreground"];
+  // A mark — a signal dot, the neutral dot, the pencil's bar, square and focus ring — on every ground.
+  const MARKS = ["--destructive", "--warning", "--success", "--info", "--muted-foreground", "--pencil", "--ring"];
 
-  for (const [name, set] of [
-    ["light", light],
-    ["dark", dark],
-  ] as const) {
-    test(`${name}: text on its ground holds 4.5:1`, () => {
-      for (const [fg, bg] of TEXT) expect(contrast(set.get(fg)!, set.get(bg)!), `${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+  for (const [name, set] of THEMES) {
+    test(`${name}: every ink step on every ground holds 4.5:1`, () => {
+      const low = TEXT.filter(([fg, bg]) => contrast(set.get(fg)!, set.get(bg)!) < 4.5).map(([fg, bg]) => `${fg} on ${bg}: ${contrast(set.get(fg)!, set.get(bg)!).toFixed(2)}`);
+      expect(low).toEqual([]);
     });
-    test(`${name}: a signal tone, shown only as a dot, holds 3:1 on the page and on a muted row`, () => {
-      for (const tone of DOTS) for (const ground of ["--background", "--muted", "--popover"]) expect(contrast(set.get(tone)!, set.get(ground)!), `${tone} on ${ground}`).toBeGreaterThanOrEqual(3);
+    test(`${name}: a signal tone, shown only as a dot, and the pencil's marks hold 3:1 on every ground`, () => {
+      const low = MARKS.flatMap((tone) => GROUNDS.filter((ground) => contrast(set.get(tone)!, set.get(ground)!) < 3).map((ground) => `${tone} on ${ground}: ${contrast(set.get(tone)!, set.get(ground)!).toFixed(2)}`));
+      expect(low).toEqual([]);
     });
   }
 });

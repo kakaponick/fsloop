@@ -320,7 +320,7 @@ describe("a unit's detail at the production limits", () => {
     const zero = screen.getByText("Не закрывает ни одной находки");
     expect(zero.textContent?.split(" ")).toHaveLength(5);
     await applyStylesheet();
-    expect(getComputedStyle(zero).color).toBe("rgb(109, 109, 105)");
+    expect(getComputedStyle(zero).color).toBe("rgb(98, 95, 120)");
     expect(getComputedStyle(zero).fontWeight).not.toBe("600");
     expect(usedBlockSize(zero.parentElement as HTMLElement)).toBe(28);
     // the sections that hold something keep their headings
@@ -348,7 +348,7 @@ describe("a unit's detail at the production limits", () => {
     for (const { line } of quiet) {
       const el = screen.getByText(line);
       // the zero «closes» line's own form: muted, regular weight, on the section's reserved 28 px line
-      expect(getComputedStyle(el).color).toBe("rgb(109, 109, 105)");
+      expect(getComputedStyle(el).color).toBe("rgb(98, 95, 120)");
       expect(getComputedStyle(el).fontWeight).not.toBe("600");
       expect(usedBlockSize(el.parentElement as HTMLElement)).toBe(28);
     }

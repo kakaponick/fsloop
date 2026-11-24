@@ -300,8 +300,8 @@ describe("the sidebar over the fixture root of 63", () => {
     // Strict 1: the line is one reserved line from the first paint; the waiting part keeps its words, the count before
     // it gives way.
     await applyStylesheet();
-    // one line of the head's 12 px type at its 1.4 line height
-    expect(usedBlockSize(head.parentElement as HTMLElement)).toBe(16.8);
+    // one line of the head's 12 px type at its 16 px line height
+    expect(usedBlockSize(head.parentElement as HTMLElement)).toBe(16);
     expect(getComputedStyle(head).flexWrap).toBe("nowrap");
     expect(getComputedStyle(within(head).getByRole("link")).flexShrink).toBe("0");
     expect(getComputedStyle(within(head).getByText("3 прогона идут")).textOverflow).toBe("ellipsis");
@@ -663,9 +663,9 @@ describe("the sidebar over the fixture root of 63", () => {
       const wait = row.querySelector("[data-slot=mini-wait-line]") as HTMLElement;
       const [dot, cause] = [...wait.children] as HTMLElement[];
       expect(dot).toHaveAttribute("data-tone", "warning");
-      expect(getComputedStyle(dot).width).toBe("7px");
+      expect(getComputedStyle(dot).width).toBe("8px");
       const parts = flexRow(wait, innerWidth(wait, sidebar(), 316));
-      expect(parts.get(dot), `${row.title}: the wait's dot is cut`).toBe(7);
+      expect(parts.get(dot), `${row.title}: the wait's dot is cut`).toBe(8);
       expect(getComputedStyle(dot).flexShrink).toBe("0");
       // Only the cause's words give way, at their end.
       expect(cause).toHaveAttribute("data-slot", "mini-cause");

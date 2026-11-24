@@ -252,9 +252,9 @@ describe("select and combobox", () => {
     await user.keyboard("{ArrowUp}");
     await applyStylesheet();
     const s = getComputedStyle(second);
-    // one line in muted ink (light #6d6d69), cut at its 18 rem cap with an ellipsis — its box is the option's one line
-    expect([s.whiteSpace, s.overflow, s.textOverflow, s.color, s.maxWidth]).toEqual(["nowrap", "hidden", "ellipsis", "rgb(109, 109, 105)", "288px"]);
-    expect(getComputedStyle(second.previousElementSibling as HTMLElement).color).not.toBe("rgb(109, 109, 105)");
+    // one line in muted ink (light #625f78), cut at its 18 rem cap with an ellipsis — its box is the option's one line
+    expect([s.whiteSpace, s.overflow, s.textOverflow, s.color, s.maxWidth]).toEqual(["nowrap", "hidden", "ellipsis", "rgb(98, 95, 120)", "288px"]);
+    expect(getComputedStyle(second.previousElementSibling as HTMLElement).color).not.toBe("rgb(98, 95, 120)");
   });
 
   test("p3-review-critic-craft-2#craft-4: the counts stand in one right-aligned column — the option's text box spans the item, so every count ends at the same x", async () => {

@@ -212,8 +212,8 @@ describe("setting a verdict over u1's handler", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Оценить клавишей1$/);
     await user.click(within(detail(id)).getByRole("radio", { name: "не согласен" }));
     await applyStylesheet();
-    // DESIGN.md → Colors, light: ink #1b1b1a — the pressed item, under its open tooltip's trigger
-    expect(getComputedStyle(within(detail(id)).getByRole("radio", { name: "не согласен" })).backgroundColor).toBe("rgb(27, 27, 26)");
+    // DESIGN.md → Colors, light: ink #18171f — the pressed item, under its open tooltip's trigger
+    expect(getComputedStyle(within(detail(id)).getByRole("radio", { name: "не согласен" })).backgroundColor).toBe("rgb(24, 23, 31)");
     await waitFor(() => expect(linesOf(id)).toHaveLength(1));
   });
 

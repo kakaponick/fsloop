@@ -224,9 +224,9 @@ describe("p2-assess-critic-improve#improve-13: one not-found line on all four su
     const subject = sentence.querySelector("[data-slot=not-found]") as HTMLElement;
     expect(sentence).toHaveTextContent(/^Юнит u99 не найден: в этом прогоне юниты u1–u3\.$/);
     await applyStylesheet();
-    // DESIGN.md → Colors, light: ink #1b1b1a — the subject and the rest of the sentence alike, never muted #6d6d69
-    expect(getComputedStyle(subject).color).toBe("rgb(27, 27, 26)");
-    expect(getComputedStyle(sentence).color).toBe("rgb(27, 27, 26)");
+    // DESIGN.md → Colors, light: ink #18171f — the subject and the rest of the sentence alike, never muted #625f78
+    expect(getComputedStyle(subject).color).toBe("rgb(24, 23, 31)");
+    expect(getComputedStyle(sentence).color).toBe("rgb(24, 23, 31)");
   });
 
   test("MissingLine: one line — the sentence truncates with the whole in its title, «Закрыть» keeps its box", async () => {

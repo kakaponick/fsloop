@@ -49,10 +49,10 @@ describe("improve-2: the shared choice toggles", () => {
       const radios = screen.getAllByRole("radio");
       expect(radios[1]).toHaveAttribute("aria-checked", "true");
       await applyStylesheet();
-      // DESIGN.md → Colors, light: ink #1b1b1a, paper #fbfbfa — the pressed item; the others keep the page's ground
-      expect(getComputedStyle(radios[1]).backgroundColor).toBe("rgb(27, 27, 26)");
-      expect(getComputedStyle(radios[1]).color).toBe("rgb(251, 251, 250)");
-      expect(getComputedStyle(radios[0]).backgroundColor).not.toBe("rgb(27, 27, 26)");
+      // DESIGN.md → Colors, light: ink #18171f, sheet #f6f5f9 — the pressed item; the others keep the page's ground
+      expect(getComputedStyle(radios[1]).backgroundColor).toBe("rgb(24, 23, 31)");
+      expect(getComputedStyle(radios[1]).color).toBe("rgb(246, 245, 249)");
+      expect(getComputedStyle(radios[0]).backgroundColor).not.toBe("rgb(24, 23, 31)");
       view.unmount();
     }
   });

@@ -238,9 +238,9 @@ describe("the view's configuration at the production shape", () => {
     ];
     expect(pack(items, 1069, { gap: GAP, overflow: OVERFLOW_WIDTH })).toEqual([]);
     expect(reserves.map((r) => r.textContent)).toEqual(["888 кандидатов", "888 без решения"]);
-    // each reserve is its 7 px dot, its 6 px gap and its text at the body face: a measure that lost the dot would pass
+    // each reserve is its 8 px dot, its 6 px gap and its text at the body face: a measure that lost the dot would pass
     // too easily; the cluster at least 111 + 16 + 122, then 8 and the 28 px button
-    expect(reserves.map((r) => contentWidth(r) - textWidth(r.textContent ?? ""))).toEqual([13, 13]);
+    expect(reserves.map((r) => contentWidth(r) - textWidth(r.textContent ?? ""))).toEqual([14, 14]);
     expect(end).toBeGreaterThanOrEqual(111 + 16 + 122 + 8 + 28);
   });
 

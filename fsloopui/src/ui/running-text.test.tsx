@@ -169,8 +169,8 @@ describe("p3-review-critic-craft-2#craft-14: a table wider than its box marks th
     const s = getComputedStyle(cue());
     expect(s.visibility).toBe("visible");
     expect([s.position, s.top, s.right, s.bottom, s.left, s.pointerEvents]).toEqual(["absolute", "0px", "0px", "0px", "0px", "none"]);
-    // one inset hairline at the right edge, in the muted ink (light #6d6d69, DESIGN.md → Colors) — the theme's shadow
-    expect(s.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px, /g, "")).toBe("rgb(109, 109, 105) -1px 0px inset");
+    // one inset hairline at the right edge, in the muted ink (light #625f78, DESIGN.md → Colors) — the theme's shadow
+    expect(s.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px, /g, "")).toBe("rgb(98, 95, 120) -1px 0px inset");
     expect(cue()).toHaveAttribute("aria-hidden", "true");
     expect(getComputedStyle(cue().parentElement as HTMLElement).position).toBe("relative");
     expect(cue().parentElement).toContainElement(region);

@@ -314,9 +314,9 @@ describe("a critic's report", () => {
     const group = within(reader()).getByRole("radiogroup", { name: "Серьёзность находок" });
     await user.click(within(group).getByRole("radio", { name: "critical" }));
     await applyStylesheet();
-    // DESIGN.md → Colors, light: ink #1b1b1a on the pressed item, as on the verdict's
-    expect(getComputedStyle(within(group).getByRole("radio", { name: "critical" })).backgroundColor).toBe("rgb(27, 27, 26)");
-    expect(getComputedStyle(within(group).getByRole("radio", { name: "все" })).backgroundColor).not.toBe("rgb(27, 27, 26)");
+    // DESIGN.md → Colors, light: ink #18171f on the pressed item, as on the verdict's
+    expect(getComputedStyle(within(group).getByRole("radio", { name: "critical" })).backgroundColor).toBe("rgb(24, 23, 31)");
+    expect(getComputedStyle(within(group).getByRole("radio", { name: "все" })).backgroundColor).not.toBe("rgb(24, 23, 31)");
     await user.hover(within(group).getByRole("radio", { name: "major" }));
     expect(screen.queryByRole("tooltip")).toBeNull();
   });

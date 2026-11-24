@@ -1,29 +1,44 @@
-/* The theme of fsloopUI (DESIGN.md): the prototype's world — warm greys, ink as the one primary, colour only for
-   signal — carried by the library's semantic variables. Light and dark follow the system (prefers-color-scheme).
-   Nothing here belongs to one component; src/ui/tokens.test.ts holds every token to both themes and to contrast. */
+/* The theme of fsloopUI (DESIGN.md): the world «Поля» — a night sheet with a violet-ink cast, paper-white ink in
+   three steps, every row's mark in one ruled margin, and one pencil blue for what is the operator's own; any other
+   colour is a signal dot. Dark first; the light set stays and follows the system (prefers-color-scheme). Nothing here
+   belongs to one component; src/ui/tokens.test.ts holds every token to both themes, to contrast and to the run's
+   token contract. */
+@layer ui-sdk;
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
-/* Type, spacing and measure tokens: Tailwind's own scale with the product's values. */
 @theme {
-  --font-sans: system-ui, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  /* System faces only, so every glyph is there at first paint (rules/ui → Strict 1). The display face serves lg and xl
+     alone, through title-lg and title-xl. */
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", ui-monospace, Consolas, monospace;
   --font-heading: var(--font-sans);
 
+  /* 12 → 13 → 15 → 18 → 22: the top step stands 9 px above the body, not 4. Weights 400 and 600 only. */
   --text-xs: 0.75rem;
-  --text-xs--line-height: 1.4;
+  --text-xs--line-height: 1rem;
   --text-sm: 0.8125rem;
-  --text-sm--line-height: 1.45;
-  --text-base: 0.875rem;
-  --text-base--line-height: 1.45;
-  --text-lg: 1.0625rem;
-  --text-lg--line-height: 1.35;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.5rem;
+  --text-lg--font-weight: 600;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.75rem;
+  --text-xl--font-weight: 600;
 
   /* The status dot. */
-  --spacing-dot: 7px;
+  --spacing-dot: 8px;
+  /* The ruled margin every list and table opens with; content starts 8 px after its rule. */
+  --spacing-margin: 1.5rem;
+  /* The shell's sidebar column and the run page's fact list beside its goal. */
+  --spacing-sidebar: 20rem;
+  --spacing-facts: 28rem;
   /* A frame thumbnail: the prototype's 74px height at the frames' 16:10. */
   --spacing-thumb-h: 74px;
   --spacing-thumb-w: 118px;
@@ -41,27 +56,51 @@
   /* A held-order strip's reserved line (rules/ui → Strict 1, Live data 1–2). */
   --spacing-strip: 1.75rem;
 
-  /* The two change marks (rules/ui → Conventions 9): a changed row's neutral edge, a linked object's frame. */
-  --shadow-edge: inset 3px 0 0 var(--muted-foreground);
-  --shadow-target: inset 0 0 0 1px var(--foreground);
-  /* The open row's frame (DESIGN.md → Change Marks, `OPEN_FRAME`): 1 px in the host's `--frame` ink, the row's top and
+  /* Rows, regions and the margin take none; no pills. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Only an overlay enters and leaves; a hover or press ground, the focus ring and a chevron take the fast step.
+     Reduced motion sets both steps to 0 (the base layer below). */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --transition-duration-fast: var(--duration-fast);
+  --transition-duration-base: var(--duration-base);
+  --default-transition-timing-function: var(--ease);
+  --default-transition-duration: var(--duration-fast);
+
+  /* An overlay's one shadow; flat otherwise. */
+  --shadow-overlay: 0 12px 32px -12px rgb(0 0 0 / 0.7);
+  /* The operator's place in a list — the current or target row — is a 2 px pencil bar on the margin's left edge; a
+     row changed in the last minutes is the same bar in ink-3, unless it is current (rules/ui → Conventions 9). The
+     target's older 1 px frame stays, in pencil, while the code moves to the bar. */
+  --shadow-current: inset 2px 0 0 var(--pencil);
+  --shadow-target: inset 0 0 0 1px var(--pencil);
+  --shadow-edge: inset 2px 0 0 var(--muted-foreground);
+  /* A focused row in a table or a list. */
+  --shadow-focus-row: inset 0 0 0 2px var(--pencil);
+  /* The open row's frame (DESIGN.md → Change Marks, `OPEN_FRAME`): 1 px in the host's `--frame`, the row's top and
      sides, its detail's sides and bottom — one block, drawn inside the boxes so opening moves nothing. */
   --shadow-open-row: inset 0 1px 0 0 var(--frame), inset 1px 0 0 0 var(--frame), inset -1px 0 0 0 var(--frame);
   --shadow-open-detail: inset 0 -1px 0 0 var(--frame), inset 1px 0 0 0 var(--frame), inset -1px 0 0 0 var(--frame);
-  /* The cue of content past a box (DESIGN.md → Data Table, Running Text; `OverflowCue`): a hairline of muted ink at
-     the edge the content runs past — the bottom of a table's box, the right of a wide table in running text — drawn
-     inside the box, so it takes no room. */
+  /* The cue of content past a box (DESIGN.md → Data Table, Running Text; `OverflowCue`): a hairline of ink-3 at the
+     edge the content runs past, drawn inside the box, so it takes no room. */
   --shadow-overflow: inset 0 -1px 0 0 var(--muted-foreground);
   --shadow-overflow-end: inset -1px 0 0 0 var(--muted-foreground);
 }
 
 @theme inline {
+  --color-shell: var(--shell);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-ink-2: var(--ink-2);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
+  --color-pencil: var(--pencil);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
@@ -73,6 +112,7 @@
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-rule: var(--rule);
   --color-ring: var(--ring);
   --color-warning: var(--warning);
   --color-success: var(--success);
@@ -92,103 +132,108 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: calc(var(--radius) * 0.5);
-  --radius-md: calc(var(--radius) * 0.75);
-  --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.25);
   --radius-2xl: calc(var(--radius) * 1.5);
   --radius-3xl: calc(var(--radius) * 2);
   --radius-4xl: calc(var(--radius) * 2.5);
 }
 
-/* Light — the prototype's template.html:8. */
+/* Light — never framed (rules/ui → Strict 3), held by the tests. The shadcn tokens (card-, popover-, secondary-,
+   accent-foreground, chart-*, sidebar-*, --radius) take the world's values until the last shadcn source goes. */
 :root {
   --radius: 8px;
-  --background: #fbfbfa;
-  --foreground: #1b1b1a;
-  --card: #fbfbfa;
-  --card-foreground: #1b1b1a;
+  --shell: #e9e8ef;
+  --background: #f6f5f9;
+  --card: #f6f5f9;
   --popover: #ffffff;
-  --popover-foreground: #1b1b1a;
-  --primary: #1b1b1a;
+  --muted: #ecebf2;
+  --secondary: #ecebf2;
+  --accent: #ecebf2;
+  --code: #ecebf2;
+  --border: #dddbe6;
+  --input: #dddbe6;
+  --rule: #c6c3d4;
+  --foreground: #18171f;
+  --ink-2: #47445a;
+  --muted-foreground: #625f78;
+  --card-foreground: #18171f;
+  --popover-foreground: #18171f;
+  --secondary-foreground: #18171f;
+  --accent-foreground: #18171f;
+  --pencil: #3552d4;
+  --primary: #3552d4;
+  --ring: #3552d4;
   --primary-foreground: #ffffff;
-  --secondary: #f0f0ed;
-  --secondary-foreground: #1b1b1a;
-  --muted: #f0f0ed;
-  --muted-foreground: #6d6d69;
-  --accent: #f0f0ed;
-  --accent-foreground: #1b1b1a;
   --destructive: #c4372c;
-  --warning: #b17716;
-  --success: #2c8a4b;
-  --info: #2b68c9;
-  --code: #efefec;
-  --border: #e2e2dd;
-  --input: #e2e2dd;
-  /* The focus ring is ink: drawn at half strength — the library's halo, `ring-ring/50` — it still holds 3:1 on the
-     paper, a muted row, a popover and the code ground in both themes (DESIGN.md → Colors; tokens.test.ts, craft-2). */
-  --ring: #1b1b1a;
-  --overlay: #000000d9;
-  --chart-1: #2b68c9;
-  --chart-2: #b17716;
-  --chart-3: #2c8a4b;
+  --warning: #a36a0d;
+  --success: #2a8547;
+  --info: #2b7fa8;
+  --overlay: #18171f99;
+  --chart-1: #2b7fa8;
+  --chart-2: #a36a0d;
+  --chart-3: #2a8547;
   --chart-4: #c4372c;
-  --chart-5: #6d6d69;
-  --sidebar: #fbfbfa;
-  --sidebar-foreground: #1b1b1a;
-  --sidebar-primary: #1b1b1a;
+  --chart-5: #625f78;
+  --sidebar: #e9e8ef;
+  --sidebar-foreground: #18171f;
+  --sidebar-primary: #3552d4;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f0f0ed;
-  --sidebar-accent-foreground: #1b1b1a;
-  --sidebar-border: #e2e2dd;
-  --sidebar-ring: #1b1b1a;
+  --sidebar-accent: #ecebf2;
+  --sidebar-accent-foreground: #18171f;
+  --sidebar-border: #dddbe6;
+  --sidebar-ring: #3552d4;
 }
 
-/* Dark — the prototype's template.html:9. */
+/* Dark — the product as it is framed: the shell darker than the sheet, overlays raised above it. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #101111;
-    --foreground: #e8e8e4;
-    --card: #101111;
-    --card-foreground: #e8e8e4;
-    --popover: #171818;
-    --popover-foreground: #e8e8e4;
-    --primary: #e8e8e4;
-    --primary-foreground: #111111;
-    --secondary: #1b1c1c;
-    --secondary-foreground: #e8e8e4;
-    --muted: #1b1c1c;
-    --muted-foreground: #98988f;
-    --accent: #1b1c1c;
-    --accent-foreground: #e8e8e4;
-    --destructive: #f0655b;
-    --warning: #dfa53d;
-    --success: #57b979;
-    --info: #6ba3f6;
-    --code: #1c1d1d;
-    --border: #2b2c2c;
-    --input: #2b2c2c;
-    --ring: #e8e8e4;
-    --overlay: #000000d9;
-    --chart-1: #6ba3f6;
-    --chart-2: #dfa53d;
-    --chart-3: #57b979;
-    --chart-4: #f0655b;
-    --chart-5: #98988f;
-    --sidebar: #101111;
-    --sidebar-foreground: #e8e8e4;
-    --sidebar-primary: #e8e8e4;
-    --sidebar-primary-foreground: #111111;
-    --sidebar-accent: #1b1c1c;
-    --sidebar-accent-foreground: #e8e8e4;
-    --sidebar-border: #2b2c2c;
-    --sidebar-ring: #e8e8e4;
+    --shell: #0d0c12;
+    --background: #15141c;
+    --card: #15141c;
+    --popover: #1e1d28;
+    --muted: #22212e;
+    --secondary: #22212e;
+    --accent: #22212e;
+    --code: #22212e;
+    --border: #2e2c3c;
+    --input: #2e2c3c;
+    --rule: #3d3a52;
+    --foreground: #eceaf3;
+    --ink-2: #bcb9cc;
+    --muted-foreground: #908da6;
+    --card-foreground: #eceaf3;
+    --popover-foreground: #eceaf3;
+    --secondary-foreground: #eceaf3;
+    --accent-foreground: #eceaf3;
+    --pencil: #8ea7ff;
+    --primary: #8ea7ff;
+    --ring: #8ea7ff;
+    --primary-foreground: #0d0c12;
+    --destructive: #f0675e;
+    --warning: #e0a640;
+    --success: #4fa874;
+    --info: #6db3d6;
+    --overlay: #08070cb8;
+    --chart-1: #6db3d6;
+    --chart-2: #e0a640;
+    --chart-3: #4fa874;
+    --chart-4: #f0675e;
+    --chart-5: #908da6;
+    --sidebar: #0d0c12;
+    --sidebar-foreground: #eceaf3;
+    --sidebar-primary: #8ea7ff;
+    --sidebar-primary-foreground: #0d0c12;
+    --sidebar-accent: #22212e;
+    --sidebar-accent-foreground: #eceaf3;
+    --sidebar-border: #2e2c3c;
+    --sidebar-ring: #8ea7ff;
   }
 }
 
 @layer base {
+  /* Focus is the pencil at full strength (DESIGN.md → The Focus Rule). */
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   html {
     @apply font-sans;
@@ -198,19 +243,41 @@
     @apply bg-background text-sm text-foreground;
     margin: 0;
   }
-  /* The browser's own surfaces take the palette (impeccable craft floor → Browser surfaces). */
+  /* The browser's own surfaces take the palette (impeccable craft floor → Browser surfaces): a selection is the
+     operator's own, so it is pencil. */
   ::selection {
-    background: var(--foreground);
-    color: var(--background);
+    background: var(--pencil);
+    color: var(--primary-foreground);
   }
   :root {
-    accent-color: var(--foreground);
+    accent-color: var(--pencil);
     caret-color: var(--foreground);
-    scrollbar-color: var(--border) transparent;
+    scrollbar-color: var(--rule) transparent;
   }
   code,
   kbd,
   samp {
     @apply font-mono;
   }
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --duration-fast: 0ms;
+      --duration-base: 0ms;
+    }
+  }
+}
+
+@utility title-lg {
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  line-height: var(--text-lg--line-height);
+  font-weight: 600;
+}
+
+@utility title-xl {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  line-height: var(--text-xl--line-height);
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
