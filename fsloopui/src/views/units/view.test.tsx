@@ -8,16 +8,15 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import { NOUNS } from "../../../shared/text.ts";
 import { emptyStateText, glossaryLines, missingText, readPref } from "@/ui";
-import { assertLayout, fitsRegion, FRAME, headerWidth, isSelectFilter, mergeWidths, pack, presetDetail, runQuery, SELECT_WIDTH, StatusBar, tableMinWidth, type FilterDef, type PackItem } from "@/table";
+import { assertLayout, fitsRegion, FRAME, headerWidth, isSelectFilter, mergeWidths, pack, placeColumns, presetDetail, runQuery, SELECT_WIDTH, StatusBar, tableMinWidth, type FilterDef, type PackItem } from "@/table";
 import { GAP, OVERFLOW_WIDTH } from "../../table/toolbar.tsx";
 import { runKey as viewKey, type RunPrefs } from "../../table/view-state.ts";
 import { applyStylesheet, contentWidth, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
-import { COLUMNS, STATE_GLOSSARY } from "./columns.tsx";
+import { COLUMNS, columnsFor, STATE_GLOSSARY } from "./columns.tsx";
 import { BAR_ORDER } from "./index.tsx";
 import { closingIds, DEFAULT_SORT, emptyFor, filtersFor, PRESETS, SEARCH, stateDetail, statesOf, stripStates, unitRows, unitStrip, type UnitRow } from "./query.ts";
 import { fixtureApp, keyOf, loadedRun, NOW, renderRun, renderUnits } from "./testing.tsx";
-import { CANDIDATES_WIDEST, candidatesText, UNDECIDED_WIDEST, undecidedText } from "./words.ts";
 
 const N = 40; // the production maximum: 42 units over 2 passes
 const INIT = 60; // an init run, closed with no units
@@ -56,29 +55,125 @@ describe("the view's configuration at the production shape", () => {
     // the widths of p1-final-units.png, where both read «Юн…» and «Прох…», fail the measure
     expect(headerFits("Юнит", { sortable: true, glossary: false })).toBeGreaterThan(64);
     expect(headerFits("Проход", { sortable: true, glossary: true })).toBeGreaterThan(76);
+    // craft-3: each numeric width tightened to its header — «Юнит», «Коммит» and «major+» to their measure
     expect(COLUMNS.map((c) => [c.id, c.width ?? null, c.width === undefined ? null : fits(c)])).toEqual([
-      ["id", 72, 66],
-      ["pass", 88, 80],
       ["state", 192, 101],
+      ["id", 68, 66],
       ["title", null, null],
-      ["sha", 96, 85],
-      ["major", 80, 76],
+      ["sha", 88, 85],
+      ["major", 76, 76],
       ["minor", 72, 69],
       ["launches", 88, 87],
+      ["pass", 80, 80],
     ]);
     for (const c of COLUMNS) if (c.width !== undefined) expect(fits(c), c.id).toBeLessThanOrEqual(c.width);
-    // the 1440 px frame and the 1280 px view hold every column without a sideways scroll
-    // 890 px of columns and frame, then the 24 px margin column (design-15): 914
-    expect(tableMinWidth(COLUMNS, mergeWidths(COLUMNS, null)) + FRAME).toBe(890 + SELECT_WIDTH);
-    expect(fitsRegion(COLUMNS, mergeWidths(COLUMNS, null), REGION)).toBe(true);
-    expect(fitsRegion(COLUMNS, mergeWidths(COLUMNS, null), 1440 - 316 - 40)).toBe(true);
+    // the 24 px margin column (design-15), every column with «Что делает» at its 420 px floor, and the frame: 1126 —
+    // wider than the 1440 frame's box, so the ranked columns yield there (craft-3) and nothing scrolls sideways
+    expect(tableMinWidth(COLUMNS, mergeWidths(COLUMNS, null)) + FRAME).toBe(SELECT_WIDTH + 664 + 420 + FRAME);
+    for (const box of [REGION, 1440 - 320 - 15 - 48]) {
+      const placed = placeColumns(COLUMNS, null, { box, widths: mergeWidths(COLUMNS, null) });
+      expect(fitsRegion(placed.filter((p) => p.visible).map((p) => p.column), mergeWidths(COLUMNS, null), box), String(box)).toBe(true);
+    }
+  });
+
+  describe("craft-3 (table #10): at the 900 frame, with the 39 real titles of tga/a098a7d4, the typical title is whole and only outliers truncate", () => {
+    // The real largest run by findings (reports/p1-map-map.md §6): one pass, 39 units, titles as units.md wrote them.
+    const TGA_TITLES = [
+      "shell, worker status, sign-in and no-access, section names",
+      "shared table, controls and shot data",
+      "«Уведомления» and the notices that fill it",
+      "«Настройки → Пользователи» and «Роли»",
+      "«Настройки → Расписания» and «Журнал»",
+      "«Настройки → Общие» and «Хранение»",
+      "«Настройки → Агентные серверы» and «t3 code»",
+      "«Настройки → Трафик Telegram»",
+      "«Кампании» and a campaign's card",
+      "«Аккаунты», «Все группы», «Все боты»",
+      "«Загрузка аккаунтов» and «Вступление в группы» dialogs",
+      "«Прокси»",
+      "«Боты → Карточки» and «Оформление»",
+      "«Боты → Здоровье ботов»",
+      "«Работа → Изменение чатов» and «Передача ботов»",
+      "«Работа → Прогрев» and «Прогрев → гео»",
+      "«Работа → Старты ботов»",
+      "«Чаты → Создание чатов» and «Инкубатор»",
+      "«Чаты → Вывод в поиск» and its card",
+      "«Чаты SEO», card, «Анализы», analysis",
+      "f1 — one sticky failure toast: `failToast`, no patched `toast.error`",
+      "f2 — Russian place names and plain words wherever the operator reads them",
+      "f3 — one home for repeated plural forms and for the campaign section list",
+      "f4 — shell palette and strip step, sign-in refusals, notification text",
+      "f5 — settings number ranges and defaults, «Пользователи» table",
+      "f6 — agent-server check results, journal message width, schedule link only on job errors",
+      "f7 — one pass-progress text and one pass-fact renderer for every section",
+      "f8 — page chrome once: one «Списки ▾» menu, sticky «Вид», a stable facts row, one tiles band",
+      "f9 — one map of command-state words, status counts that always agree, silence reasons in the strip's words",
+      "f10 — «Аккаунты»: widths at 1280, the join result's next step, one rule per read",
+      "f11 — «Прокси»: the batch outcome kept on the server, a true end, «Показать» to the rows left without one",
+      "f12 — «Боты»: «Карточки» toolbar at 1280, worst-first health counts, readable manager causes, one binding cell, a state read that survives the queue",
+      "f13 — «Изменение чатов» and «Передача ботов»: transfer terms in one window, readable changes, a quieter toolbar, one queue rule",
+      "f14 — «Прогрев», «Старты ботов» and the campaign card: fix links, the old name on the title, one fact to a row",
+      "f15 — «Чаты SEO» and «Анализы»: a band that fits, columns that take the slack, causes in words",
+      "f16 — «Создание чатов», «Инкубатор», «Вывод в поиск»: toolbars and columns that fit, causes that lead to their fix, a state read that survives the queue",
+      "f17 — integrate fix: one pass text for join and upload, one send loop, a fast source scan, a band that folds short",
+      "f18 — integrate fix: a facts row that claims only what it knows, and the page craft the verdict left open",
+      "f19 — integrate fix: an upload end that says what was added and stays when nothing was, and the thin tests and seams",
+    ];
+    // The table's box: the page less the view body's stable scrollbar gutter (15) and the sheet's gutters — 16 px a
+    // side below a 60rem container, 24 from it (DESIGN.md → Layout). The 900 frame has no sidebar (the band).
+    const BOX = { "900": 900 - 15 - 2 * 16, "1280": 1280 - 320 - 15 - 2 * 16, "1440": 1440 - 320 - 15 - 2 * 24 };
+    /** The title's text room in its cell: 8 px of padding a side, the 16 px expand mark and its 6 px gap. */
+    const CELL_CHROME = 16 + 16 + 6;
+    const onePass = { units: TGA_TITLES.map((title, i) => ({ ...run.units[0], id: `u${i + 1}`, pass: 1, title })) };
+    function at(box: number, target: Pick<typeof run, "units">) {
+      const cols = columnsFor(target);
+      const widths = mergeWidths(cols, null);
+      const placed = placeColumns(cols, null, { box, widths });
+      const shown = placed.filter((p) => p.visible).map((p) => p.column);
+      const title = box - FRAME - SELECT_WIDTH - shown.reduce((s, c) => s + (c.width === undefined ? 0 : widths[c.id]), 0);
+      return { shown: shown.map((c) => c.id), yielded: placed
+          .filter((p) => p.yielded)
+          .sort((a, b) => (a.column.yields ?? 0) - (b.column.yields ?? 0))
+          .map((p) => p.column.id), room: title - CELL_CHROME, fits: fitsRegion(shown, widths, box) };
+    }
+
+    test("900: the numeric columns yield — «Запуски», «minor», «major+» — the state, the unit, its commit stay, and more than half the titles read whole", () => {
+      const v = at(BOX["900"], onePass);
+      expect(v.yielded).toEqual(["launches", "minor", "major"]);
+      expect(v.shown).toEqual(["state", "id", "title", "sha"]);
+      expect(v.fits).toBe(true);
+      const whole = TGA_TITLES.filter((t) => textWidth(t) <= v.room);
+      // the median title reads whole; the ones cut are the long fix titles, each longer than every whole one
+      expect(whole.length).toBeGreaterThanOrEqual(20);
+      expect(whole).toContain("«Загрузка аккаунтов» and «Вступление в группы» dialogs");
+      const cut = TGA_TITLES.filter((t) => !whole.includes(t));
+      expect(cut.every((t) => t.startsWith("f"))).toBe(true);
+    });
+
+    test("1440 and 1280: a one-pass run draws no «Проход» — it would hold «1» on every row — and the typical title reads whole there too", () => {
+      expect(columnsFor(onePass).map((c) => c.id)).not.toContain("pass");
+      expect(columnsFor(run).map((c) => c.id)).toContain("pass");
+      for (const box of [BOX["1280"], BOX["1440"]]) {
+        const v = at(box, onePass);
+        expect(v.fits, String(box)).toBe(true);
+        expect(TGA_TITLES.filter((t) => textWidth(t) <= v.room).length, String(box)).toBeGreaterThanOrEqual(20);
+      }
+      // at 1440 the one-pass run keeps every column it has
+      expect(at(BOX["1440"], onePass).yielded).toEqual([]);
+      // a run of two passes gives up «Запуски» first, then «Проход»
+      expect(at(BOX["1440"], run).yielded).toEqual(["launches"]);
+      expect(at(BOX["1280"], run).yielded).toEqual(["launches", "pass", "minor"]);
+    });
   });
 
   test("the columns of BLOCKS; glossaries are bounded", () => {
     expect(() => assertLayout(COLUMNS)).not.toThrow();
-    expect(COLUMNS.map((c) => c.label)).toEqual(["Юнит", "Проход", "Состояние", "Что делает", "Коммит", "major+", "minor", "Запуски"]);
+    // the world's table idiom: the state leads after the margin, then the unit and what it does
+    expect(COLUMNS.map((c) => c.label)).toEqual(["Состояние", "Юнит", "Что делает", "Коммит", "major+", "minor", "Запуски", "Проход"]);
     expect(COLUMNS.filter((c) => c.width === undefined).map((c) => c.id)).toEqual(["title"]);
-    expect(COLUMNS.filter((c) => c.numeric).map((c) => c.id)).toEqual(["pass", "major", "minor", "launches"]);
+    expect(COLUMNS.filter((c) => c.numeric).map((c) => c.id)).toEqual(["major", "minor", "launches", "pass"]);
+    // the numeric columns yield before the commit; the state, the unit and the title never do
+    expect([...COLUMNS].filter((c) => c.yields !== undefined).sort((a, b) => (a.yields ?? 0) - (b.yields ?? 0)).map((c) => c.id)).toEqual(["launches", "pass", "minor", "major", "sha"]);
     for (const c of COLUMNS) if (c.width !== undefined) expect(headerWidth(c.label, { sortable: Boolean(c.rank) }), c.id).toBeLessThanOrEqual(c.width);
     for (const c of COLUMNS) if (c.glossary) expect(() => glossaryLines(c.glossary ?? []), c.id).not.toThrow();
     expect(glossaryLines(STATE_GLOSSARY)).toEqual([
@@ -103,10 +198,23 @@ describe("the view's configuration at the production shape", () => {
     expect(q.counts.pass).toMatchObject({ "": 42, "1": 21, "2": 21 });
   });
 
-  test("the default order: the pass descending, ties in units.md's order (u before f)", () => {
-    const sorted = runQuery({ rows, rowId: (u) => u.id, columns: sortColumns, filters: [], search: null, state: { sort: DEFAULT_SORT, filters: {}, search: "" } }).rows.map((u) => u.id);
-    const expected = [...Array.from({ length: 16 }, (_, k) => `u${k + 17}`), ...Array.from({ length: 5 }, (_, k) => `f${k + 6}`), ...Array.from({ length: 16 }, (_, k) => `u${k + 1}`), ...Array.from({ length: 5 }, (_, k) => `f${k + 1}`)];
-    expect(sorted).toEqual(expected);
+  test("design-16: the default order — blocked and waiting units first, then those in work, then the ones not started, committed last; ties in units.md's order", () => {
+    const sorted = (units: readonly UnitRow[]) => runQuery({ rows: units, rowId: (u) => u.id, columns: sortColumns, filters: [], search: null, state: { sort: DEFAULT_SORT, filters: {}, search: "" } }).rows;
+    // what waits on someone, what the run carries, what has not begun, what is done (surfaces/shell.md → VIEWS «Юниты»)
+    const group = (u: UnitRow) => (u.state === "blocked" ? "blocked" : u.state !== "committed" && u.waits.length > 0 ? "waits" : ["implement", "verify", "debug", "land"].includes(u.state) ? "work" : u.state === "committed" ? "committed" : "unstarted");
+    const runs = (units: readonly UnitRow[]) => units.map(group).filter((g, i, all) => g !== all[i - 1]);
+    // pass 2 of the fixture holds all three: the blocked u23, u24 waiting for it, two units in work, committed ones
+    const pass2 = rows.filter((u) => u.pass === 2);
+    expect(new Set(pass2.map(group))).toEqual(new Set(["blocked", "waits", "work", "unstarted", "committed"]));
+    expect(runs(sorted(pass2))).toEqual(["blocked", "waits", "work", "unstarted", "committed"]);
+    expect(sorted(pass2).slice(0, 2).map((u) => u.id)).toEqual(["u23", "u24"]);
+    // the whole run: the same order across both passes, each group in units.md's order
+    const all = sorted(rows);
+    expect(runs(all)).toEqual(["blocked", "waits", "work", "unstarted", "committed"]);
+    for (const g of ["work", "unstarted", "committed"]) {
+      const ids = all.filter((u) => group(u) === g).map((u) => u.id);
+      expect(ids, g).toEqual(rows.filter((u) => group(u) === g).map((u) => u.id));
+    }
   });
 
   test("search: ids and shas OR-matched, the title as free text — what the placeholder names, and nothing it does not", () => {
@@ -132,12 +240,11 @@ describe("the view's configuration at the production shape", () => {
 
   // p2-fix-f13-implement#open-1 (table #12: the placeholder names the fields searched, whole). The toolbar's real
   // packing over the view's real items, laid out at estimates of their boxes at the body face (13 px): «Вид» at its
-  // widest «Вид: Заблокированы» 179, «Состояние: все» 144, «Проход: все» 122, the facts at their reserved
-  // «888 кандидатов» and «888 находок без решения» 305 with «Свернуть все юниты» 8 px after them (improve-4), the columns
-  // menu 28. The search's chrome — its icon, the «/» cap, the clear and history buttons — is 91 px around a field whose
+  // widest «Вид: Заблокированы» 179, «Состояние: все» 144, «Проход: все» 122, «Свернуть все юниты» 28 at the toolbar's
+  // end (craft-2), the columns menu 28. The search's chrome — its icon, the «/» cap, the clear and history buttons — is 91 px around a field whose
   // own padding is 12; the placeholder, 25 characters at the 6.7 px p1-verdict-units-1280.png measured, needs 168 px of text.
   describe("p2-fix-f13-implement#open-1: the search shows its placeholder whole, the toolbar's other items folding first", () => {
-    const WIDTHS: Record<string, number> = { preset: 179, search: 192, "filter-state": 144, "filter-pass": 122, facts: 305 + 8 + 28, columns: 28 };
+    const WIDTHS: Record<string, number> = { preset: 179, search: 192, "filter-state": 144, "filter-pass": 122, facts: 28, columns: 28 };
     const CHROME = 91;
     const PADDING = 12;
     const TEXT = 168;
@@ -192,57 +299,26 @@ describe("the view's configuration at the production shape", () => {
         });
   });
 
-  test("improve-4 (4): «280 кандидатов» leaves «Проход» whole at 1440 px beside «Свернуть все юниты» — nothing folds into «…»", () => {
-    // The boxes p2-final-units.png measures at 1440 (the toolbar at x 336–1404, 1068 px): «Вид» 167, «Состояние: все»
-    // 124, the facts 345 at «888 находок-кандидатов», the columns menu 28; the search's 319 px box holds 107 px of chrome
-    // around its placeholder, 155 px of text. The new word's saving and «Проход: все» are taken from those boxes by the
-    // platform face's measure (layout-testing → textWidth), which errs wide; «Свернуть все юниты» is 28 px, 8 px after.
-    const toolbar = 1068;
-    const facts = (word: string) => 345 - (textWidth("888 находок-кандидатов") - textWidth(word)) + GAP + 28;
-    const items = (word: string): PackItem[] => [
-      { id: "preset", kind: "sticky", width: 167 },
-      { id: "search", kind: "pinned", width: 107 + 155 },
-      { id: "filter-state", kind: "ordinary", width: 124 },
-      { id: "filter-pass", kind: "ordinary", width: 124 - (textWidth("Состояние: все") - textWidth("Проход: все")) },
-      { id: "facts", kind: "pinned", width: facts(word) },
-      { id: "columns", kind: "pinned", width: 28 },
-    ];
-    expect(pack(items(CANDIDATES_WIDEST), toolbar, { gap: GAP, overflow: OVERFLOW_WIDTH })).toEqual([]);
-    // the old word, with the same button, folded «Проход» into «…»
-    expect(pack(items("888 находок-кандидатов"), toolbar, { gap: GAP, overflow: OVERFLOW_WIDTH })).toEqual(["filter-pass"]);
-  });
-
-  test("p3-review-critic-craft-2#craft-5: at 1440 the facts leave «Проход» whole beside «Состояние» — nothing folds into «…»", async () => {
-    // p3-final-units-plain.png (1440) folds «Проход» into the «…» after «Состояние: все»: the toolbar at x 336–1405,
-    // 1069 px; «Вид» 166, «Состояние: все» 124, the columns menu 28. «Проход: все» is «Состояние: все»'s box less the
-    // two words' difference; the search counts at its floor — its 107 px of chrome (icon, «/», clear, history), the
-    // field's 12 px of padding and the placeholder at the body face's 13 px. Every text by the platform face's measure
-    // (layout-testing → textWidth), which errs wide; the right cluster — both facts at their reserved widest form, then
-    // «Свернуть все юниты» — as the product's stylesheet draws it. The old «888 находок без решения» measures 341 px
-    // so (the frame's 329) and folds «Проход»; «888 без решения» leaves it 41 px.
+  test("craft-2: with the findings' facts gone, every control stays in the toolbar at 1280 and at the 900 frame — nothing folds into «…»", async () => {
+    // The boxes p3-final-units-plain.png measures: «Вид» 166, «Состояние: все» 124, the columns menu 28. «Проход: все»
+    // is «Состояние: все»'s box less the two words' difference; the search counts at its floor — its 107 px of chrome
+    // (icon, «/», clear, history), the field's 12 px of padding and the placeholder at the body face's 13 px; the
+    // toolbar's end is «Свернуть все юниты» alone, as the product's stylesheet draws it. Every text by the platform
+    // face's measure (layout-testing → textWidth), which errs wide.
     renderUnits(fx, KEY, runPath(KEY, { view: "units" }));
     await loaded();
     await applyStylesheet();
-    const facts = document.querySelector("[data-slot=toolbar-facts]") as HTMLElement;
-    const reserves = [...facts.querySelectorAll("[data-slot=fact-reserve]")];
-    const cluster = facts.parentElement as HTMLElement;
-    const collapse = cluster.querySelector("[data-slot=collapse-all]") as HTMLElement;
-    const gap = (el: Element) => Number.parseFloat(getComputedStyle(el).columnGap);
-    const end = reserves.reduce((s, r) => s + contentWidth(r), 0) + gap(facts) * (reserves.length - 1) + gap(cluster) + contentWidth(collapse);
+    const end = document.querySelector("[data-toolbar-item=facts]") as HTMLElement;
     const items: PackItem[] = [
       { id: "preset", kind: "sticky", width: 166 },
       { id: "search", kind: "pinned", width: 107 + 12 + textWidth(SEARCH.placeholder) },
       { id: "filter-state", kind: "ordinary", width: 124 },
       { id: "filter-pass", kind: "ordinary", width: 124 - (textWidth("Состояние: все") - textWidth("Проход: все")) },
-      { id: "facts", kind: "pinned", width: end },
+      { id: "facts", kind: "pinned", width: contentWidth(end.querySelector("[data-slot=collapse-all]") as HTMLElement) },
       { id: "columns", kind: "pinned", width: 28 },
     ];
-    expect(pack(items, 1069, { gap: GAP, overflow: OVERFLOW_WIDTH })).toEqual([]);
-    expect(reserves.map((r) => r.textContent)).toEqual(["888 кандидатов", "888 без решения"]);
-    // each reserve is its 8 px dot, its 6 px gap and its text at the body face: a measure that lost the dot would pass
-    // too easily; the cluster at least 111 + 16 + 122, then 8 and the 28 px button
-    expect(reserves.map((r) => contentWidth(r) - textWidth(r.textContent ?? ""))).toEqual([14, 14]);
-    expect(end).toBeGreaterThanOrEqual(111 + 16 + 122 + 8 + 28);
+    expect(items[4].width).toBe(28);
+    for (const box of [REGION, 900 - 2 * 16]) expect(pack(items, box, { gap: GAP, overflow: OVERFLOW_WIDTH }), String(box)).toEqual([]);
   });
 
   test("improve-4 (1): «Вид» names the states of each slice that holds several, from its own definition — every string against a literal", () => {
@@ -308,15 +384,6 @@ describe("the view's configuration at the production shape", () => {
     // improve-13: the shared not-found line, with the run's units as a range per prefix (the 42-unit run)
     expect(missingText({ kind: "unit", ids: run.units.map((u) => u.id) }, "u99")).toBe("Юнит u99 не найден: в этом прогоне юниты u1–u32, f1–f10.");
     expect(missingText({ kind: "unit", ids: run.units.map((u) => u.id) }, "u99").split(" ")).toHaveLength(10);
-    expect(candidatesText(1)).toBe("1 кандидат");
-    expect(candidatesText(3)).toBe("3 кандидата");
-    expect(candidatesText(280)).toBe("280 кандидатов");
-    expect(CANDIDATES_WIDEST).toBe("888 кандидатов");
-    // craft-5: the run's decision word, as «кандидатов» is — what it counts and where it leads stay in its title
-    expect(undecidedText(1)).toBe("1 без решения");
-    expect(undecidedText(12)).toBe("12 без решения");
-    expect(UNDECIDED_WIDEST).toBe("888 без решения");
-    expect(UNDECIDED_WIDEST.split(" ")).toHaveLength(3);
   });
 });
 
@@ -324,12 +391,13 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
   test("1–3: «Загрузка…» in the table's frame first; then all 42 rows unpaged, the columns, the counts strip, the toolbar", async () => {
     const { container } = renderUnits(fx, KEY, runPath(KEY, { view: "units" }));
     const status = screen.getAllByRole("status").find((s) => s.textContent === "Загрузка…") as HTMLElement;
-    expect(status).toHaveClass("size-full", "rounded-lg", "border");
+    expect(status).toHaveClass("size-full", "rounded-md", "border");
     expect(container.querySelector(".animate-pulse, [data-slot=skeleton]")).toBeNull();
     await loaded();
-    expect(screen.getAllByRole("columnheader").map((h) => h.textContent).filter(Boolean)).toEqual(["Юнит", "Проход", "Состояние", "Что делает", "Коммит", "major+", "minor", "Запуски"]);
-    expect(ids().slice(0, 3)).toEqual(["u17", "u18", "u19"]);
-    expect(ids().at(-1)).toBe("f5");
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent).filter(Boolean)).toEqual(["Состояние", "Юнит", "Что делает", "Коммит", "major+", "minor", "Запуски", "Проход"]);
+    // design-16: what waits leads — the blocked unit, then the one waiting for it; the committed close the list
+    expect(ids().slice(0, 2)).toEqual(["u23", "u24"]);
+    expect(rows.find((u) => u.id === ids().at(-1))?.state).toBe("committed");
     expect(screen.queryByRole("navigation", { name: "Страницы" })).toBeNull();
     const bar = container.querySelector("[data-slot=status-bar]") as HTMLElement;
     expect(bar).toHaveClass("h-8");
@@ -351,21 +419,13 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     expect(cell("u17", "pass")).toHaveTextContent("2");
   });
 
-  test("1: the toolbar facts link to «Находки» filtered so, each in a box reserved at its widest form", async () => {
-    const user = userEvent.setup({ delay: null });
-    const view = renderUnits(fx, KEY, runPath(KEY, { view: "units" }));
+  test("craft-2 (ux 0 rung 2, ux 2): no toolbar fact counts findings on «Юниты» — the toolbar's end holds «Свернуть все юниты» alone; «Находки»' own «Вид» counts the candidates", async () => {
+    const { container } = renderUnits(fx, KEY, runPath(KEY, { view: "units" }));
     await loaded();
-    const facts = [...document.querySelectorAll<HTMLElement>("[data-slot=toolbar-fact]")];
-    expect(facts.map((f) => f.querySelector("[data-slot=fact-reserve]")?.textContent)).toEqual(["888 кандидатов", "888 без решения"]);
-    for (const f of facts) expect(f.querySelector("[data-slot=fact-reserve]")).toHaveClass("invisible");
-    const candidates = run.findings.filter((f) => f.effectiveStatus === "candidate").length;
-    const undecided = run.findings.filter((f) => f.effectiveStatus === "undecided").length;
-    expect(facts[0]).toHaveTextContent(new RegExp(`(^|\\D)${candidates} кандидат`));
-    expect(facts[1]).toHaveTextContent(new RegExp(`(^|\\D)${undecided} без решения`));
-    expect(candidates).toBeGreaterThan(0);
-    await user.click(within(facts[0]).getByRole("link"));
-    expect(view.probe.location?.search).toBe("?view=findings");
-    expect(readPref<RunPrefs | null>(viewKey("findings", KEY), null)?.filters).toEqual({ state: ["candidate"] });
+    expect(container.querySelector("[data-slot=toolbar-facts], [data-slot=toolbar-fact]")).toBeNull();
+    const end = container.querySelector("[data-toolbar-item=facts]") as HTMLElement;
+    expect(within(end).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Свернуть все юниты"]);
+    expect(end).not.toHaveTextContent(/кандидат|без решения|наход/);
   });
 
   test("1: a unit's major+ count opens «Находки» filtered by the unit and severity", async () => {
@@ -425,9 +485,11 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     const item = view.container.querySelector("[data-toolbar-item=facts]") as HTMLElement;
     const button = within(item).getByRole("button", { name: "Свернуть все юниты" });
     expect(button).toHaveAttribute("aria-disabled", "true");
-    fireEvent.focus(button);
+    // ui-sdk opens a tooltip on keyboard focus only: a key pressed first makes the focus a keyboard one
+    await user.tab();
+    act(() => button.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Нет открытых строк — откройте строку$/);
-    fireEvent.blur(button);
+    act(() => button.blur());
     await user.click(cell("u23", "title"));
     await user.click(cell("u24", "title"));
     expect(button).not.toHaveAttribute("aria-disabled");
@@ -566,6 +628,8 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
     const fourteen = { ...run, units: run.units.filter((u) => u.pass === 1).slice(0, 14) };
     const { container } = renderRun(fx, fourteen, runPath(KEY, { view: "units" }));
     expect(bodyRows()).toHaveLength(14);
+    // craft-6: no «Проход» column holding «1» on every row
+    expect(screen.queryByRole("columnheader", { name: /Проход/ })).toBeNull();
     expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["preset", "search", "filter-state", "facts", "columns"]);
     expect(container.querySelector("[data-slot=status-bar]")).toHaveTextContent("14 юнитов");
   });

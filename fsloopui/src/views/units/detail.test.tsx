@@ -16,7 +16,7 @@ import { runId, writeRunningLaunch } from "../../../fixtures/make.ts";
 import { applyStylesheet, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { projectOf } from "../../app/testing.tsx";
-import { ROW_TITLE_CHARS, UnitDetail, unitFacts, type UnitDetailProps } from "./detail.tsx";
+import { UnitDetail, unitFacts, type UnitDetailProps } from "./detail.tsx";
 import { checkGroups, checksOf, launchRows } from "./query.ts";
 import { fixtureApp, keyOf, loadedRun, MIN, NOW, renderUnits } from "./testing.tsx";
 import { attemptsText, CHECK_HEAD, checkOutcome, closesTitle, LAUNCH_HEAD, LAUNCH_STATE_GLOSSARY, LOG_LINE_GLOSSARY, LOG_WORD, logName } from "./words.ts";
@@ -79,11 +79,16 @@ describe("a unit's detail at the production limits", () => {
   const dts = () => [...(document.querySelector("[data-slot=fact-list]") as HTMLElement).querySelectorAll("dt")];
   const value = (label: string) => dts().find((d) => d.textContent === label)?.nextElementSibling as HTMLElement;
 
-  test("the fact list: the whole 287-character title the row cuts, the kind not recorded, each unit it waits for with its state, the failed brief — no «—» fact", () => {
+  test("the head and the fact list: the whole 287-character title the row cuts at `title-lg`, the kind not recorded, each unit it waits for with its state, the failed brief — no «—» fact", () => {
     expect(TITLE).toHaveLength(287);
     mount();
-    expect(dts().map((d) => d.textContent)).toEqual(["Ждёт юнитов", "Что делает", "Вид работы", "Бриф юнита"]);
-    expect(value("Что делает").textContent).toBe(TITLE);
+    // design-14: the head is the unit's whole title at the document title step, never a fact row repeating it
+    const head = document.querySelector("[data-slot=unit-title]") as HTMLElement;
+    expect(head.tagName).toBe("H3");
+    expect(head.textContent).toBe(TITLE);
+    expect(head).toHaveClass("title-lg");
+    expect(head.className).not.toMatch(/(^|\s)(text-(xs|sm|base|lg|xl)|font-display)(\s|$)/);
+    expect(dts().map((d) => d.textContent)).toEqual(["Ждёт юнитов", "Вид работы", "Бриф юнита"]);
     expect(value("Вид работы")).toHaveTextContent("не записано");
     expect(within(value("Ждёт юнитов")).getByRole("link", { name: "u23" })).toHaveAttribute("href", runPath(KEY, { view: "units", unit: "u23" }));
     expect(value("Ждёт юнитов")).toHaveTextContent("u23заблокирован");
@@ -93,7 +98,6 @@ describe("a unit's detail at the production limits", () => {
   });
 
   test("craft-12: only facts the row does not show and that hold for the unit's state", () => {
-    expect(ROW_TITLE_CHARS).toBe(24);
     // committed, a short title, one commit, no tree: the row says it all but the kind and the brief
     const done: Unit = { ...unit, state: "committed", title: "part 22", kind: "backend", sha: "c0ffee16", commits: ["c0ffee16"], tree: null, blockedBy: ["u23"], blockedWhy: "stale" };
     expect(unitFacts(run, done).map((f) => f.label)).toEqual(["Вид работы", "Бриф юнита"]);
@@ -103,16 +107,28 @@ describe("a unit's detail at the production limits", () => {
     // waiting on committed units only: it waits for no one
     const free: Unit = { ...unit, state: "ready", title: "part 3", blockedBy: run.units.filter((u) => u.state === "committed").slice(0, 2).map((u) => u.id) };
     expect(unitFacts(run, free).map((f) => f.label)).toEqual(["Вид работы", "Бриф юнита"]);
-    // a title a 24-character floor can cut is given whole; one it cannot is not repeated
-    expect(unitFacts(run, { ...free, title: "x".repeat(25) }).map((f) => f.label)[0]).toBe("Что делает");
-    expect(unitFacts(run, { ...free, title: "x".repeat(24) }).map((f) => f.label)[0]).toBe("Вид работы");
+    // craft-10: the title is the head's, whatever its length — never a fact resting on a character estimate
+    for (const title of ["x".repeat(25), "x".repeat(24), TITLE]) expect(unitFacts(run, { ...free, title }).map((f) => f.label)).not.toContain("Что делает");
   });
 
-  test("craft-12: the findings it closes come first, then the facts, the launches, the checks; no scroll of its own", () => {
+  test("ux 9: the head, then the outcome and the facts, then the findings it closes, the launches, the checks; no scroll of its own", () => {
     mount();
     const article = document.querySelector("[data-slot=unit-detail]") as HTMLElement;
-    expect([...article.children].map((c) => (c as HTMLElement).querySelector("h3")?.textContent ?? (c as HTMLElement).dataset.slot)).toEqual(["Закрывает 28 находок", "fact-list", "Запуски агентов", "Проверки юнита"]);
+    expect([...article.children].map((c) => (c as HTMLElement).querySelector("h4")?.textContent ?? (c as HTMLElement).dataset.slot)).toEqual(["unit-title", "fact-list", "Закрывает 28 находок", "Запуски агентов", "Проверки юнита"]);
     expect(article.className).not.toMatch(/max-h|overflow/);
+  });
+
+  test("craft-1: an opened blocked or waiting unit says why it is blocked and what it waits for before the findings it closes", () => {
+    const stuck: Unit = { ...unit, state: "blocked", blockedBy: ["u23"], blockedWhy: "tests stay red after three debug rounds" };
+    for (const u of [stuck, unit]) {
+      const view = mount(u);
+      const closesHead = screen.getByRole("heading", { name: "Закрывает 28 находок" });
+      const outcome = [...document.querySelectorAll<HTMLElement>("[data-slot=fact][data-outcome]")];
+      expect(outcome.map((f) => f.querySelector("dt")?.textContent), u.state).toEqual(u === stuck ? ["Ждёт юнитов", "Причина блокировки"] : ["Ждёт юнитов"]);
+      for (const f of outcome) expect(f.compareDocumentPosition(closesHead) & Node.DOCUMENT_POSITION_FOLLOWING, u.state).toBeTruthy();
+      if (u === stuck) expect(outcome[1].querySelector("dd")).toHaveTextContent(/^tests stay red after three debug rounds$/);
+      view.unmount();
+    }
   });
 
   test("craft-33: each list opens on one muted header row — the launch's start and the check's end are named", () => {
@@ -393,12 +409,12 @@ describe("a unit's detail at the production limits", () => {
 
 describe("p2-assess-critic-improve#improve-8 (6): a committed unit's provenance folds behind one «Подробнее» (ux 9 → Provenance)", () => {
   const u22 = base.units.find((u) => u.id === "u22") as Unit;
-  const order = () => [...(document.querySelector("[data-slot=unit-detail]") as HTMLElement).children].map((c) => ((c as HTMLElement).dataset.slot === "fold" ? "fold" : ((c as HTMLElement).querySelector("h3")?.textContent ?? (c as HTMLElement).dataset.slot)));
+  const order = () => [...(document.querySelector("[data-slot=unit-detail]") as HTMLElement).children].map((c) => ((c as HTMLElement).dataset.slot === "fold" ? "fold" : ((c as HTMLElement).querySelector("h4")?.textContent ?? (c as HTMLElement).dataset.slot)));
 
   test("committed: «Запуски агентов» and «Проверки юнита» behind one «Подробнее» after the facts; a click opens both under it and moves nothing above", async () => {
     expect(u22.state).toBe("committed");
     mount(u22, checks, base);
-    expect(order()).toEqual(["Закрывает 1 находку", "fact-list", "fold"]);
+    expect(order()).toEqual(["unit-title", "fact-list", "Закрывает 1 находку", "fold"]);
     const triggers = screen.getAllByRole("button", { name: "Подробнее" });
     expect(triggers).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "Запуски агентов" })).toBeNull();
@@ -410,7 +426,7 @@ describe("p2-assess-critic-improve#improve-8 (6): a committed unit's provenance 
     await userEvent.setup({ delay: null }).click(triggers[0]);
     // the trigger keeps its line, first in the fold; what opened follows it
     expect(fold.firstElementChild).toBe(line);
-    expect(order()).toEqual(["Закрывает 1 находку", "fact-list", "fold"]);
+    expect(order()).toEqual(["unit-title", "fact-list", "Закрывает 1 находку", "fold"]);
     expect(fold).toContainElement(section("Запуски агентов"));
     expect(fold).toContainElement(section("Проверки юнита"));
     expect(triggers[0]).toHaveAttribute("aria-expanded", "true");
@@ -419,7 +435,7 @@ describe("p2-assess-critic-improve#improve-8 (6): a committed unit's provenance 
   test("in work, not started or blocked: both stay open, no «Подробнее»", () => {
     for (const state of ["implement", "ready", "blocked"] as const) {
       const view = mount({ ...unit, state }, checks);
-      expect(order(), state).toEqual(["Закрывает 28 находок", "fact-list", "Запуски агентов", "Проверки юнита"]);
+      expect(order(), state).toEqual(["unit-title", "fact-list", "Закрывает 28 находок", "Запуски агентов", "Проверки юнита"]);
       expect(screen.queryByRole("button", { name: "Подробнее" })).toBeNull();
       view.unmount();
     }
@@ -435,10 +451,10 @@ describe("p2-assess-critic-improve#improve-8 (6): a committed unit's provenance 
     );
     const view = render(tree({ ...unit, state: "verify" }));
     view.rerender(tree({ ...unit, state: "committed", sha: "c0ffee24", commits: ["c0ffee24"] }));
-    expect(order()).toEqual(["Закрывает 28 находок", "fact-list", "Запуски агентов", "Проверки юнита"]);
+    expect(order()).toEqual(["unit-title", "fact-list", "Закрывает 28 находок", "Запуски агентов", "Проверки юнита"]);
     view.unmount();
     render(tree({ ...unit, state: "committed", sha: "c0ffee24", commits: ["c0ffee24"] }));
-    expect(order()).toEqual(["Закрывает 28 находок", "fact-list", "fold"]);
+    expect(order()).toEqual(["unit-title", "fact-list", "Закрывает 28 находок", "fold"]);
   });
 });
 

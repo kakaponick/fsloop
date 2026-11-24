@@ -63,9 +63,23 @@ export function stateDetail(u: Pick<UnitRow, "state" | "since" | "blockedWhy" | 
 /** The cell's whole text, for its title. */
 export const stateText = (u: Parameters<typeof stateDetail>[0], now: number): string => [UNIT_STATE[u.state].compact, ...stateDetail(u, now)].join(" · ");
 
-// ── sort (LEADS: the current pass first, ties in units.md's order) ──────────────────────────────
+// ── sort (design-16; surfaces/shell.md → VIEWS «Юниты»: what waits leads) ───────────────────────
 
-export const DEFAULT_SORT = { id: "pass", desc: true } as const;
+/** The states the run carries a unit through: an implementer or a check is on it. */
+const IN_WORK: readonly UnitState[] = ["implement", "verify", "debug", "land"];
+
+/** The state column's rank, ascending: a blocked unit, then one that waits for another unit, then one in work, then
+ * one not started, one whose state units.md left unread, and a committed one last — what asks something of the
+ * operator above what the run carries, above what is done (ux 8). Ties keep units.md's order. */
+export function waitRank(u: Pick<UnitRow, "state" | "waits">): number {
+  if (u.state === "blocked") return 0;
+  if (u.state === "committed") return 5;
+  if (u.waits.length > 0) return 1;
+  if (IN_WORK.includes(u.state)) return 2;
+  return u.state === "unknown" ? 4 : 3;
+}
+
+export const DEFAULT_SORT = { id: "state", desc: false } as const;
 
 // ── «Вид» (rules/ui → Conventions 16): the slices of «Что прогон делает сейчас» ─────────────────
 
@@ -76,7 +90,7 @@ const slice = (id: string, label: string, states: readonly UnitState[]): Preset 
 
 export const PRESETS: readonly Preset[] = [
   { id: "all", label: "Все", filters: {} },
-  slice("work", "В работе", ["implement", "verify", "debug", "land"]),
+  slice("work", "В работе", IN_WORK),
   // drafted and ready: no implementer launched yet (cold-read: «Ждут» left «ждут чего?»)
   slice("unstarted", "Не начаты", ["drafted", "ready"]),
   slice("blocked", "Заблокированы", ["blocked"]),

@@ -1,9 +1,10 @@
-// What a unit's row expands into (surfaces/units.md → BLOCKS → expanded detail; rules/ui → Tables 3, Layout 5): the
-// findings it closes first — a unit's row expands into its findings, each expanding in place into the shared article,
-// as a report's do in «Отчёты» — then the facts the row does not already show, its agent launches and its checks, each
-// list under its section's heading and one muted header row. The detail grows in the table's own scroll box; it has
-// no scroll of its own. Every absent value is the shared part for it — «не найден», «не записано» — and a brief that
-// failed to read fails here, in its own place (Conventions 4, 5, 14).
+// What a unit's row expands into (ux 9; rules/ui → Tables 3, Layout 5; DESIGN.md → Fact List): the unit's whole
+// title at the document step (`title-lg`) — the cell cuts it —, then one fact list opening on its outcome — what it
+// still waits for and why it is blocked — and the facts the row does not show, then the findings it closes, each
+// expanding in place into the shared article as a report's do in «Отчёты», then its agent launches and its checks,
+// each list under its section's heading and one muted header row. The detail grows in the table's own scroll box; it
+// has no scroll of its own. Every absent value is the shared part for it — «не найден», «не записано» — and a brief
+// that failed to read fails here, in its own place (Conventions 4, 5, 14).
 //
 // An open detail never moves under a live run (rules/ui → Strict 1): its fact rows are the ones it opened with — a
 // value that empties reads «—» in place — and each list keeps its lines, a line that arrives waiting in the held-order
@@ -17,7 +18,6 @@ import { Dash, FactList, Fold, GlossaryTooltip, HeldStrip, NotRecorded, PartFail
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { ExpandingFindings } from "@/finding/expanding.tsx";
 import { ObjectLink } from "../../app/links.tsx";
-import { TITLE_MIN } from "./columns.tsx";
 import { useHeld } from "./held.ts";
 import { briefFailure, checkGroups, closingIds, launchRows, type CheckLine } from "./query.ts";
 import { attemptsText, briefPart, CHECK_HEAD, closesTitle, FACT, HELD_NOUN, LAUNCH_HEAD, LAUNCH_STATE_GLOSSARY, LOG_LINE_GLOSSARY, LOG_WORD, PROVENANCE_FOLD, PROVENANCE_LABEL, SECTION, SECTION_NONE } from "./words.ts";
@@ -33,19 +33,16 @@ export interface UnitDetailProps {
   now: number;
 }
 
-/** The characters «Что делает» shows at its floor (13 px text, about 7 px a character): a longer title may be cut in
- * the row, so the detail gives it whole; a shorter one the row already shows (ux 2). */
-export const ROW_TITLE_CHARS = Math.floor((TITLE_MIN - 16) / 7);
-
 /** The lists' columns: one template per list, shared by its header row and its lines so they align. */
 const LAUNCH_GRID = "grid grid-cols-[minmax(0,1fr)_9rem_7.5rem_9rem_8rem] items-center gap-x-3";
 const CHECK_GRID = "grid grid-cols-[minmax(0,12rem)_9rem_6rem_7.5rem_minmax(0,1fr)] items-center gap-x-3";
 
 /** A section: its heading in the page's title type on a 28 px line, which also holds the strip of the lines a live
  * change brought — reserved, so the strip's arrival moves nothing — then its list. A `quiet` section holds nothing to
- * head: its title is one muted line of body type in the same 28 px line, no heading (craft-7). */
+ * head: its title is one muted line of body type in the same 28 px line, no heading (craft-7). The unit's title is the
+ * detail's h3, so a section heads under it. */
 function Section({ title, id, strip, quiet = false, children }: { title: string; id: string; strip?: ReactNode; quiet?: boolean; children?: ReactNode }) {
-  const Title = quiet ? "p" : "h3";
+  const Title = quiet ? "p" : "h4";
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-1">
       <div data-slot="section-head" className="flex h-7 min-w-0 items-center gap-3">
@@ -105,16 +102,15 @@ function Waits({ run, ids }: { run: DetailRun; ids: readonly string[] }) {
 type FactKey = keyof typeof FACT;
 
 /** Each fact in the list's order: whether it holds for the unit as it is now, and its value — null when it has none.
- * What asks for action opens the list (ux 9 → Facts: it is outcome, not a fact; craft-7): what the unit still waits
- * for and why it is blocked, then the facts. */
-function factRows(run: DetailRun, u: Unit): { key: FactKey; holds: boolean; value: ReactNode }[] {
+ * What asks for action opens the list as its outcome rows (ux 9 → Facts: it is outcome, not a fact; craft-1): what
+ * the unit still waits for and why it is blocked, then the facts. The title is the detail's head, never a fact. */
+function factRows(run: DetailRun, u: Unit): { key: FactKey; holds: boolean; value: ReactNode; outcome?: boolean }[] {
   const failed = briefFailure(run, u);
   const open = u.state !== "committed";
   const waits = open ? u.blockedBy.filter((id) => run.units.find((o) => o.id === id)?.state !== "committed") : [];
   return [
-    { key: "waits", holds: waits.length > 0, value: waits.length ? <Waits run={run} ids={waits} /> : null },
-    { key: "why", holds: Boolean(open && u.blockedWhy), value: open && u.blockedWhy ? u.blockedWhy : null },
-    { key: "title", holds: !u.title || u.title.length > ROW_TITLE_CHARS, value: u.title || <NotRecorded /> },
+    { key: "waits", holds: waits.length > 0, value: waits.length ? <Waits run={run} ids={waits} /> : null, outcome: true },
+    { key: "why", holds: Boolean(open && u.blockedWhy), value: open && u.blockedWhy ? u.blockedWhy : null, outcome: true },
     { key: "kind", holds: true, value: u.kind ?? <NotRecorded /> },
     { key: "tree", holds: Boolean(u.tree), value: u.tree ? <Mono>{u.tree}</Mono> : null },
     {
@@ -133,14 +129,13 @@ function factRows(run: DetailRun, u: Unit): { key: FactKey; holds: boolean; valu
 }
 
 /** The facts the row does not show, and only those that hold for the unit's state (ux 2): what it still waits for and
- * why it is blocked while it is not committed — first, as its outcome —, the whole title when the row may cut it, its
- * own working copy, the commits beyond the one in the row; the kind and the brief always. With `kept` — an open
- * detail's facts — the rows are the ones it opened with, whatever holds now: a value that emptied reads «—» in place
- * (Strict 1). */
+ * why it is blocked while it is not committed — first, as its outcome —, its own working copy, the commits beyond the
+ * one in the row; the kind and the brief always. With `kept` — an open detail's facts — the rows are the ones it
+ * opened with, whatever holds now: a value that emptied reads «—» in place (Strict 1). */
 export function unitFacts(run: DetailRun, u: Unit, kept?: ReadonlySet<string>): Fact[] {
   return factRows(run, u)
     .filter((r) => (kept ? kept.has(r.key) : r.holds))
-    .map((r) => ({ key: r.key, label: FACT[r.key], value: r.value ?? <Dash /> }));
+    .map((r) => ({ key: r.key, label: FACT[r.key], value: r.value ?? <Dash />, outcome: r.outcome }));
 }
 
 /** «Закрывает N находок»: the findings the run gave the unit — the same set its row counts (Conventions 3) — as the
@@ -296,8 +291,11 @@ export function UnitDetail({ run, unit, checks, now }: UnitDetailProps) {
   );
   return (
     <article data-slot="unit-detail" aria-label={`Юнит ${unit.id}`} className="flex flex-col gap-4">
+      <h3 data-slot="unit-title" className="m-0 max-w-measure title-lg break-words text-foreground">
+        {unit.title || <NotRecorded />}
+      </h3>
+      <FactList facts={unitFacts(run, unit, kept)} foldKey="unit" label={`Юнит ${unit.id}: факты`} className="-mt-2 max-w-measure" />
       <Closes run={run} unit={unit} id={`${base}-closes`} now={now} />
-      <FactList facts={unitFacts(run, unit, kept)} foldKey="unit" label={`Юнит ${unit.id}: факты`} className="max-w-measure" />
       {folded ? (
         <Fold foldKey={PROVENANCE_FOLD} label={PROVENANCE_LABEL}>
           {provenance}

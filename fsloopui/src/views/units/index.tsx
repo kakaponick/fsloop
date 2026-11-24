@@ -1,39 +1,30 @@
-// «Юниты» (surfaces/units.md, CHOSEN A): every unit of the run in one table under the full table contract — the
-// state and pass filters, search, sort, selection, the row menu — each row expanding in place into the unit's facts,
-// the findings it closes, its agent launches and its checks. The answer to «Что прогон делает сейчас и что уже
-// сделал». The distribution by state is the status bar's counts strip; the findings no unit takes are two toolbar
-// facts that open «Находки» — never rows of this table.
+// «Юниты» (PRODUCT.md → Surfaces; surfaces/shell.md → VIEWS «Юниты»): every unit of the run in one table of the
+// «Поля» idiom under the full table contract — the ruled margin with the selection, then the state that leads, then
+// what the unit does, taking the slack; the state and pass filters, search, sort, selection, the row menu — each row
+// expanding in place into the unit's title, its outcome and facts, the findings it closes, its agent launches and its
+// checks. What waits leads the default order: blocked and waiting units, then those in work, then the rest. The
+// distribution by state is the status bar's counts strip. The findings no unit takes are «Находки»' own (its «Вид»
+// counts the candidates), never a fact of this view (craft-2).
 //
 // The URL holds the open unit (`unit=`), replaced on expand; filters, search and sort are the table's view state in
 // the browser (rules/ui → Conventions 12). A link to a unit expands, scrolls to and marks it, «вне фильтра» when the
 // filters hide it.
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { NOUNS } from "../../../shared/text.ts";
-import { CountLink, Dot, MissingLine, type HeldNoun } from "@/ui";
+import { MissingLine, type HeldNoun } from "@/ui";
 import { copyAction, DataTable, type BarOrder, type RowAction, type TableNotice } from "@/table";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
-import { countFindings, type FindingFilter } from "@/finding/facets.ts";
+import { countFindings } from "@/finding/facets.ts";
 import { openFindings } from "@/finding/open.ts";
 import { useNow } from "../../app/clock.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
-import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
-import { COLUMNS } from "./columns.tsx";
+import { columnsFor } from "./columns.tsx";
 import { UnitDetail } from "./detail.tsx";
 import { useUnitMarks } from "./marks.ts";
 import { checksOf, DEFAULT_SORT, emptyFor, filtersFor, PRESETS, SEARCH, statesOf, stripStates, unitRows, unitsFailure, UNITS_TABLE, unitStrip, type UnitRow } from "./query.ts";
-import {
-  CANDIDATES,
-  CANDIDATES_TITLE,
-  CANDIDATES_WIDEST,
-  OPEN_FINDINGS,
-  tableLabel,
-  UNDECIDED,
-  UNDECIDED_TITLE,
-  UNDECIDED_WIDEST,
-  UNITS_PART,
-} from "./words.ts";
+import { OPEN_FINDINGS, tableLabel, UNITS_PART } from "./words.ts";
 
 const NOUN: HeldNoun = { forms: NOUNS.unit, gender: "m" };
 const rowId = (u: UnitRow) => u.id;
@@ -42,41 +33,6 @@ const rowTitle = (u: UnitRow) => `${u.id} — ${u.title}`;
 export function UnitsView({ run }: ViewProps) {
   // a run of its own: the open rows and the held order never cross to another run
   return <Units key={run.key} run={run} />;
-}
-
-/** The slices of «Находки» the toolbar facts open: what no unit takes (surfaces/units.md → ACTIONS). */
-export const CANDIDATE_FILTER: FindingFilter = { state: ["candidate"] };
-export const UNDECIDED_FILTER: FindingFilter = { state: ["undecided"] };
-
-/** A toolbar fact whose box is reserved at its widest three-digit form, so a live count never moves the line
- * (rules/ui → Strict 1): the widest form sits invisible under the shown one in one grid cell. */
-function Fact({ widest, title, children }: { widest: string; title: string; children: ReactNode }) {
-  return (
-    <span data-slot="toolbar-fact" title={title} className="inline-grid justify-items-end text-sm whitespace-nowrap">
-      <span aria-hidden="true" data-slot="fact-reserve" className="invisible col-start-1 row-start-1 inline-flex items-center gap-1.5 tabular-nums">
-        <Dot tone="neutral" />
-        {widest}
-      </span>
-      <span className="col-start-1 row-start-1">{children}</span>
-    </span>
-  );
-}
-
-function ToolbarFacts({ run }: { run: LoadedRun }) {
-  const navigate = useNavigate();
-  const candidates = countFindings(run.findings, CANDIDATE_FILTER);
-  const undecided = countFindings(run.findings, UNDECIDED_FILTER);
-  const href = runPath(run.key, { view: "findings" });
-  return (
-    <span data-slot="toolbar-facts" className="flex items-center gap-4">
-      <Fact widest={CANDIDATES_WIDEST} title={CANDIDATES_TITLE}>
-        <CountLink count={candidates} noun={CANDIDATES} tone="neutral" href={href} onOpen={() => openFindings(run.key, CANDIDATE_FILTER, navigate)} />
-      </Fact>
-      <Fact widest={UNDECIDED_WIDEST} title={UNDECIDED_TITLE}>
-        <CountLink count={undecided} suffix={UNDECIDED} tone="neutral" href={href} onOpen={() => openFindings(run.key, UNDECIDED_FILTER, navigate)} />
-      </Fact>
-    </span>
-  );
 }
 
 /** The status bar's order on this view (rules/ui → Strict 1): «N юнитов» first and the counts strip after it, so a
@@ -92,6 +48,7 @@ function Units({ run }: { run: LoadedRun }) {
   const edge = useUnitMarks(run.version, run.units, now);
 
   const rows = useMemo(() => unitRows(run), [run]);
+  const columns = columnsFor(run);
   const filters = useMemo(() => filtersFor(run), [run]);
   const empty = useMemo(() => emptyFor(run), [run]);
   // the strip's entries: the states of the first read in the map's order, then each new one at the end (Strict 1)
@@ -181,7 +138,7 @@ function Units({ run }: { run: LoadedRun }) {
     : null;
 
   return (
-    <div data-slot="units-view" className="absolute inset-0 flex flex-col gap-2 px-5 pt-3 pb-1">
+    <div data-slot="units-view" className="absolute inset-0 flex flex-col gap-2 px-4 pt-3 pb-1 @min-[60rem]/view:px-6">
       <DataTable<UnitRow>
         id={UNITS_TABLE}
         runKey={run.key}
@@ -191,7 +148,7 @@ function Units({ run }: { run: LoadedRun }) {
         rowId={rowId}
         rowTitle={rowTitle}
         noun={NOUN}
-        columns={COLUMNS}
+        columns={columns}
         filters={filters}
         presets={PRESETS}
         search={SEARCH}
@@ -205,7 +162,6 @@ function Units({ run }: { run: LoadedRun }) {
         // groups, then the groups that fit and «ещё N юнитов» — each entry worded, each count whole (p2 craft-1, craft-2)
         counts={(kept) => unitStrip(states, kept)}
         barOrder={BAR_ORDER}
-        toolbarEnd={<ToolbarFacts run={run} />}
         // the kit's «Свернуть все юниты», blocked with the same reason as in «Находки» (improve-4; design-11)
         collapseAll="юниты"
         notice={notice}

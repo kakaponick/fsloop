@@ -1,6 +1,5 @@
 // The words of «Юниты» that code builds (rules/ui → Copy 3–4: each is tested with the widest real input against a
-// literal): the detail's section headings, a check's outcome and its attempts, the toolbar facts, a missing unit, the
-// cell's cause. State words come from shared/states.ts; the plural, durations and Moscow time from shared/text.ts.
+// literal): the detail's section headings, a check's outcome and its attempts, a missing unit, the cell's cause. State words come from shared/states.ts; the plural, durations and Moscow time from shared/text.ts.
 import { launchState } from "../../../shared/states.ts";
 import { count, NOUNS, type Forms } from "../../../shared/text.ts";
 import type { GlossaryEntry, HeldNoun } from "@/ui";
@@ -30,7 +29,6 @@ export const CHECK_HEAD = ["Проверка", "Итог", "Попытки", "К
 
 /** The fact list's labels (cold-read: each names its object). */
 export const FACT = {
-  title: "Что делает",
   kind: "Вид работы",
   waits: "Ждёт юнитов",
   why: "Причина блокировки",
@@ -79,22 +77,6 @@ export const waitsText = (ids: readonly string[]): string | null => (ids.length 
 /** What a part of the run folder failed as: «Список юнитов не прочитан: …», «Бриф units/u3/brief.md не прочитан: …». */
 export const UNITS_PART = "Список юнитов";
 export const briefPart = (path: string): string => `Бриф ${path}`;
-
-/** The toolbar facts (surfaces/units.md → ACTIONS): what no unit takes, as counts that open «Находки». Each is a
- * count and the run's own decision word (ui → Page chrome: «count state»): «280 кандидатов», «12 без решения» — the
- * words of the decision filter they open in «Находки». What the count is and where it leads stay in its title.
- * improve-4 cut «находок-кандидатов», craft-5 the noun of «находок без решения»: with it, «Проход» folded into «…» at
- * 1440. */
-export const CANDIDATES: Forms = ["кандидат", "кандидата", "кандидатов"];
-export const UNDECIDED = "без решения";
-export const candidatesText = (n: number): string => count(n, CANDIDATES);
-export const undecidedText = (n: number): string => `${n} ${UNDECIDED}`;
-/** The widest form each fact takes at three digits: its box is reserved at that width (rules/ui → Strict 1). */
-export const CANDIDATES_WIDEST = candidatesText(888);
-export const UNDECIDED_WIDEST = undecidedText(888);
-/** The facts' titles: what the count is and where it leads (ux 1: one step away). */
-export const CANDIDATES_TITLE = "Находки-кандидаты: прогон их не исправляет — открыть в «Находках»";
-export const UNDECIDED_TITLE = "Находки, по которым прогон ещё не принял решения, — открыть в «Находках»";
 
 /** What a section of an open detail holds while a live change brings more: the held-order strip's noun in its
  * heading line — «1 новый запуск агента · показать», «2 новых проверки · показать». */
