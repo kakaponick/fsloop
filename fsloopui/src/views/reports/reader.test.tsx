@@ -53,7 +53,7 @@ describe("a critic's report", () => {
     expect(reader().querySelector("[data-slot=report-id]")).toHaveTextContent("p1-map-craft-accounts");
     // the id names the report on the line; its path, which repeats the id, is what the button copies
     const path = within(reader()).getByRole("button", { name: "Скопировать путь к отчёту" });
-    expect(path).toHaveAttribute("data-slot", "report-path");
+    expect(path).toHaveAttribute("data-copy", "report-path");
     expect(path).toHaveTextContent(/^$/);
     expect(reader()).not.toHaveTextContent("reports/p1-map-craft-accounts.md");
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
@@ -66,9 +66,11 @@ describe("a critic's report", () => {
   test("craft-13, improve-10 (2): the reader opens on its outcome — the outcome rows, «Состояние» only when not «завершён», one muted line agent · model · duration · tokens, the rest behind «Подробнее»", async () => {
     const user = userEvent.setup({ delay: null });
     open("p1-map-craft-accounts");
+    // the run fixed its 3 critical and 6 major and kept its 9 minor as ideas: nothing stands; the scores against the bar
     expect(factRows()).toEqual([
-      ["Находки", "18 находок3 critical6 major9 minor"],
-      ["Оценки раздела", "accountsаудит 8 из 20·критика 18 из 40"],
+      ["Осталось", "0"],
+      ["Исправлено", "9 из 18 находок"],
+      ["Оценки раздела", "accountsаудит 8 из 20, планка 18·критика 18 из 40, планка 36"],
     ]);
     const meta = reader().querySelector("[data-slot=report-meta]") as HTMLElement;
     // «отчёт критика» on the line above names the agent, so this line starts at the model
@@ -78,11 +80,11 @@ describe("a critic's report", () => {
     // the line sits in the identity, above the fact list
     expect(meta.compareDocumentPosition(reader().querySelector("[data-slot=fact-list]") as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // 18 findings of the critic, 20 in «Находки» with its two ideas: the count stays plain (Conventions 7)
-    expect(reader().querySelector("[data-slot=report-severity] [data-slot=count]")).toHaveTextContent("18 находок");
+    expect(reader().querySelector("[data-slot=report-fixed] [data-slot=count]")).toHaveTextContent("18 находок");
     // the current report's score is marked, not a link
     expect(reader().querySelector("[data-slot=score-audit] [aria-current]")).toHaveTextContent("8");
     await user.click(screen.getByRole("button", { name: "Подробнее" }));
-    expect(factRows().slice(2, 6)).toEqual([
+    expect(factRows().slice(3, 7)).toEqual([
       ["Агент", "критикfsloop-critic"],
       ["Линза критика", "craft assess"],
       ["Этап", "проход 1 · карта"],
@@ -90,6 +92,19 @@ describe("a critic's report", () => {
     ]);
     // what the line holds is not repeated as a row
     expect(factRows().map((r) => r[0])).not.toContain("Модель");
+  });
+
+  test("design-10 (reader): the title at `title-lg`; its outcome — what still stands by severity, what is fixed — a FactList before its parts strip", () => {
+    open("p1-assess-critic-craft");
+    expect(within(reader()).getByRole("heading", { level: 2 })).toHaveClass("title-lg");
+    // 20 findings: 3 critical, 6 major and 5 minor still open or in their units, 6 fixed
+    expect(factRows()).toEqual([
+      ["Осталось", "3 critical6 major5 minor"],
+      ["Исправлено", "6 из 20 находок"],
+    ]);
+    const facts = reader().querySelector("[data-slot=fact-list]") as HTMLElement;
+    expect([...facts.querySelectorAll("[data-slot=fact] dd [data-slot=dot]")].map((d) => d.getAttribute("data-tone"))).toEqual(["danger", "warning", "neutral"]);
+    expect(facts.compareDocumentPosition(within(reader()).getByRole("tablist", { name: "Части отчёта" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   test("craft-2: the meta line's separators keep their spaces — each «·» its own element, its spaces held by white-space: pre", () => {
@@ -237,7 +252,7 @@ describe("a critic's report", () => {
 
   test("a report whose findings are all of «Находки»'s slice links its count there", () => {
     open("p1-review-critic-code");
-    const link = reader().querySelector("[data-slot=report-severity] [data-slot=count-link]") as HTMLElement;
+    const link = reader().querySelector("[data-slot=report-fixed] [data-slot=count-link]") as HTMLElement;
     expect(link).toHaveTextContent("30 находок");
   });
 
@@ -447,8 +462,9 @@ describe("a critic's report", () => {
   test("improve-12 (3), design-13: «Оценки раздела» carries the scores' glossary — whose scale, where the bar is — the one constant the overview's lead reads", async () => {
     const user = userEvent.setup({ delay: null });
     expect(glossaryLines(SCORES_GLOSSARY)).toEqual([
-      "аудит — техническая проверка impeccable audit, из 20; от 18 — отлично",
-      "критика — удобство по 10 эвристикам impeccable critique, из 40; от 36 — отлично",
+      "аудит — техническая проверка impeccable audit, из 20",
+      "критика — удобство по 10 эвристикам impeccable critique, из 40",
+      "планка — оценка «отлично»: аудит от 18, критика от 36",
       "8 → 9 — оценка раздела на каждом этапе прогона, в порядке этапов",
       "craft — интерфейс раздела: критика и аудит impeccable по кадру и коду",
     ]);
@@ -456,13 +472,13 @@ describe("a critic's report", () => {
     const term = within(reader()).getByRole("button", { name: "Оценки раздела" });
     expect(term).toHaveAttribute("data-slot", "glossary-term");
     await user.hover(term);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("от 36 — отлично");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("планка — оценка «отлично»: аудит от 18, критика от 36");
   });
 
   test("cand-1: the severity filter carries no counts — the outcome row above holds them, the tab the total", () => {
     open("p1-map-craft-accounts");
     expect(within(severities()).getAllByRole("button").map((r) => r.textContent)).toEqual(["все", "critical", "major", "minor"]);
-    expect(reader().querySelector("[data-slot=report-severity]")).toHaveTextContent("18 находок3 critical6 major9 minor");
+    expect(reader().querySelector("[data-slot=report-fixed]")).toHaveTextContent("9 из 18 находок");
     expect(screen.getByRole("tab", { name: /^Находки/ })).toHaveTextContent("Находки18");
   });
 
@@ -681,7 +697,9 @@ describe("other kinds", () => {
     expect(tabNames()).toEqual(["Итог1", "Файлы1", "Тесты2", "Заметки0", "Находки1", "Паритет0", "Проверка кода1", "Файл отчёта"]);
     expect(factRows()).toEqual([
       ["Итог", "done"],
-      ["Находки", "1 находка1 без серьёзности"],
+      ["Осталось", "0"],
+      // its one finding the run kept as an idea: it neither stands nor was fixed
+      ["Исправлено", "0 из 1 находки"],
     ]);
     // «отчёт запуска» does not name the agent: the line does
     expect(reader().querySelector("[data-slot=report-meta]")).toHaveTextContent(/^исполнитель · claude-opus-5-5 · /);

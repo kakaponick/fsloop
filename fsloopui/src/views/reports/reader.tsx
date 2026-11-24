@@ -11,11 +11,11 @@ import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { Finding, Launch } from "../../../shared/model.ts";
 import { launchState, NOT_RECORDED, reportWord, SEVERITY, stageOf } from "../../../shared/states.ts";
-import { ago, count, duration, mskDateTime, mskTime, NOUNS, num, tokens } from "../../../shared/text.ts";
-import { Button } from "@/components/ui/button";
+import { ago, count, duration, genitive, mskDateTime, mskTime, NOUNS, num, tokens } from "../../../shared/text.ts";
 import { frameSrc } from "@/api";
 import { shownText } from "@/table";
 import {
+  Button,
   ChoiceToggles,
   copyLabel,
   copyText,
@@ -38,6 +38,7 @@ import {
   useShortcut,
   type Fact,
   type Frame,
+  type GlossaryEntry,
 } from "@/ui";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { ExpandingFindings } from "@/finding/expanding.tsx";
@@ -46,7 +47,7 @@ import { LINK_CLASS, ObjectLink, resolverFor, routerLink } from "../../app/links
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun } from "../index.ts";
 import { useReportText } from "./report-text.ts";
-import { earlierReport, type RailItem } from "./model.ts";
+import { earlierReport, isFixed, isStanding, type RailItem } from "./model.ts";
 import { SCORES_GLOSSARY, SurfaceScores } from "./scores.tsx";
 import {
   bySeverity,
@@ -130,7 +131,7 @@ export function Reader({ run, item, tab, onTab, prev, next, hrefOf, now }: Reade
   // it keeps its row, now «завершён», and a row never appears above what the user reads.
   const [withState] = useState(() => !l || l.reportMissing);
   return (
-    <article data-slot="report-reader" aria-labelledby="report-title" className="flex min-w-0 flex-col gap-4">
+    <article data-slot="report-reader" aria-labelledby="report-title" className="flex min-w-0 flex-col gap-4 pt-4">
       <Identity run={run} item={item} prev={prev} next={next} hrefOf={hrefOf} />
       {l ? <Finished run={run} launch={l} item={item} tab={tab} onTab={onTab} now={now} withState={withState} /> : <Running item={item} now={now} />}
     </article>
@@ -145,15 +146,13 @@ function Neighbours({ prev, next, hrefOf }: { prev: string | null; next: string 
   const step = (id: string | null, name: string, blocked: string, key: string, icon: ReactNode) =>
     id ? (
       <Hint label={name} keys={[key]}>
-        <Button asChild variant="ghost" size="icon-sm">
-          <Link to={hrefOf(id)} aria-label={name}>
-            {icon}
-          </Link>
+        <Button variant="ghost" size="icon-sm" aria-label={name} render={<Link to={hrefOf(id)} />}>
+          {icon}
         </Button>
       </Hint>
     ) : (
       <Hint label={blocked}>
-        <Button variant="ghost" size="icon-sm" aria-label={name} aria-disabled="true" className="text-muted-foreground opacity-50">
+        <Button variant="ghost" size="icon-sm" aria-label={name} aria-disabled="true" className="text-muted-foreground">
           {icon}
         </Button>
       </Hint>
@@ -172,7 +171,7 @@ function Identity({ run, item, prev, next, hrefOf }: { run: LoadedRun; item: Rai
   return (
     <header className="flex min-w-0 flex-col gap-1">
       <div className="flex min-w-0 items-start gap-2">
-        <h2 id="report-title" className="m-0 min-w-0 flex-1 text-lg font-semibold break-words">
+        <h2 id="report-title" className="m-0 min-w-0 flex-1 title-lg break-words">
           {item.description}
         </h2>
         <Neighbours prev={prev} next={next} hrefOf={hrefOf} />
@@ -185,7 +184,7 @@ function Identity({ run, item, prev, next, hrefOf }: { run: LoadedRun; item: Rai
         {/* the path repeats the id beside it: it shows once, behind its copy button (improve-10 (2)) */}
         {l?.report && path && (
           <Hint label={copyLabel(COPY_PATH_WHAT)}>
-            <Button variant="ghost" size="icon-xs" data-slot="report-path" aria-label={copyLabel(COPY_PATH_WHAT)} className="text-muted-foreground" onClick={() => void copyText(path, COPY_PATH_WHAT)}>
+            <Button variant="ghost" size="icon-xs" data-copy="report-path" aria-label={copyLabel(COPY_PATH_WHAT)} className="text-muted-foreground hover:text-foreground" onClick={() => void copyText(path, COPY_PATH_WHAT)}>
               <CopyIcon aria-hidden="true" />
             </Button>
           </Hint>
@@ -258,14 +257,13 @@ function AgentValue({ kind, agent }: { kind: string; agent: string | null }) {
   );
 }
 
-/** The findings by severity: the total links to «Находки» filtered to this report — only when that list shows the
- * same number (Conventions 7: a critic's ideas are findings there too) — then each severity with its dot. */
-function SeverityLine({ run, launch, findings, linkable }: { run: LoadedRun; launch: Launch; findings: readonly Finding[]; linkable: boolean }) {
-  const navigate = useNavigate();
-  const counts = severityCounts(findings);
+/** «Осталось»: the findings still standing after the run's decisions, each severity with its dot (craft-1); a muted
+ * «0» when none stands. */
+function StandingLine({ findings }: { findings: readonly Finding[] }) {
+  const counts = severityCounts(findings.filter(isStanding));
+  if (!counts.length) return <Muted>0</Muted>;
   return (
-    <span data-slot="report-severity" className="inline-flex flex-wrap items-center gap-x-3 tabular-nums">
-      <CountLink count={findings.length} noun={NOUNS.finding} linkable={linkable} href={runPath(run.key, { view: "findings" })} onOpen={() => openFindings(run.key, { report: [launch.id] }, navigate)} />
+    <span data-slot="report-standing" className="inline-flex flex-wrap items-center gap-x-3 tabular-nums">
       {counts.map((c) => (
         <span key={c.severity} className="inline-flex items-center gap-1.5">
           <Dot tone={SEVERITY[c.severity].tone} />
@@ -275,6 +273,23 @@ function SeverityLine({ run, launch, findings, linkable }: { run: LoadedRun; lau
     </span>
   );
 }
+
+/** «Исправлено»: «6 из 20 находок» — the total links to «Находки» filtered to this report, only when that list shows
+ * the same number (Conventions 7: a critic's ideas are findings there too). */
+function FixedLine({ run, launch, findings, linkable }: { run: LoadedRun; launch: Launch; findings: readonly Finding[]; linkable: boolean }) {
+  const navigate = useNavigate();
+  return (
+    <span data-slot="report-fixed" className="tabular-nums">
+      {num(findings.filter(isFixed).length)} из{" "}
+      <CountLink count={findings.length} suffix={genitive(findings.length, NOUNS.finding)} linkable={linkable} href={runPath(run.key, { view: "findings" })} onOpen={() => openFindings(run.key, { report: [launch.id] }, navigate)} />
+    </span>
+  );
+}
+
+export const STANDING_LABEL = "Осталось";
+export const FIXED_LABEL = "Исправлено";
+/** What «Осталось» counts — the one word the rail, the overview and the reader use for it (ux 1). */
+export const STANDING_GLOSSARY: readonly GlossaryEntry[] = [{ value: "осталось", meaning: "находки без решения, открытые или в исправлении — ещё не исправлены" }];
 
 function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: LoadedRun; launch: Launch; item: RailItem; tab: string | null; onTab: (tab: string) => void; now: number; withState: boolean }) {
   const kind = reportKind(l);
@@ -291,8 +306,12 @@ function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: L
   const facts: Fact[] = withState ? [{ label: "Состояние", outcome: true, value: <StatusDot state={{ tone: state.tone, label: state.label }} form="full" /> }] : [];
   if (kind === "implement") facts.push({ label: "Итог", outcome: true, value: result ? <span className="font-mono text-xs">{result}</span> : <NotRecorded /> });
   if (verdicts) facts.push({ label: SECTION_LABELS.VERDICT, outcome: true, value: <span className="tabular-nums">{verdictText(verdicts)}</span> });
-  if (kind === "critic" ? !verdicts || findings.length > 0 : findings.length > 0)
-    facts.push({ label: SECTION_LABELS.FINDINGS, outcome: true, value: findings.length ? <SeverityLine run={run} launch={l} findings={findings} linkable={all === findings.length} /> : <Muted>0 — критик не нашёл нарушений</Muted> });
+  if (findings.length > 0)
+    facts.push(
+      { label: STANDING_LABEL, glossary: STANDING_GLOSSARY, outcome: true, value: <StandingLine findings={findings} /> },
+      { label: FIXED_LABEL, outcome: true, value: <FixedLine run={run} launch={l} findings={findings} linkable={all === findings.length} /> },
+    );
+  else if (kind === "critic" && !verdicts) facts.push({ label: SECTION_LABELS.FINDINGS, outcome: true, value: <Muted>0 — критик не нашёл нарушений</Muted> });
   if (scored.length)
     facts.push({
       label: "Оценки раздела",
@@ -303,7 +322,7 @@ function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: L
           {scored.map((s) => (
             <span key={s.key} data-slot="report-scores" className="flex min-w-0 flex-wrap items-baseline gap-x-2">
               <span className="font-mono text-xs">{s.key}</span>
-              <SurfaceScores scores={s.scores} hrefOf={hrefOf} current={l.id} />
+              <SurfaceScores scores={s.scores} hrefOf={hrefOf} current={l.id} bar />
             </span>
           ))}
         </span>

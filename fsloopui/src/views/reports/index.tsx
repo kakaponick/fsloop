@@ -1,7 +1,7 @@
 // «Отчёты» (surfaces/reading.md, CHOSEN option 1): a rail of every agent launch of the run, grouped by stage in run
 // order, beside a reader of the chosen one — the answer to «Что написал каждый запуск агента этого прогона? Прочитать
-// целиком и дойти до источника». With no report chosen the reader's place holds the overview: the surfaces ranked
-// by critical + major findings with their scores.
+// целиком и дойти до источника». With no report chosen the reader's place holds the overview: the surfaces below the
+// bar or with a critical or major still standing first, each with what stands, what is fixed and its latest scores.
 //
 // The URL holds the report (`report=`, pushed) and its tab (`tab=`, replaced); search and the filters are the view's
 // state in the browser (rules/ui → Conventions 12). Back returns to the same report, tab and scroll. New launches
@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { NOUNS } from "../../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { CountCombobox, EmptyState, emptyWhen, HeldStrip, MissingLine, SCROLLER, type HeldNoun } from "@/ui";
+import { CountCombobox, EmptyState, emptyWhen, GROUP_HEADING, HeldStrip, MissingLine, SCROLLER, type HeldNoun } from "@/ui";
 import { AdaptiveToolbar, FilterControl, filterSummary, pushHistory, runQuery, SearchBox, StatusBar, useRunView, useTableView, type FilterDef, type ToolbarItem } from "@/table";
 import { useNow } from "../../app/clock.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
@@ -189,14 +189,14 @@ function Reports({ run }: { run: LoadedRun }) {
     <div data-slot="reports-view" className="@container/reports absolute inset-0 flex flex-col gap-2 px-5 pt-3 pb-1">
       <AdaptiveToolbar items={toolbar} label="Фильтры отчётов" />
       <div className="flex min-h-0 flex-1 border-t">
-        <nav ref={rail} aria-label={RAIL_LABEL} data-slot="report-rail" className={cn("mr-6 hidden w-60 shrink-0 flex-col border-r", WIDE.rail)}>
+        <nav ref={rail} aria-label={RAIL_LABEL} data-slot="report-rail" className={cn("mr-6 hidden w-66 shrink-0 flex-col border-r", WIDE.rail)}>
           {/* each scroller is the containing block of everything in it (`SCROLLER`): a finding row's sr-only never
               hangs below the view to give the page's body an overflow (craft-1) */}
           {/* scroll padding: the sticky stage heading's 28 px, so a focus ↑/↓ moves to is never under it; no top padding,
               which would hold the sticky heading that far down with a row showing over it (craft-9). The scroll
               snaps to a report's top, at its head's foot — 28 px, 48 under a result line, the report's own 20 px
               margin added — so no resting stop slices a report under a head (p3-verdict craft-2) */}
-          <div data-slot="rail-scroll" className={cn(SCROLLER, "flex-1 snap-y snap-mandatory scroll-pt-7 pr-1 pb-1")}>
+          <div data-slot="rail-scroll" className={cn(SCROLLER, "flex-1 snap-y snap-mandatory pb-1", GROUP_HEADING.scrollPad.plain)}>
             <Rail
               items={railShown}
               outside={q.outside}
@@ -207,7 +207,7 @@ function Reports({ run }: { run: LoadedRun }) {
               overviewHref={runPath(run.key, { view: "reports" })}
               pathOf={pathOf}
               now={now}
-              empty={filteredOut ? <EmptyState form="filtered" noun={NOUNS.report} filters={filterSummary(defs, prefs.filters, prefs.search)} onReset={() => setPrefs({ filters: {}, search: "" })} className="px-2 py-8" /> : undefined}
+              empty={filteredOut ? <EmptyState form="filtered" noun={NOUNS.report} filters={filterSummary(defs, prefs.filters, prefs.search)} onReset={() => setPrefs({ filters: {}, search: "" })} /> : undefined}
             />
           </div>
           <HeldStrip counts={{ fresh, moved, left: 0 }} noun={NOUN} onApply={() => setHeld(placeItems(items, held))} />
@@ -217,19 +217,21 @@ function Reports({ run }: { run: LoadedRun }) {
             ref={reader}
             data-slot="report-reader-scroll"
             onScroll={(e) => scrolls.set(place, e.currentTarget.scrollTop)}
-            className={cn(SCROLLER, "flex-1 py-4")}
+            /* no top padding: a sticky strip or heading pins at the scroller's very top, with nothing showing over it;
+               what the reader shows opens with its own 16 px */
+            className={cn(SCROLLER, "flex-1 pb-4")}
           >
             {empty ? (
               emptyFor(run) === "never" ? (
-                <EmptyState form="never" noun={NOUNS.report} className="py-16" />
+                <EmptyState form="never" noun={NOUNS.report} />
               ) : (
-                <EmptyState form="not-yet" noun={NOUNS.report} step="map" className="py-16" />
+                <EmptyState form="not-yet" noun={NOUNS.report} step="map" />
               )
             ) : item ? (
               // keyed by the address it opened on: a running launch that ends under it is the same reader, its rows kept
               <Reader key={address ?? item.id} run={run} item={item} tab={tab} onTab={onTab} prev={order[at - 1] ?? null} next={at < 0 ? null : (order[at + 1] ?? null)} hrefOf={hrefOf} now={now} />
             ) : (
-              <div className="flex flex-col gap-6">
+              <div className="flex flex-col gap-6 pt-4">
                 {/* the one not-found line of every list, with the rail's report count (craft-11) */}
                 {reportId && <MissingLine kind="report" id={reportId} count={items.length} slot="report-missing" onClose={closeMissing} />}
                 <Overview surfaces={run.surfaces} findings={run.findings} hrefOf={(launch) => (run.launches.some((l) => l.id === launch) ? hrefOf(launch) : null)} />
