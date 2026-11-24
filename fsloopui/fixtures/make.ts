@@ -432,14 +432,26 @@ export function makeFixtureRoot(dir: string, { now, only }: { now: number; only?
     const open = live || r.kind === "silent" || r.kind === "silent-waits";
     const session = `5e55${id}-0000-4000-8000-000000000002`;
     if (r.kind === "live-transcript") writeTranscript(projectsRoot, r.project, session, now - MIN);
-    return writeRun(runDir, { ...smallRun(n, mtime, open, r.kind === "silent-waits"), ...base, sessions: live ? [session] : [], record: true, commits: "record" });
+    const models = r.kind === "live" ? "open" : n === 0 ? "closed" : null;
+    return writeRun(runDir, { ...smallRun(n, mtime, open, r.kind === "silent-waits", models), ...base, sessions: live ? [session] : [], record: true, commits: "record" });
   });
   return { dir, projectsRoot, runs: plan.length };
 }
 
+/** The operator's models (surfaces/models.md → CONTRACT) for the dialog's states: on the open run, the implementer's
+ * opus applied from u1's launch and the critic's haiku missed by the craft critics that ran on opus; on the closed run,
+ * the critic's opus applied from the review's critic. */
+function modelsOf(kind: "open" | "closed", started: number): string {
+  const roles =
+    kind === "open"
+      ? { "fsloop-critic": { model: "haiku", at: iso(started + 30 * MIN) }, "fsloop-implement": { model: "opus", at: iso(started + 2 * HOUR) } }
+      : { "fsloop-critic": { model: "opus", at: iso(started + 4 * HOUR) } };
+  return JSON.stringify({ version: 1, roles }, null, 2) + "\n";
+}
+
 /** A run of an ordinary size: a map, two craft critics, a review critic under a v3 name, one or two units; `waits`
- * blocks its first unit on the user. */
-function smallRun(n: number, at: number, open: boolean, waits = false): Omit<RunSpec, "id" | "mtime" | "now"> {
+ * blocks its first unit on the user; `models` writes the operator's models.json. */
+function smallRun(n: number, at: number, open: boolean, waits = false, models: "open" | "closed" | null = null): Omit<RunSpec, "id" | "mtime" | "now"> {
   const started = at - 6 * HOUR;
   const s1 = SURFACES[n % SURFACES.length];
   const s2 = SURFACES[(n + 7) % SURFACES.length];
@@ -475,7 +487,7 @@ function smallRun(n: number, at: number, open: boolean, waits = false): Omit<Run
     journal: [{ n: 1, stage: "p1-map", question: "Route: inline or worktree?", decision: "worktree, K=3", why: "two pages and their shared parts" }],
     gates,
     shots: [`p1-baseline-${s1}-1440-light.png`, `p1-baseline-${s1}-1440-dark.png`],
-    files: open ? {} : { "logs/push.log.lines": `1 push — exit ${n % 5 ? 0 : 1} — 4 s — main\n` },
+    files: { ...(open ? {} : { "logs/push.log.lines": `1 push — exit ${n % 5 ? 0 : 1} — 4 s — main\n` }), ...(models ? { "models.json": modelsOf(models, started) } : {}) },
   };
 }
 

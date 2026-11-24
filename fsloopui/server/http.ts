@@ -1,11 +1,12 @@
 // The HTTP handler of fsloopUI: a web Request in, a Response out — the run list, one run, the live tick stream,
-// frames, the verdict write and the built client. main.ts puts it behind node:http on 127.0.0.1.
+// frames, the two writes (the verdict, the agents' models) and the built client. main.ts puts it behind node:http on 127.0.0.1.
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, extname, join, resolve, sep } from "node:path";
 import { HUMAN_VERDICTS } from "../../skills/fsloop/fsl.mjs";
 import { VERDICT, type Verdict } from "../shared/states.ts";
 import type { Git } from "./run.ts";
 import { createStore } from "./store.ts";
+import { writeModels } from "./models.ts";
 import { appendVerdicts, isVerdict } from "./verdict.ts";
 
 export interface AppOptions {
@@ -74,7 +75,11 @@ const notFound = (key: string) => json(404, { error: `Прогон ${key} не �
 /** A report's file name: no folder, no traversal — looked up among the run's own launches, never joined into a path. */
 export const REPORT_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*\.md$/;
 
-const ROUTES: Record<string, string> = { "/api/runs": "GET", "/api/run": "GET", "/api/events": "GET", "/api/frame": "GET", "/api/report": "GET", "/api/verdict": "POST" };
+/** The largest models body read: the nine roles, each with a model word, stay far under it. */
+const MODELS_BODY_MAX = 16 * 1024;
+const MODELS_TOO_LARGE = "Тело запроса больше 16 КБ";
+
+const ROUTES: Record<string, string> = { "/api/runs": "GET", "/api/run": "GET", "/api/events": "GET", "/api/frame": "GET", "/api/report": "GET", "/api/verdict": "POST", "/api/models": "POST" };
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const hostnameOf = (host: string): string | null => {
@@ -216,18 +221,47 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
     }
   }
 
-  async function verdict(req: Request): Promise<Response> {
+  /** A write's body: JSON by its content type, read up to `max` bytes, parsed — or the refusal to answer with. */
+  async function jsonBody(req: Request, max: number, tooLarge: string): Promise<Record<string, unknown> | Response> {
     if (!isJson(req)) return json(415, { error: "Тело запроса — не JSON: нужен content-type application/json" });
-    const text = await bodyText(req, BODY_MAX);
-    if (text === null) return json(413, { error: BODY_TOO_LARGE });
+    const text = await bodyText(req, max);
+    if (text === null) return json(413, { error: tooLarge });
     let parsed: unknown;
     try {
       parsed = JSON.parse(text);
     } catch {
       return json(400, { error: "Тело запроса — не JSON" });
     }
-    const body: Record<string, unknown> = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
-    return serial(() => write(body));
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
+  }
+
+  /** The run read again next in line, after a write's answer: every later request and tick waits behind the re-read,
+   * and the clients hear of it — another tab included. */
+  function reread(key: string, what: string) {
+    void serial(async () => {
+      await store.touch(key);
+      broadcast();
+    }).catch((e) => console.error(`fsloopUI: re-read after ${what} failed`, e));
+  }
+
+  async function verdict(req: Request): Promise<Response> {
+    const body = await jsonBody(req, BODY_MAX, BODY_TOO_LARGE);
+    return body instanceof Response ? body : serial(() => write(body));
+  }
+
+  /** The operator's models for the run's agent roles (surfaces/models.md → CONTRACT), after the tick in flight. */
+  async function models(req: Request): Promise<Response> {
+    const body = await jsonBody(req, MODELS_BODY_MAX, MODELS_TOO_LARGE);
+    if (body instanceof Response) return body;
+    return serial(async () => {
+      const key = String(body.run ?? "");
+      const dir = store.dirOf(key);
+      if (!dir) return notFound(key);
+      const saved = writeModels(dir, body.models, new Date(now()).toISOString(), { key });
+      if (saved.status !== 200) return json(saved.status, { error: saved.error });
+      reread(key, "a models write");
+      return json(200, { models: saved.models, at: saved.at });
+    });
   }
 
   /** The verdict written, after the tick in flight: checked against the model that tick leaves. */
@@ -247,12 +281,7 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
     if (note !== null && (typeof note !== "string" || note.length > NOTE_MAX)) return json(400, { error: `Заметка — текст не длиннее ${NOTE_MAX} символов` });
     try {
       const saved = appendVerdicts(run.dir, { findings: [...new Set(ids)], verdict: body.verdict, note }, new Date(now()).toISOString());
-      // The run read again next in line, after the answer: the line is written, and every later request and tick
-      // waits behind the re-read.
-      void serial(async () => {
-        await store.touch(key);
-        broadcast();
-      }).catch((e) => console.error("fsloopUI: re-read after a verdict failed", e));
+      reread(key, "a verdict");
       return json(200, many ? { verdict: saved, findings: [...new Set(ids)] } : { verdict: saved });
     } catch (e) {
       return json(500, { error: `Оценка не сохранилась: ${e instanceof Error ? e.message : String(e)}` });
@@ -293,6 +322,7 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
       if (url.pathname === "/api/events") return events();
       if (url.pathname === "/api/frame") return frame(url);
       if (url.pathname === "/api/report") return report(url);
+      if (url.pathname === "/api/models") return models(req);
       return verdict(req);
     }
     if (req.method !== "GET" && req.method !== "HEAD") return new Response(null, { status: 405 });

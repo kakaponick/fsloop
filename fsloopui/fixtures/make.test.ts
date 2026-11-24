@@ -9,7 +9,7 @@ import { discover } from "../server/discover.ts";
 import { startServer } from "../server/main.ts";
 import { readRun } from "../server/run.ts";
 import { targetsOf, walkRun, type Walk } from "../server/walk.ts";
-import { makeFixtureRoot, unitCommits } from "./make.ts";
+import { makeFixtureRoot, runId, unitCommits } from "./make.ts";
 
 describe("unitCommits", () => {
   test("code-6 · a commit's Fsloop-Closes trailer names every id the brief's «## Closes» names, two on one line too — the set the record's unit closes", () => {
@@ -161,6 +161,20 @@ describe("makeFixtureRoot", () => {
     const init = models.filter((r) => r.mode === "init");
     expect(init).toHaveLength(1);
     expect(init[0]).toMatchObject({ launches: [], findings: [], units: [], closed: false });
+  });
+
+  test("u13 · the agents' models: an open run with two roles chosen — one applied, one missed — and a closed run with one", () => {
+    const at = (key: string) => models[runs.findIndex((r) => r.key === key)];
+    // folder 24, the live run of «fsloop»: its craft critics are «dialogs» and «roles», an hour after its start
+    const open = at(`fsloop/${runId(24)}`).models;
+    expect(open.error).toBeNull();
+    expect(open.roles.filter((r) => r.choice).map((r) => [r.key, r.choice?.model, r.applied?.name ?? null, r.missed?.family ?? null])).toEqual([
+      ["fsloop-implement", "opus", "u1 · исполнитель", null],
+      ["fsloop-critic", "haiku", "craft · dialogs", "opus"],
+    ]);
+    const closed = at(`shop/${runId(0)}`);
+    expect(closed.closed).toBe(true);
+    expect(closed.models.roles.filter((r) => r.choice).map((r) => [r.key, r.choice?.model, r.applied?.name ?? null, r.missed])).toEqual([["fsloop-critic", "opus", "code", null]]);
   });
 
   test("the server answers /api/runs with the 63 cards, bound to 127.0.0.1 only", async () => {

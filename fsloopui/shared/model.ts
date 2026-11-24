@@ -1,6 +1,7 @@
 // The run model the server builds once from a run folder and the client shows (rules/ui → Conventions 3).
 // A field the folder lacks is absent, never guessed (Conventions 4); raw ISO times travel here, formatting is
 // shared/text.ts's.
+import type { ModelsFact, RunModels } from "./models.ts";
 import type { Decision, FindingStatus, Severity, UnitState, Verdict } from "./states.ts";
 import type { Spend, SpendRow } from "./text.ts";
 
@@ -316,6 +317,9 @@ export interface Run {
   journal: JournalEntry[];
   frames: string[];
   errors: FileError[];
+  /** Each agent role's model in this run: the operator's choice from models.json, the default, the launches by model
+   * (surfaces/models.md → CONTRACT). */
+  models: RunModels;
 }
 
 /** A run as the server serves it: the model, its key, its project and the store's version of it — a counter that
@@ -363,6 +367,9 @@ export interface RunCard {
   updatedAt: string | null;
   lastWriteAt: string | null;
   errors: number;
+  /** The run page's «Модели агентов» row: the roles chosen off their default, the roles not on their choice, a
+   * models.json that cannot be read — so the row stands before the run is read. */
+  agentModels: ModelsFact;
   /** The run folder, the worktree and run.json's version: the run page's «Подробнее», drawn before the run is read. */
   dir: string;
   worktree: string | null;

@@ -3,6 +3,7 @@
 // numbers, times and spans from shared/text.ts. Each function is tested against a literal.
 import { LIVENESS, livenessOf, type LivenessValue } from "../../shared/liveness.ts";
 import type { Outcome, Pass, RunCard, RunSpend } from "../../shared/model.ts";
+import { MODEL_WORDS, type ModelsFact, type RoleModels } from "../../shared/models.ts";
 import { LAUNCH_STATE, NOT_RECORDED, PASS_OUTCOME, stageOf, UNIT_STATE, type PassOutcome, type Tone } from "../../shared/states.ts";
 import { addSpend, ago, count, genitive, mskTime, NOUNS, num, plural, tokens, type Forms } from "../../shared/text.ts";
 import type { GlossaryEntry } from "../ui/tooltip.tsx";
@@ -384,3 +385,67 @@ export const dataAgeText = (at: number, now: number): string => `обновле�
 
 /** The sidebar's list when the root holds no run: the page says which root and what comes next. */
 export const NO_RUNS = "Прогонов пока нет";
+
+// ── the agents' models (surfaces/models.md) ─────────────────────────────────────────────────────
+
+export const MODELS_LABEL = "Модели агентов";
+/** The row's own control: «изменить» on an open run, «показать» where nothing can change. */
+export const MODELS_EDIT = "изменить";
+export const MODELS_SHOW = "показать";
+export const DEFAULT_MODEL = "по умолчанию";
+
+const ROLE_FORMS: Forms = ["роль", "роли", "ролей"];
+const RUN_FORMS: Forms = ["запуск", "запуска", "запусков"];
+
+/** The header row's value (surfaces/models.md → LEADS): «все по умолчанию», «2 роли не по умолчанию», or — amber —
+ * «1 роль не на выбранной модели»; its title names each choice: «fsloop-implement — sonnet; fsloop-debug — haiku». */
+export function modelsRow(fact: ModelsFact): { text: string; tone: Tone | null; title: string } {
+  const title = fact.chosen.length ? fact.chosen.map((c) => `${c.role} — ${c.model}`).join("; ") : "все роли — по умолчанию";
+  if (fact.missed) return { text: `${count(fact.missed, ROLE_FORMS)} не на выбранной модели`, tone: "warning", title };
+  if (fact.chosen.length) return { text: `${count(fact.chosen.length, ROLE_FORMS)} не по умолчанию`, tone: null, title };
+  return { text: "все по умолчанию", tone: null, title };
+}
+
+/** The dialog's one description line: when a choice acts, why nothing changes on a closed run or an unread file. */
+export const MODELS_DESCRIPTION = "Выбор действует со следующего запуска роли; запуск, который уже идёт, доработает на прежней модели";
+export const MODELS_CLOSED = "Прогон закрыт — модели больше не меняются";
+export const modelsUnread = (cause: string): string => `models.json в папке прогона не прочитан: ${cause} — исправьте или удалите файл, чтобы выбирать модели`;
+
+/** A role's launches in the run by model: «16 запусков на opus · 1 работает», «17 запусков: 16 на opus, 1 на sonnet»;
+ * none — «запусков не было». */
+export function launchesByModel(r: Pick<RoleModels, "launches" | "byModel" | "running">): string {
+  const by = MODEL_WORDS.filter((w) => r.byModel[w]).map((w) => [w, r.byModel[w] as number] as const);
+  const other = r.launches - by.reduce((sum, [, n]) => sum + n, 0);
+  const parts = [...by.map(([w, n]) => [n, `на ${w}`] as const), ...(other ? [[other, "на другой модели"] as const] : [])];
+  const total = count(r.launches, RUN_FORMS);
+  const recorded = !parts.length ? "" : parts.length === 1 ? `${total} ${parts[0][1]}` : `${total}: ${parts.map(([n, on]) => `${num(n)} ${on}`).join(", ")}`;
+  const running = r.running.length ? `${num(r.running.length)} ${plural(r.running.length, ["работает", "работают", "работают"])}` : "";
+  return [recorded, running].filter(Boolean).join(" · ") || "запусков не было";
+}
+
+/** A choice no launch of the role has started on yet. */
+export const PENDING = "со следующего запуска";
+
+/** The role's launches already running when the choice was made: «u4 · исполнитель уже работает — доработает на прежней
+ * модели», «u4 · исполнитель и ещё 2 уже работают — доработают на прежней модели». */
+export const runningOn = (names: readonly string[]): string =>
+  names.length === 1 ? `${names[0]} уже работает — доработает на прежней модели` : `${names[0]} и ещё ${num(names.length - 1)} уже работают — доработают на прежней модели`;
+
+/** «sonnet с запуска » + the launch's name + « · 10:42 МСК»: the name is the link to its report. */
+export const appliedFrom = (model: string | null, startedAt: string | null, now: number): { before: string; after: string } => ({
+  before: `${model ?? DEFAULT_MODEL} с запуска `,
+  after: startedAt ? ` · ${mskTime(startedAt, now)}` : "",
+});
+
+/** The mismatch: «выбран sonnet, запуск u14 · исполнитель ушёл на opus». */
+export const missedText = (chosen: string, launch: string, family: string): string => `выбран ${chosen}, запуск ${launch} ушёл на ${family}`;
+
+export const RESET_ALL = "Вернуть все по умолчанию";
+/** The reset's reason while it cannot run (ui → Blocked action). */
+export const RESET_ALL_BLOCKED = "Все роли уже по умолчанию — менять нечего";
+/** A setup role past its stage (init.md: fsloop-shots and shots-proof launch only there). */
+export const SETUP_PASSED = "Этап «настройка проекта» пройден — роль в прогоне больше не запускается";
+
+/** The failed save's toast title; its cause without the server's own repeat of it. */
+export const MODEL_SAVE_FAILED = "Модель не сохранилась";
+export const modelFailedCause = (cause: string): string => cause.replace(/^Модель не сохранилась:\s*/, "") || "сервер не ответил";

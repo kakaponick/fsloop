@@ -10,7 +10,9 @@ import { build, collect, HUMAN_VERDICTS, parseVerdict, summarize } from "../../s
 import { RUN_FOLDER, type Convention, type FileError, type Finding, type FindingSource, type JournalEntry, type Launch, type LaunchVerdict, type Run, type RunningLaunch, type Surface, type Unit, type UserVerdict, type VerdictResult } from "../shared/model.ts";
 import { agentKind, DECISION, FINDING_STATUS, launchName, launchNames, unitStateOf, type Decision, type FindingStatus, type Verdict } from "../shared/states.ts";
 import { addSpend, spendBy, type Spend } from "../shared/text.ts";
+import { roleModels } from "../shared/models.ts";
 import { firstSentence, framesOf, headOf, splitText } from "./finding-text.ts";
+import { agentDefaults, readModels } from "./models.ts";
 import { recordOf, runSpendOf, type FindingJson, type LaunchJson, type RecordJson, type RunningJson, type UnitJson } from "./record.ts";
 
 /** git as fsl.mjs calls it: null when git cannot answer. */
@@ -313,6 +315,8 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
   });
 
   const closed = recorded ? json.closed === true : null;
+  const chosen = readModels(runDir);
+  const models = roleModels({ defaults: agentDefaults(), choices: chosen.choices, launches, running, error: chosen.error });
   return {
     id: json.id ?? runDir.split(/[\\/]/).at(-1) ?? "",
     dir: runDir,
@@ -347,5 +351,6 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
     journal: journalOf(json, findings, units, launches),
     frames: shots,
     errors,
+    models,
   };
 }

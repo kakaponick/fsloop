@@ -266,3 +266,53 @@ describe("handle — the built client", () => {
     expect(await res.text()).not.toContain("not served");
   });
 });
+
+describe("POST /api/models — the second write (surfaces/models.md → CONTRACT)", () => {
+  const models = join(runs, OPEN, "models.json");
+  const post = (body: unknown, headers: Record<string, string> = { "content-type": "application/json" }) =>
+    app.handle(new Request("http://127.0.0.1:4747/api/models", { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) }));
+  const refusal = async (res: Response) => [res.status, await res.json()];
+
+  test("200 with the whole roles map; a GET of the run afterwards carries the models, its card the header row's fact", async () => {
+    const first = await post({ run: `app/${OPEN}`, models: { "fsloop-implement": "sonnet" } });
+    expect(first.status).toBe(200);
+    const { at } = await first.json();
+    const second = await post({ run: `app/${OPEN}`, models: { "fsloop-debug": null } });
+    const body = await second.json();
+    expect(body).toEqual({ models: { "fsloop-implement": { model: "sonnet", at }, "fsloop-debug": { model: null, at: body.at } }, at: body.at });
+    const run = await (await get(`/api/run?run=${encodeURIComponent(`app/${OPEN}`)}`)).json();
+    expect(run.models.error).toBeNull();
+    expect(run.models.roles.map((r: { key: string }) => r.key)).toEqual(["fsloop-implement", "fsloop-critic", "fsloop-debug", "Explore", "spike-researcher", "cold-read", "prod-check", "fsloop-shots", "shots-proof"]);
+    expect(run.models.roles[0]).toMatchObject({ key: "fsloop-implement", default: "opus", choice: { model: "sonnet", at }, applied: null, missed: null });
+    expect(run.models.roles[1]).toMatchObject({ key: "fsloop-critic", launches: 2, byModel: { opus: 2 } });
+    const card = (await (await get("/api/runs")).json()).list.find((c: { key: string }) => c.key === `app/${OPEN}`);
+    expect(card.agentModels).toEqual({ chosen: [{ role: "fsloop-implement", model: "sonnet" }], missed: 0, error: null });
+  });
+
+  test("each refusal with its status and its words, nothing written", async () => {
+    const before = readFileSync(models, "utf8");
+    expect(await refusal(await post({ run: `app/${OPEN}`, models: { "fsloop-critic": "opus" } }, { "content-type": "text/plain" }))).toEqual([415, { error: "Тело запроса — не JSON: нужен content-type application/json" }]);
+    expect(await refusal(await post({ run: `app/${OPEN}`, models: { "fsloop-critic": "x".repeat(20_000) } }))).toEqual([413, { error: "Тело запроса больше 16 КБ" }]);
+    expect((await post({ run: `app/${OPEN}`, models: { "fsloop-critic": "opus" } }, { "content-type": "application/json", origin: "https://evil.example" })).status).toBe(403);
+    expect(await refusal(await post({ run: "app/nope", models: { "fsloop-critic": "opus" } }))).toEqual([404, { error: "Прогон app/nope не найден" }]);
+    expect(await refusal(await post({ run: `app/${CLOSED}`, models: { "fsloop-critic": "opus" } }))).toEqual([409, { error: `Прогон app/${CLOSED} закрыт — модели не меняются` }]);
+    expect(await refusal(await post({ run: `app/${OPEN}`, models: { "fsloop-map": "opus" } }))).toEqual([400, { error: "Роль fsloop-map неизвестна: fsloop-implement, fsloop-critic, fsloop-debug, Explore, spike-researcher, cold-read, prod-check, fsloop-shots, shots-proof" }]);
+    expect(await refusal(await post({ run: `app/${OPEN}`, models: { "fsloop-critic": "gpt-5" } }))).toEqual([400, { error: "Модель gpt-5 неизвестна: opus, sonnet, haiku, fable" }]);
+    expect(await refusal(await post("{"))).toEqual([400, { error: "Тело запроса — не JSON" }]);
+    expect(readFileSync(models, "utf8")).toBe(before);
+  });
+
+  test("409 over a models.json that cannot be read, left as it is; the run serves the read error and every role on its default", async () => {
+    writeFileSync(models, "{ hand edit");
+    const [status, body] = await refusal(await post({ run: `app/${OPEN}`, models: { "fsloop-critic": "opus" } }));
+    expect(status).toBe(409);
+    expect(body.error).toMatch(/^models\.json не прочитан: .+ — исправьте или удалите файл$/);
+    expect(readFileSync(models, "utf8")).toBe("{ hand edit");
+    app.pulse();
+    await app.pulse();
+    const run = await (await get(`/api/run?run=${encodeURIComponent(`app/${OPEN}`)}`)).json();
+    expect(run.models.error).toEqual(expect.any(String));
+    expect(run.models.roles.every((r: { choice: unknown }) => r.choice === null)).toBe(true);
+    rmSync(models);
+  });
+});

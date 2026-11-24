@@ -75,6 +75,7 @@ A fact the project does not state is a decision, recorded. Then `node <skill>/fs
 | `goal.md` | you, at the last Assess | the goal's own measure against `## Reading`, one line: `met — <the numbers>` or `not met — <what is short, with its numbers>`; no file when `## Reading` sets no measurable bar. `fsl.mjs` reads it into the verdict: `not met` makes the goal not met, whatever the delivery |
 | `report.md` | you, at Finish | the report file |
 | `human.jsonl` | a UI | the user's verdict on a finding, a launch or a journal row, a JSON line each: `finding`, `launch` or `journal` (its `#`) · `verdict` `agree`, `disagree`, `wrong-severity` or `false-positive` · `note` · `at` |
+| `models.json` | a UI (fsloopUI) | the operator's model per agent role while the run goes, read by you before each launch (Models): `version` 1 · `roles` — by agent type, `model` `opus`, `sonnet`, `haiku`, `fable` or `null` (the default) · `at` |
 
 Every file you author in it is written with Edit/Write only, never `echo`, a heredoc or `node -e` in a shell string: a backtick in a journal row executes. Logs and patches are command output, redirected by the command that produces them. `human.jsonl` is the user's word after a run, never read during it: at bootstrap each line of an earlier run's that is not `agree` and that no inbox proposal yet cites (run id and `at`) becomes one — observed: the line and what it names; proposal: against the agent, rule or decision behind it.
 
@@ -95,6 +96,8 @@ Every file you author in it is written with Edit/Write only, never `echo`, a her
 A verdict never continues the critic that raised the finding. `fsl.mjs save` files a continuation as `<launch>-c<n>` with the tokens and seconds since the previous save (Launch records).
 
 **Models** — a launch never inherits your model: fsloop's agents carry theirs in frontmatter; every other launch passes `model` explicitly — `sonnet` for reading (Map); a unit whose whole change is mechanical — a port, move or rename one tool or one pattern performs, never a source slice's rows (`source.md`) — launches `fsloop-implement` with `model: sonnet`, a decision; the craft critic sets its Assessments A and B's model itself (`fsloop-critic`). Inheriting yours is a spend defect: record it, do not repeat it.
+
+**The operator's models come first.** Before each launch read `models.json` in the run folder — `{"version":1,"roles":{"<agent type>":{"model":"opus"|"sonnet"|"haiku"|"fable"|null,"at":"<ISO time>"}}}`, written by fsloopUI while the run goes (its «Модели агентов»), keyed by the agent type as launched, Map's `Explore` included. A role with a `model` launches on it, passed as the launch's `model`: it overrides the agent's frontmatter and every per-launch choice above for that role — a mechanical unit's `sonnet`, Map's, a spike's. `null` or a missing role keeps them. `cold-read` is launched by `fsloop-implement`, not by you: when it has a `model`, the implementer's prompt carries the line `Cold-read model: <model>`. A launch already running keeps the model it started on; the choice acts from the role's next launch. A `models.json` that cannot be read stays as it is — it may be the operator's hand edit: launch on the defaults and write a journal row; never rewrite or delete it.
 
 ## Command lists
 

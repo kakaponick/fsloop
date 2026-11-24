@@ -12,10 +12,11 @@ import { LIVENESS, type LivenessValue } from "../../shared/liveness.ts";
 import type { RunCard } from "../../shared/model.ts";
 import { NOT_RECORDED } from "../../shared/states.ts";
 import { duration, mskDateTime, mskTime } from "../../shared/text.ts";
-import { COLLAPSE, CONTROL_FOCUS, Dash, Dot, glossaryFrom, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
+import { COLLAPSE, CONTROL_FOCUS, Dash, Dot, glossaryFrom, LinkButton, NotRecorded, PartFailed, partFailedText, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
 import type { LoadedRun } from "../views/index.ts";
 import { cn } from "@/lib/utils";
 import { resolverFor, routerLink } from "./links.tsx";
+import { ModelsDialog } from "./models-dialog.tsx";
 import { SettingsParts } from "./settings.tsx";
 import {
   commitsLine,
@@ -23,6 +24,10 @@ import {
   launchesLine,
   LIVENESS_TERMS,
   livenessShown,
+  MODELS_EDIT,
+  MODELS_LABEL,
+  MODELS_SHOW,
+  modelsRow,
   NO_COMMITS,
   PASSES_GLOSSARY,
   passesLine,
@@ -162,19 +167,49 @@ function Waits({ causes, run }: { causes: WaitCause[]; run: LoadedRun | null }) 
 
 const SHOW = "показать";
 
-/** The settings in one muted row: «worktree · до 2 проходов · до 3 юнитов сразу · claude-opus-5-5». */
+/** The settings in one muted row: «worktree · до 2 проходов · до 3 юнитов сразу». The models the run's launches went on
+ * are the next row's, «Модели агентов» (`ux 2`); the sidebar's row keeps them. */
 function Settings({ card }: { card: RunCard }) {
-  if (!settingsParts(card).length) return dash;
+  const own = { ...card, models: [] };
+  if (!settingsParts(own).length) return dash;
   return (
     <span data-slot="settings" className="block text-muted-foreground">
-      <SettingsParts card={card} mono="font-mono text-xs" />
+      <SettingsParts card={own} mono="font-mono text-xs" />
+    </span>
+  );
+}
+
+/** «Модели агентов» (surfaces/models.md → BLOCKS «Header row»): what the run's roles are on — «все по умолчанию», the
+ * roles chosen off their default, or the amber roles not on their choice; a models.json that cannot be read fails in
+ * its place — then « · » and the dialog's own control: «изменить» on an open run, «показать» where nothing changes.
+ * One line from the card, so it stands before the run is read; the control keeps its place at the line's end. */
+function Models({ card, run, now }: { card: RunCard; run: LoadedRun | null; now: number }) {
+  const fact = card.agentModels;
+  const row = modelsRow(fact);
+  const writable = !card.closed && !fact.error;
+  return (
+    <span className="flex h-5 min-w-0 items-center">
+      {fact.error ? (
+        <span data-slot="models-fact" title={partFailedText("models.json", fact.error)} className="min-w-0 truncate">
+          <PartFailed what="models.json" cause={fact.error} className="min-h-0 max-w-full flex-nowrap [&>span:last-child]:truncate" />
+        </span>
+      ) : (
+        <span data-slot="models-fact" title={row.title} className="flex min-w-0 items-center gap-2">
+          {row.tone && <Dot tone={row.tone} />}
+          <span className="min-w-0 truncate">{row.text}</span>
+        </span>
+      )}
+      <span aria-hidden="true" className="shrink-0 whitespace-pre text-muted-foreground">
+        {" · "}
+      </span>
+      <ModelsDialog run={run} now={now} trigger={<LinkButton className="shrink-0 text-sm">{writable ? MODELS_EDIT : MODELS_SHOW}</LinkButton>} />
     </span>
   );
 }
 
 /** The settings' fact, its label explaining the words its row shows. */
 function settingsFact(card: RunCard): Fact {
-  const glossary = settingsGlossary(card);
+  const glossary = settingsGlossary({ ...card, models: [] });
   return { label: "Настройки", value: <Settings card={card} />, glossary: glossary.length ? glossary : undefined };
 }
 
@@ -185,8 +220,8 @@ export interface RunFactsOptions {
   lost?: boolean;
 }
 
-/** The run's lead, its outcome rows and the facts behind «Подробнее». «Подробнее» opens with the settings; a row a
- * later unit adds about the run's set-up (its agents' models) stands right after them. */
+/** The run's lead, its outcome rows and the facts behind «Подробнее». «Подробнее» opens with the settings, and right
+ * after them the agents' models. */
 export function runFacts(card: RunCard, now: number, { run = null, lost = false }: RunFactsOptions = {}): { lead: LeadFact; facts: Fact[]; more: Fact[] } {
   const live = livenessShown(card, now, lost);
   const activity: Fact = { label: "Активность", outcome: true, glossary: LIVENESS_GLOSSARY, value: <Liveness live={live} lastWriteAt={card.lastWriteAt} now={now} /> };
@@ -216,6 +251,7 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
   const commits = commitsLine(card);
   const more: Fact[] = [
     settingsFact(card),
+    { label: MODELS_LABEL, value: <Models card={card} run={run} now={now} /> },
     {
       label: "Начат",
       value: card.startedAt ? (

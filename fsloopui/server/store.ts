@@ -177,7 +177,11 @@ export function createStore({ roots, git }: { roots: string[]; git?: Git }) {
       if (next) entries.set(key, next);
       else drop(key);
     }
-    // A card's times move the list once per bucket, not on every write.
+    relist();
+  }
+
+  /** The list's version moves when a card changed. A card's times move it once per bucket, not on every write. */
+  function relist() {
     const sig = JSON.stringify([...entries.values()].map(({ card }) => ({ ...card, lastWriteAt: bucketOf(card.lastWriteAt), runningLastAt: Object.fromEntries(Object.entries(card.runningLastAt).map(([id, at]) => [id, bucketOf(at)])) })));
     if (sig !== listSig) {
       listSig = sig;
@@ -204,7 +208,8 @@ export function createStore({ roots, git }: { roots: string[]; git?: Git }) {
       const running = run.running.map((r) => ({ ...r, lastAt: e.card.runningLastAt[r.agentId] ?? r.lastAt }));
       return { ...run, running, key, project: e.found.project, version: e.version };
     },
-    /** Reads one run again now — after fsloopUI's own write to it. */
+    /** Reads one run again now — after fsloopUI's own write to it — and its card with it: the models' row is the
+     * card's, so a models write moves the list too. */
     async touch(key: string) {
       const e = entries.get(key);
       if (!e) return;
@@ -212,6 +217,7 @@ export function createStore({ roots, git }: { roots: string[]; git?: Git }) {
       if (entries.get(key) !== e) return;
       if (next) entries.set(key, next);
       else drop(key);
+      relist();
     },
   };
 }

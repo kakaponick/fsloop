@@ -31,10 +31,11 @@ export interface HintProps {
   children: ReactElement;
 }
 
-/** The name of an icon-only control, or a blocked action's reason. */
-export function Hint({ label, keys, side = "top", children }: HintProps) {
+/** The name of an icon-only control, or a blocked action's reason. `disabled` — a control with a text label that runs
+ * now: no reason to give, the tooltip stays shut, and the control keeps its element (and its focus) as its state turns. */
+export function Hint({ label, keys, side = "top", disabled = false, children }: HintProps & { disabled?: boolean }) {
   return (
-    <Tooltip delay={HINT_DELAY} container={tipHost()}>
+    <Tooltip delay={HINT_DELAY} container={tipHost()} disabled={disabled}>
       <TooltipTrigger render={children} />
       <TooltipContent side={side} sideOffset={6} className={cn(TIP, "flex items-center gap-1.5")}>
         {label}

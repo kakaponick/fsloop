@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "../ui/test-setup.ts";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import userEvent from "@testing-library/user-event";
@@ -160,9 +160,9 @@ describe("the run page's frame", () => {
     expect(facts()[2][1]).toBe("30 из 42 юнитов закоммичено · 2 в работе");
     expect(header().textContent).not.toMatch(/гейт/);
     await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
-    // u13's «Модели агентов» joins right after «Настройки»: the settings lead the fold
-    expect(facts()[3]).toEqual(["Настройки", "worktree · до 2 проходов · до 3 юнитов сразу · claude-opus-5-5"]);
-    expect(facts().slice(4).map(([label]) => label)).toEqual(["Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Зеркало .spike", "Рабочая копия", "Сессии", "Папка прогона", "Версия run.json"]);
+    // the settings lead the fold, their models gone to «Модели агентов» right after them (surfaces/models.md → ENTRY)
+    expect(facts()[3]).toEqual(["Настройки", "worktree · до 2 проходов · до 3 юнитов сразу"]);
+    expect(facts().slice(4).map(([label]) => label)).toEqual(["Модели агентов", "Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Зеркало .spike", "Рабочая копия", "Сессии", "Папка прогона", "Версия run.json"]);
     expect(readPref("fold:run", false)).toBe(true);
     await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
   });
@@ -369,6 +369,55 @@ describe("the run page's frame", () => {
     expect(heading).toHaveClass("title-xl");
     expect(heading.closest("[data-slot=message]")).toHaveTextContent(text);
     expect(within(screen.getByRole("main")).getAllByRole("heading").map((h) => h.tagName)).toEqual(["H1", "H2"]);
+  });
+});
+
+describe("u13 · «Модели агентов» in «Подробнее» (surfaces/models.md → ENTRY, WALK 1, 3, 4, 12, 14)", () => {
+  // 0 closed with one choice; 3 open and silent with none; 24 live, the implementer's opus applied, the critic's haiku missed
+  let fx: FixtureApp;
+  beforeAll(() => {
+    fx = fixtureApp({ only: [0, 3, 24] });
+  });
+  afterAll(() => fx.close());
+
+  const header = () => document.querySelector("[data-slot=run-header]") as HTMLElement;
+  const modelsRow = () => [...header().querySelectorAll<HTMLElement>("[data-slot=fact]")].find((f) => f.querySelector("dt")?.textContent === "Модели агентов") as HTMLElement;
+  const value = () => modelsRow().querySelector("dd") as HTMLElement;
+  async function openFold(n: number) {
+    const user = userEvent.setup();
+    renderShell(fx.transport, { path: `/r/${keyOf(n)}` });
+    await screen.findByRole("tab", { name: /Находки/ });
+    // the fold keeps the state the operator left it in, across runs
+    if (!readPref("fold:run", false)) await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
+    return user;
+  }
+
+  test("the row's three values: all on default, roles chosen off default, a role not on its choice — amber; its own control", async () => {
+    await openFold(3);
+    expect(value()).toHaveTextContent(/^все по умолчанию · изменить$/);
+    expect(value().querySelector("[data-slot=models-fact]")).toHaveAttribute("title", "все роли — по умолчанию");
+    cleanup();
+    await openFold(24);
+    expect(value()).toHaveTextContent(/^1 роль не на выбранной модели · изменить$/);
+    expect(value().querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
+    expect(value().querySelector("[data-slot=models-fact]")).toHaveAttribute("title", "fsloop-implement — opus; fsloop-critic — haiku");
+    cleanup();
+    await openFold(0);
+    expect(value()).toHaveTextContent(/^1 роль не по умолчанию · показать$/);
+    expect(value().querySelector("[data-slot=dot]")).toBeNull();
+  });
+
+  test("a choice saved from the dialog: models.json holds it, the header row reads it after the re-read; Escape returns focus to «изменить»", async () => {
+    const user = await openFold(3);
+    await user.click(within(value()).getByRole("button", { name: "изменить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Модели агентов" });
+    await user.click(within(dialog).getByRole("combobox", { name: /^исполнитель/ }));
+    await user.click(screen.getByRole("option", { name: /^sonnet/ }));
+    await waitFor(() => expect(value().querySelector("[data-slot=models-fact]")).toHaveTextContent(/^1 роль не по умолчанию$/));
+    expect(JSON.parse(readFileSync(join(fx.dirOf(3), "models.json"), "utf8")).roles["fsloop-implement"]).toMatchObject({ model: "sonnet" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(within(value()).getByRole("button", { name: "изменить" })).toHaveFocus();
   });
 });
 

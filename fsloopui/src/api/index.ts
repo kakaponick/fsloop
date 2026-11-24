@@ -1,8 +1,9 @@
-// The client's one way to the server: the run list, a run, the tick stream, the verdict write, a report's text and
+// The client's one way to the server: the run list, a run, the tick stream, the two writes, a report's text and
 // a frame's address. Every call goes through a transport — the browser's `fetch` and `EventSource` in the app, the
 // server's own handler in the tests — and every refusal reads as an Error carrying the server's own words.
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import type { RunCard, ServedRun, UserVerdict } from "../../shared/model.ts";
+import type { Choices, ModelWord, RoleKey } from "../../shared/models.ts";
 import type { Verdict } from "../../shared/states.ts";
 
 export interface Versions {
@@ -55,6 +56,17 @@ export interface VerdictBody {
   note: string | null;
 }
 
+export interface ModelsBody {
+  run: string;
+  /** The roles changed: a model, or null — back to the default. */
+  models: Partial<Record<RoleKey, ModelWord | null>>;
+}
+
+export interface SavedModels {
+  models: Choices;
+  at: string;
+}
+
 export interface Api {
   /** The run list with its version. */
   runs(): Promise<RunList>;
@@ -64,6 +76,8 @@ export interface Api {
   events(handlers: StreamHandlers): () => void;
   /** Saves the user's verdict on the findings named; returns it as the server saved it. */
   verdict(body: VerdictBody): Promise<UserVerdict>;
+  /** Saves the operator's models for the roles named; returns the run's whole roles map as the server saved it. */
+  models(body: ModelsBody): Promise<SavedModels>;
   /** A launch's report as written. Read again only when the report's record in the run has changed since. */
   report(runKey: string, file: string): Promise<string>;
 }
@@ -158,6 +172,11 @@ export function createApi(transport: Transport): Api {
       const res = await transport.post("/api/verdict", body);
       if (!res.ok) return refused(res);
       return ((await res.json()) as { verdict: UserVerdict }).verdict;
+    },
+    async models(body) {
+      const res = await transport.post("/api/models", body);
+      if (!res.ok) return refused(res);
+      return (await res.json()) as SavedModels;
     },
     async report(runKey, file) {
       const id = `${runKey}\n${file}`;

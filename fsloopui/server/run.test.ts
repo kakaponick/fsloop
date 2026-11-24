@@ -354,3 +354,23 @@ describe("readRun — the fixture run at the production maximum (craft-8, craft-
     expect(run.passes).toEqual([{ pass: 1, taken: 60, outcome: "next", why: "60 critical and major above the bar" }]);
   });
 });
+
+describe("readRun — the agents' models (surfaces/models.md → CONTRACT)", () => {
+  const launch = (k: number, start: string, model: string) => ({ id: `p1-units-u${k}-implement`, stage: "p1-units", agent: "fsloop-implement", description: `u${k} implement`, model, startedAt: start, report: implementReport({ changed: ["a.ts"] }) });
+  const launches = [launch(1, "2026-11-16T07:00:00Z", "claude-opus-5-5"), launch(2, "2026-11-16T08:10:00Z", "claude-sonnet-5-5")];
+
+  test("models.json's choice, the default from the agent, the launch it applied from", () => {
+    const dir = fixture({ launches, files: { "models.json": JSON.stringify({ version: 1, roles: { "fsloop-implement": { model: "sonnet", at: "2026-11-16T08:00:00Z" } } }) } });
+    const implementer = readRun(dir).models.roles[0];
+    expect(implementer).toMatchObject({ key: "fsloop-implement", word: "исполнитель", default: "opus", choice: { model: "sonnet", at: "2026-11-16T08:00:00Z" }, launches: 2, byModel: { opus: 1, sonnet: 1 }, missed: null });
+    expect(implementer.applied).toEqual({ id: "p1-units-u2-implement", name: "u2 · исполнитель", model: "claude-sonnet-5-5", startedAt: "2026-11-16T08:10:00Z" });
+  });
+
+  test("no models.json: every role on its default; one that cannot be read is the models' own error, never a run error", () => {
+    expect(readRun(fixture({ launches })).models).toMatchObject({ error: null, roles: expect.arrayContaining([expect.objectContaining({ key: "fsloop-implement", choice: null })]) });
+    const broken = readRun(fixture({ launches, files: { "models.json": "{" } }));
+    expect(broken.models.error).toEqual(expect.any(String));
+    expect(broken.models.roles.every((r) => r.choice === null)).toBe(true);
+    expect(broken.errors.map((e) => e.file)).not.toContain("models.json");
+  });
+});

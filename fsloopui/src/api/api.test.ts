@@ -111,6 +111,21 @@ describe("verdict(body)", () => {
   });
 });
 
+describe("models(body)", () => {
+  test("posts the roles changed to /api/models and returns the whole roles map as saved", async () => {
+    const saved = { models: { "fsloop-implement": { model: "sonnet", at: "2026-11-24T10:40:12.345Z" }, Explore: { model: null, at: "2026-11-24T09:00:00.000Z" } }, at: "2026-11-24T10:40:12.345Z" };
+    const fake = fakeTransport(() => json(200, saved));
+    const body = { run: KEY, models: { "fsloop-implement": "sonnet" as const } };
+    expect(await createApi(fake.transport).models(body)).toEqual(saved);
+    expect(fake.calls).toEqual([{ method: "POST", path: "/api/models", body }]);
+  });
+
+  test("a refusal throws the server's words", async () => {
+    const fake = fakeTransport(() => json(409, { error: "Прогон tga/a098a7d4 закрыт — модели не меняются" }));
+    await expect(createApi(fake.transport).models({ run: KEY, models: { Explore: null } })).rejects.toThrow("Прогон tga/a098a7d4 закрыт — модели не меняются");
+  });
+});
+
 describe("report(runKey, file)", () => {
   test("reads /api/report with both names encoded and returns the file as written", async () => {
     const fake = fakeTransport(() => new Response("LENS: craft assess\n"));

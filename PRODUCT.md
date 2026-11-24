@@ -19,7 +19,7 @@ fsloopUI is the reading interface of fsloop runs. It reads the run folders under
 - **Прогоны** — a sidebar of run cards across projects: the project, the run's settings, its state and liveness.
 - **Прогон** — one run's page: what it is, where it stands, and what it produced, in its views «Находки», «Юниты», «Отчёты», «Соглашения», «Журнал».
 
-Its one write is the operator's own verdict on a finding («оценка»), to the run's `human.jsonl`. Success is reading every finding of a run, with the run's decision on it, in comfort, and knowing at a glance what each running run is doing — without opening a run folder.
+It writes two things, both the operator's own: his verdict on a finding («оценка»), to the run's `human.jsonl`; and, on a running run, the model each fsloop agent role runs on from its next launch («Модели агентов»), to the run's `models.json`, which the orchestrator reads before each launch. Success is reading every finding of a run, with the run's decision on it, in comfort, and knowing at a glance what each running run is doing — without opening a run folder.
 
 ## Brand Personality
 
@@ -77,6 +77,7 @@ State words:
 | Отчёты | What each agent launch of this run wrote, and what follows from it: findings, scores, result |
 | Соглашения | Which shared design solutions this run agreed for its interface |
 | Журнал | What the run decided without me, why, and on what basis |
+| Модели агентов (диалог) | Which model does each fsloop agent role of this run use now, which of those did I choose instead of the default, and from which launch does my choice apply |
 | Набор компонентов (`/kit`, dev) | How each shared part of fsloopUI looks and behaves in its states, at production's sizes |
 
 ## Success criteria
