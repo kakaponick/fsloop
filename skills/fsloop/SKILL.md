@@ -14,7 +14,7 @@ This file routes the run: your role, the arguments, the mode, the stages, and wh
 
 | file | holds | read |
 |---|---|---|
-| `run.md` | Run id · Project facts, `common.md`, the law · Run folder · Launch records, the continuation rule, Models · Command lists, Background commands · Commit message · Merge, Resolve · Resume | at bootstrap of every run with a run id — every argument but `spike` |
+| `run.md` | Run id · Project facts, `common.md`, the law · Run folder · Launch records, the continuation rule, Models · Command lists, Background commands, Code Mode · Commit message · Merge, Resolve · Resume | at bootstrap of every run with a run id — every argument but `spike` |
 | `worktree.md` | Worktree · Lanes · one unit at a time · Removal · Strays | at bootstrap in the worktree mode, and for `/fsloop init` |
 | `bar.md` | the Bar, Declining, Reversals · Findings: a finding's id, its row and its decision | at bootstrap in the inline and worktree modes |
 | `loop.md` | steps 1–6: Map, Spike, Decompose and the brief, Units (Implement, Verify, Land, Block), Review, Fix, the Verdicts | at bootstrap in the inline and worktree modes |
@@ -29,7 +29,7 @@ This file routes the run: your role, the arguments, the mode, the stages, and wh
 
 A step or procedure named with no file — Resolve, Land, Removal, the continuation rule — is a section of the file it stands in, or of the file whose row above names it.
 
-This file, the reference files and the agent definitions are read once and never re-read while their text stands in your context. A compaction takes that text out: your context then opens with a summary, this file comes back only up to its first 5,000 tokens — which is why it stays under them — and no file read by path comes back at all. After one, before the next launch or command list, read again `run.md` and the files the stage in progress needs — the list a resumed session reads (`run.md` → Resume).
+This file, the reference files and the agent definitions are read once and never re-read while their text stands in your context — in Code Mode, a file read from code stands there only when the code returns its text whole (`run.md` → Code Mode). A compaction takes that text out: your context then opens with a summary, this file comes back only up to its first 5,000 tokens — which is why it stays under them — and no file read by path comes back at all. After one, before the next launch or command list, read again `run.md` and the files the stage in progress needs — the list a resumed session reads (`run.md` → Resume).
 
 Agents (`~/.claude/agents/fsloop/`): `fsloop-implement`, `fsloop-critic`, `fsloop-debug`, `spike-researcher`, `prod-check`, `cold-read`, `fsloop-shots`, `shots-proof`. Scripts beside this file run under `node`; `fsl.mjs` is the run folder's keeper (`run.md` → Run folder).
 

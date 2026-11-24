@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+
+import { projectsRoots } from "./fsl.mjs";
 
 const args = process.argv.slice(2).filter(Boolean);
 const shotsAt = args.indexOf("--shots");
@@ -10,16 +11,14 @@ if (!args.length) {
   process.exit(1);
 }
 
-const projectsRoot = join(homedir(), ".claude", "projects");
-
 function resolveSubagentDirs(arg) {
   const direct = [join(arg, "subagents"), arg];
   for (const d of direct) if (existsSync(d) && basename(d) === "subagents") return [d];
   if (existsSync(direct[0])) return [direct[0]];
   const hits = [];
-  if (existsSync(projectsRoot)) {
-    for (const project of readdirSync(projectsRoot)) {
-      const d = join(projectsRoot, project, arg, "subagents");
+  for (const root of projectsRoots()) {
+    for (const project of readdirSync(root)) {
+      const d = join(root, project, arg, "subagents");
       if (existsSync(d)) hits.push(d);
     }
   }

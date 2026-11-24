@@ -296,8 +296,30 @@ export const slug = (text) =>
 
 // ── transcripts ───────────────────────────────────────────────────────────────────────────────
 
-const projectsRoot = () =>
-  process.env.FSL_PROJECTS_ROOT ?? join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "projects");
+/** Every `projects` folder a run's transcripts may sit in: one run's sessions can span several Claude configs
+ * (`CLAUDE_CONFIG_DIR`, `~/.claude`, `~/.claude_<account>` — a host switching accounts mid-run). The current
+ * config first, then each `~/.claude*`; `FSL_PROJECTS_ROOT` alone when set. */
+export function projectsRoots() {
+  if (process.env.FSL_PROJECTS_ROOT) return existsSync(process.env.FSL_PROJECTS_ROOT) ? [process.env.FSL_PROJECTS_ROOT] : [];
+  const home = homedir();
+  let homes = [];
+  try {
+    homes = readdirSync(home, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && /^\.claude(?:[_.-].+)?$/i.test(e.name))
+      .map((e) => join(home, e.name))
+      .sort();
+  } catch {}
+  const seen = new Set();
+  return [process.env.CLAUDE_CONFIG_DIR, join(home, ".claude"), ...homes]
+    .filter(Boolean)
+    .map((dir) => join(dir, "projects"))
+    .filter((root) => {
+      const key = resolve(root).toLowerCase();
+      if (seen.has(key) || !existsSync(root)) return false;
+      seen.add(key);
+      return true;
+    });
+}
 
 const agentIdOf = (path) => /agent-([^.\\/]+)\.jsonl$/.exec(path ?? "")?.[1] ?? null;
 const isoOf = (ms) => (ms === null || ms === undefined || Number.isNaN(ms) ? null : new Date(ms).toISOString());
@@ -341,32 +363,32 @@ export function findTranscript(ref, runId) {
 }
 
 function subagentDirs() {
-  const root = projectsRoot();
   const dirs = [];
-  if (!existsSync(root)) return dirs;
-  for (const project of readdirSync(root)) {
-    let sessions;
-    try {
-      sessions = readdirSync(join(root, project));
-    } catch {
-      continue;
-    }
-    for (const session of sessions) {
-      const dir = join(root, project, session, "subagents");
-      if (existsSync(dir)) dirs.push(dir);
+  for (const root of projectsRoots()) {
+    for (const project of readdirSync(root)) {
+      let sessions;
+      try {
+        sessions = readdirSync(join(root, project));
+      } catch {
+        continue;
+      }
+      for (const session of sessions) {
+        const dir = join(root, project, session, "subagents");
+        if (existsSync(dir)) dirs.push(dir);
+      }
     }
   }
   return dirs;
 }
 
-/** A session's own transcript and its sub-agents' folder, wherever its project folder is. */
+/** A session's own transcript and its sub-agents' folder, wherever its project folder is, in any config. */
 function sessionPaths(session) {
-  const root = projectsRoot();
-  if (!existsSync(root)) return null;
-  for (const project of readdirSync(root)) {
-    const main = join(root, project, `${session}.jsonl`);
-    const subagents = join(root, project, session, "subagents");
-    if (existsSync(main) || existsSync(subagents)) return { main: existsSync(main) ? main : null, subagents: existsSync(subagents) ? subagents : null };
+  for (const root of projectsRoots()) {
+    for (const project of readdirSync(root)) {
+      const main = join(root, project, `${session}.jsonl`);
+      const subagents = join(root, project, session, "subagents");
+      if (existsSync(main) || existsSync(subagents)) return { main: existsSync(main) ? main : null, subagents: existsSync(subagents) ? subagents : null };
+    }
   }
   return null;
 }

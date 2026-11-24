@@ -48,6 +48,16 @@ describe("install", () => {
     assert.ok(!/[^\r]\n/.test(text), "the settings file keeps its CRLF");
     assert.equal(guards().length, 1);
     assert.match(guards()[0].hooks[0].command, /^node ".*\/hooks\/fsloop\/spike-guard\.mjs"$/);
+    assert.equal(guards()[0].hooks[0].onFailure, "block");
+  });
+
+  test("a guard installed before onFailure gets it, and the entry is not doubled", () => {
+    mkdirSync(claude, { recursive: true });
+    const guard = join(claude, "hooks", "fsloop", "spike-guard.mjs").replaceAll("\\", "/");
+    writeFileSync(join(claude, "settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash|PowerShell", hooks: [{ type: "command", command: `node "${guard}"` }] }] } }));
+    assert.equal(install().status, 0);
+    assert.equal(guards().length, 1);
+    assert.equal(guards()[0].hooks[0].onFailure, "block");
   });
 
   test("a link pointing elsewhere is moved to this checkout", () => {

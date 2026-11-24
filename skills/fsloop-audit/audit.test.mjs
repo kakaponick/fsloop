@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { budgetLabel, candidateLines, classify, intervalsOf, kappa, keyer, lensOf, mergeGroups, parseArgs, parseFixLog, parseGroups, pathsIn, renderWork, selectWork, stageWindows, stateOf, sweep } from "./audit.mjs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { budgetLabel, candidateLines, classify, intervalsOf, roleOf, kappa, keyer, lensOf, mergeGroups, parseArgs, parseFixLog, parseGroups, pathsIn, renderWork, selectWork, stageWindows, stateOf, sweep } from "./audit.mjs";
 
 describe("candidateLines", () => {
   test("takes bullets up to the next section and joins a wrapped line", () => {
@@ -296,5 +300,30 @@ describe("intervalsOf", () => {
     const finding = entry({ t: 8, type: "assistant", message: { id: "n", usage: {}, content: [{ type: "text", text: `code-1 major the rate limit is not honoured ${"x".repeat(200)}` }] } });
     const { limitStops } = intervalsOf([stop, finding].join("\n"), { agent: "main", role: "orchestrator" });
     expect(limitStops).toEqual([{ at: new Date(7).toISOString(), agent: "main", role: "orchestrator" }]);
+  });
+
+  test("a Code Mode call is its own tool and is counted, so the run is flagged", () => {
+    const jsonl = [
+      entry({ t: 0, type: "assistant", message: { id: "m", usage: {}, content: [{ type: "tool_use", id: "c1", name: "REPL", input: { code: "await $`bun test`" } }] } }),
+      entry({ t: 40, type: "user", message: { content: [{ type: "tool_result", tool_use_id: "c1", content: "" }] } }),
+    ].join("\n");
+    const { intervals, codeCalls } = intervalsOf(jsonl, { agent: "main", role: "orchestrator" });
+    expect(codeCalls).toBe(1);
+    expect(intervals.find((i) => i.cat === "tool:orch:code-mode")).toMatchObject({ s: 0, e: 40 });
+  });
+});
+
+describe("roleOf", () => {
+  const launch = (prompt) => {
+    const dir = mkdtempSync(join(tmpdir(), "audit-role-"));
+    const path = join(dir, "agent-a1.jsonl");
+    writeFileSync(path, `${JSON.stringify({ type: "user", message: { role: "user", content: prompt } })}\n`);
+    return path;
+  };
+
+  test("a general-purpose launch carrying an fsloop agent's definition takes that agent's role", () => {
+    expect(roleOf("general-purpose", launch("Repo: x\n\nYou are the agent `fsloop-implement`. Your definition is the file …"))).toBe("fsloop-implement");
+    expect(roleOf("general-purpose", launch("Read this diff and judge it."))).toBe("general-purpose");
+    expect(roleOf("fsloop-critic", launch("You are the agent `fsloop-implement`."))).toBe("fsloop-critic");
   });
 });

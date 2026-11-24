@@ -69,6 +69,20 @@ describe("spike-guard", () => {
     allowed("rm C:/dev/fsl/run-u1/notes.md", opts);
   });
 
+  test("a cd before the removal moves the base of its relative paths, as Code Mode sends a call made in a folder", () => {
+    const opts = { mirrorAt: (p) => /[\\/]work[\\/]fsl[\\/]abc$/i.test(p), linksAt: () => [], cwd: "C:/elsewhere" };
+    denied("cd 'C:/work' && rm -rf fsl/abc", opts);
+    denied("cd C:/work; git worktree remove --force fsl/abc", opts);
+    denied("cd C:/work && git -C fsl worktree remove abc", opts);
+    denied("cd C:/ && cd work && rm -rf ./fsl/abc", opts);
+    denied("Set-Location -Path C:\\work; Remove-Item -Recurse -Force fsl\\abc", opts);
+    denied("(cd /c/work && rm -rf fsl/abc)", opts);
+    allowed("cd C:/other && rm -rf fsl/abc", opts);
+    allowed("rm -rf fsl/abc", opts);
+    allowed('cd "$WT" && rm -rf fsl/abc', opts);
+    denied("rm -rf fsl/abc", { ...opts, cwd: "C:/work" });
+  });
+
   test("a mirror on disk, at the new home or the old one, stops the checkout's removal", () => {
     const root = mkdtempSync(join(tmpdir(), "spike-guard-"));
     const target = join(root, "main-data");

@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -53,18 +54,32 @@ function linksOnDisk(dir) {
   }
 }
 
-function removalTargets({ verb, args }) {
+function removalTargets({ verb, args, cwd = process.cwd() }) {
   if (/^git$/i.test(verb)) {
     const at = args.indexOf("worktree");
     if (at < 0 || args[at + 1] !== "remove") return [];
     const c = args.indexOf("-C");
-    const base = c >= 0 && c < at ? args[c + 1] : process.cwd();
-    return args.slice(at + 2).filter((a) => !a.startsWith("-")).map((a) => resolve(winPath(base), winPath(a)));
+    const base = c >= 0 && c < at ? resolve(cwd, winPath(args[c + 1])) : cwd;
+    return args.slice(at + 2).filter((a) => !a.startsWith("-")).map((a) => resolve(base, winPath(a)));
   }
   if (RECURSIVE_DELETE_VERBS.test(verb) && args.some((a) => RECURSIVE_FLAG.test(a))) {
-    return args.filter((a) => !a.startsWith("-") && !/^\/[sq]$/i.test(a)).map((a) => resolve(winPath(a)));
+    return args.filter((a) => !a.startsWith("-") && !/^\/[sq]$/i.test(a)).map((a) => resolve(cwd, winPath(a)));
   }
   return [];
+}
+
+// A `cd` earlier in the same command moves the base of the relative paths after it — Code Mode sends a call made in
+// a folder as `cd '<folder>' && <command>`. `cd` alone goes home; `cd -` and a target held in a variable are unknown,
+// so the base stays where it was.
+const CD_VERBS = /^(cd|chdir|pushd|Set-Location|sl|Push-Location)$/i;
+function nextCwd({ verb, args }, cwd) {
+  if (!CD_VERBS.test(verb)) return cwd;
+  const named = args.findIndex((a) => /^-(Path|LiteralPath)$/i.test(a));
+  const target = named >= 0 ? args[named + 1] : args.find((a) => !a.startsWith("-"));
+  if (target === undefined) return /^(cd|chdir)$/i.test(verb) ? homedir() : cwd;
+  if (/^[~]$/.test(target)) return homedir();
+  if (/[$%]/.test(target)) return cwd;
+  return resolve(cwd, winPath(target.replace(/^~(?=[\\/])/, homedir())));
 }
 
 function copySources({ verb, args }) {
@@ -122,15 +137,20 @@ const RULES = [
   },
 ];
 
-export function spikeViolation(command, { mirrorAt = mirrorOnDisk, linksAt = linksOnDisk } = {}) {
+export function spikeViolation(command, { mirrorAt = mirrorOnDisk, linksAt = linksOnDisk, cwd = process.cwd() } = {}) {
   const text = String(command ?? "");
   if (!text || /spike-lease\.mjs/.test(text)) return null;
+  let at = cwd;
   for (const tokens of commandSegments(text)) {
-    const call = verbOf(tokens);
+    const { verb, args } = verbOf(tokens);
+    // A subshell's parentheses stick to its first and last word: `(cd x && rm -rf y)`.
+    const words = args.map((a, i) => (i === args.length - 1 ? a.replace(/\)+$/, "") : a)).filter(Boolean);
+    const call = { verb: verb.replace(/^\(+/, ""), args: words, cwd: at };
     for (const rule of RULES) {
       const found = rule.hit(call, mirrorAt, linksAt);
       if (found) return { why: typeof rule.why === "function" ? rule.why(found) : rule.why };
     }
+    at = nextCwd(call, at);
   }
   return null;
 }
@@ -144,7 +164,7 @@ if (import.meta.main) {
   } catch {
     process.exit(0);
   }
-  const hit = spikeViolation(payload?.tool_input?.command);
+  const hit = spikeViolation(payload?.tool_input?.command, { cwd: payload?.cwd || process.cwd() });
   if (!hit) process.exit(0);
   process.stdout.write(
     JSON.stringify({

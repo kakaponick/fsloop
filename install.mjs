@@ -9,7 +9,7 @@ const USAGE = "usage: node install.mjs [<repo>] [--claude-dir <dir>]";
 const root = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 const flag = args.indexOf("--claude-dir");
-const claude = resolve(flag >= 0 ? args.splice(flag, 2)[1] : join(homedir(), ".claude"));
+const claude = resolve(flag >= 0 ? args.splice(flag, 2)[1] : process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"));
 const target = args[0] ? resolve(args[0]) : null;
 
 if (target && !existsSync(join(target, ".git"))) fail(`${target} is not a git repo root\n${USAGE}`, 64);
@@ -63,12 +63,22 @@ try {
 } catch (e) {
   fail(`${settingsPath} is not plain JSON (${e.message}) — add the spike-guard hook by hand: node "${guard}"`);
 }
+// A guard fails closed: with `onFailure: "block"` a crashed or missing hook stops the call instead of letting it
+// through — the default for a call from Code Mode's code since v2.1.329 is to let it run.
 const pre = ((settings.hooks ??= {}).PreToolUse ??= []);
-if (!pre.some((entry) => (entry.hooks ?? []).some((h) => forward(h.command ?? "").includes(guard)))) {
-  pre.push({ matcher: "Bash|PowerShell", hooks: [{ type: "command", command: `node "${guard}"` }] });
+const guards = pre.flatMap((entry) => (entry.hooks ?? []).filter((h) => forward(h.command ?? "").includes(guard)));
+let changed = "";
+if (!guards.length) {
+  pre.push({ matcher: "Bash|PowerShell", hooks: [{ type: "command", command: `node "${guard}"`, onFailure: "block" }] });
+  changed = "added the spike-guard hook";
+} else if (guards.some((h) => h.onFailure !== "block")) {
+  for (const h of guards) h.onFailure = "block";
+  changed = 'set onFailure: "block" on the spike-guard hook';
+}
+if (changed) {
   const eol = settingsText.includes("\r\n") ? "\r\n" : "\n";
   writeFileSync(settingsPath, JSON.stringify(settings, null, 2).replaceAll("\n", eol) + eol);
-  console.log(`added the spike-guard hook → ${settingsPath}`);
+  console.log(`${changed} → ${settingsPath}`);
 }
 
 if (target) setUpRepo(target);

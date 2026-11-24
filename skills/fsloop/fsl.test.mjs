@@ -18,6 +18,7 @@ import {
   parseCommon,
   parseFinding,
   parseInventory,
+  projectsRoots,
   parsePortedLine,
   rekey,
   reportTables,
@@ -1307,5 +1308,32 @@ describe("the skill's own files", () => {
     // debug.md is fsloop-debug's own, the orchestrator never reads it.
     const beside = readdirSync(here).filter((f) => f.endsWith(".md") && f !== "SKILL.md" && f !== "debug.md");
     for (const file of beside) assert.ok(rows.includes(file), `${file} is in the folder and not in the table`);
+  });
+});
+
+describe("transcripts under several Claude configs", () => {
+  test("every ~/.claude* projects folder is read, the current config first, each once", () => {
+    const home = mkdtempSync(join(tmpdir(), "fsl-home-"));
+    const saved = Object.fromEntries(["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "FSL_PROJECTS_ROOT"].map((k) => [k, process.env[k]]));
+    try {
+      for (const dir of [".claude", ".claude_alt", ".claude_work"]) mkdirSync(join(home, dir, "projects"), { recursive: true });
+      mkdirSync(join(home, ".claude_empty"));
+      mkdirSync(join(home, ".claudebook", "projects"), { recursive: true });
+      process.env.HOME = process.env.USERPROFILE = home;
+      process.env.CLAUDE_CONFIG_DIR = join(home, ".claude_work");
+      delete process.env.FSL_PROJECTS_ROOT;
+      const names = projectsRoots().map((p) => p.slice(home.length + 1).split(/[\\/]/)[0]);
+      assert.deepEqual(names, [".claude_work", ".claude", ".claude_alt"]);
+      process.env.FSL_PROJECTS_ROOT = join(home, "fixture");
+      assert.deepEqual(projectsRoots(), [], "a fixture root not made yet holds no transcripts");
+      mkdirSync(join(home, "fixture"));
+      assert.deepEqual(projectsRoots(), [join(home, "fixture")]);
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });

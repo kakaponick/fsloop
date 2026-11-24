@@ -1,11 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { usageLimitStop } from "../fsloop/fsl.mjs";
+import { firstLine, projectsRoots, usageLimitStop } from "../fsloop/fsl.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO = process.env.FSLOOP_AUDIT_REPO ?? resolve(HERE, "..", "..", "..");
@@ -244,11 +243,10 @@ export function stateOf(run, lastActivity = 0, now = Date.now()) {
 
 const sessionsOf = (run) => [run.sessions ?? run.orchestrator?.sessions ?? []].flat().filter(Boolean);
 
+// A run's sessions can sit under several Claude configs (`~/.claude`, `~/.claude_<account>`): every root is read.
 function transcriptPaths(sessions) {
-  const projects = join(homedir(), ".claude", "projects");
-  if (!existsSync(projects)) return [];
   const found = [];
-  for (const session of sessions) for (const project of readdirSync(projects)) {
+  for (const projects of projectsRoots()) for (const session of sessions) for (const project of readdirSync(projects)) {
     const main = join(projects, project, `${session}.jsonl`);
     if (!existsSync(main)) continue;
     found.push({ path: main, session, agent: "main", role: "orchestrator" });
@@ -262,10 +260,19 @@ function transcriptPaths(sessions) {
       } catch {
         meta = {};
       }
-      found.push({ path: join(dir, file), session, agent: file.replace(/\.jsonl$/, "").replace(/^agent-/, ""), role: meta.agentType ?? "?" });
+      const path = join(dir, file);
+      found.push({ path, session, agent: file.replace(/\.jsonl$/, "").replace(/^agent-/, ""), role: roleOf(meta.agentType, path) });
     }
   }
   return found;
+}
+
+// Where fsloop's agents are not registered, a launch runs as `general-purpose` with the definition named in its
+// prompt — «You are the agent `fsloop-implement`» — and the role is that agent's, not a reviewer's.
+export function roleOf(agentType, path) {
+  if (agentType && agentType !== "general-purpose" && agentType !== "fork") return agentType;
+  const named = /You are the agent `([\w-]+)`/.exec(firstLine(path))?.[1];
+  return named ?? agentType ?? "?";
 }
 
 const lastActivityOf = (run) => Math.max(0, ...transcriptPaths(sessionsOf(run)).map((t) => statSync(t.path).mtimeMs));
@@ -564,6 +571,9 @@ function cmdFunnel({ runs }, out) {
 }
 
 const WAITS = new Set(["Agent", "Monitor", "mcp__t3-code__t3_background_wait", "TaskOutput", "AskUserQuestion"]);
+// Code Mode runs Claude's JavaScript through one tool; the calls inside it are not split here, and an agent or
+// command the code waits on counts as this tool's time, not as a wait. A run that used it is flagged in `speed`.
+const CODE_TOOL = "REPL";
 const FILE_TOOLS = new Set(["Read", "Edit", "Write", "Grep", "Glob"]);
 
 export function intervalsOf(jsonl, { agent, role }) {
@@ -575,6 +585,7 @@ export function intervalsOf(jsonl, { agent, role }) {
   const limitStops = [];
   let lastUser = NaN;
   let first = NaN;
+  let codeCalls = 0;
   for (const line of jsonl.split("\n")) {
     if (!line) continue;
     let e;
@@ -626,9 +637,10 @@ export function intervalsOf(jsonl, { agent, role }) {
     request.think = Math.max(request.think, e.message.usage?.output_tokens_details?.thinking_tokens ?? 0);
     for (const b of Array.isArray(e.message.content) ? e.message.content : []) {
       if (b?.type === "text" && usageLimitStop(b.text ?? "")) limitStops.push({ at: new Date(ts).toISOString(), agent, role });
+      if (b?.type === "tool_use" && b.name === CODE_TOOL) codeCalls++;
       if (b?.type !== "tool_use" || WAITS.has(b.name)) continue;
       const shell = b.name === "Bash" || b.name === "PowerShell";
-      const name = shell ? classify(String(b.input?.command ?? "")) : FILE_TOOLS.has(b.name) ? "file-tool" : b.name;
+      const name = shell ? classify(String(b.input?.command ?? "")) : FILE_TOOLS.has(b.name) ? "file-tool" : b.name === CODE_TOOL ? "code-mode" : b.name;
       const tool = { id: b.id, s: ts, e: NaN, name, background: Boolean(b.input?.run_in_background), agent, role };
       tools.push(tool);
       open.set(b.id, tool);
@@ -642,7 +654,7 @@ export function intervalsOf(jsonl, { agent, role }) {
       return { s: t.s, e: end, cat: `tool:${who}:${label}`, agent, role };
     })
     .filter((t) => t.e >= t.s);
-  return { intervals: [...[...requests.values()].filter((r) => r.e >= r.s), ...toolIntervals], limitStops, first };
+  return { intervals: [...[...requests.values()].filter((r) => r.e >= r.s), ...toolIntervals], limitStops, first, codeCalls };
 }
 
 const REWORK = new Set(["review", "fix", "verdict", "assess", "integrate"]);
@@ -690,6 +702,7 @@ function speedOf(run) {
     budget: Object.entries(whole.budget).sort((a, b) => b[1] - a[1]),
     gaps: whole.gaps.filter((g) => g.e - g.s > IDLE_GAP_MS).map((g) => ({ from: new Date(g.s).toISOString(), to: new Date(g.e).toISOString(), minutes: (g.e - g.s) / 60000 })),
     limitStops: parsed.flatMap((p) => p.limitStops).sort((a, b) => a.at.localeCompare(b.at)),
+    codeCalls: parsed.reduce((n, p) => n + p.codeCalls, 0),
     share: Object.entries(whole.share).sort((a, b) => b[1] - a[1]),
     concurrency: whole.concurrency,
     stages,
@@ -710,6 +723,8 @@ function cmdSpeed({ runs }, out) {
   for (const r of rows) for (const [label, ms] of r.budget) budget[label] = (budget[label] ?? 0) + ms;
   console.log(`total clock ${hours(total((r) => r.clock))} h · active ${hours(total((r) => r.active))} h · idle ${hours(total((r) => r.idle))} h over ${rows.length} runs`);
   console.log(markdown(["active time", "h"], Object.entries(budget).sort((a, b) => b[1] - a[1]).map(([label, ms]) => [label, hours(ms)])));
+  for (const r of rows.filter((r) => r.codeCalls))
+    console.log(`${r.run}: ${r.codeCalls} Code Mode calls (${CODE_TOOL}) — the tools inside them are not split, and agents or commands the code waited on count as tool time`);
 }
 
 export function parseFixLog(text) {
