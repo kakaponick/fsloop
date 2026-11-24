@@ -26,7 +26,6 @@ import {
   verdictLine,
   verdictTitle,
   verdictValue,
-  VERDICT_PROMPT,
 } from "@/finding/words.ts";
 
 export const VERDICTS = Object.keys(VERDICT) as Verdict[];
@@ -182,7 +181,7 @@ export function VerdictControl({ value, lead, note, onNoteChange, onChoose, orde
   const choice: ReactNode = (
     <div data-slot="verdict-choice" className="flex min-w-0 flex-col gap-1.5">
       {/* one line, always there: saving never moves what follows (Strict 1) */}
-      <p data-slot="verdict-line" role="status" className="m-0 h-5 truncate" title={lead}>
+      <p data-slot="verdict-line" role="status" className="m-0 h-5 truncate" title={lead || undefined}>
         {lead}
       </p>
       <ChoiceToggles label={SECTION.verdict} value={value} choices={VERDICTS.map((v, i) => ({ value: v, label: VERDICT[v].compact, keyCode: keys?.[i] }))} onChoose={onChoose} keyHint={VERDICT_KEY_HINT} />
@@ -254,7 +253,8 @@ export function FindingVerdict({ finding, verdicts, now, listRated = false }: { 
   return (
     <VerdictControl
       value={saved?.verdict ?? null}
-      lead={saved && listRated ? allRatedLine(saved, now) : saved ? verdictValue(saved, now) : VERDICT_PROMPT}
+      // before a verdict the line is empty, its box kept: the four unpressed choices say there is none (assess craft-4)
+      lead={saved && listRated ? allRatedLine(saved, now) : saved ? verdictValue(saved, now) : ""}
       note={note}
       onNoteChange={(text) => verdicts.setDraft(finding.id, text)}
       onChoose={save}

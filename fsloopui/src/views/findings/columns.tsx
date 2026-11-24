@@ -1,19 +1,27 @@
 // The findings table's columns in the shared idiom (surfaces/shell.md → VIEWS «Находки»; DESIGN.md → Finding Row): the
 // checkbox margin, «Серьёзность», then «Находка» — the sentence, the content, the one width-free column — then the
-// compact «ID», «Состояние» and «Оценка». Each fixed column clears its header, its sort icon and its widest ordinary
-// value. The operator's verdict and the run's decision stay on the row at the product's two widths (f5 craft-1): at 1440
-// every default column shows and the sentence keeps 387 px, at least 51 characters of a sentence it cuts; at 900
-// «Оценка» alone yields — the pencil square beside the severity keeps the verdict on the row — and the sentence keeps
-// 319 px, at least 40. A column the user showed yields first, then «Оценка», then «Состояние» (table #10, rules/ui →
-// Layout 1).
+// compact «ID» and «Состояние». Each fixed column clears its header, its sort icon and its widest ordinary value. The
+// operator's verdict is the pencil square beside the severity, on every row at every width; «Оценка», its word, waits
+// in the columns menu (craft-1, verdict-3 craft-2; ux 2). At 1440 the sentence keeps 523 px, at least 73 characters of a
+// sentence it cuts; at 900 319 px, at least 40, the run's decision still on the row. A column the user showed yields
+// first, then «Оценка», then «Состояние» (table #10, rules/ui → Layout 1).
 import type { Finding } from "../../../shared/model.ts";
 import { FINDING_STATUS, SEVERITY, stageOf, VERDICT } from "../../../shared/states.ts";
 import { Dash, glossaryFrom, NotRecorded, stateWord, type GlossaryEntry } from "@/ui";
 import type { TableColumn } from "@/table";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { FindingId, FrameCount, SeverityCell, severityState, StateCell, stateText, VerdictCell, VerdictMark } from "@/finding/cells.tsx";
-import { CAUSE, CONFIDENCE, enumGlossary, ID_GLOSSARY, reportWord } from "@/finding/words.ts";
-import { confidenceRank, severityRank, stageRank, stateRank, verdictRank } from "./query.ts";
+import { CAUSE, CONFIDENCE, enumFact, enumGlossary, FACT, ID_GLOSSARY, reportWord } from "@/finding/words.ts";
+import { confidenceRank, idRank, severityRank, stageRank, stateRank, verdictRank } from "./query.ts";
+
+function CauseCell({ cause }: { cause: string }) {
+  const fact = enumFact(CAUSE, FACT.cause, cause);
+  return (
+    <span className="block truncate" title={fact.title}>
+      {fact.text}
+    </span>
+  );
+}
 
 /** The state words a new reader cannot read alone, in the map's order (ui → Glossary: at most 8). */
 const STATE_GLOSSARY = glossaryFrom(FINDING_STATUS, ["candidate", "queued", "blocked", "unresolved", "repeated", "open", "closed", "dropped"]);
@@ -34,9 +42,9 @@ export const COLUMNS: readonly TableColumn<Finding>[] = [
   {
     id: "severity",
     label: "Серьёзность",
-    // its header with the sort icon (109 px) over «не записано» after its dot (108); the widest word, «critical», its
-    // dot and the operator's square after it take 69 px of the cell's 96
-    width: 112,
+    // «не записано» after its dot and the operator's square 6 px after it (104 px of text, cand-4), over its header with
+    // the sort icon (109)
+    width: 120,
     rank: severityRank,
     glossary: SEVERITY_GLOSSARY,
     cell: (f) => (
@@ -65,15 +73,15 @@ export const COLUMNS: readonly TableColumn<Finding>[] = [
   {
     id: "id",
     label: "ID",
-    // the compact id (f5 craft-2): 26 characters of mono whole, the compact id of 96 % of the largest real run's findings
-    // (tga/a098a7d4: 20 in the median, 31 at the widest); a longer report part truncates, the local id keeps its width
-    width: 208,
+    // the compact id (f5 craft-2): 25 characters of mono whole, the 90th percentile of the largest real run's findings
+    // (tga/a098a7d4: 20 in the median, 31 at the widest) — decided against the sentence's 73 characters at 1440
+    // (code-55); a longer report part truncates, the local id keeps its width
+    width: 200,
     resizable: true,
     min: 160,
     max: 480,
     primary: true,
-    // the run's reports in their order, each one's findings together as it lists them — the stable sort keeps it
-    rank: stageRank,
+    rank: idRank,
     glossary: ID_GLOSSARY,
     cell: (f, c) => <FindingId id={f.id} hl={c.hl} />,
     text: (f) => f.id,
@@ -81,10 +89,13 @@ export const COLUMNS: readonly TableColumn<Finding>[] = [
   // the report's name is the id's first part (ux 2): in the columns menu, for its readable name
   { id: "report", label: "Отчёт", width: 200, resizable: true, min: 112, max: 320, hidden: true, yields: 5, rank: stageRank, cell: (f, c) => c.hl(reportWord(f)), text: (f) => (f.launch ? `${f.launchName} — ${f.launch}` : reportWord(f)) },
   { id: "state", label: "Состояние", width: 156, yields: 7, rank: stateRank, glossary: STATE_GLOSSARY, cell: (f) => <StateCell finding={f} />, text: stateText },
-  // «не та серьёзность», 120 px, and the cell's padding: the word alone, its square beside the severity
-  { id: "verdict", label: "Оценка", width: 136, yields: 6, rank: verdictRank, glossary: VERDICT_GLOSSARY, cell: (f) => <VerdictCell finding={f} />, text: (f) => (f.verdict ? VERDICT[f.verdict.verdict].compact : undefined) },
+  // the square beside the severity is the verdict on every row (ux 2): its word waits in the columns menu (craft-1);
+  // shown, «не та серьёзность», 120 px, and the cell's padding
+  { id: "verdict", label: "Оценка", width: 136, hidden: true, yields: 6, rank: verdictRank, glossary: VERDICT_GLOSSARY, cell: (f) => <VerdictCell finding={f} />, text: (f) => (f.verdict ? VERDICT[f.verdict.verdict].compact : undefined) },
   { id: "location", label: "Место", width: 220, resizable: true, min: 120, max: 480, hidden: true, yields: 1, rank: (f) => f.location, cell: (f, c) => (f.location ? <span className="font-mono text-xs">{c.hl(f.location)}</span> : <NotRecorded />), text: (f) => f.location },
   { id: "confidence", label: "Уверенность", width: 116, hidden: true, yields: 2, rank: confidenceRank, glossary: CONFIDENCE_GLOSSARY, cell: (f) => f.confidence ?? <Dash />, text: (f) => f.confidence },
-  { id: "cause", label: "Охват", width: 108, hidden: true, yields: 3, rank: (f) => f.cause, glossary: CAUSE_GLOSSARY, cell: (f) => f.cause ?? <Dash />, text: (f) => f.cause },
+  // the words its filter and the detail read, the raw value in the title (verdict-3 cand-1; ux 1): «правка в общем
+  // компоненте», 187 px, and the cell's padding
+  { id: "cause", label: "Охват", width: 204, hidden: true, yields: 3, rank: (f) => f.cause, glossary: CAUSE_GLOSSARY, cell: (f) => (f.cause ? <CauseCell cause={f.cause} /> : <Dash />), text: (f) => (f.cause ? enumFact(CAUSE, FACT.cause, f.cause).text : undefined) },
   { id: "stage", label: "Этап", width: 200, hidden: true, yields: 4, rank: stageRank, cell: (f) => stageOf(f.stage).full, text: (f) => stageOf(f.stage).full },
 ];

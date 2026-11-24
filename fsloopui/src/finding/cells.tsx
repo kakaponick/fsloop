@@ -56,22 +56,33 @@ const HEAD = 3;
 /** The compact form of each of the run's finding ids (f5 craft-2): the report's head the run's reports share — the pass,
  * the stage and the part after them («p1-map-craft-») — is cut, «#local» kept; a report whose rest would read like
  * another's keeps its head part by part until no two read alike, so the compact ids are as distinct as the ids. An id
- * outside the «p<k>-<stage>-» naming is kept whole. */
-export function shortIds(ids: Iterable<string>): Map<string, string> {
+ * outside the «p<k>-<stage>-» naming is kept whole. `held` — the forms the view has shown: a report shown before keeps
+ * its form while the run is live, and a report added later that would read like it takes the longer form itself
+ * (verdict-3 cand-3: the id the operator learned never changes under him). */
+export function shortIds(ids: Iterable<string>, held?: ReadonlyMap<string, string>): Map<string, string> {
   const all = [...ids];
   const reportOf = (id: string) => id.slice(0, Math.max(0, id.lastIndexOf("#")));
   const reports = [...new Set(all.map(reportOf).filter(Boolean))];
+  const kept = new Map<string, string>();
+  for (const [id, shown] of held ?? []) {
+    const report = reportOf(id);
+    const at = shown.lastIndexOf("#");
+    if (report && at >= 0) kept.set(report, shown.slice(0, at));
+  }
   const cut = new Map(
     reports.map((r) => {
       const parts = r.split("-");
       return [r, parts.length > 2 && stageOf(`${parts[0]}-${parts[1]}`).pass !== null ? Math.min(HEAD, parts.length - 1) : 0];
     }),
   );
-  const form = (r: string) => r.split("-").slice(cut.get(r)).join("-");
+  const form = (r: string) => kept.get(r) ?? r.split("-").slice(cut.get(r)).join("-");
   for (;;) {
     const by = new Map<string, string[]>();
     for (const r of reports) by.set(form(r), [...(by.get(form(r)) ?? []), r]);
-    const alike = [...by.values()].filter((g) => g.length > 1).flat().filter((r) => (cut.get(r) ?? 0) > 0);
+    const alike = [...by.values()]
+      .filter((g) => g.length > 1)
+      .flat()
+      .filter((r) => !kept.has(r) && (cut.get(r) ?? 0) > 0);
     if (!alike.length) break;
     for (const r of alike) cut.set(r, (cut.get(r) ?? 0) - 1);
   }
@@ -82,15 +93,16 @@ export function shortIds(ids: Iterable<string>): Map<string, string> {
 export const ShortIds = createContext<ReadonlyMap<string, string> | null>(null);
 
 /** A finding's id in the run's compact form — what tells it from another report's finding (f5 craft-2): the report's
- * part truncates, «#local» keeps its width; the whole id is the title (rules/ui → Tables 5). */
+ * part truncates, «#local» keeps its width; the whole id is the title (rules/ui → Tables 5). The report's part, repeated
+ * down a page, in ink-3, «#local» in ink-2, so the mono id never reads heavier than the sentence (assess craft-5). */
 export function FindingId({ id, hl = (t) => t }: { id: string; hl?: (text: string) => ReactNode }) {
   const short = useContext(ShortIds)?.get(id) ?? id;
   const at = short.lastIndexOf("#");
   const [report, local] = at > 0 ? [short.slice(0, at), short.slice(at)] : ["", short];
   return (
     <span data-slot="finding-id" title={id} className="flex min-w-0 font-mono text-xs">
-      <span className="min-w-0 truncate">{hl(report)}</span>
-      <span className="shrink-0">{hl(local)}</span>
+      <span className="min-w-0 truncate text-muted-foreground">{hl(report)}</span>
+      <span className="shrink-0 text-ink-2">{hl(local)}</span>
     </span>
   );
 }

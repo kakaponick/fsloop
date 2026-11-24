@@ -6,12 +6,13 @@
 import { CopyIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Finding, Run } from "../../shared/model.ts";
-import { DECISION, FINDING_STATUS, stageOf, UNIT_STATE } from "../../shared/states.ts";
+import { DECISION, FINDING_STATUS, stageOf, UNIT_STATE, type Decision, type FindingStatus } from "../../shared/states.ts";
 import { frameSrc } from "@/api";
 import { cn } from "@/lib/utils";
 import { Button, copyLabel, copyText, FrameStrip, Hint, NotRecorded, PLACE_WHAT, RunningText, StatusDot, type Frame } from "@/ui";
 import { ObjectLink, resolverFor, routerLink } from "../app/links.tsx";
 import { SeverityCell } from "./cells.tsx";
+import { DONE_STATES, FIX_STATES } from "./facets.ts";
 import { CAUSE, CONFIDENCE, DECISION_WHY, enumFact, FACT, reportWord, SECTION, verdictValue } from "./words.ts";
 
 type ArticleRun = Pick<Run, "findings" | "units" | "launches" | "journal"> & { key: string };
@@ -154,11 +155,22 @@ function FactLine({ run, finding: f, inRow, report }: { run: ArticleRun; finding
   );
 }
 
-/** What «Решение прогона» says beyond the state: the run's decision where it reads otherwise, the units, the links, the
- * why; null — nothing. */
+/** The states each decision of the run leads to: a state among them already says the decision (assess craft-2). */
+const IMPLIED: Readonly<Record<Decision, readonly FindingStatus[]>> = {
+  fix: [...FIX_STATES, ...DONE_STATES],
+  candidate: ["candidate"],
+  open: ["open"],
+  duplicate: ["duplicate"],
+  declined: ["declined"],
+  dropped: ["dropped"],
+  none: ["undecided"],
+};
+
+/** What «Решение прогона» says beyond the state: the run's decision where the state does not follow from it, the units,
+ * the links, the why; null — nothing. */
 function decisionFacts(f: Finding) {
   const decision = f.decision ? DECISION[f.decision] : null;
-  const differs = decision !== null && decision.compact !== FINDING_STATUS[f.effectiveStatus].compact ? decision : null;
+  const differs = f.decision && decision && !IMPLIED[f.decision].includes(f.effectiveStatus) ? decision : null;
   return { differs, more: differs !== null || f.units.length > 0 || Boolean(f.duplicateOf || f.repeatedBy || f.why) };
 }
 
@@ -208,9 +220,10 @@ function Decision({ run, finding: f, inRow }: { run: ArticleRun; finding: Findin
         </p>
       )}
       {f.why && (
-        // the run's why under its own label (p1 craft-7), running text at the body step like every text of the article
-        <div data-slot="decision-why" className="flex min-w-0 flex-col gap-0.5">
-          <p className="m-0 text-xs text-muted-foreground">{DECISION_WHY}</p>
+        // the run's why, named beside its first line (map craft-7) rather than under a label of its own (assess
+        // craft-3): running text at the body step like every text of the article
+        <div data-slot="decision-why" className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2">
+          <span className="text-xs text-muted-foreground">{DECISION_WHY}</span>
           <RunningText text={f.why} resolve={resolverFor(run)} renderLink={routerLink} />
         </div>
       )}
@@ -228,8 +241,8 @@ export function FindingArticle({ run, finding: f, verdict, now, inRow = false, r
   return (
     <article data-slot="finding-article" aria-label={`Находка ${f.id}`} className={cn("@container/finding flex flex-col gap-4", className)}>
       <FactLine run={run} finding={f} inRow={inRow} report={report} />
-      {/* from 52 rem the decision and the verdict stand beside the text and its frames, spanning both rows, so the frames
-          follow the text at once and no band waits under it on the side column (p1 craft-8) */}
+      {/* from 52 rem the decision and the verdict stand beside the text; the frames follow the text in its own column's
+          flow, so no row of the grid waits on the side column's height (map craft-8) */}
       <div className="grid items-start gap-x-10 gap-y-4 @min-[52rem]/finding:grid-cols-[minmax(0,var(--container-measure))_minmax(16rem,1fr)]">
         <div data-slot="finding-text" className="flex min-w-0 flex-col gap-3">
           {sections.length ? (
@@ -243,8 +256,15 @@ export function FindingArticle({ run, finding: f, verdict, now, inRow = false, r
               <NotRecorded />
             </Section>
           )}
+          {frames.length > 0 && (
+            <div data-slot="finding-frames" className="min-w-0">
+              <Section title={SECTION.frames} id={`${base}-f`}>
+                <FrameStrip frames={frames} />
+              </Section>
+            </div>
+          )}
         </div>
-        <div data-slot="finding-side" className={cn("flex min-w-0 flex-col gap-4", frames.length > 0 && "@min-[52rem]/finding:row-span-2")}>
+        <div data-slot="finding-side" className="flex min-w-0 flex-col gap-4">
           {/* a row's detail whose decision adds nothing to the row's state draws no heading over nothing */}
           {(!inRow || decisionFacts(f).more) && (
             <Section title={SECTION.decision} id={`${base}-d`}>
@@ -257,13 +277,6 @@ export function FindingArticle({ run, finding: f, verdict, now, inRow = false, r
             </Section>
           )}
         </div>
-        {frames.length > 0 && (
-          <div data-slot="finding-frames" className="min-w-0 @min-[52rem]/finding:col-start-1 @min-[52rem]/finding:row-start-2">
-            <Section title={SECTION.frames} id={`${base}-f`}>
-              <FrameStrip frames={frames} />
-            </Section>
-          </div>
-        )}
       </div>
     </article>
   );

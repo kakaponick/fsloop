@@ -9,7 +9,9 @@ import { useEffect } from "react";
 import { MemoryRouter, useLocation, type Location } from "react-router-dom";
 import { createApp } from "../../../server/http.ts";
 import type { Transport, VerdictBody } from "@/api";
-import { Loading, UiProvider } from "@/ui";
+import { Loading, readPref, UiProvider, writePref } from "@/ui";
+import { runKey as runViewKey } from "@/table/view-state.ts";
+import { FINDINGS_TABLE } from "@/finding/facets.ts";
 import { ClockProvider } from "../../app/clock.tsx";
 import { createLiveStore, LiveProvider, useRun } from "../../app/live.tsx";
 import { fixtureApp, NOW, type FixtureApp } from "../../app/testing.tsx";
@@ -76,8 +78,11 @@ function Host({ runKey }: { runKey: string }) {
   );
 }
 
-/** The findings view of one run, as the run page mounts it, on a memory router at `path`, the clock at NOW. */
-export function renderFindings(app: FindingsApp, runKey: string, path: string) {
+/** The findings view of one run, as the run page mounts it, on a memory router at `path`, the clock at NOW. A case
+ * that set no view of the run opens on «Все», the slice the walks read (`slice: "all"`); `slice: "default"` leaves the
+ * view its own first slice — «Без оценки» on a run with unrated findings (map cand-2). */
+export function renderFindings(app: FindingsApp, runKey: string, path: string, { slice = "all" }: { slice?: "all" | "default" } = {}) {
+  if (slice === "all" && readPref(runViewKey(FINDINGS_TABLE, runKey), null) === null) writePref(runViewKey(FINDINGS_TABLE, runKey), { filters: {}, search: "" });
   const store = createLiveStore(app.transport, { now: () => NOW });
   const probe = { location: null as Location | null };
   function Probe() {

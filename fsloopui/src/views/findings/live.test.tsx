@@ -91,7 +91,8 @@ describe("live updates of «Находки»", () => {
     const id = order[1];
     await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
     await user.click(within(screen.getByRole("group", { name: "Ваша оценка" })).getByRole("button", { name: "согласен" }));
-    expect(row(id).querySelector("td[data-col=verdict]")).toHaveTextContent("согласен");
+    // the square beside the severity: the verdict on the row, «Оценка» in the columns menu (craft-1)
+    expect(row(id).querySelector("td[data-col=severity] [data-slot=verdict-mark]")).toHaveTextContent(/^Ваша оценка: согласен$/);
     expect(ids()).toEqual(order);
     expect(within(row(id)).getByText("вне фильтра")).toBeInTheDocument();
     await waitFor(() => expect(app.human(N).some((l) => l.finding === id && l.verdict === "agree")).toBe(true));

@@ -19,6 +19,14 @@ export const stageRank = (f: Pick<Finding, "stage">): number | null => {
   const s = stageOf(f.stage);
   return s.step ? (s.pass ?? 0) * 100 + STEPS.indexOf(s.step) : null;
 };
+/** The id's own order (cand-8): the pass and the stage in the run's order, then the report's name, then the finding's
+ * number — «craft-2» before «craft-10» — so a descending sort is the same order reversed. */
+export const idRank = (f: Pick<Finding, "id" | "stage">): string => {
+  const at = f.id.lastIndexOf("#");
+  const [report, local] = at > 0 ? [f.id.slice(0, at), f.id.slice(at + 1)] : [f.id, ""];
+  const natural = (s: string) => s.replace(/\d+/g, (d) => d.padStart(6, "0"));
+  return [String(stageRank(f) ?? 9999).padStart(4, "0"), natural(report), natural(local)].join(" ");
+};
 const CONFIDENCE: Record<string, number> = { high: 0, med: 1, low: 2 };
 export const confidenceRank = (f: Pick<Finding, "confidence">): number | null => (f.confidence ? (CONFIDENCE[f.confidence] ?? 3) : null);
 
@@ -65,8 +73,8 @@ export function reportOptions(run: FilterRun): { value: string; label: string }[
   return out;
 }
 
-/** The filters in toolbar order: the toolbar folds right to left, so the ones read most stay — «Оценка», the
- * dimension of the view's own write, before «Отчёт»; «Охват» and «Правка» fold first (surfaces/findings.md → ACTIONS). */
+/** The filters in toolbar order: the toolbar folds right to left, so «Отчёт» and «Оценка» come last and fold first
+ * (assess cand-1): «Вид» already slices by the verdict («Без оценки», «С возражением») and the id names the report. */
 export function filtersFor(run: FilterRun): FilterDef<Finding>[] {
   const commands = [...new Set(run.findings.map((f) => f.fixCommand).filter((c): c is string => Boolean(c)))].sort();
   const unitIds = [...new Set([...run.units.map((u) => u.id), ...run.findings.flatMap((f) => f.units)])];
@@ -79,16 +87,16 @@ export function filtersFor(run: FilterRun): FilterDef<Finding>[] {
       options: [{ value: MAJOR_UP, label: "major и выше" }, ...(["critical", "major", "minor"] as const).map((v) => ({ value: v, label: SEVERITY[v].compact })), { value: NONE, label: NOT_RECORDED }],
     },
     { id: "state", label: "Состояние", values: FACETS.state, options: (Object.keys(FINDING_STATUS) as FindingStatus[]).map((v) => ({ value: v, label: FINDING_STATUS[v].compact })), placeholder: "Найти состояние" },
+    { id: "unit", label: "Юнит", values: FACETS.unit, options: [...unitIds.map((id) => ({ value: id, label: title.has(id) ? `${id} «${title.get(id)}»` : id })), { value: NONE, label: "без юнита" }], placeholder: "Найти юнит" },
+    // the detail's words for the fix's reach, never the critic's raw value (f5 craft-3; ux 1)
+    { id: "cause", label: "Охват", values: FACETS.cause, options: [...CAUSES.map((v) => ({ value: v, label: CAUSE[v].fact })), { value: NONE, label: NOT_RECORDED }] },
+    { id: "command", label: "Правка", values: FACETS.command, options: [...commands.map((v) => ({ value: v, label: v })), { value: NONE, label: "без команды" }], placeholder: "Найти команду" },
+    { id: "report", label: "Отчёт", values: FACETS.report, options: reportOptions(run), placeholder: "Найти отчёт" },
     {
       id: "verdict",
       label: "Оценка",
       values: FACETS.verdict,
       options: [{ value: OBJECTED, label: "с возражением" }, ...(Object.keys(VERDICT) as Verdict[]).map((v) => ({ value: v, label: VERDICT[v].compact })), { value: NONE, label: "без оценки" }],
     },
-    { id: "report", label: "Отчёт", values: FACETS.report, options: reportOptions(run), placeholder: "Найти отчёт" },
-    { id: "unit", label: "Юнит", values: FACETS.unit, options: [...unitIds.map((id) => ({ value: id, label: title.has(id) ? `${id} «${title.get(id)}»` : id })), { value: NONE, label: "без юнита" }], placeholder: "Найти юнит" },
-    // the detail's words for the fix's reach, never the critic's raw value (f5 craft-3; ux 1)
-    { id: "cause", label: "Охват", values: FACETS.cause, options: [...CAUSES.map((v) => ({ value: v, label: CAUSE[v].fact })), { value: NONE, label: NOT_RECORDED }] },
-    { id: "command", label: "Правка", values: FACETS.command, options: [...commands.map((v) => ({ value: v, label: v })), { value: NONE, label: "без команды" }], placeholder: "Найти команду" },
   ];
 }

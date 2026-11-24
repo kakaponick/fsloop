@@ -7,7 +7,6 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { criticReport, lines } from "../../../fixtures/make.ts";
-import { VERDICT } from "../../../shared/states.ts";
 import { readRun } from "../../../server/run.ts";
 import { applyStylesheet, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
@@ -31,7 +30,6 @@ const row = (id: string) => bodyRows().find((r) => r.dataset.rowId === id) as HT
 const detail = (id: string) => [...document.querySelectorAll<HTMLElement>("tr[data-detail-for]")].find((r) => r.dataset.detailFor === id);
 const openIds = () => [...document.querySelectorAll<HTMLElement>("tr[data-detail-for]")].map((r) => r.dataset.detailFor);
 const loaded = () => waitFor(() => expect(bodyRows()).toHaveLength(TOTAL), { timeout: 4000 });
-const verdictCell = (id: string) => row(id).querySelector("td[data-col=verdict]") as HTMLElement;
 /** The operator's square beside the severity — the row's verdict at 900, where «Оценка» yields (f5 craft-1). */
 const verdictMark = (id: string) => row(id).querySelector("td[data-col=severity] [data-slot=verdict-mark]");
 const sentFor = (id: string) => app.sent.filter((b) => b.findings.includes(id));
@@ -69,7 +67,7 @@ describe("cand-4 (craft review): verdict keys", () => {
     expect(verdictMark(b)).toBeNull();
     row(b).focus();
     await user.keyboard("4");
-    expect(verdictCell(b)).toHaveTextContent("ложная находка");
+    expect(verdictMark(b)).toHaveTextContent(/^Ваша оценка: ложная находка$/);
     expect(verdictMark(b)).toHaveTextContent(/^Ваша оценка: ложная находка$/);
     await waitFor(() => expect(sentFor(b)).toEqual([{ run: KEY, findings: [b], verdict: "false-positive", note: null }]));
     expect(document.activeElement).toBe(row(c));
@@ -77,7 +75,7 @@ describe("cand-4 (craft review): verdict keys", () => {
     // the next one without a verdict: «2» on the first row skips the row rated just now
     row(a).focus();
     await user.keyboard("2");
-    expect(verdictCell(a)).toHaveTextContent("не согласен");
+    expect(verdictMark(a)).toHaveTextContent(/^Ваша оценка: не согласен$/);
     expect(document.activeElement).toBe(row(c));
 
     // an open row: rated by its key, it closes and the next one without a verdict opens in its place
@@ -85,7 +83,7 @@ describe("cand-4 (craft review): verdict keys", () => {
     expect(openIds()).toEqual([c]);
     expect(document.activeElement).toBe(row(c));
     await user.keyboard("1");
-    expect(verdictCell(c)).toHaveTextContent("согласен");
+    expect(verdictMark(c)).toHaveTextContent(/^Ваша оценка: согласен$/);
     expect(openIds()).toEqual([d]);
     expect(document.activeElement).toBe(row(d));
     await waitFor(() => expect(new URLSearchParams(view.probe.location?.search).get("finding")).toBe(d));
@@ -104,8 +102,8 @@ describe("cand-4 (craft review): verdict keys", () => {
   });
 });
 
-/** A row the user has not rated: its «Оценка» cell holds no verdict word. */
-const unrated = (id: string) => !Object.values(VERDICT).some((v) => verdictCell(id).textContent?.includes(v.compact));
+/** A row the user has not rated: no square beside its severity. */
+const unrated = (id: string) => verdictMark(id) === null;
 const pager = () => screen.getByRole("navigation", { name: "Страницы" });
 const pageParam = (view: ReturnType<typeof renderFindings>) => new URLSearchParams(view.probe.location?.search).get("page");
 /** The fixture's 18 findings five a page, in the table's default order — by severity (`lines.craft`'s `sevOf`), then
@@ -131,14 +129,14 @@ describe("p3-review-critic-craft#craft-6: keys 1–4 with focus in the view on n
     // on the toolbar's «Свернуть все находки»: «1» rates that row, and focus goes on to the next one without a verdict
     view.getByRole("button", { name: "Свернуть все находки" }).focus();
     await user.keyboard("1");
-    expect(verdictCell(x)).toHaveTextContent("согласен");
+    expect(verdictMark(x)).toHaveTextContent(/^Ваша оценка: согласен$/);
     expect(document.activeElement).toBe(row(y));
     await waitFor(() => expect(sentFor(x)).toEqual([{ run: KEY, findings: [x], verdict: "agree", note: null }]));
 
     // on the status bar's pager: «4» rates the row focus went to, and goes on
     within(pager()).getAllByRole("button")[0].focus();
     await user.keyboard("4");
-    expect(verdictCell(y)).toHaveTextContent("ложная находка");
+    expect(verdictMark(y)).toHaveTextContent(/^Ваша оценка: ложная находка$/);
     expect(document.activeElement).toBe(row(z));
     await waitFor(() => expect(sentFor(y)).toEqual([{ run: KEY, findings: [y], verdict: "false-positive", note: null }]));
     view.unmount();
@@ -174,7 +172,7 @@ describe("p3-verdict-critic-craft-verdict#craft-3, p3-verdict-critic-code-verdic
     view.getByRole("button", { name: "Свернуть все находки" }).focus();
     await waitFor(() => expect(marked()).toEqual([x]));
     await user.keyboard("3");
-    expect(verdictCell(x)).toHaveTextContent("не та серьёзность");
+    expect(verdictMark(x)).toHaveTextContent(/^Ваша оценка: не та серьёзность$/);
     expect(document.activeElement).toBe(row(y));
     expect(marked()).toEqual([]);
     await waitFor(() => expect(sentFor(x)).toEqual([{ run: KEY, findings: [x], verdict: "wrong-severity", note: null }]));
@@ -289,7 +287,7 @@ describe("p2-assess-critic-improve#improve-14: rating keeps its pace", () => {
     await waitFor(() => expect(document.activeElement).toBe(row(two[0])));
     expect(pager()).toHaveTextContent(/^стр\. 2 из 2$/);
     expect(pageParam(view)).toBe("2");
-    expect(verdictCell(two[1])).toHaveTextContent("ложная находка");
+    expect(verdictMark(two[1])).toHaveTextContent(/^Ваша оценка: ложная находка$/);
     await waitFor(() => expect(sentFor(two[1])).toEqual([{ run: KEY, findings: [two[1]], verdict: "false-positive", note: null }]));
     view.unmount();
   });

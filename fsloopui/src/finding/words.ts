@@ -2,7 +2,7 @@
 // detail's section headings, the user's saved verdict, the verdict dialog's title, the failed write's toast, the
 // fact line's labels. State words come from shared/states.ts, never from here.
 import type { Finding, UserVerdict } from "../../shared/model.ts";
-import { NOT_RECORDED, VERDICT } from "../../shared/states.ts";
+import { NOT_RECORDED, VERDICT, type Verdict } from "../../shared/states.ts";
 import { count, mskTime } from "../../shared/text.ts";
 
 /** The detail's sections, in reading order (surfaces/findings.md → BLOCKS → FindingDetail). */
@@ -18,15 +18,13 @@ export const SECTION = {
   frames: "Кадры находки",
 } as const;
 
-/** The label of the run's own why under «Решение прогона» (p1 craft-7: «что это за строка?»). */
-export const DECISION_WHY = "Обоснование решения";
+/** The run's own why under «Решение прогона», named beside its first line (map craft-7: «что это за строка?»; assess
+ * craft-3: the block says «решение» once). */
+export const DECISION_WHY = "почему";
 
-/** The «ID» header's glossary (ux 0: an internal id is explained in place): what the compact id is made of, and the
- * head it leaves out (f5 craft-2). */
-export const ID_GLOSSARY: readonly { value: string; meaning: string }[] = [
-  { value: "отчёт#номер", meaning: "отчёт, где критик записал находку, и номер находки в нём" },
-  { value: "p1-map-craft-", meaning: "проход, этап и критик: опущены, полный id — в подсказке ячейки" },
-];
+/** The «ID» header's glossary (ux 0: an internal id is explained in place): the form the cells show, true on every row —
+ * a whole id included (verdict-3 craft-7). */
+export const ID_GLOSSARY: readonly { value: string; meaning: string }[] = [{ value: "settings-roles#craft-1", meaning: "отчёт и номер находки; полный id — в подсказке ячейки" }];
 
 /** The fact line's labels: «уверенность критика», «охват правки» (the raw value's title — the line's own words name
  * them: «критик скорее уверен», «правка в общем компоненте»), «отчёт …», «этап проход 1 · карта», «место src/…». */
@@ -79,8 +77,6 @@ export function verdictValue(v: Pick<UserVerdict, "verdict" | "at">, now: number
 /** «Ваша оценка: согласен · 19:41 МСК» — the saved verdict where no heading names it (the dialog). */
 export const verdictLine = (v: Pick<UserVerdict, "verdict" | "at">, now: number | string): string => `${SECTION.verdict}: ${verdictValue(v, now)}`;
 
-/** Before any verdict, under the heading «Ваша оценка», right above the four choices. */
-export const VERDICT_PROMPT = "Оценки ещё нет — выберите одну";
 /** The dialog over one finding with no verdict: the note above, then the choice that saves and closes. */
 export const DIALOG_PROMPT = "Выберите оценку — она сразу сохранится вместе с заметкой";
 
@@ -94,6 +90,10 @@ export const NOTE_SAVE = "Сохранить заметку";
 
 /** The verdict dialog's title: «Оценка находки p1-map-craft-shell#craft-3», «Оценка для 12 находок». */
 export const verdictTitle = (ids: readonly string[]): string => (ids.length === 1 ? `Оценка находки ${ids[0]}` : `Оценка для ${count(ids.length, ["находки", "находок", "находок"])}`);
+
+/** What a screen reader hears when a key rates a finding and focus moves on (assess craft-6): «settings-roles#craft-1:
+ * согласен» — the id as its row shows it. */
+export const ratedText = (id: string, verdict: Verdict): string => `${id}: ${VERDICT[verdict].compact}`;
 
 /** The row menu's item that opens the dialog. */
 export const RATE_ACTION = "Оценить…";

@@ -12,18 +12,21 @@
 // after it, else from the first page; its detail opened in place of the rated one's when that was open. With none left,
 // the rated finding's detail says so on its verdict line, after the saved value and its time. «Свернуть все находки» — the table kit's part — in the
 // toolbar's right cluster closes every detail, blocked, with its reason, while none is open.
+// ui-sdk's announcer ships from core's root alone (rules/ui → Components 1)
+import { announce } from "@ui-sdk/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import type { Finding, Run } from "../../../shared/model.ts";
 import { stageOf, STEPS, type Step, type Verdict } from "../../../shared/states.ts";
 import { NOUNS } from "../../../shared/text.ts";
-import { emptyWhen, MissingLine, PLACE_WHAT, VIEW_FRAME, type HeldNoun } from "@/ui";
-import { copyAction, DataTable, type EmptyWhen, type RowAction, type TableHandle, type TableNotice } from "@/table";
+import { emptyWhen, MissingLine, PLACE_WHAT, readPref, VIEW_FRAME, writePref, type HeldNoun } from "@/ui";
+import { copyAction, DataTable, type EmptyWhen, type Preset, type RowAction, type TableHandle, type TableNotice } from "@/table";
+import { runKey as runViewKey } from "@/table/view-state.ts";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { FindingArticle } from "@/finding/article.tsx";
 import { ShortIds, shortIds, stateUnit } from "@/finding/cells.tsx";
 import { FINDINGS_TABLE } from "@/finding/facets.ts";
-import { RATE_ACTION } from "@/finding/words.ts";
+import { RATE_ACTION, ratedText } from "@/finding/words.ts";
 import { useNow } from "../../app/clock.tsx";
 import { objectHref } from "../../app/links.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
@@ -59,6 +62,12 @@ export function emptyFor(run: Pick<Run, "closed" | "mode" | "now">): EmptyWhen {
   return when.form === "never" ? when : { ...when, lead: EMPTY_LEAD, subject: "находки" };
 }
 
+const UNRATED = PRESETS.find((p) => p.id === "unrated") as Preset;
+
+/** The slice a run's findings open on before the user chose one (map cand-2): «Без оценки» while a finding waits for his
+ * verdict — the list the keys walk —, else none: «Все». */
+export const openingFilters = (findings: readonly Pick<Finding, "verdict">[]): Preset["filters"] | null => (findings.some((f) => !f.verdict) ? UNRATED.filters : null);
+
 /** A page turn the keys asked for, settled once the table shows the asked page: the rated finding and whether its
  * detail was open, the page asked, the rows of the page before it, the page the key was pressed on, and whether the
  * walk went past the last page and on from the first. */
@@ -77,6 +86,14 @@ export function FindingsView({ run }: ViewProps) {
 }
 
 function Findings({ run }: { run: LoadedRun }) {
+  // the run's first slice, written once into its view state before the table reads it: a view the user (or a count
+  // that links here) set is his from then on
+  useState(() => {
+    const key = runViewKey(FINDINGS_TABLE, run.key);
+    const filters = openingFilters(run.findings);
+    if (filters && readPref(key, null) === null) writePref(key, { filters, search: "" });
+    return null;
+  });
   const now = useNow();
   const updated = useUpdatedAt();
   const navigate = useNavigate();
@@ -98,8 +115,11 @@ function Findings({ run }: { run: LoadedRun }) {
   );
   const filters = useMemo(() => filtersFor(run), [run]);
   const empty = useMemo(() => emptyFor(run), [run]);
-  /** The «ID» cells' compact ids, over every finding of the run so that none reads like another (f5 craft-2). */
-  const short = useMemo(() => shortIds(run.findings.map(rowId)), [run.findings]);
+  /** The «ID» cells' compact ids, over every finding of the run so that none reads like another (f5 craft-2); a form
+   * shown once holds while the run is live (verdict-3 cand-3). */
+  const [ids, setIds] = useState(() => ({ of: run.findings, short: shortIds(run.findings.map(rowId)) }));
+  if (ids.of !== run.findings) setIds({ of: run.findings, short: shortIds(run.findings.map(rowId), ids.short) });
+  const short = ids.short;
 
   // ── the URL: the open finding and the page ─────────────────────────────────────────────────────
   const param = params.get("finding");
@@ -173,6 +193,8 @@ function Findings({ run }: { run: LoadedRun }) {
     if (!id || !finding) return;
     // the note goes with it, as a choice in the detail takes it: the draft, else the saved one
     verdicts.save([id], verdict, verdicts.draft(id) ?? finding.verdict?.note ?? "");
+    // focus moves on: a screen reader hears what was saved on the row it left (assess craft-6)
+    announce(ratedText(short.get(id) ?? id, verdict));
     setListRated(null);
     walk.current = null;
     const rest = new Set(left.filter((x) => x !== id));

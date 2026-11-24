@@ -10,7 +10,8 @@ import { afterAll, describe, expect, test } from "vitest";
 import { criticReport, lines } from "../../../fixtures/make.ts";
 import { readRun } from "../../../server/run.ts";
 import { runPath } from "../../app/routes.ts";
-import { DIALOG_PROMPT, failedCause, NOTE_SAVE, NOTE_UNSAVED, NOTE_UNSAVED_FIRST, SAVE_FAILED, SECTION, verdictLine, verdictTitle, verdictValue, VERDICT_PROMPT } from "@/finding";
+import { DIALOG_PROMPT, failedCause, NOTE_SAVE, NOTE_UNSAVED, NOTE_UNSAVED_FIRST, ratedText, SAVE_FAILED, SECTION, verdictLine, verdictTitle, verdictValue } from "@/finding";
+import { shortIds } from "@/finding/cells.tsx";
 import { FINDINGS_TABLE } from "@/finding/facets.ts";
 import { tableKey } from "@/table/view-state.ts";
 import { FIELD, writePref } from "@/ui";
@@ -39,7 +40,9 @@ const writeNote = async (user: ReturnType<typeof userEvent.setup>, scope: HTMLEl
   await user.click(within(scope).getByLabelText("Заметка к оценке"));
   await user.paste(text);
 };
-const verdictCell = (id: string) => row(id).querySelector("td[data-col=verdict]") as HTMLElement;
+/** The verdict on the row: the operator's square beside the severity, its words for a screen reader — «Оценка» waits in
+ * the columns menu (craft-1); «—» while the row has none. */
+const verdictOf = (id: string) => row(id).querySelector("td[data-col=severity] [data-slot=verdict-mark]")?.textContent ?? "—";
 const linesOf = (id: string) => app.human(N).filter((l) => l.finding === id);
 
 describe("the verdict's words", () => {
@@ -66,8 +69,6 @@ describe("the verdict's words", () => {
     expect(verdictValue({ verdict: "wrong-severity", at: "2026-11-15T20:00:00Z" }, NOW)).toBe("не та серьёзность · 15.11 23:00 МСК");
     expect(verdictValue({ verdict: "false-positive", at: null }, NOW)).toBe("ложная находка");
     expect(SECTION.verdict).toBe("Ваша оценка");
-    expect(VERDICT_PROMPT).toBe("Оценки ещё нет — выберите одну");
-    expect(VERDICT_PROMPT.split(" ")).toHaveLength(6);
     expect(DIALOG_PROMPT).toBe("Выберите оценку — она сразу сохранится вместе с заметкой");
     expect(DIALOG_PROMPT.split(" ")).toHaveLength(9);
     expect(NOTE_UNSAVED).toBe("Заметка не сохранена");
@@ -86,7 +87,7 @@ describe("setting a verdict over u1's handler", () => {
     const id = bodyRows()[0].dataset.rowId as string;
     await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
     const line = detail(id).querySelector("[data-slot=verdict-line]") as HTMLElement;
-    expect(line).toHaveTextContent(VERDICT_PROMPT);
+    expect(line).toHaveTextContent(/^$/);
     expect(line).toHaveClass("h-5", "truncate");
     await writeNote(user, detail(id), "верно, проверил");
     await user.click(within(detail(id)).getByRole("button", { name: "согласен" }));
@@ -94,7 +95,7 @@ describe("setting a verdict over u1's handler", () => {
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(/^согласен · 19:41 МСК$/);
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toBe(line);
     expect(line).toHaveClass("h-5");
-    expect(verdictCell(id)).toHaveTextContent("согласен");
+    expect(verdictOf(id)).toBe("Ваша оценка: согласен");
     await waitFor(() => expect(linesOf(id)).toEqual([{ finding: id, verdict: "agree", note: "верно, проверил", at: AT }]));
     view.unmount();
 
@@ -130,7 +131,7 @@ describe("setting a verdict over u1's handler", () => {
     await writeNote(user, dialog, "один повод на всех");
     await user.click(within(dialog).getByRole("button", { name: "не согласен" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    for (const id of twelve) expect(verdictCell(id)).toHaveTextContent("не согласен");
+    for (const id of twelve) expect(verdictOf(id)).toBe("Ваша оценка: не согласен");
     await waitFor(() => expect(app.human(N).filter((l) => l.note === "один повод на всех")).toHaveLength(12));
     expect(new Set(app.human(N).filter((l) => l.note === "один повод на всех").map((l) => l.finding))).toEqual(new Set(twelve));
     expect(app.sent.at(-1)).toMatchObject({ run: KEY, verdict: "disagree", note: "один повод на всех" });
@@ -140,7 +141,7 @@ describe("setting a verdict over u1's handler", () => {
       const s = view.store.getSnapshot().runs[KEY];
       expect(s?.status === "ready" ? s.run.findings.filter((f) => f.verdict?.note === "один повод на всех").map((f) => f.id) : []).toHaveLength(12);
     });
-    for (const id of twelve) expect(verdictCell(id)).toHaveTextContent("не согласен");
+    for (const id of twelve) expect(verdictOf(id)).toBe("Ваша оценка: не согласен");
   });
 
   test("a failing write reverts the row, keeps the note, and «Повторить» on the toast writes it", async () => {
@@ -148,20 +149,20 @@ describe("setting a verdict over u1's handler", () => {
     renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
     await loaded();
     const id = bodyRows()[16].dataset.rowId as string;
-    expect(verdictCell(id)).toHaveTextContent("—");
+    expect(verdictOf(id)).toBe("—");
     await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
     app.fail("Оценка не сохранилась: EACCES: permission denied, open 'human.jsonl'");
     await writeNote(user, detail(id), "ложная: место другое");
     await user.click(within(detail(id)).getByRole("button", { name: "ложная находка" }));
     const toast = (await screen.findByText(SAVE_FAILED)).closest("[data-slot=toast]") as HTMLElement;
     expect(toast).toHaveTextContent("EACCES: permission denied, open 'human.jsonl'");
-    expect(verdictCell(id)).toHaveTextContent("—");
-    expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(VERDICT_PROMPT);
+    expect(verdictOf(id)).toBe("—");
+    expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(/^$/);
     expect(within(detail(id)).getByLabelText("Заметка к оценке")).toHaveValue("ложная: место другое");
     expect(linesOf(id)).toEqual([]);
     app.fail(null);
     await user.click(within(toast).getByRole("button", { name: "Повторить" }));
-    expect(verdictCell(id)).toHaveTextContent("ложная находка");
+    expect(verdictOf(id)).toBe("Ваша оценка: ложная находка");
     await waitFor(() => expect(linesOf(id)).toEqual([{ finding: id, verdict: "false-positive", note: "ложная: место другое", at: AT }]));
   });
 
@@ -182,8 +183,9 @@ describe("setting a verdict over u1's handler", () => {
     // reading order: heading → the line → the four choices → the note → its status
     const order = [heading, line, radios[0], radios[3], note, status];
     for (let i = 1; i < order.length; i++) expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, `${i}`).toBeTruthy();
-    // nothing stands between the prompt and its choices
-    expect(line).toHaveTextContent(/^Оценки ещё нет — выберите одну$/);
+    // assess craft-4: before a verdict the line says nothing — the four unpressed choices say there is none and where
+    // one is chosen; its box stays (Strict 1)
+    expect(line).toHaveTextContent(/^$/);
     // improve-2 (2): the group follows the line itself — each toggle holds its own key's tooltip, no box around them
     expect(line.nextElementSibling).toBe(group);
     // the hint is gone: what it said is now the note's own status line
@@ -294,6 +296,26 @@ describe("setting a verdict over u1's handler", () => {
     expect(note).toHaveAccessibleDescription("");
   });
 
+  test("assess craft-6, done-criterion: a verdict by its key shows on its row at once — the square beside the severity, which never yields at 1440 or 900 — and is announced «<id>: <verdict>»", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
+    await loaded();
+    const id = bodyRows()
+      .map((r) => r.dataset.rowId as string)
+      .find((x) => verdictOf(x) === "—") as string;
+    row(id).focus();
+    await user.keyboard("3");
+    expect(verdictOf(id)).toBe("Ваша оценка: не та серьёзность");
+    // the id as its row shows it
+    const form = shortIds(readRun(app.fx.dirOf(N)).findings.map((f) => f.id)).get(id) ?? id;
+    // the polite region: the assertive one keeps an earlier case's failure toast for the whole file
+    const said = () => document.querySelector("[data-ui-sdk-announcer][aria-live=polite]")?.textContent;
+    await waitFor(() => expect(said()).toBe(`${form}: не та серьёзность`));
+    expect(ratedText("settings-agent-servers#craft-10", "wrong-severity")).toBe("settings-agent-servers#craft-10: не та серьёзность");
+    expect(ratedText("settings-agent-servers#craft-10", "wrong-severity").split(" ")).toHaveLength(4);
+    await waitFor(() => expect(linesOf(id).map((l) => l.verdict)).toEqual(["wrong-severity"]));
+  });
+
   test("a later verdict replaces the earlier one; both stay in human.jsonl", async () => {
     const user = userEvent.setup({ delay: null });
     const view = renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
@@ -309,6 +331,6 @@ describe("setting a verdict over u1's handler", () => {
       const s = view.store.getSnapshot().runs[KEY];
       expect(s?.status === "ready" ? s.run.findings.find((f) => f.id === id)?.verdict?.verdict : null).toBe("wrong-severity");
     });
-    expect(verdictCell(id)).toHaveTextContent("не та серьёзность");
+    expect(verdictOf(id)).toBe("Ваша оценка: не та серьёзность");
   });
 });

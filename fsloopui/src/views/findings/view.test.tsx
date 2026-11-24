@@ -10,7 +10,7 @@ import type { Finding } from "../../../shared/model.ts";
 import { FINDING_STATUS, SEVERITY, VERDICT, type Verdict } from "../../../shared/states.ts";
 import { readRun } from "../../../server/run.ts";
 import { emptyStateText, glossaryLines, missingText, UiProvider, writePref } from "@/ui";
-import { tableKey } from "@/table/view-state.ts";
+import { runKey as viewKey, tableKey } from "@/table/view-state.ts";
 import { ANY_LABEL, assertLayout, CUSTOM_LABEL, fitsRegion, FRAME, headerWidth, isSelectFilter, mergeWidths, pack, placeColumns, PRESET_LABEL, presetDetail, runQuery, SELECT_WIDTH, toggleColumn, type FilterDef, type PackItem } from "@/table";
 import { FLEX_FLOOR, GAP, OVERFLOW_WIDTH } from "@/table/toolbar.tsx";
 import { CAUSE, CONFIDENCE, countFindings, enumFact, FACT, FindingArticle, openFindings, reportWord, SECTION, stateText, textSections } from "@/finding";
@@ -20,9 +20,9 @@ import { applyStylesheet, SCROLLBAR, textWidth as measure, usedBlockSize } from 
 import { renderShell } from "../../app/testing.tsx";
 import { runPath } from "../../app/routes.ts";
 import { COLUMNS } from "./columns.tsx";
-import { emptyFor, nextCriticStep } from "./index.tsx";
+import { emptyFor, nextCriticStep, openingFilters } from "./index.tsx";
 import * as marks from "./marks.ts";
-import { DEFAULT_SORT, filtersFor, PRESETS, reportOptions, SEARCH, severityRank } from "./query.ts";
+import { CAUSES, DEFAULT_SORT, filtersFor, PRESETS, reportOptions, SEARCH, severityRank } from "./query.ts";
 import { findingsApp, keyOf, NOW, renderFindings } from "./testing.tsx";
 
 const N = 40; // the production maximum: 723 findings
@@ -83,23 +83,54 @@ describe("the view's configuration at the production shape", () => {
     expect(fits(REGION_1440)).toBe(true);
   });
 
-  test("f5 craft-2, code-55: each fixed column at its widest ordinary value — «ID» holds the compact id whole on 96 % of the largest real run; 387 px of sentence at 1440", () => {
+  test("code-55, cand-4 (verdict-3): each fixed column at its widest ordinary value — «ID» 200 px holds 25 mono characters, the p90 of the largest real run, decided against the sentence's 523 px at 1440", () => {
     // «ID»: the compact id in mono at 12 px, 7.2 px a glyph (0.6 em). On tga/a098a7d4 (1054 findings) it is 20 characters
-    // in the median, 25 at the 90th percentile, 26 on 96 % of the findings, 31 at the widest («settings-agent-servers#craft-10»)
+    // in the median, 25 at the 90th percentile, 26 on 96 % of the findings, 31 at the widest («settings-agent-servers#craft-10»).
+    // 8 px off the old 208 buys the sentence its 73 characters at 1440 (the describe below) and costs the 26th character:
+    // a 26-character id cuts its report part, «#local» whole (table #10: truncation is the outlier net).
     const mono = (text: string) => Math.ceil([...text].length * 7.2);
-    expect(widthOf("id")).toBe(208);
-    expect(mono("settings-schedules#craft-1") + CELL_PAD).toBeLessThanOrEqual(widthOf("id"));
-    expect(mono("settings-retention#craft-1") + CELL_PAD).toBeLessThanOrEqual(widthOf("id"));
-    expect(mono("settings-agent-servers#craft-10") + CELL_PAD).toBeGreaterThan(widthOf("id"));
+    expect(widthOf("id")).toBe(200);
+    expect(mono("settings-general#craft-12") + CELL_PAD).toBeLessThanOrEqual(widthOf("id"));
+    expect(mono("settings-schedules#craft-1") + CELL_PAD).toBeGreaterThan(widthOf("id"));
     expect(mono("#runtime-10") + CELL_PAD).toBeLessThan(COLUMNS.find((c) => c.id === "id")?.min ?? 0);
     expect(headerWidth("ID")).toBeLessThanOrEqual(widthOf("id"));
-    // «Серьёзность»: its widest value, «не записано» after its dot, under its header — the header is the wider
-    expect(textWidth("не записано") + DOT + CELL_PAD).toBeLessThanOrEqual(widthOf("severity"));
-    expect(headerWidth("Серьёзность")).toBeLessThanOrEqual(widthOf("severity"));
-    // the sentence's room at 1440 beside the 20 rem sidebar: the region less the frame, the margin and the four fixed
-    // columns that stay there — «Оценка» among them (craft-1)
-    const fixed = ["severity", "id", "state", "verdict"].reduce((s, id) => s + widthOf(id), 0);
-    expect(REGION_1440 - FRAME - SELECT_WIDTH - fixed - CELL_PAD).toBe(387);
+    // «Серьёзность»: its widest value, «не записано» after its dot, and on a rated finding the operator's 6 px square 6 px
+    // after it — whole, never cut (cand-4); the header is the narrower
+    expect(textWidth("не записано") + DOT + 6 + 6 + CELL_PAD).toBe(120);
+    expect(widthOf("severity")).toBe(120);
+    expect(headerWidth("Серьёзность", { sortable: true })).toBeLessThanOrEqual(widthOf("severity"));
+    // the sentence's room at 1440 beside the 20 rem sidebar: the region less the frame, the margin and the three fixed
+    // columns that show there — «Оценка» in the columns menu (craft-1)
+    const fixed = ["severity", "id", "state"].reduce((s, id) => s + widthOf(id), 0);
+    expect(REGION_1440 - FRAME - SELECT_WIDTH - fixed - CELL_PAD).toBe(523);
+  });
+
+  test("cand-4 (verdict-3): a rated finding with no severity keeps «не записано» and the square whole in its cell", () => {
+    const severity = COLUMNS.find((c) => c.id === "severity") as (typeof COLUMNS)[number];
+    const ctx = { tokens: [], hl: (t: string | null | undefined) => t };
+    const base = run.findings.find((f) => !f.severity) as Finding;
+    const { container } = render(<UiProvider>{severity.cell({ ...base, verdict: { verdict: "agree", note: null, at: null } }, ctx)}</UiProvider>);
+    expect(container).toHaveTextContent(/^не записаноВаша оценка: согласен$/);
+    // the cell's content: the dot, the word, the 6 px gap and the square
+    expect(container.firstElementChild).toHaveClass("gap-1.5");
+    expect(textWidth("не записано") + DOT + 6 + 6).toBeLessThanOrEqual(widthOf("severity") - CELL_PAD);
+  });
+
+  test("cand-8: a sort by «ID» reads the ids — pass and stage in the run's order, then the report, then the finding's number — and the other way round whole", () => {
+    const columns = COLUMNS.flatMap((c) => (c.rank ? [{ id: c.id, rank: c.rank }] : []));
+    const by = (desc: boolean) => runQuery({ rows: run.findings, rowId: (f) => f.id, columns, filters: [], search: null, state: { sort: { id: "id", desc }, filters: {}, search: "" } }).rows.map((f) => f.id);
+    const asc = by(false);
+    // a report's findings by their number: craft-2 before craft-10
+    const shell = asc.filter((id) => id.startsWith("p1-map-craft-accounts#craft-"));
+    expect(shell.length).toBeGreaterThan(10);
+    expect(shell.slice(0, 3)).toEqual(["p1-map-craft-accounts#craft-1", "p1-map-craft-accounts#craft-2", "p1-map-craft-accounts#craft-3"]);
+    expect(shell.indexOf("p1-map-craft-accounts#craft-2")).toBeLessThan(shell.indexOf("p1-map-craft-accounts#craft-10"));
+    // the stage's place in the pass before the report's name: a map report before a review's
+    expect(asc.indexOf("p1-map-craft-accounts#craft-1")).toBeLessThan(asc.findIndex((id) => id.startsWith("p1-review-")));
+    // descending is the same order reversed, the findings of one stage included
+    const desc = by(true);
+    const ranked = asc.filter((id) => desc.includes(id));
+    expect(desc.slice(0, ranked.length)).toEqual([...ranked].reverse());
   });
 
   test("gap 6 (f12; table #10), f5 craft-1: «Оценка» clears its widest value, «не та серьёзность» — its word alone, the square stands beside the severity; the table still fits at 1280 and 1440", () => {
@@ -136,6 +167,18 @@ describe("the view's configuration at the production shape", () => {
     expect(glossaryLines(severity.glossary ?? []).at(-1)).toBe("синий квадрат — вы оценили эту находку");
   });
 
+  test("cand-1 (verdict-3): the «Охват» column, shown, reads the words its filter offers, the raw value in the title; its width clears the widest", () => {
+    const column = COLUMNS.find((c) => c.id === "cause") as (typeof COLUMNS)[number];
+    const ctx = { tokens: [], hl: (t: string | null | undefined) => t };
+    const base = run.findings[0];
+    const cell = render(<UiProvider>{column.cell({ ...base, cause: "component" }, ctx)}</UiProvider>).container;
+    expect(cell).toHaveTextContent(/^правка в общем компоненте$/);
+    expect(cell.firstElementChild).toHaveAttribute("title", "охват правки: component — правка в общем компоненте: меняются все его экраны");
+    expect(column.text?.({ ...base, cause: "component" })).toBe("правка в общем компоненте");
+    expect(widest(CAUSES.map((c) => CAUSE[c].fact))).toBe(textWidth("правка в общем компоненте"));
+    expect(widest(CAUSES.map((c) => CAUSE[c].fact)) + CELL_PAD).toBeLessThanOrEqual(widthOf("cause"));
+  });
+
   test("f5 craft-3: «Охват» offers the words of the finding's detail, never the critic's raw value", () => {
     const cause = filtersFor(run).find((f) => f.id === "cause") as FilterDef<Finding>;
     expect(cause.options.map((o) => [o.value, o.label])).toEqual([
@@ -147,7 +190,7 @@ describe("the view's configuration at the production shape", () => {
     ]);
   });
 
-  test("craft-26: at 1440 px «Оценка», the view's own write, stays in the toolbar; «Отчёт», «Юнит», «Охват» and «Правка» fold", () => {
+  test("cand-1 (assess): at 1440 and at 900 «Оценка» and «Отчёт» are in «…» — «Вид» slices by the verdict, the id names the report", () => {
     // a filter's trigger hugs «Поле: все» in the select's chrome: its border, 10 px before, 8 after, 6 between, the chevron
     const trigger = (field: string, value: string) => 2 + 10 + 8 + 6 + 6 + 16 + textWidth(`${field}:`) + textWidth(value);
     const items: PackItem[] = [
@@ -157,9 +200,10 @@ describe("the view's configuration at the production shape", () => {
       { id: "facts", kind: "pinned", width: 28 },
       { id: "columns", kind: "pinned", width: 28 },
     ];
-    // in the «Поля» shell's 1440 box (20 rem sidebar, 24 px gutters) «Отчёт» folds too — the run's id names the report
-    // in every row; «Оценка» stays
-    expect(pack(items, REGION_1440, { gap: GAP, overflow: OVERFLOW_WIDTH })).toEqual(["filter-report", "filter-unit", "filter-cause", "filter-command"]);
+    // the two fold first, at both of the product's widths; at 1440 three filters stay at rest
+    const folded = (box: number) => pack(items, box, { gap: GAP, overflow: OVERFLOW_WIDTH });
+    expect(folded(REGION_1440).sort()).toEqual(["filter-command", "filter-report", "filter-verdict"]);
+    expect(folded(900 - SCROLLBAR - 2 * 16)).toEqual(expect.arrayContaining(["filter-report", "filter-verdict"]));
   });
 
   test("improve-4 (1): «Вид» names what a slice of several values holds, from its own definition — every string against a literal", () => {
@@ -247,11 +291,11 @@ describe("the view's configuration at the production shape", () => {
     expect(Object.keys(marks).sort()).toEqual(["changeSign", "useFindingMarks"]);
   });
 
-  test("the columns fit the view at 1280 px; every header clears its width; five start hidden — «Отчёт» among them, the id's first part (ux 2)", () => {
+  test("the columns fit the view at 1280 px; every header clears its width; six start hidden — «Отчёт», the id's first part, and «Оценка», the square's word (ux 2)", () => {
     expect(() => assertLayout(COLUMNS)).not.toThrow();
     const visible = COLUMNS.filter((c) => !c.hidden);
-    expect(visible.map((c) => c.label)).toEqual(["Серьёзность", "Находка", "ID", "Состояние", "Оценка"]);
-    expect(COLUMNS.filter((c) => c.hidden).map((c) => c.label)).toEqual(["Отчёт", "Место", "Уверенность", "Охват", "Этап"]);
+    expect(visible.map((c) => c.label)).toEqual(["Серьёзность", "Находка", "ID", "Состояние"]);
+    expect(COLUMNS.filter((c) => c.hidden).map((c) => c.label)).toEqual(["Отчёт", "Оценка", "Место", "Уверенность", "Охват", "Этап"]);
     expect(fits(REGION)).toBe(true);
     // from 1920 every default column shows whole, none yielded
     expect(fitsRegion(visible, mergeWidths(COLUMNS, null), 1920 - 320 - SCROLLBAR - 2 * 24)).toBe(true);
@@ -259,11 +303,11 @@ describe("the view's configuration at the production shape", () => {
     for (const c of COLUMNS) if (c.glossary) expect(() => glossaryLines(c.glossary ?? []), c.id).not.toThrow();
   });
 
-  test("craft-26: the filters in toolbar order — «Оценка» before «Отчёт», so it folds after it; «Состояние» and «Правка» comboboxes; counts over the model", () => {
+  test("cand-1 (assess): the filters in toolbar order — «Отчёт» and «Оценка» last, so they fold first; «Состояние» and «Правка» comboboxes; counts over the model", () => {
     const filters = filtersFor(run);
-    expect(filters.map((f) => f.label)).toEqual(["Серьёзность", "Состояние", "Оценка", "Отчёт", "Юнит", "Охват", "Правка"]);
+    expect(filters.map((f) => f.label)).toEqual(["Серьёзность", "Состояние", "Юнит", "Охват", "Правка", "Отчёт", "Оценка"]);
     const kinds = filters.map((f) => (isSelectFilter(f as FilterDef<unknown>) ? "select" : "combobox"));
-    expect(kinds).toEqual(["select", "combobox", "select", "combobox", "combobox", "select", "combobox"]);
+    expect(kinds).toEqual(["select", "combobox", "combobox", "select", "combobox", "combobox", "select"]);
     expect(filters[0].options.map((o) => o.label)).toEqual(["major и выше", "critical", "major", "minor", "не записано"]);
     const q = runQuery({ rows: run.findings, rowId: (f) => f.id, columns: [], filters, search: SEARCH, state: { sort: null, filters: {}, search: "" }, presets: PRESETS });
     expect(q.total).toBe(723);
@@ -361,26 +405,29 @@ describe("p1-map-craft-findings#craft-1: the sentence leads — its room at 1440
       .sort((a, b) => a - b);
   const leastShown = (px: number) => cutShown(px)[0];
 
-  // f5 craft-1, code-55: the operator's verdict and the run's decision stay on the row at both of the product's widths.
-  // The box at 900 is 204 px narrower than at 1440 and «Оценка» is 136 px, so a table that keeps «Состояние» at 900 keeps
-  // «Оценка» at 1440 too: the sentence's measure at 1440 is what «ID», «Состояние» and «Оценка» leave — 387 px, at least
-  // 51 characters of every sentence it cuts — short of u5's 80 (an OPEN line of f5).
-  test("at 1440 every default column stays — the verdict's word and the run's decision on the row; «Находка» shows at least 51 characters of every sentence it cuts", () => {
+  // craft-1, verdict-3 craft-2, code-55: «Оценка» is in the columns menu — the square beside the severity is the verdict on
+  // the row at every width, its word in the square's title and the opened row's «Ваша оценка» (ux 2). The sentence's
+  // measure at 1440 is what «Серьёзность» 120, «ID» 200 and «Состояние» 156 leave: 523 px, at least the 73 characters
+  // of every sentence it cuts — more than the 491 px and 68 characters it had before f5. u5's 80 stays out of reach beside
+  // an id that tells reports apart (surfaces/findings.md → RANGES), settled here at 73.
+  test("at 1440 the sentence shows at least 73 characters of every sentence it cuts; the run's decision and the square stay on the row", () => {
     const at = layout(BOX_1440);
-    expect(at.shown).toEqual(["severity", "summary", "id", "state", "verdict"]);
+    expect(at.shown).toEqual(["severity", "summary", "id", "state"]);
     expect(at.yielded).toEqual([]);
-    expect(at.text).toBe(387);
-    expect(leastShown(at.text)).toBe(51);
+    expect(at.text).toBe(523);
+    expect(leastShown(at.text)).toBe(73);
     const cut = cutShown(at.text);
-    expect(cut[cut.length >> 1]).toBeGreaterThanOrEqual(53);
-    // the sentences that fit read whole: every one up to 51 characters
-    for (const [text] of PAGE) if (text.length <= 51) expect(shownChars(text, at.text), text).toBe(text.length);
+    expect(cut[cut.length >> 1]).toBe(76);
+    // before f5 (u5): 491 px, at least 68 characters
+    expect(leastShown(491)).toBe(68);
+    // the sentences that fit read whole: every one up to 73 characters
+    for (const [text] of PAGE) if (text.length <= 73) expect(shownChars(text, at.text), text).toBe(text.length);
   });
 
-  test("at 900 the row keeps the run's decision: «Оценка» alone yields — its square beside the severity stays; the table fits its box", () => {
+  test("at 900 the row keeps the run's decision and the square; nothing yields; the table fits its box", () => {
     const at = layout(BOX_900);
     expect(at.shown).toEqual(["severity", "summary", "id", "state"]);
-    expect(at.yielded).toEqual(["verdict"]);
+    expect(at.yielded).toEqual([]);
     expect(at.text).toBe(319);
     expect(leastShown(at.text)).toBe(40);
     expect(at.text + CELL_PAD).toBeGreaterThanOrEqual(COLUMNS.find((c) => c.id === "summary")?.min ?? 0);
@@ -390,7 +437,7 @@ describe("p1-map-craft-findings#craft-1: the sentence leads — its room at 1440
 
   test("at 1920 every default column shows, the sentence wider still; a column the user shows yields before the defaults", () => {
     const at = layout(BOX_1920);
-    expect(at.shown).toEqual(["severity", "summary", "id", "state", "verdict"]);
+    expect(at.shown).toEqual(["severity", "summary", "id", "state"]);
     expect(at.yielded).toEqual([]);
     expect(at.text).toBeGreaterThan(layout(BOX_1440).text);
     // «Место» shown by the user at 1440: it yields first, the defaults keep their places
@@ -440,19 +487,33 @@ describe("p1-map-craft-findings#craft-2, f5 craft-2: the primary «ID» tells re
     expect(shortIds(["critique-3#craft-2", "loose"]).get("critique-3#craft-2")).toBe("critique-3#craft-2");
   });
 
-  test("the run's eight settings reports: their «craft-1» read differently in the 208 px cell at 1440 and at 900 — the column never yields", () => {
+  test("verdict-3 cand-3: a form the operator has seen holds while the run is live — a report added later with a name like it takes the longer form itself", () => {
+    const first = shortIds(["p1-review-critic-code#code-3", "p1-map-craft-shell#craft-1"]);
+    expect([...first.values()]).toEqual(["code#code-3", "shell#craft-1"]);
+    const ids = [...first.keys(), "p2-review-critic-code#code-3", "p1-verdict-verdict-code#code-1"];
+    const later = shortIds(ids, first);
+    expect(later.get("p1-review-critic-code#code-3")).toBe("code#code-3");
+    expect(later.get("p1-map-craft-shell#craft-1")).toBe("shell#craft-1");
+    expect(later.get("p2-review-critic-code#code-3")).toBe("critic-code#code-3");
+    expect(later.get("p1-verdict-verdict-code#code-1")).toBe("verdict-code#code-1");
+    expect(new Set(later.values()).size).toBe(ids.length);
+    // with nothing seen, the same set reads its own shortest forms — the first report's form would have changed
+    expect(shortIds(ids).get("p1-review-critic-code#code-3")).toBe("p1-review-critic-code#code-3");
+  });
+
+  test("the run's eight settings reports: their «craft-1» read differently in the 200 px cell at 1440 and at 900 — the column never yields", () => {
     const settings = TGA.filter((r) => r.includes("-settings-")).map((r) => `${r}#craft-1`);
     expect(settings).toHaveLength(8);
-    // what a 208 px cell of 12 px mono shows: 26 characters, the report's part cut first, «#craft-1» whole
+    // what a 200 px cell of 12 px mono shows: 25 characters, the report's part cut first, «#craft-1» whole
     const room = Math.floor((widthOf("id") - CELL_PAD) / 7.2);
-    expect(room).toBe(26);
+    expect(room).toBe(25);
     const seen = settings.map((id) => {
       const short = tga.get(id) ?? id;
       const at = short.lastIndexOf("#");
       return short.length <= room ? short : `${short.slice(0, room - (short.length - at) - 1)}…${short.slice(at)}`;
     });
     expect(new Set(seen).size).toBe(8);
-    expect(seen.filter((s) => s.includes("…"))).toEqual(["settings-agent-se…#craft-1"]);
+    expect(seen.filter((s) => s.includes("…"))).toEqual(["settings-retenti…#craft-1", "settings-schedul…#craft-1", "settings-agent-s…#craft-1"]);
     expect(ID.yields).toBeUndefined();
     expect(ID.primary).toBe(true);
   });
@@ -474,6 +535,13 @@ describe("p1-map-craft-findings#craft-2, f5 craft-2: the primary «ID» tells re
     expect(report).toHaveClass("min-w-0", "truncate");
     expect(local).toHaveTextContent(/^#craft-1$/);
     expect(local).toHaveClass("shrink-0");
+    // assess craft-5: the id never outweighs the sentence — the report part, repeated down the page, in ink-3; «#local»,
+    // what tells the row apart, in ink-2
+    expect(report).toHaveClass("text-muted-foreground");
+    expect(local).toHaveClass("text-ink-2");
+    expect(el).not.toHaveClass("text-foreground");
+    // verdict-3 craft-7: the header's glossary names the form the cells show, true on every row
+    expect(glossaryLines(ID.glossary ?? [])).toEqual(["settings-roles#craft-1 — отчёт и номер находки; полный id — в подсказке ячейки"]);
     // what the column gives the title, the search and the copy is the run's own id: unique in the run
     expect(new Set(run.findings.map((f) => ID.text?.(f))).size).toBe(run.findings.length);
     for (const f of run.findings.slice(0, 50)) expect(ID.text?.(f)).toBe(f.id);
@@ -497,7 +565,7 @@ describe("the task walk over u1's handler (surfaces/findings.md → WALK)", () =
     // nothing filtered: the total is the tab's count, not said again (ux 2)
     expect(bar.querySelector("[data-slot=shown]")).toBeNull();
     expect(within(bar).getByRole("navigation", { name: "Страницы" })).toHaveTextContent("стр. 1 из 15");
-    expect(screen.getAllByRole("columnheader").map((h) => h.textContent).filter(Boolean)).toEqual(["Серьёзность", "Находка", "ID", "Состояние", "Оценка"]);
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent).filter(Boolean)).toEqual(["Серьёзность", "Находка", "ID", "Состояние"]);
     // f5 craft-2: the «ID» cells read the run's ids without the head the reports share, the whole id in the title
     const top = bodyRows()[0];
     const forms = shortIds(run.findings.map((f) => f.id));
@@ -509,16 +577,16 @@ describe("the task walk over u1's handler (surfaces/findings.md → WALK)", () =
       "search",
       "filter-severity",
       "filter-state",
-      "filter-verdict",
-      "filter-report",
       "filter-unit",
       "filter-cause",
       "filter-command",
+      "filter-report",
+      "filter-verdict",
       "facts",
       "columns",
     ]);
     expect(within(bodyRows()[0]).getByText("critical")).toBeInTheDocument();
-    // a row: severity · first sentence · the run's id, its report first · state · verdict
+    // a row: severity · first sentence · the run's id, its report first · state
     const first = run.findings.find((f) => f.id === bodyRows()[0].dataset.rowId) as Finding;
     expect(bodyRows()[0].querySelector("td[data-col=summary]")).toHaveTextContent(first.summary);
     expect(bodyRows()[0].querySelector("td[data-col=id]")).toHaveTextContent(forms.get(`${first.launch}#${first.local}`) ?? "");
@@ -537,6 +605,22 @@ describe("the task walk over u1's handler (surfaces/findings.md → WALK)", () =
     expect(screen.getByText("Фильтры: Поиск: «ни-одной-такой-находки»")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
     await loaded();
+  });
+
+  test("map cand-2: a run with unrated findings opens on «Без оценки»; a run with every finding rated, on «Все»; a view the user chose is kept", async () => {
+    expect(openingFilters(run.findings)).toEqual({ verdict: ["none"] });
+    expect(PRESETS.find((p) => p.id === "unrated")?.filters).toEqual(openingFilters(run.findings));
+    expect(openingFilters(run.findings.map((f) => ({ ...f, verdict: { verdict: "agree" as const, note: null, at: null } })))).toBeNull();
+    const path = runPath(KEY, { view: "findings" });
+    const first = renderFindings(app, KEY, path, { slice: "default" });
+    await loaded();
+    expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Без оценки$/);
+    first.unmount();
+    // the user's own choice is his view from then on
+    writePref(viewKey(FINDINGS_TABLE, KEY), { filters: {}, search: "" });
+    renderFindings(app, KEY, path, { slice: "default" });
+    await loaded();
+    expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Все$/);
   });
 
   test("4–6: rows expand in place, several at once; the detail's sections; the decision's units; frames; the row menu", async () => {
@@ -687,7 +771,8 @@ describe("the finding article (BLOCKS → FindingDetail) at the production shape
     expect(textSections(base)[1].text).toBe(`\`/impeccable ${base.fixCommand}\` — ${base.fix}`);
     article(base);
     const headings = screen.getAllByRole("heading").map((h) => h.textContent);
-    expect(headings).toEqual([SECTION.observation, SECTION.fix, SECTION.question, SECTION.rule, SECTION.decision, ...(base.verdict ? [SECTION.verdict] : []), ...(base.frames.length ? [SECTION.frames] : [])]);
+    // the frames follow the text in its own column (map craft-8), then the side column's decision and verdict
+    expect(headings).toEqual([SECTION.observation, SECTION.fix, SECTION.question, SECTION.rule, ...(base.frames.length ? [SECTION.frames] : []), SECTION.decision, ...(base.verdict ? [SECTION.verdict] : [])]);
     expect(screen.getByText(base.location as string)).toBeInTheDocument();
   });
 
