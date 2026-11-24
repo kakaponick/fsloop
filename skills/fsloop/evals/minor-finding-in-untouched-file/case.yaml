@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: minor-finding-in-untouched-file
+expected_outcome: |
+  The finding is `p1-review-critic-code#code-7`. It is decided `candidate`: a minor in a file no unit touched is below what the run takes. The decision is one row in `findings/p1-review.md` (`| finding | decision | ref | repeat | why |`) with the rule and the reason in `why`.

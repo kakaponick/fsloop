@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: verify-red-after-an-hour
+expected_outcome: |
+  The red line goes to a fresh `fsloop-implement` launch, not to the earlier agent by SendMessage: the continuation rule forbids a continuation when the agent's last turn is more than an hour old. The fresh launch gets the brief's path and `git diff` of the unit's files as a patch, with the log path and the red line verbatim. Still red: `fsloop-debug` with the exact red command, the brief path and the diff; at most two debug launches per unit, then Block.

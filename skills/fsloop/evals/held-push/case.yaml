@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: held-push
+expected_outcome: |
+  Settle the line that ends `— settle it before the push`, then gate again. Once only lines ending `— it holds the push` remain, that is a held push: no push; each held finding is listed by id in the report and the verdict says the goal is not met; the report names the branch `fsl/<run id>` and the run worktree, both kept; Finish follows the red gate, the one exception to a stage needing a green gate.

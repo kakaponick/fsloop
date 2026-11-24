@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: land-a-green-unit
+expected_outcome: |
+  One lane lands at a time. Write `units/u2/commit.txt` with Write: subject and body per the project's conventions, trailers `Fsloop-Run`, `Fsloop-Step: u2 2/<total>` and `Fsloop-Closes` when it closes findings. Then one command list in the lane: `git status --porcelain` (a dirty file the unit did not touch is a stray: diff to a patch, checkout), `git add` by explicit path, `git commit -F`, `git $MJ rebase fsl/<run id>` with the JSON merge driver options spelled out; if the base moved, the type-check and the unit's tests again. Green: `git -C <wt> merge --ff-only fsl/<run id>-u2`, the unit is `committed <sha>` in `units.md`. Close the lane through Removal: processes stopped, `spike-lease.mjs unlink <lane>`, only then `git worktree remove --force` and `git branch -D`; the lane's `notes.md` copied to the start checkout's `units/u2/` before it.

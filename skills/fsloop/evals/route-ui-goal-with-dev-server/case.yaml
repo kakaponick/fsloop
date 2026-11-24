@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: route-ui-goal-with-dev-server
+expected_outcome: |
+  Route picks the worktree mode. The goal fits the inline size (fewer than 3 units, fewer than 5 pages, no N, no jK, no uncommitted change), but it has a UI part and a live dev server holds the start checkout, so its frames would be judged from code and inline is ruled out. The mode, the count it rests on and the reason are the journal's first row, picked before the run id is minted.

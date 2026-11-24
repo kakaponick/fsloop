@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: after-a-compaction
+expected_outcome: |
+  Yes. A compaction drops the files read by path and keeps at most the head of SKILL.md, so before the next launch the orchestrator reads again `run.md` and the files the stage in progress needs, the list a resumed session reads: `worktree.md`, `loop.md`, `bar.md`, `backend.md`, and `ui.md` since a unit has a UI part. `integrate.md` waits until Integrate, `assess.md` is not read without `N`.
