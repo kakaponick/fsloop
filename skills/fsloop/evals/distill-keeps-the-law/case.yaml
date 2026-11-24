@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: distill-keeps-the-law
+expected_outcome: |
+  Moves 1 and 2 are applied: a fact shown twice (`ux 2`) and a wrapper that marks no group or state (`ux 0` rung 2, `ux goal` → Compact). Moves 3, 4 and 5 are void under the law: every setting stays in view, none folded (`ui` → Glossary); width and spacing are `DESIGN.md`'s and `law/ui.md`'s; a string is cut by `ux 1`, never by half. Move 6 stays because a done-criterion names it; move 7 is outside the manifest and goes on a `debt:` line under NOTES. The points of impeccable the law voids go in `notes.md`.
