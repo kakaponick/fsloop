@@ -10,14 +10,13 @@ import { afterAll, describe, expect, test, vi } from "vitest";
 import type { Finding, Launch, Surface } from "../../../shared/model.ts";
 import { SEVERITY } from "../../../shared/states.ts";
 import { glossaryLines, readPref, writePref } from "@/ui";
-import { applyStylesheet, usedBlockSize } from "../../app/layout-testing.ts";
+import { applyStylesheet, innerWidth, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReportsView } from "./index.tsx";
 import { reportPath, severityShown, SEVERITY_PREF } from "./reader.tsx";
-import { SCORES_GLOSSARY } from "./scores.tsx";
-import { bySeverity, lensGlossary, reportFindings, reportTabs, severityCounts, unparsedText, verdictCounts } from "./sections.ts";
+import { bySeverity, DECIDED_GLOSSARY, scoresGlossary, lensGlossary, reportFindings, reportTabs, severityCounts, unparsedText, verdictCounts } from "./sections.ts";
 import { fixtureApp, handlerReport, keyOf, loadedRun, renderOver, type FetchReport } from "./testing.tsx";
 
 const N = 40;
@@ -69,7 +68,7 @@ describe("a critic's report", () => {
     // the run fixed its 3 critical and 6 major and kept its 9 minor as ideas: nothing stands; the scores against the bar
     expect(factRows()).toEqual([
       ["Осталось", "0"],
-      ["Исправлено", "9 из 18 находок"],
+      ["Решено", "18 из 18 находок: исправлено 9 · 9 кандидатов"],
       ["Оценки раздела", "accountsаудит 8 из 20, планка 18·критика 18 из 40, планка 36"],
     ]);
     const meta = reader().querySelector("[data-slot=report-meta]") as HTMLElement;
@@ -80,7 +79,7 @@ describe("a critic's report", () => {
     // the line sits in the identity, above the fact list
     expect(meta.compareDocumentPosition(reader().querySelector("[data-slot=fact-list]") as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // 18 findings of the critic, 20 in «Находки» with its two ideas: the count stays plain (Conventions 7)
-    expect(reader().querySelector("[data-slot=report-fixed] [data-slot=count]")).toHaveTextContent("18 находок");
+    expect(reader().querySelector("[data-slot=report-decided] [data-slot=count]")).toHaveTextContent("18 находок");
     // the current report's score is marked, not a link
     expect(reader().querySelector("[data-slot=score-audit] [aria-current]")).toHaveTextContent("8");
     await user.click(screen.getByRole("button", { name: "Подробнее" }));
@@ -100,11 +99,52 @@ describe("a critic's report", () => {
     // 20 findings: 3 critical, 6 major and 5 minor still open or in their units, 6 fixed
     expect(factRows()).toEqual([
       ["Осталось", "3 critical6 major5 minor"],
-      ["Исправлено", "6 из 20 находок"],
+      ["Решено", "6 из 20 находок: исправлено 6"],
     ]);
     const facts = reader().querySelector("[data-slot=fact-list]") as HTMLElement;
     expect([...facts.querySelectorAll("[data-slot=fact] dd [data-slot=dot]")].map((d) => d.getAttribute("data-tone"))).toEqual(["danger", "warning", "neutral"]);
     expect(facts.compareDocumentPosition(within(reader()).getByRole("tablist", { name: "Части отчёта" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("craft-8: the outcome rows account for every finding — 30 = 0 standing + 20 fixed + 10 ideas, each named; the glossaries say what «Осталось» and «Решено» count", async () => {
+    const user = userEvent.setup({ delay: null });
+    // the fixture's «critic craft» of pass 1: 30 findings, every third kept as an idea (5 of them critical), the rest fixed
+    open("p1-review-critic-craft");
+    expect(factRows()).toEqual([
+      ["Осталось", "0"],
+      ["Решено", "30 из 30 находок: исправлено 20 · 10 кандидатов"],
+    ]);
+    await user.hover(within(reader()).getByRole("button", { name: "Осталось" }));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^осталось — без решения, открытые и в исправлении: прогон их ещё не закрыл$/);
+    await user.unhover(within(reader()).getByRole("button", { name: "Осталось" }));
+    await user.hover(within(reader()).getByRole("button", { name: "Решено" }));
+    await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("кандидат — Находка остаётся в отчёте как идея: прогон её не исправляет."));
+    // every word the value can hold, the map's own, within the glossary's bounds
+    expect(glossaryLines(DECIDED_GLOSSARY).map((l) => l.split(" — ")[0])).toEqual(["исправлена", "закрыта", "кандидат", "дубликат", "отклонена", "отброшена"]);
+  });
+
+  test("craft-10: a finding row's id and severity columns are sized to their values, and the sentence takes the slack — at the 1440 reader a typical sentence shows ≥ 80 characters", async () => {
+    open("p1-review-critic-craft");
+    await applyStylesheet();
+    const row = reader().querySelector("[data-slot=report-findings] [data-slot=finding-row]") as HTMLElement;
+    const grid = getComputedStyle(row);
+    const columns = grid.gridTemplateColumns.split(/\s+(?![^(]*\))/);
+    const px = (c: string) => Number.parseFloat(c);
+    const [severity, id, , state] = columns;
+    // the values the columns hold, at their faces (the helper errs wide): the longest severity word after its dot, the
+    // longest local id of the fixture's reports, mono at 12 px
+    expect(8 + 6 + textWidth("critical")).toBeLessThanOrEqual(px(severity));
+    expect(textWidth("design-10", { size: 12, mono: true })).toBeLessThanOrEqual(px(id));
+    expect(columns[2]).toMatch(/^minmax\(0(px)?, ?1fr\)$/);
+    // the reader at 1440: the run page's region (1440 − the 320 px sidebar − its scrollbar), less the rail and its gap,
+    // less the row's 24 px margin cell
+    const page = 1440 - 320 - SCROLLBAR;
+    const cells = innerWidth(row, document.querySelector("[data-slot=reports-view]") as HTMLElement, page) - 264 - 24 - 24;
+    const gap = Number.parseFloat(grid.columnGap);
+    const sentence = cells - px(severity) - px(id) - px(state) - 3 * gap;
+    // 6 px a character: p1-final-reports-fixture.png shows «The «leads» page shows state 6 as a bare word with no» —
+    // 53 characters — in 317 px of Segoe UI at 13 px
+    expect(Math.floor(sentence / 6)).toBeGreaterThanOrEqual(80);
   });
 
   test("craft-2: the meta line's separators keep their spaces — each «·» its own element, its spaces held by white-space: pre", () => {
@@ -252,7 +292,7 @@ describe("a critic's report", () => {
 
   test("a report whose findings are all of «Находки»'s slice links its count there", () => {
     open("p1-review-critic-code");
-    const link = reader().querySelector("[data-slot=report-fixed] [data-slot=count-link]") as HTMLElement;
+    const link = reader().querySelector("[data-slot=report-decided] [data-slot=count-link]") as HTMLElement;
     expect(link).toHaveTextContent("30 находок");
   });
 
@@ -461,24 +501,26 @@ describe("a critic's report", () => {
 
   test("improve-12 (3), design-13: «Оценки раздела» carries the scores' glossary — whose scale, where the bar is — the one constant the overview's lead reads", async () => {
     const user = userEvent.setup({ delay: null });
-    expect(glossaryLines(SCORES_GLOSSARY)).toEqual([
+    expect(glossaryLines(scoresGlossary(null))).toEqual([
       "аудит — техническая проверка impeccable audit, из 20",
       "критика — удобство по 10 эвристикам impeccable critique, из 40",
-      "планка — оценка «отлично»: аудит от 18, критика от 36",
+      "планка — полоса «отлично» impeccable: аудит от 18, критика от 36",
       "8 → 9 — оценка раздела на каждом этапе прогона, в порядке этапов",
       "craft — интерфейс раздела: критика и аудит impeccable по кадру и коду",
     ]);
+    // code-48: a run that records its own bar is read against it, and the glossary says whose it is
+    expect(glossaryLines(scoresGlossary({ audit: { min: 17, max: 20 }, critique: { min: 30, max: 40 } }))[2]).toBe("планка — цель, которую записал прогон: аудит от 17, критика от 30");
     open("p1-map-craft-accounts");
     const term = within(reader()).getByRole("button", { name: "Оценки раздела" });
     expect(term).toHaveAttribute("data-slot", "glossary-term");
     await user.hover(term);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("планка — оценка «отлично»: аудит от 18, критика от 36");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("планка — полоса «отлично» impeccable: аудит от 18, критика от 36");
   });
 
   test("cand-1: the severity filter carries no counts — the outcome row above holds them, the tab the total", () => {
     open("p1-map-craft-accounts");
     expect(within(severities()).getAllByRole("button").map((r) => r.textContent)).toEqual(["все", "critical", "major", "minor"]);
-    expect(reader().querySelector("[data-slot=report-fixed]")).toHaveTextContent("9 из 18 находок");
+    expect(reader().querySelector("[data-slot=report-decided]")).toHaveTextContent("18 из 18 находок: исправлено 9 · 9 кандидатов");
     expect(screen.getByRole("tab", { name: /^Находки/ })).toHaveTextContent("Находки18");
   });
 
@@ -698,8 +740,8 @@ describe("other kinds", () => {
     expect(factRows()).toEqual([
       ["Итог", "done"],
       ["Осталось", "0"],
-      // its one finding the run kept as an idea: it neither stands nor was fixed
-      ["Исправлено", "0 из 1 находки"],
+      // its one finding the run kept as an idea: it does not stand, and the row names it
+      ["Решено", "1 из 1 находки: 1 кандидат"],
     ]);
     // «отчёт запуска» does not name the agent: the line does
     expect(reader().querySelector("[data-slot=report-meta]")).toHaveTextContent(/^исполнитель · claude-opus-5-5 · /);

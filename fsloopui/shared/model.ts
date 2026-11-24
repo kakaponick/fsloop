@@ -213,6 +213,18 @@ export interface SurfaceScore {
   critiqueMax: number | null;
 }
 
+/** A scale's floor the run set itself: «audit ≥ 18/20» → { min: 18, max: 20 }. */
+export interface BarScale {
+  min: number;
+  max: number;
+}
+
+/** The craft bar the run records on common.md's `Bar:` line, both scales read; null when it records none. */
+export interface RunBar {
+  audit: BarScale;
+  critique: BarScale;
+}
+
 export interface Surface {
   key: string;
   label: string;
@@ -316,6 +328,8 @@ export interface Run {
   commits: number | null;
   findings: Finding[];
   surfaces: Surface[];
+  /** The craft bar the run set itself: its scores are judged against it, or against impeccable's band without one. */
+  bar: RunBar | null;
   conventions: Convention[];
   journal: JournalEntry[];
   frames: string[];

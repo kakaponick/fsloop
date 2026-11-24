@@ -2,7 +2,8 @@
 // Tab stop — ↑/↓ move, Enter opens — of the overview, then every launch in run order, under the shared sticky stage
 // headings with their counts. Each item is a `ListRow` and one link as a whole: the description (truncated, whole in
 // its title) with its kind word where it differs from its group's most common kind and from the stage's own word, then
-// its state on the second line — what still stands and what is fixed, «работает · 4 мин», an implementer's result. Its
+// its state on the second line — what still stands, what is fixed and each other decision by name (craft-8),
+// «работает · 4 мин», an implementer's result. Its
 // margin holds the dot of the worst severity its findings still have standing after the run's decisions (critical red,
 // major amber, minor neutral), or the amber of a missing report; a report with nothing standing keeps its margin empty,
 // so scanning the margin finds the reports to read first (craft-2, design-10). A group of implementers names the result

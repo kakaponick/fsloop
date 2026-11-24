@@ -1,23 +1,30 @@
 // The compact read-only finding row (j12): one line per finding where another view lists findings — a unit's
 // findings in «Юниты», a report's in «Отчёты». Severity · id as a link to the finding in «Находки» · its first
-// sentence · its state; the same parts and widths as the findings table's cells, so a finding reads the same
-// everywhere. The sentence takes the slack and truncates, its whole text in the title (rules/ui → Tables 5).
+// sentence · its state; the same parts as the findings table's cells, so a finding reads the same everywhere. The
+// severity and id columns are as wide as their values (craft-10: «critical» after its dot, a local id like
+// «design-10»), the state as its usual word and unit, and the sentence takes the slack and truncates, its whole text
+// in the title (rules/ui → Tables 5). In one report's list the id is the report's own («craft-6»); where the rows come
+// from several reports — a unit's «Закрывает» — it is the run's compact id that tells them apart (craft-7, `FindingId`).
 import type { Finding, Run } from "../../shared/model.ts";
 import { cn } from "@/lib/utils";
 import { ObjectLink } from "../app/links.tsx";
-import { SeverityCell, StateCell, stateTextIn } from "./cells.tsx";
+import { FindingId, SeverityCell, StateCell, stateTextIn } from "./cells.tsx";
 
 type RowRun = Pick<Run, "findings" | "units" | "launches" | "journal"> & { key: string };
 
-/** `host` — the unit whose detail lists the row: its state then leaves that unit out («исправлена», not «исправлена ·
- * u22»), since the page already names it (ux 2). */
+/** Severity · id · sentence · state: the local id's column, or the run's compact id's. */
+const GRID = { local: "grid-cols-[3.75rem_4.25rem_minmax(0,1fr)_6rem]", run: "grid-cols-[3.75rem_9rem_minmax(0,1fr)_6rem]" } as const;
+
+/** `host` — the unit whose detail lists the row: its rows come from several reports, so the id is the run's
+ * (`FindingId`), and its state leaves that unit out («исправлена», not «исправлена · u22»), since the page already
+ * names it (ux 2). */
 export function FindingRow({ run, finding: f, host, className }: { run: RowRun; finding: Finding; host?: string; className?: string }) {
   return (
-    <div data-slot="finding-row" className={cn("grid h-8 grid-cols-[6.5rem_7rem_minmax(0,1fr)_9rem] items-center gap-x-3", className)}>
+    <div data-slot="finding-row" className={cn("grid h-8 items-center gap-x-1.5", host ? GRID.run : GRID.local, className)}>
       <SeverityCell finding={f} />
       <span className="min-w-0 truncate" title={f.id}>
         <ObjectLink run={run} kind="finding" id={f.id}>
-          <span className="font-mono text-xs">{f.local}</span>
+          {host ? <FindingId id={f.id} /> : <span className="font-mono text-xs">{f.local}</span>}
         </ObjectLink>
       </span>
       <span className="min-w-0 truncate" title={f.summary}>

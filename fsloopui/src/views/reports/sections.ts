@@ -5,10 +5,11 @@
 // (and per lens for a critic), so two reports of one kind never shift the strip; an empty section stays with a muted
 // «0»; «Кадры» and «Сравнение» stand only where they hold something. Agent kinds, launch states and severity words
 // come from shared/states.ts, never from here.
-import type { Finding, Launch } from "../../../shared/model.ts";
-import { SEVERITY, type Severity } from "../../../shared/states.ts";
-import { count, num, plural } from "../../../shared/text.ts";
-import type { GlossaryEntry } from "@/ui";
+import type { Finding, Launch, RunBar } from "../../../shared/model.ts";
+import { FINDING_STATUS, SEVERITY, type FindingStatus, type Severity } from "../../../shared/states.ts";
+import { count, num, plural, type Forms } from "../../../shared/text.ts";
+import { glossaryFrom, type GlossaryEntry } from "@/ui";
+import { DONE_STATES, FIX_STATES } from "@/finding/facets.ts";
 
 /** A value the report left empty: «—», «-», «none» or nothing. */
 const NONE = /^(—|-|none)?$/i;
@@ -267,6 +268,140 @@ export function verdictCounts(l: Pick<Launch, "sections" | "verdicts">): Record<
   for (const v of l.verdicts) out[v.result]++;
   return out;
 }
+
+// ── what the run's decisions did with a report's findings (craft-1, craft-8) ────────────────────
+
+/** A finding still standing: no decision yet, left open for the operator, or taken to fix and not yet fixed — the
+ * findings view's «В исправление» states. */
+export const STANDING: readonly FindingStatus[] = ["undecided", "open", ...FIX_STATES];
+export const isStanding = (f: Pick<Finding, "effectiveStatus">): boolean => STANDING.includes(f.effectiveStatus);
+export const isFixed = (f: Pick<Finding, "effectiveStatus">): boolean => DONE_STATES.includes(f.effectiveStatus);
+
+/** The run's other decisions, the ones that neither leave a finding standing nor fix it, in the map's order: the
+ * ideas it keeps, then what it closes unfixed. Each is named wherever the outcome is counted (craft-8). */
+const OTHER = ["candidate", "duplicate", "declined", "dropped"] as const satisfies readonly FindingStatus[];
+type Other = (typeof OTHER)[number];
+const OTHER_FORMS: Record<Other, Forms> = {
+  candidate: ["кандидат", "кандидата", "кандидатов"],
+  duplicate: ["дубликат", "дубликата", "дубликатов"],
+  declined: ["отклонена", "отклонены", "отклонено"],
+  dropped: ["отброшена", "отброшены", "отброшено"],
+};
+
+/** The outcome's words, the one place each is defined (code-27): the reader's labels, the rail's line and the
+ * overview's columns read them. */
+export const OUTCOME_WORDS = { standing: "осталось", fixed: "исправлено", decided: "решено" } as const;
+/** A word as a label or a column's head: «Осталось». */
+export const labelOf = (word: string): string => word[0].toUpperCase() + word.slice(1);
+
+/** What «осталось» counts, on the reader's label (ux 0; ui → Glossary). */
+export const STANDING_GLOSSARY: readonly GlossaryEntry[] = [{ value: OUTCOME_WORDS.standing, meaning: "без решения, открытые и в исправлении: прогон их ещё не закрыл" }];
+/** The decisions «решено» names — «исправлено» counts the fixed and the closed —, each with the map's meaning
+ * (cold-read: «исправлено» against «в исправлении»). */
+export const DECIDED_GLOSSARY: readonly GlossaryEntry[] = glossaryFrom(FINDING_STATUS, [...DONE_STATES, ...OTHER]);
+
+export interface OtherCount {
+  status: Other;
+  n: number;
+}
+
+export interface Outcome {
+  /** The severities still standing, critical first. */
+  standing: SeverityCount[];
+  fixed: number;
+  /** The other decisions, each with its count, only those present. */
+  other: OtherCount[];
+}
+
+/** Every finding in exactly one of the three: standing, fixed, or decided otherwise. */
+export function outcomeOf(findings: readonly Pick<Finding, "severity" | "effectiveStatus">[]): Outcome {
+  return {
+    standing: severityCounts(findings.filter(isStanding)),
+    fixed: findings.filter(isFixed).length,
+    other: OTHER.map((status) => ({ status, n: findings.filter((f) => f.effectiveStatus === status).length })).filter((c) => c.n > 0),
+  };
+}
+
+/** «9 кандидатов · 1 дубликат». */
+export const otherText = (other: readonly OtherCount[]): string => other.map((c) => count(c.n, OTHER_FORMS[c.status])).join(" · ");
+
+/** What was decided: «исправлено 20 · 10 кандидатов»; the fixed part only where there is one, or nothing else. */
+export function decidedText(o: Pick<Outcome, "fixed" | "other">): string {
+  return [...(o.fixed || !o.other.length ? [`${OUTCOME_WORDS.fixed} ${num(o.fixed)}`] : []), ...(o.other.length ? [otherText(o.other)] : [])].join(" · ");
+}
+
+/** A report's outcome in one line (the rail, the narrow view's picker): «осталось 1 critical · 2 major · исправлено 15
+ * · 5 кандидатов» — what stands, «0» when none does, then what was decided, each part only where it holds any. */
+export function outcomeText(findings: readonly Pick<Finding, "severity" | "effectiveStatus">[]): string {
+  const o = outcomeOf(findings);
+  const standing = `${OUTCOME_WORDS.standing} ${o.standing.length ? severityText(o.standing) : "0"}`;
+  return [standing, ...(o.fixed ? [`${OUTCOME_WORDS.fixed} ${num(o.fixed)}`] : []), ...(o.other.length ? [otherText(o.other)] : [])].join(" · ");
+}
+
+// ── the scores and the bar they are read against (code-48) ─────────────────────────────────────
+
+export const SCORE_WORDS = { audit: "аудит", critique: "критика" } as const;
+export type ScoreScale = keyof typeof SCORE_WORDS;
+export const BAR_WORD = "планка";
+
+/** impeccable's «отлично» band, 90 % of a scale and up (its critique and audit rating bands: 36–40, 18–20; a scale
+ * renormalised for n/a heuristics is read off the same share): the bar of a run that records none of its own. */
+const EXCELLENT = 0.9;
+
+/** The floor a score of `which` out of `max` is judged against: the run's own bar, scaled to `max` when the score's
+ * scale differs from the bar's, else impeccable's «отлично» band. */
+export function scoreBar(bar: RunBar | null, which: ScoreScale, max: number): number {
+  const own = bar?.[which];
+  if (!own) return Math.ceil(max * EXCELLENT);
+  return own.max === max ? own.min : Math.ceil((max * own.min) / own.max);
+}
+
+/** Whether a score of `which` is under its bar. */
+export const underBar = (which: ScoreScale, value: number | null, max: number | null, bar: RunBar | null): boolean => value !== null && max !== null && max > 0 && value < scoreBar(bar, which, max);
+
+/** The bar's two floors on impeccable's whole scales, the words the lead and the glossary say. */
+const floors = (bar: RunBar | null) => ({ audit: scoreBar(bar, "audit", 20), critique: scoreBar(bar, "critique", 40) });
+
+/** What the scores are (improve-12 (3), design-13; ui → Glossary): whose scale each is, the bar — the run's own, or
+ * impeccable's band where the run records none —, the arrow of a series, the critics who give them. Read once per
+ * set — on the reader's «Оценки раздела» label and the overview lead's «Оценки». */
+export function scoresGlossary(bar: RunBar | null): GlossaryEntry[] {
+  const f = floors(bar);
+  const whose = bar ? "цель, которую записал прогон" : "полоса «отлично» impeccable";
+  return [
+    { value: SCORE_WORDS.audit, meaning: "техническая проверка impeccable audit, из 20" },
+    { value: SCORE_WORDS.critique, meaning: "удобство по 10 эвристикам impeccable critique, из 40" },
+    { value: BAR_WORD, meaning: `${whose}: ${SCORE_WORDS.audit} от ${f.audit}, ${SCORE_WORDS.critique} от ${f.critique}` },
+    { value: "8 → 9", meaning: "оценка раздела на каждом этапе прогона, в порядке этапов" },
+    ...lensGlossary("craft"),
+  ];
+}
+
+// ── the overview's words (code-27: here, never in its component) ──────────────────────────────
+
+export const SPEND_TITLE = "Расход токенов";
+export const SPEND_NONE = "в записях запусков прогона нет токенов";
+export const SURFACE_NOUN: Forms = ["раздел", "раздела", "разделов"];
+export const OVERVIEW_EMPTY = "Критики craft не оценивали разделов интерфейса в этом прогоне — выберите отчёт в списке отчётов.";
+export const OVERVIEW_LIST = "Разделы интерфейса";
+
+/** The lead's three parts: the glossary term, the bar — the run's own, or impeccable's band named as such —, the jump
+ * to the spend (improve-12 (2–4)). The list of reports is a rail in a wide view and a picker in a narrow one: the copy
+ * names no side. */
+export function overviewLead(bar: RunBar | null): readonly [string, string, string] {
+  const f = floors(bar);
+  const against = bar ? "планки прогона" : "«отлично» impeccable";
+  return ["Оценки", ` против ${against}: ${SCORE_WORDS.audit} ${f.audit}/20, ${SCORE_WORDS.critique} ${f.critique}/40 · `, SPEND_TITLE];
+}
+
+/** The two groups' headings: what leads, and the rest. */
+export const GROUP_WORDS = {
+  attention: "Ниже планки или остались critical и major",
+  settled: "Не ниже планки, critical и major не осталось",
+} as const;
+
+/** The columns' words, in each group's sticky box: each cell repeats none of them (ux 2). */
+export const COLUMN_WORDS = { surface: "Раздел", open: labelOf(OUTCOME_WORDS.standing), decided: labelOf(OUTCOME_WORDS.decided), audit: "Аудит", critique: "Критика" } as const;
 
 /** «1 resolved · 1 partial · 0 unresolved». */
 export const verdictText = (c: Record<VerdictWord, number>): string => VERDICT_WORDS.map((w) => `${num(c[w])} ${w}`).join(" · ");

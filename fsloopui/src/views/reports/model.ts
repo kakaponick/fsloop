@@ -2,13 +2,14 @@
 // lens, implementers, the map, research, verdicts — then the launches still running; what each carries for the
 // search and the «Агент», «Линза», «Раздел» filters; the stage groups; the held order of a live rail; the overview's
 // ranking of surfaces. Pure functions over the run model: the view and the tests read the same ones.
-import type { Finding, Launch, Run, RunningLaunch, Surface, SurfaceScore } from "../../../shared/model.ts";
-import { agentKind, launchState, stageOf, type FindingStatus, type Severity, type Tone } from "../../../shared/states.ts";
-import { DONE_STATES, FIX_STATES } from "@/finding/facets.ts";
+import type { Finding, Launch, Run, RunBar, RunningLaunch, Surface, SurfaceScore } from "../../../shared/model.ts";
+import { agentKind, launchState, stageOf, type Severity, type Tone } from "../../../shared/states.ts";
 import { count, NOUNS, num } from "../../../shared/text.ts";
 import type { FilterDef, SearchDef } from "@/table";
 import { ofTotal } from "@/table/status-bar.tsx";
-import { lensOf, reportFindings, reportKind, resultOf, severityCounts, severityText, verdictCounts, verdictText } from "./sections.ts";
+import { isStanding, lensOf, outcomeOf, outcomeText, reportFindings, reportKind, resultOf, underBar, verdictCounts, verdictText, type OtherCount } from "./sections.ts";
+
+export { isFixed, isStanding, STANDING } from "./sections.ts";
 
 /** The view state's id: filters and search per run, history per view. */
 export const REPORTS_VIEW = "reports";
@@ -171,15 +172,7 @@ export interface ItemState {
   text: string;
 }
 
-/** What a report's findings left after the run's decisions: «осталось 1 critical · 2 major · исправлено 15» — the
- * severities still standing, «0» when none stands, then the fixed ones, where there are any (craft-1). */
-export function standingText(own: readonly Pick<Finding, "severity" | "effectiveStatus">[]): string {
-  const standing = own.filter(isStanding);
-  const fixed = own.filter(isFixed).length;
-  return `осталось ${standing.length ? severityText(severityCounts(standing)) : "0"}${fixed ? ` · исправлено ${num(fixed)}` : ""}`;
-}
-
-/** The rail's second line: a critic's findings as `standingText` says them — the severity's tone is the row's margin
+/** The rail's second line: a critic's findings as `outcomeText` says them — the severity's tone is the row's margin
  * dot; a verdict's counts; an implementer's result — but for the result its group shares (`usual`), where it reads how
  * long it took; «работает · 12 мин» while it runs; «нет отчёта», in its warning tone, when its file is missing. */
 export function itemState(item: RailItem, findings: readonly Finding[], now: number, { ended = false, usual = null }: { ended?: boolean; usual?: string | null } = {}): ItemState {
@@ -202,7 +195,7 @@ export function itemState(item: RailItem, findings: readonly Finding[], now: num
     const open = own.length ? ` · ${count(own.length, NOUNS.finding)}` : "";
     return { tone: "neutral", text: result && result !== usual ? `итог: ${result}${open}` : `${launchState({ running: false, seconds: l.seconds }, now).label}${open}` };
   }
-  if (kind === "critic") return { tone: "neutral", text: own.length ? standingText(own) : "без находок" };
+  if (kind === "critic") return { tone: "neutral", text: own.length ? outcomeText(own) : "без находок" };
   const s = launchState({ running: false, seconds: l.seconds }, now);
   return { tone: s.tone, text: s.label };
 }
@@ -255,13 +248,6 @@ export function resolveItem(id: string | null, items: readonly RailItem[], known
 
 // ── what the run's decisions leave standing (craft-1, craft-2) ──────────────────────────────
 
-/** A finding still standing: no decision yet, left open for the operator, or taken to fix and not yet fixed — the
- * findings view's «В исправление» states. Fixed or closed is done; an idea, a duplicate, a declined or dropped one the
- * run decided not to fix. */
-export const STANDING: readonly FindingStatus[] = ["undecided", "open", ...FIX_STATES];
-export const isStanding = (f: Pick<Finding, "effectiveStatus">): boolean => STANDING.includes(f.effectiveStatus);
-export const isFixed = (f: Pick<Finding, "effectiveStatus">): boolean => DONE_STATES.includes(f.effectiveStatus);
-
 const SEVERE: readonly Severity[] = ["critical", "major", "minor"];
 
 /** The worst severity among the findings still standing; null when none stands. */
@@ -272,11 +258,6 @@ export function worstStanding(findings: readonly Pick<Finding, "severity" | "eff
 
 // ── the overview (BLOCKS 7) ──────────────────────────────────────────────────────────────────
 
-/** The bar a surface is judged against: impeccable's top band, audit 18 of 20 and critique 36 of 40 — the same
- * share of either scale. */
-export const BAR = 0.9;
-export const barOf = (max: number): number => Math.ceil(max * BAR);
-
 export interface SurfaceLine {
   key: string;
   label: string;
@@ -285,6 +266,8 @@ export interface SurfaceLine {
   major: number;
   /** Critical and major findings fixed or closed. */
   fixed: number;
+  /** Critical and major findings the run decided otherwise: kept as ideas, duplicates, declined, dropped. */
+  other: OtherCount[];
   scores: SurfaceScore[];
   /** The latest audit or critique under the bar. */
   below: boolean;
@@ -302,30 +285,29 @@ function standing(scores: readonly SurfaceScore[]): number | null {
   return shares.length ? shares.reduce((a, b) => a + b, 0) / shares.length : null;
 }
 
-/** Whether a score is under its scale's bar. */
-export const underBar = (value: number | null, max: number | null): boolean => value !== null && max !== null && max > 0 && value < barOf(max);
-
-function belowBar(scores: readonly SurfaceScore[]): boolean {
+function belowBar(scores: readonly SurfaceScore[], bar: RunBar | null): boolean {
   const last = scores.at(-1);
-  return Boolean(last && (underBar(last.audit, last.auditMax) || underBar(last.critique, last.critiqueMax)));
+  return Boolean(last && (underBar("audit", last.audit, last.auditMax, bar) || underBar("critique", last.critique, last.critiqueMax, bar)));
 }
 
 /** The surfaces ranked by the critical + major findings still standing, most first; equal ones by their latest score,
- * the lower first, a surface no stage scored after them; then by key. */
-export function rankSurfaces(surfaces: readonly Surface[], findings: readonly Pick<Finding, "surface" | "severity" | "effectiveStatus">[]): SurfaceLine[] {
+ * the lower first, a surface no stage scored after them; then by key. `bar` — the run's own (code-48). */
+export function rankSurfaces(surfaces: readonly Surface[], findings: readonly Pick<Finding, "surface" | "severity" | "effectiveStatus">[], bar: RunBar | null): SurfaceLine[] {
   const rank = (s: SurfaceLine) => standing(s.scores) ?? Number.POSITIVE_INFINITY;
   return surfaces
     .map((s) => {
       const own = findings.filter((f) => f.surface === s.key && (f.severity === "critical" || f.severity === "major"));
-      const open = own.filter(isStanding);
+      const o = outcomeOf(own);
+      const standing = (severity: Severity) => o.standing.find((c) => c.severity === severity)?.n ?? 0;
       return {
         key: s.key,
         label: s.label,
-        critical: open.filter((f) => f.severity === "critical").length,
-        major: open.filter((f) => f.severity === "major").length,
-        fixed: own.filter(isFixed).length,
+        critical: standing("critical"),
+        major: standing("major"),
+        fixed: o.fixed,
+        other: o.other,
         scores: s.scores,
-        below: belowBar(s.scores),
+        below: belowBar(s.scores, bar),
       };
     })
     .sort((a, b) => b.critical + b.major - (a.critical + a.major) || b.critical - a.critical || rank(a) - rank(b) || a.key.localeCompare(b.key));

@@ -14,9 +14,8 @@ import { renderShell } from "../../app/testing.tsx";
 import { runPath } from "../../app/routes.ts";
 import { ReportsView } from "./index.tsx";
 import { commonKind, filtersFor, groupsOf, itemState, overviewGroups, pickerLabel, railItems, rankSurfaces, sharedResultText, worstStanding, type RailItem } from "./model.ts";
-import { OVERVIEW_EMPTY, OVERVIEW_LEAD } from "./overview.tsx";
 import { OVERVIEW_ITEM } from "./rail.tsx";
-import { SCORES_GLOSSARY } from "./scores.tsx";
+import { OVERVIEW_EMPTY, outcomeText, overviewLead, scoreBar, scoresGlossary, underBar } from "./sections.ts";
 import { fixtureApp, keyOf, loadedRun, NOW, renderOver, renderView } from "./testing.tsx";
 
 const N = 40; // the production maximum: 97 launches, one more running
@@ -66,6 +65,7 @@ describe("the rail's model at the production shape", () => {
     const ranked = rankSurfaces(
       [surface("a", [score("p1-map", 18, 36)]), surface("b", []), surface("c", [score("p1-map", 10, 20)]), surface("d", [score("p1-map", 19, 39), score("p2-assess", 9, 18)])],
       ["a", "b", "c", "d"].map((s) => ({ surface: s, severity: "major" as const, effectiveStatus: "open" as const })),
+      null,
     );
     // d's latest pass scored 9/20 and 18/40 — below c's 10/20 and 20/40 — though its first pass scored best
     expect(ranked.map((s) => s.key)).toEqual(["d", "c", "a", "b"]);
@@ -85,6 +85,7 @@ describe("the rail's model at the production shape", () => {
         { surface: "b", severity: "major", effectiveStatus: "blocked" },
         { surface: "a", severity: "minor", effectiveStatus: "open" },
       ],
+      null,
     );
     expect(ranked.map((s) => [s.key, s.critical, s.major])).toEqual([
       ["b", 1, 1],
@@ -112,11 +113,17 @@ describe("the rail's model at the production shape", () => {
         f("seo", "major", "declined"),
         f("seo", "minor", "open"),
       ],
+      null,
     );
     expect(ranked.map((s) => [s.key, s.critical, s.major, s.fixed, s.below])).toEqual([
       ["shell", 0, 1, 2, false],
       ["warmup", 0, 0, 15, true],
       ["seo", 0, 0, 0, false],
+    ]);
+    // craft-8: a critical kept as an idea and a major declined are not «осталось», and not lost either — each named
+    expect(ranked.find((s) => s.key === "seo")?.other).toEqual([
+      { status: "candidate", n: 1 },
+      { status: "declined", n: 1 },
     ]);
     // what leads the overview: a surface with a critical or major still standing, or one whose latest score is under
     // the bar (audit 18 of 20, critique 36 of 40) — the rest after it
@@ -125,6 +132,53 @@ describe("the rail's model at the production shape", () => {
       ["attention", ["shell", "warmup"]],
       ["settled", ["seo"]],
     ]);
+  });
+
+  test("code-48: a score is judged against the run's own bar — impeccable's «отлично» band only where the run recorded none", () => {
+    // the bars as a run's common.md writes them («critique ≥ 30/40, audit ≥ 17/20»), and none
+    const own = { audit: { min: 17, max: 20 }, critique: { min: 30, max: 40 } };
+    expect(underBar("audit", 17, 20, own)).toBe(false);
+    expect(underBar("audit", 16, 20, own)).toBe(true);
+    expect(underBar("audit", 17, 20, null)).toBe(true);
+    expect(underBar("audit", 18, 20, null)).toBe(false);
+    expect(underBar("critique", 30, 40, own)).toBe(false);
+    expect(underBar("critique", 35, 40, null)).toBe(true);
+    // a critique scored on fewer heuristics (impeccable's n/a) is read off the same share of its own scale
+    expect(scoreBar(null, "critique", 32)).toBe(29);
+    expect(scoreBar(own, "critique", 32)).toBe(24);
+    expect(overviewLead(own).join("")).toBe("Оценки против планки прогона: аудит 17/20, критика 30/40 · Расход токенов");
+    expect(overviewLead(null).join("")).toBe("Оценки против «отлично» impeccable: аудит 18/20, критика 36/40 · Расход токенов");
+    // the overview's groups follow the run's bar: warmup's 15 and 26 stand under impeccable's band, not under a bar of 15 and 26
+    const score = { stage: "p1-map", launch: "p1-map-craft-warmup", audit: 15, auditMax: 20, critique: 26, critiqueMax: 40 };
+    const surfaces = [{ key: "warmup", label: "warmup", scores: [score], frames: [], findings: 0 }];
+    expect(rankSurfaces(surfaces, [], null)[0].below).toBe(true);
+    expect(rankSurfaces(surfaces, [], { audit: { min: 15, max: 20 }, critique: { min: 26, max: 40 } })[0].below).toBe(false);
+  });
+
+  test("craft-8, Copy 4: a report's outcome line accounts for every finding — what stands, what is fixed, then each other decision by name", () => {
+    const own = (severity: Finding["severity"], effectiveStatus: Finding["effectiveStatus"]) => ({ severity, effectiveStatus });
+    // one finding of every state the run writes: 13 = 6 standing + 2 fixed + 2 ideas + 1 + 1 + 1
+    const all = [
+      own("critical", "undecided"),
+      own("major", "open"),
+      own("major", "queued"),
+      own("minor", "in-progress"),
+      own("minor", "blocked"),
+      own("minor", "repeated"),
+      own("critical", "fixed"),
+      own("major", "closed"),
+      own("critical", "candidate"),
+      own("minor", "candidate"),
+      own("major", "duplicate"),
+      own("major", "declined"),
+      own("minor", "dropped"),
+    ];
+    const line = "осталось 1 critical · 2 major · 3 minor · исправлено 2 · 2 кандидата · 1 дубликат · 1 отклонена · 1 отброшена";
+    expect(outcomeText(all)).toBe(line);
+    expect(line.split(" · ")).toHaveLength(8);
+    // nothing decided away: the line as before
+    expect(outcomeText([own("major", "open"), own("major", "fixed")])).toBe("осталось 1 major · исправлено 1");
+    expect(outcomeText([own("minor", "declined"), own("minor", "declined"), own("minor", "declined"), own("minor", "declined"), own("minor", "declined")])).toBe("осталось 0 · 5 отклонено");
   });
 
   test("craft-2, design-10: a report's margin dot is the worst severity still standing — none once its findings are fixed or decided", () => {
@@ -175,7 +229,8 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     const craft = railLinks().find((a) => a.dataset.flatItem === "p1-map-craft-accounts") as HTMLElement;
     expect(craft).toHaveTextContent("craft accounts");
     expect(craft.querySelector("[data-slot=rail-kind]")).toBeNull();
-    expect(within(craft).getByText("осталось 0 · исправлено 9")).toBeInTheDocument();
+    // craft-8: its 18 findings, every one accounted for — 9 fixed, 9 minor kept as ideas (the fixture's decisions)
+    expect(within(craft).getByText("осталось 0 · исправлено 9 · 9 кандидатов")).toBeInTheDocument();
     // the running launch: «работает · 12 мин», neutral, so no dot; an implementer: its result
     const running = railLinks().at(-1) as HTMLElement;
     expect(running).toHaveTextContent("u30 implement");
@@ -214,7 +269,9 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(tones.filter((t) => t === null)).toHaveLength(86);
     // its second line says what stands and what is fixed
     expect(within(link("p1-assess-critic-craft")).getByText("осталось 3 critical · 6 major · 5 minor · исправлено 6")).toBeInTheDocument();
-    expect(within(link("p1-map-craft-accounts")).getByText("осталось 0 · исправлено 9")).toBeInTheDocument();
+    expect(within(link("p1-map-craft-accounts")).getByText("осталось 0 · исправлено 9 · 9 кандидатов")).toBeInTheDocument();
+    // craft-8: «p1-review-critic-craft» — 30 findings, every third kept as an idea: 0 + 20 + 10
+    expect(within(link("p1-review-critic-craft")).getByText("осталось 0 · исправлено 20 · 10 кандидатов")).toBeInTheDocument();
     view.unmount();
 
     // the same critic once the run fixed what it found reads like one that found nothing: no dot
@@ -263,7 +320,8 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     await loaded();
     expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search", "filter-agent", "filter-lens", "filter-surface", "report-picker"]);
     expect(screen.getByRole("combobox", { name: "Агент" })).toHaveTextContent(/^Агент:все$/);
-    expect(bar()).toHaveTextContent("98 запусков агента");
+    // p1-fix-own#3: nothing filtered — the tab «Отчёты 98» counts the total, so the bar repeats no bare «98 запусков агента»
+    expect(bar()).not.toHaveTextContent("запусков агента");
 
     await user.click(screen.getByRole("combobox", { name: "Раздел: все" }));
     await user.click(await screen.findByRole("option", { name: /^accounts/ }));
@@ -374,10 +432,14 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(rows.map((l) => l.dataset.surface)).toEqual(["accounts", "bots", "campaigns", "chats", "dialogs", "seo", "journal", "settings", "leads", "shell", "notifications", "sign-in", "traffic", "overview", "proxies", "users", "roles", "warmup", "schedules", "workers"]);
     const accounts = rows[0];
     expect(accounts.querySelector("[data-slot=surface-open]")).toHaveTextContent(/^Осталось 0$/);
-    expect(accounts.querySelector("[data-slot=surface-fixed]")).toHaveTextContent(/^Исправлено 9$/);
-    // the latest scores in their columns, ink while under the bar
+    // craft-8: what the run decided of its critical and major — all 9 fixed
+    expect(accounts.querySelector("[data-slot=surface-decided]")).toHaveTextContent(/^Решено исправлено 9$/);
+    // the latest scores in their columns, ink while under the bar (the fixture records none: impeccable's band)
     expect(accounts.querySelector("[data-slot=surface-audit]")).toHaveTextContent(/^аудит 8 из 20, ниже планки 18$/);
     expect(accounts.querySelector("[data-slot=surface-critique]")).toHaveTextContent(/^критика 18 из 40, ниже планки 36$/);
+    // ux 2: the scale is the lead's, said once — a cell shows the score alone where its scale is the bar's
+    expect(accounts.querySelector("[data-slot=surface-audit] [data-slot=score-shown]")).toHaveTextContent(/^8$/);
+    expect(accounts.querySelector("[data-slot=surface-critique] [data-slot=score-shown]")).toHaveTextContent(/^18$/);
     expect(accounts.querySelector("[data-slot=surface-audit]")).toHaveClass("text-foreground");
     expect(accounts.querySelector("[data-slot=surface-audit]")).toHaveAttribute("title", "аудит 8 из 20");
     expect(accounts.querySelector("[data-slot=list-margin] [data-slot=dot]")).toBeNull();
@@ -408,8 +470,20 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(rows[0].querySelector("[data-slot=list-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
     // each cell carries its column's word for a screen reader; the eye reads it once, over the list
     expect(rows[0].querySelector("[data-slot=surface-open]")).toHaveTextContent(/^Осталось 1 major$/);
-    expect(rows[0].querySelector("[data-slot=surface-fixed]")).toHaveTextContent(/^Исправлено 8$/);
-    expect(overview.querySelector("[data-slot=overview-columns]")).toHaveTextContent(/^РазделОсталосьИсправленоАудитКритика$/);
+    expect(rows[0].querySelector("[data-slot=surface-decided]")).toHaveTextContent(/^Решено исправлено 8$/);
+    // code-36: the columns' words ride in each group's sticky box, over its heading — a scrolled second group keeps them
+    const boxes = [...overview.querySelectorAll<HTMLElement>("[data-slot=overview-group-head]")];
+    expect(boxes).toHaveLength(2);
+    await applyStylesheet();
+    boxes.forEach((box, i) => {
+      expect(getComputedStyle(box).position).toBe("sticky");
+      expect(getComputedStyle(box).top).toBe("0px");
+      expect(box.lastElementChild).toBe(headings[i]);
+      expect(box.firstElementChild).toHaveAttribute("data-slot", "overview-columns");
+      expect(getComputedStyle(headings[i]).position).not.toBe("sticky");
+      expect(box.querySelector("[data-slot=overview-columns]")).toHaveTextContent(/^РазделОсталосьРешеноАудитКритика$/);
+    });
+    expect(overview.querySelectorAll("[data-slot=overview-columns]")).toHaveLength(2);
     expect(rows.at(-1)?.dataset.surface).toBe("workers");
     expect(headings[0].compareDocumentPosition(rows[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect((rows.at(-1) as HTMLElement).compareDocumentPosition(headings[1]) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
@@ -442,27 +516,31 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
   test("craft-27: the overview's lead and its empty line name no side — the list is on the left only in the wide view", () => {
     expect(OVERVIEW_EMPTY).toBe("Критики craft не оценивали разделов интерфейса в этом прогоне — выберите отчёт в списке отчётов.");
     expect(OVERVIEW_EMPTY.split(/\s+/)).toHaveLength(15);
-    for (const s of [OVERVIEW_LEAD.join(""), OVERVIEW_EMPTY, missingText({ kind: "report", count: 98 }, "p9-review-critic-none")]) expect(s).not.toMatch(/слева|справа/);
+    for (const s of [overviewLead(null).join(""), overviewLead({ audit: { min: 18, max: 20 }, critique: { min: 36, max: 40 } }).join(""), OVERVIEW_EMPTY, missingText({ kind: "report", count: 98 }, "p9-review-critic-none")]) expect(s).not.toMatch(/слева|справа/);
   });
 
   test("improve-12 (2, 3), design-13, Strict 1: the lead is one line from first paint — «Оценки» its glossary term, the scores' one constant", async () => {
     const user = userEvent.setup({ delay: null });
     renderOver(fx, run, reportsPath(), ReportsView);
     const lead = document.querySelector("[data-slot=overview-lead]") as HTMLElement;
-    const text = "Оценки против планки: аудит 18 из 20, критика 36 из 40 · Расход токенов";
+    // code-48: the fixture's run records no bar — the lead names whose band the scores are read against
+    const text = "Оценки против «отлично» impeccable: аудит 18/20, критика 36/40 · Расход токенов";
     expect(lead).toHaveTextContent(new RegExp(`^${text}$`));
-    expect(OVERVIEW_LEAD.join("")).toBe(text);
-    expect(text.split(/\s+/)).toHaveLength(14);
+    expect(overviewLead(null).join("")).toBe(text);
+    expect(text.split(/\s+/)).toHaveLength(11);
+    // the run's own bar: «планки прогона», as many words
+    const own = overviewLead({ audit: { min: 18, max: 20 }, critique: { min: 36, max: 40 } }).join("");
+    expect(own.split(/\s+/)).toHaveLength(11);
     await applyStylesheet();
     // one line: its 20 px box, and the words at the body's 13 px within the 75-character measure (75 × 7.5 px)
     expect(usedBlockSize(lead)).toBe(20);
-    expect(textWidth(text)).toBeLessThanOrEqual(75 * 7.5);
+    for (const s of [text, own]) expect(textWidth(s)).toBeLessThanOrEqual(75 * 7.5);
     // the term the lead names for the whole set carries its glossary, once — never a line of the list
     const term = within(lead).getByRole("button", { name: "Оценки" });
     expect(term).toHaveAttribute("data-slot", "glossary-term");
     expect(document.querySelectorAll("[data-slot=reports-overview] [data-slot=glossary-term]")).toHaveLength(1);
     await user.hover(term);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(glossaryLines(SCORES_GLOSSARY).join(""));
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(glossaryLines(scoresGlossary(null)).join(""));
   });
 
   test("improve-12 (4), design-18: «Расход токенов» in the lead brings the spend into view in the reader's own scroller — no hash, nothing above it moving", async () => {
@@ -604,7 +682,7 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
 
   test("empty: a run with no launch yet names the stage that brings the first report; never, for an init run", async () => {
     renderView(fx, keyOf(INIT), runPath(keyOf(INIT), { view: "reports" }), ReportsView);
-    expect(await screen.findByText("В этом прогоне не было отчётов")).toBeInTheDocument();
+    expect(await screen.findByText("В папке прогона нет отчётов")).toBeInTheDocument();
     const open = { ...loadedRun(fx, SMALL, keyOf(SMALL)), launches: [] as Launch[], running: [], surfaces: [] };
     renderOver(fx, open, runPath(keyOf(SMALL), { view: "reports" }), ReportsView);
     expect(screen.getByText("Отчётов ещё нет — они появятся на этапе «карта»")).toBeInTheDocument();
@@ -696,7 +774,7 @@ describe("cand-4: the narrow view's «Отчёт» picker", () => {
     await user.click(picker);
     const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
     expect(options).toHaveLength(98);
-    expect(options).toContain("craft accounts · карта, проход 1 · осталось 0 · исправлено 9");
+    expect(options).toContain("craft accounts · карта, проход 1 · осталось 0 · исправлено 9 · 9 кандидатов");
     expect(options).toContain("u1 implement · юниты в работе, проход 1 · итог: done · 1 находка");
     expect(options).toContain("critic code verdict · проверка исправлений, проход 1 · 1 resolved · 1 partial · 0 unresolved");
     expect(options.at(-1)).toBe("u30 implement · приёмка, проход 2 · работает · 12 мин");

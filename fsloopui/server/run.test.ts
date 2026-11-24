@@ -413,3 +413,24 @@ describe("readRun — the critics (surfaces/critics.md → CONTRACT)", () => {
     expect(broken.errors.map((e) => e.file)).not.toContain("critics.json");
   });
 });
+
+describe("readRun — the run's own bar (common.md → Bar:, code-48)", () => {
+  // this run's own head line, verbatim (fsloop a64b4978 common.md)
+  const BAR = "Bar: blind craft assess per surface (shell, Находки, Юниты, Отчёты, Соглашения, Журнал) on real-root dark frames at 1440×900 and 900×900 — critique ≥ 36/40, audit ≥ 18/20, no P0/P1 (j5)";
+  const withHead = (line: string) => {
+    const dir = fixture();
+    const common = join(dir, "common.md");
+    writeFileSync(common, readFileSync(common, "utf8").replace(/^(Run: .*)$/m, `$1\n${line}`));
+    return dir;
+  };
+
+  test("a run that records its bar carries each scale's floor and its maximum", () => {
+    expect(readRun(withHead(BAR)).bar).toEqual({ audit: { min: 18, max: 20 }, critique: { min: 36, max: 40 } });
+  });
+
+  test("a run with no Bar: line, or one that names no score of either scale, has none — never a guessed 90 %", () => {
+    expect(readRun(fixture()).bar).toBeNull();
+    expect(readRun(withHead("Bar: the owner reads the result")).bar).toBeNull();
+    expect(readRun(withHead("Bar: audit ≥ 18/20")).bar).toBeNull();
+  });
+});

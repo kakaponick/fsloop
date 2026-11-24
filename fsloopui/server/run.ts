@@ -6,8 +6,8 @@
 // Either document is read as `unknown` through the typed readers of record.ts.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { build, collect, HUMAN_VERDICTS, parseVerdict, summarize } from "../../skills/fsloop/fsl.mjs";
-import { RUN_FOLDER, type Convention, type FileError, type Finding, type FindingSource, type JournalEntry, type Launch, type LaunchVerdict, type Run, type RunningLaunch, type Surface, type Unit, type UserVerdict, type VerdictResult } from "../shared/model.ts";
+import { build, collect, HUMAN_VERDICTS, parseCommon, parseVerdict, summarize } from "../../skills/fsloop/fsl.mjs";
+import { RUN_FOLDER, type BarScale, type RunBar, type Convention, type FileError, type Finding, type FindingSource, type JournalEntry, type Launch, type LaunchVerdict, type Run, type RunningLaunch, type Surface, type Unit, type UserVerdict, type VerdictResult } from "../shared/model.ts";
 import { agentKind, DECISION, FINDING_STATUS, launchName, launchNames, unitStateOf, type Decision, type FindingStatus, type Verdict } from "../shared/states.ts";
 import { addSpend, spendBy, type Spend } from "../shared/text.ts";
 import { roleModels } from "../shared/models.ts";
@@ -33,6 +33,21 @@ function readText(path: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** One scale's floor on common.md's `Bar:` line: «audit ≥ 18/20», «критика от 36 из 40». */
+function barScale(line: string, words: string): BarScale | null {
+  const m = new RegExp(`(?:${words})\\s*(?:≥|>=|от)\\s*(\\d+)\\s*(?:/|из)\\s*(\\d+)`, "iu").exec(line);
+  return m ? { min: Number(m[1]), max: Number(m[2]) } : null;
+}
+
+/** The run's craft bar, both scales read from its `Bar:` line; a line that names either scale's floor not at all is
+ * no bar (rules/ui → Conventions 4: never a guessed one). */
+export function barOf(line: string | null): RunBar | null {
+  if (!line) return null;
+  const audit = barScale(line, "audit|аудит");
+  const critique = barScale(line, "critique|критика");
+  return audit && critique ? { audit, critique } : null;
 }
 
 /** A run document: as written (`raw`, for fsl.mjs's own readers of it) and read field by field (`json`). */
@@ -351,6 +366,7 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
     commits: json.commits,
     findings,
     surfaces: surfacesOf(json, findings, shots),
+    bar: barOf(parseCommon(readText(join(runDir, "common.md")) ?? "").bar),
     conventions: conventionsOf(rawLaunches),
     journal: journalOf(json, findings, units, launches),
     frames: shots,

@@ -165,7 +165,15 @@ describe("a unit's detail at the production limits", () => {
     expect(items).toHaveLength(28);
     for (const li of [...items].slice(0, 27)) expect(li.querySelector("[data-slot=finding-row]")).toHaveClass("h-8");
     const first = base.findings[0];
-    expect(within(items[0]).getByRole("link", { name: first.local })).toHaveAttribute("href", runPath(KEY, { view: "findings", finding: first.id }));
+    // craft-7: the rows come from several reports, so each shows the id that tells reports apart — the run's compact
+    // form «Находки» shows, its report part before «#local», the whole id in its title — never the bare local id
+    const id = items[0].querySelector("[data-slot=finding-id]") as HTMLElement;
+    expect(id).toHaveAttribute("title", first.id);
+    expect(id.textContent?.endsWith(`#${first.local}`)).toBe(true);
+    expect(id.textContent).not.toBe(`#${first.local}`);
+    expect(within(items[0]).getByRole("link", { name: id.textContent ?? "" })).toHaveAttribute("href", runPath(KEY, { view: "findings", finding: first.id }));
+    const reports = new Set([...closesSection.querySelectorAll("[data-slot=finding-id]")].map((e) => (e.textContent ?? "").split("#")[0]));
+    expect(reports.size).toBeGreaterThan(1);
     expect(items[27]).toHaveTextContent(`находка ${MISSING} не найдена`);
     expect(screen.queryByRole("radio")).toBeNull();
     expect(screen.queryByText("Оценить…")).toBeNull();
@@ -267,7 +275,10 @@ describe("a unit's detail at the production limits", () => {
     expect(screen.queryByRole("heading", { name: "Не закрывает ни одной находки" })).toBeNull();
     const items = section("Закрывает 1 находку").querySelectorAll("li");
     expect(items).toHaveLength(1);
-    expect(within(items[0]).getByRole("link", { name: naming[0].local })).toHaveAttribute("href", runPath(KEY, { view: "findings", finding: naming[0].id }));
+    // craft-7: the run's compact id, ending in the finding's own «#local»
+    const link = within(items[0]).getByRole("link");
+    expect(link.textContent?.endsWith(`#${naming[0].local}`)).toBe(true);
+    expect(link).toHaveAttribute("href", runPath(KEY, { view: "findings", finding: naming[0].id }));
   });
 
   test("verdict cand-12: a section's heading is the page's title type — 14 px, 600, ink — above its list's 12 px muted header row", () => {

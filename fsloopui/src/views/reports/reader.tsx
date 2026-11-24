@@ -38,7 +38,6 @@ import {
   useShortcut,
   type Fact,
   type Frame,
-  type GlossaryEntry,
 } from "@/ui";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { ExpandingFindings } from "@/finding/expanding.tsx";
@@ -47,23 +46,31 @@ import { LINK_CLASS, ObjectLink, resolverFor, routerLink } from "../../app/links
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun } from "../index.ts";
 import { useReportText } from "./report-text.ts";
-import { earlierReport, isFixed, isStanding, type RailItem } from "./model.ts";
-import { SCORES_GLOSSARY, SurfaceScores } from "./scores.tsx";
+import { earlierReport, type RailItem } from "./model.ts";
+import { SurfaceScores } from "./scores.tsx";
 import {
   bySeverity,
   compareFindings,
+  DECIDED_GLOSSARY,
+  decidedText,
   emptyTabText,
   FILE_TAB,
+  isStanding,
+  labelOf,
   lensGlossary,
+  OUTCOME_WORDS,
+  outcomeOf,
   partCounts,
   reportKind,
   reportTabs,
   resultOf,
   reportFindings,
   RUNNING_NOTE,
+  scoresGlossary,
   SECTION_LABELS,
   SECTION_LEADS,
   severityCounts,
+  STANDING_GLOSSARY,
   uncounted,
   unparsedText,
   verdictCounts,
@@ -274,22 +281,21 @@ function StandingLine({ findings }: { findings: readonly Finding[] }) {
   );
 }
 
-/** «Исправлено»: «6 из 20 находок» — the total links to «Находки» filtered to this report, only when that list shows
- * the same number (Conventions 7: a critic's ideas are findings there too). */
-function FixedLine({ run, launch, findings, linkable }: { run: LoadedRun; launch: Launch; findings: readonly Finding[]; linkable: boolean }) {
+/** «Решено»: «30 из 30 находок: исправлено 20 · 10 кандидатов» — every finding that does not stand, each decision
+ * named (craft-8), so «Осталось» and this row add up to the report. The total links to «Находки» filtered to this
+ * report, only when that list shows the same number (Conventions 7: a critic's ideas are findings there too). */
+function DecidedLine({ run, launch, findings, linkable }: { run: LoadedRun; launch: Launch; findings: readonly Finding[]; linkable: boolean }) {
   const navigate = useNavigate();
+  const decided = findings.filter((f) => !isStanding(f));
+  const parts = decidedText(outcomeOf(decided));
   return (
-    <span data-slot="report-fixed" className="tabular-nums">
-      {num(findings.filter(isFixed).length)} из{" "}
+    <span data-slot="report-decided" className="tabular-nums">
+      {num(decided.length)} из{" "}
       <CountLink count={findings.length} suffix={genitive(findings.length, NOUNS.finding)} linkable={linkable} href={runPath(run.key, { view: "findings" })} onOpen={() => openFindings(run.key, { report: [launch.id] }, navigate)} />
+      {decided.length > 0 && `: ${parts}`}
     </span>
   );
 }
-
-export const STANDING_LABEL = "Осталось";
-export const FIXED_LABEL = "Исправлено";
-/** What «Осталось» counts — the one word the rail, the overview and the reader use for it (ux 1). */
-export const STANDING_GLOSSARY: readonly GlossaryEntry[] = [{ value: "осталось", meaning: "находки без решения, открытые или в исправлении — ещё не исправлены" }];
 
 function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: LoadedRun; launch: Launch; item: RailItem; tab: string | null; onTab: (tab: string) => void; now: number; withState: boolean }) {
   const kind = reportKind(l);
@@ -308,21 +314,21 @@ function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: L
   if (verdicts) facts.push({ label: SECTION_LABELS.VERDICT, outcome: true, value: <span className="tabular-nums">{verdictText(verdicts)}</span> });
   if (findings.length > 0)
     facts.push(
-      { label: STANDING_LABEL, glossary: STANDING_GLOSSARY, outcome: true, value: <StandingLine findings={findings} /> },
-      { label: FIXED_LABEL, outcome: true, value: <FixedLine run={run} launch={l} findings={findings} linkable={all === findings.length} /> },
+      { label: labelOf(OUTCOME_WORDS.standing), glossary: STANDING_GLOSSARY, outcome: true, value: <StandingLine findings={findings} /> },
+      { label: labelOf(OUTCOME_WORDS.decided), glossary: DECIDED_GLOSSARY, outcome: true, value: <DecidedLine run={run} launch={l} findings={findings} linkable={all === findings.length} /> },
     );
   else if (kind === "critic" && !verdicts) facts.push({ label: SECTION_LABELS.FINDINGS, outcome: true, value: <Muted>0 — критик не нашёл нарушений</Muted> });
   if (scored.length)
     facts.push({
       label: "Оценки раздела",
-      glossary: SCORES_GLOSSARY,
+      glossary: scoresGlossary(run.bar),
       outcome: true,
       value: (
         <span className="flex flex-col gap-1">
           {scored.map((s) => (
             <span key={s.key} data-slot="report-scores" className="flex min-w-0 flex-wrap items-baseline gap-x-2">
               <span className="font-mono text-xs">{s.key}</span>
-              <SurfaceScores scores={s.scores} hrefOf={hrefOf} current={l.id} bar />
+              <SurfaceScores scores={s.scores} hrefOf={hrefOf} current={l.id} bar={{ of: run.bar }} />
             </span>
           ))}
         </span>
@@ -547,8 +553,7 @@ function Body({ run, launch: l, tab, findings, earlier, frames, framesTitle, now
         <p className="m-0">
           <Link to={runPath(run.key, { view: "conventions" })} className={LINK_CLASS}>
             {ALL_CONVENTIONS}
-          </Link>{" "}
-          <Muted>— по всем проверкам дизайна, в «Соглашениях»</Muted>
+          </Link>
         </p>
       )}
     </div>

@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { Dash, FactList, Fold, GlossaryTooltip, HeldStrip, NotRecorded, PartFailed, StatusDot, type Fact, type GlossaryEntry, type HeldNoun } from "@/ui";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { ExpandingFindings } from "@/finding/expanding.tsx";
+import { ShortIds, shortIds } from "@/finding/cells.tsx";
 import { ObjectLink } from "../../app/links.tsx";
 import { useHeld } from "./held.ts";
 import { briefFailure, checkGroups, closingIds, launchRows, waitsOf, type CheckLine } from "./query.ts";
@@ -150,7 +151,12 @@ function Closes({ run, unit, id, now }: { run: DetailRun; unit: Unit; id: string
   const title = closesTitle(ids.length);
   return (
     <Section title={title} id={id} quiet={ids.length === 0} strip={<SectionStrip fresh={held.fresh} noun={HELD_NOUN.finding} onApply={held.apply} />}>
-      {held.shown.length > 0 && <ExpandingFindings run={run} items={held.shown.map((fid) => byId.get(fid) ?? fid)} label={title} now={now} slot="unit-closes" ruled={false} unit={unit.id} />}
+      {/* craft-7: the rows come from several reports — each id in the run's compact form, as «Находки» writes it */}
+      {held.shown.length > 0 && (
+        <ShortIds value={shortIds(run.findings.map((f) => f.id))}>
+          <ExpandingFindings run={run} items={held.shown.map((fid) => byId.get(fid) ?? fid)} label={title} now={now} slot="unit-closes" ruled={false} unit={unit.id} />
+        </ShortIds>
+      )}
     </Section>
   );
 }

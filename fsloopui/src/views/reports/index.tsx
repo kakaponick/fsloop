@@ -234,16 +234,16 @@ function Reports({ run }: { run: LoadedRun }) {
               <div className="flex flex-col gap-6 pt-4">
                 {/* the one not-found line of every list, with the rail's report count (craft-11) */}
                 {reportId && <MissingLine kind="report" id={reportId} count={items.length} slot="report-missing" onClose={closeMissing} />}
-                <Overview surfaces={run.surfaces} findings={run.findings} hrefOf={(launch) => (run.launches.some((l) => l.id === launch) ? hrefOf(launch) : null)} />
+                <Overview surfaces={run.surfaces} findings={run.findings} bar={run.bar} hrefOf={(launch) => (run.launches.some((l) => l.id === launch) ? hrefOf(launch) : null)} />
                 <Spend tokens={run.tokens} />
               </div>
             )}
           </div>
         </div>
       </div>
-      {/* the total is the run's one launch count, the tab's number (Conventions 3); a launch still in the strip is
-          counted there and not yet shown */}
-      <StatusBar shown={q.matched} total={run.launchCount} noun={NOUNS.launch} updatedAt={updated === null ? null : new Date(updated).toISOString()} now={now} />
+      {/* the total is the run's one launch count, the tab's number (Conventions 3), so the bar says it only while a
+          filter narrows the rail (`counted`); a launch still in the strip is counted there and not yet shown */}
+      <StatusBar counted shown={q.matched} total={run.launchCount} noun={NOUNS.launch} updatedAt={updated === null ? null : new Date(updated).toISOString()} now={now} />
     </div>
   );
 }
