@@ -9,7 +9,8 @@ import { deflateSync } from "node:zlib";
 import * as childProcess from "node:child_process";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { ENV_ACCOUNT, ENV_PLANTED, linkDir, writeEnv } from "../fixtures/make.ts";
-import { createEnv, nodeIo, type EnvIo } from "./env.ts";
+import { TEXT_MAX } from "../shared/env.ts";
+import { CAUSE, createEnv, nodeIo, type EnvIo } from "./env.ts";
 
 // Every way to start a process, watched: the reader starts none (CONTRACT → Limits; the engine's `--version` was
 // measured to print the scripts' VERSION, which the reader already reads, so it is not run either).
@@ -20,14 +21,19 @@ vi.mock("node:child_process", async (original) => {
 
 // Every folder listing, watched: one made outside the reader's io is recorded in `direct`, so the spy's `lists` can
 // vouch for every listing the reader makes.
-const fsWatch = vi.hoisted(() => ({ inIo: false, direct: [] as string[] }));
+// Every lstat is recorded in `lstats`, so a test can count what a listing stats.
+const fsWatch = vi.hoisted(() => ({ inIo: false, direct: [] as string[], lstats: [] as string[] }));
 vi.mock("node:fs", async (original) => {
   const real = await original<typeof import("node:fs")>();
   const readdirSync = ((path: Parameters<typeof real.readdirSync>[0], options?: unknown) => {
     if (!fsWatch.inIo) fsWatch.direct.push(String(path));
     return (real.readdirSync as (p: unknown, o?: unknown) => unknown)(path, options);
   }) as typeof real.readdirSync;
-  return { ...real, readdirSync, default: { ...real, readdirSync } };
+  const lstatSync = ((path: Parameters<typeof real.lstatSync>[0], options?: unknown) => {
+    fsWatch.lstats.push(String(path));
+    return (real.lstatSync as (p: unknown, o?: unknown) => unknown)(path, options);
+  }) as typeof real.lstatSync;
+  return { ...real, readdirSync, lstatSync, default: { ...real, readdirSync, lstatSync } };
 });
 
 /** A file symlink, where this machine grants the privilege; false where it does not. */
@@ -82,6 +88,9 @@ const hooks = join(claude, "hooks");
 writeFileSync(join(hooks, "big.md"), "line of text\n".repeat(Math.ceil((300 * 1024) / 13)).slice(0, 300 * 1024));
 writeFileSync(join(hooks, "blob.bin"), Buffer.concat([Buffer.from("head"), Buffer.alloc(4), Buffer.from("tail")]));
 writeFileSync(join(hooks, "pic.png"), "not really a png, never read");
+// a token the 256 KB cap cuts: it starts 10 bytes before the cap (p1-review-critic-code#cand-2)
+const CUT_TOKEN = `ghp_${"c".repeat(36)}`;
+writeFileSync(join(hooks, "cut.md"), `${"x\n".repeat((TEXT_MAX - 10) / 2)}${CUT_TOKEN}\n${"y\n".repeat(1024)}`);
 // refused by name, each holding a planted value
 const REFUSED = ["settings.json", "app.log", "key.pem", "id_ed25519", "known_hosts", "events.jsonl"];
 for (const name of REFUSED) writeFileSync(join(hooks, name), `TOKEN=${ENV_PLANTED.settingsEnv}\n`);
@@ -126,7 +135,6 @@ describe("containment — a request names a source by id and a path inside it, n
   test.each([
     ["..", "user:skills/../settings.json"],
     ["a dot segment", "user:skills/./notes"],
-    ["a dot name", "user:skills/.trash/old/SKILL.md"],
     ["a backslash", "user:skills/notes\\..\\..\\settings.json"],
     ["a colon", "user:skills/C:/Windows"],
     ["NUL", "user:skills/notes\u0000/README.md"],
@@ -136,6 +144,30 @@ describe("containment — a request names a source by id and a path inside it, n
     expect(env.dir(at).status).toBe(400);
     expect(env.file(at).status).toBe(400);
     expect(touched()).toEqual([]);
+  });
+
+  test("p1-assess-own#1: a dot-named address is refused as CONTRACT says — 403 with its cause — and nothing is touched", () => {
+    for (const at of ["user:hooks/.env", "user:.credentials.json", "user:skills/.trash/old/SKILL.md", "account:work:skills/.cache/x.md"])
+      expect(env.file(at)).toEqual({ status: 403, body: { error: "Файл не показывается", cause: CAUSE.dotName } });
+    expect(env.dir("user:skills/.trash")).toEqual({ status: 403, body: { error: "Папка не показывается", cause: CAUSE.dotName } });
+    expect(touched()).toEqual([]);
+  });
+
+  test("p1-review-critic-code#cand-3: a source folder that is itself a link out of reach is refused, never listed or read", () => {
+    const dir = mkdtempSync(join(temp, "variant-"));
+    const made = writeEnv({ home: join(dir, "home"), projects: join(dir, "dev"), now: NOW });
+    const outside = join(dir, "outside-skills");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "x.md"), "outside the roots");
+    rmSync(join(made.claude, "skills"), { recursive: true, force: true });
+    linkDir(outside, join(made.claude, "skills"));
+    const seen: string[] = [];
+    const spy: EnvIo = { read: (p, max) => (seen.push(p), nodeIo.read(p, max)), list: (p) => (seen.push(p), nodeIo.list(p)) };
+    const reader = createEnv({ home: made.home, configDir: null, roots: [made.projects], io: spy });
+    seen.length = 0;
+    expect(reader.dir("user:skills")).toEqual({ status: 403, body: { error: "Папка не показывается", cause: CAUSE.outside } });
+    expect(reader.file("user:skills/x.md")).toEqual({ status: 403, body: { error: "Папка не показывается", cause: CAUSE.outside } });
+    expect(seen.filter((p) => p.includes("outside-skills"))).toEqual([]);
   });
 
   test("a config folder's own root and its other folders are no source folder", () => {
@@ -243,6 +275,13 @@ describe("dir — a folder's entries, links shown as links", () => {
     expect(res.body.hiddenDot).toBe(2);
   });
 
+  test("p1-review-critic-runtime#cand-3: a folder past 500 entries stats only the 500 it shows", () => {
+    fsWatch.lstats.length = 0;
+    expect(env.dir("user:agents/many").status).toBe(200);
+    const inside = `${many.replace(/\\/g, "/").toLowerCase()}/`;
+    expect(fsWatch.lstats.filter((p) => p.replace(/\\/g, "/").toLowerCase().startsWith(inside)).length).toBeLessThanOrEqual(500);
+  });
+
   test("a refused file is listed with its reason, and listing reads none of them", () => {
     const res = env.dir("user:hooks");
     if (res.status !== 200) throw new Error(`dir: ${res.status}`);
@@ -279,6 +318,14 @@ describe("file — a file's text, masked, capped, never a refused one", () => {
     if (res.status !== 200) throw new Error(`file: ${res.status}`);
     expect(res.body).toMatchObject({ size: 300 * 1024, truncated: true, binary: false });
     expect(Buffer.byteLength(res.body.text ?? "")).toBeLessThanOrEqual(256 * 1024);
+  });
+
+  test("p1-review-critic-code#cand-2: a token the cap cuts is masked whole, no prefix of it shown", () => {
+    const res = env.file("user:hooks/cut.md");
+    if (res.status !== 200) throw new Error(`file: ${res.status}`);
+    expect(res.body).toMatchObject({ truncated: true, masked: 1 });
+    expect(res.body.text).not.toContain("ghp_");
+    expect(res.body.text?.endsWith("••••••")).toBe(true);
   });
 
   test("a NUL in the first 8 KB is binary; a binary extension is never opened", () => {
@@ -344,19 +391,25 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
     expect(d?.checks.every((c) => c.ok)).toBe(true);
   });
 
-  test("impeccable: behind its release, and four projects load an older copy of their own, each at its own path", () => {
+  test("impeccable: behind its release, and four projects load an older copy of their own — one line, each project's copy at the same place in it", () => {
     const d = dep("impeccable");
-    expect(d).toMatchObject({ at: "user:skills/impeccable", version: "скил 4.7.0, вышла 4.10.0", cause: "в 4 проектах своя копия, движок 0.1.14", recordedIn: "~/.agents/.skill-lock.json" });
+    // p1-assess-craft-env#craft-5, cand-6: each version names its scale in plain words — «навык», «программа»
+    expect(d).toMatchObject({ at: "user:skills/impeccable", version: "навык 4.7.0, вышла 4.10.0", cause: "в 4 проектах своя копия с программой 0.1.14", recordedIn: "~/.agents/.skill-lock.json" });
+    // p1-verdict-critic-craft-verdict-2#craft-3: the copies that lie at the same place in their projects, at one version, fold into one line
     expect(d?.places).toEqual([
-      ...["admin", "bots", "shop", "trigger"].map((p) => ({ who: p, path: `${P}/${p}/.claude/skills/impeccable`, chain: [], version: "движок 0.1.14", state: "outdated" })),
-      { who: "fsloop", path: "~/.claude/skills/impeccable", chain: ["~/.agents/skills/impeccable"], version: "движок 0.1.16", state: "installed" },
+      { who: "admin, bots, shop, trigger", path: "<проект>/.claude/skills/impeccable", chain: [], version: "программа 0.1.14", state: "outdated" },
+      { who: "fsloop", path: "~/.claude/skills/impeccable", chain: ["~/.agents/skills/impeccable"], version: "программа 0.1.16", state: "installed" },
     ]);
-    expect(d?.checks).toContainEqual({ name: "движок 0.1.16 скачан", ok: true, cause: null });
+    expect(d?.checks).toContainEqual({ name: "программа 0.1.16 скачана", ok: true, cause: null });
+  });
+
+  test("p1-assess-craft-env#cand-6: one word for a skill, «навык», in every word the server sends", () => {
+    expect(JSON.stringify(snap)).not.toMatch(/скил|движ/);
   });
 
   test("p1-review-critic-craft#craft-5, craft-8: impeccable's failed checks name the row that shows their fact, and the copy carries the step that clears it", () => {
     const d = dep("impeccable");
-    expect(d?.step).toBe("обновите скил и копии проектов");
+    expect(d?.step).toBe("обновите навык и копии проектов");
     expect(d?.checks.map((c) => [c.ok, c.shownIn ?? null])).toEqual([
       [true, null],
       [true, null],
@@ -422,7 +475,22 @@ describe("snapshot — the other states", () => {
     const cause = "~/.claude/settings.json не прочитан: в нём ошибка синтаксиса JSON";
     expect(dep("hooks")).toMatchObject({ state: "broken", cause, step: "исправьте файл настроек" });
     expect(dep("mattpocock-skills")).toMatchObject({ state: "broken", cause, step: "исправьте файл настроек" });
+    // p1-verdict-critic-craft-verdict-2#cand-6: the guard's hooks are unknown, not absent
+    expect(dep("fsloop")).toMatchObject({ state: "broken", cause, step: "исправьте файл настроек" });
+    const guard = dep("fsloop")?.checks.find((c) => c.name.includes("spike-guard"));
+    // the account's settings.json is a link to ~/.claude's where the machine allows a file link, so it may be unread too
+    expect(guard).toMatchObject({ ok: false, cause: expect.stringMatching(/^~\/\.claude(, ~\/\.claude_work)?: файл настроек не прочитан$/) });
     expect(JSON.stringify(dep.snap)).not.toContain(planted);
+  });
+
+  test("p1-verdict-critic-code-verdict-2#cand-7: a branch found only in packed-refs past 256 KB still reads its commit", () => {
+    const dep = variant(({ repo }) => {
+      const [local] = branchShas(repo);
+      rmSync(join(repo, ".git", "refs", "heads", "main"));
+      const tags = Array.from({ length: 6000 }, (_, i) => `${"0".repeat(40)} refs/tags/t${String(i).padStart(5, "0")}`).join("\n");
+      writeFileSync(join(repo, ".git", "packed-refs"), `# pack-refs with: peeled fully-peeled sorted\n${tags}\n${local} refs/heads/main\n`);
+    });
+    expect(dep("fsloop")?.version).toMatch(/^коммит a606d6d/);
   });
 
   test("a branch only behind origin does not read «есть неотправленные коммиты»", () => {

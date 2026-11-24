@@ -47,7 +47,7 @@ describe("the status rows", () => {
     const status = document.querySelector("[aria-label='Что нужно fsloop']");
     expect([...(status?.querySelectorAll("dt") ?? [])].map((d) => d.textContent)).toEqual(["fsloop", "impeccable", "mattpocock-skills", "ui-sdk", "ai-socket", "Хуки настроек"]);
     const impeccable = depValue("impeccable");
-    expect(impeccable?.textContent).toBe("устарел · скил 4.7.0, вышла 4.10.0 · в 4 проектах своя копия, движок 0.1.14");
+    expect(impeccable?.textContent).toBe("устарел · навык 4.7.0, вышла 4.10.0 · в 4 проектах своя копия с программой 0.1.14");
     expect(within(impeccable as HTMLElement).getByRole("link").getAttribute("href")).toBe("/env?at=user:skills/impeccable");
     expect(within(depValue("hooks") as HTMLElement).getByRole("link").getAttribute("href")).toBe("/env?at=hooks");
     expect(depValue("hooks")?.textContent).toBe("устарел · 1 скрипт не найден");
@@ -85,8 +85,8 @@ describe("the status rows", () => {
   test("p1-review-critic-craft#craft-5, craft-8: the impeccable copy states each fact once, and its state carries the step that clears it", async () => {
     await open("user:skills/impeccable");
     await waitFor(() => expect(fact("Состояние")).toBeTruthy());
-    expect(fact("Состояние")?.textContent).toBe("устарел — работает, но есть версия новее · обновите скил и копии проектов");
-    expect(fact("Версия")?.textContent).toBe("скил 4.7.0, вышла 4.10.0");
+    expect(fact("Состояние")?.textContent).toBe("устарел — работает, но есть версия новее · обновите навык и копии проектов");
+    expect(fact("Версия")?.textContent).toBe("навык 4.7.0, вышла 4.10.0");
     // the release check failed: its dot leads the row that shows its fact
     expect(fact("Версия")?.querySelector("[data-slot=dot]")?.getAttribute("data-tone")).toBe("warning");
     expect(fact("Проверки")?.textContent).toBe("2 из 4 пройдены");

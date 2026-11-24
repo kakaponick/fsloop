@@ -53,6 +53,11 @@ export interface EnvOptions {
 export type EnvAnswer<T> = { status: 200; body: T } | { status: 400 | 403 | 404; body: { error: string; cause?: string } };
 
 const SNIFF = 8 * 1024;
+/** How far past the text cap a file is read, so a secret the cap cuts is still seen whole and masked: a PEM block of an
+ * 8192-bit key is under 7 KB, a token under 1 KB. */
+const READ_PAST = 16 * 1024;
+/** How much of packed-refs the status reads: about 60 bytes a ref, so some 17,000 refs. */
+const PACKED_REFS_MAX = 1024 * 1024;
 const DEPTH_MAX = 12;
 const HOPS_MAX = 4;
 /** How many loose commits the walk from one branch tip to the other reads at most. */
@@ -64,17 +69,18 @@ const BINARY_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".
 export const STEP = {
   installFsloop: "запустите node install.mjs в репозитории fsloop",
   ownFsloop: "уберите копии fsloop из проектов",
-  installImpeccable: "установите скил impeccable",
-  reinstall: "установите скил заново",
+  installImpeccable: "установите навык impeccable",
+  reinstall: "установите навык заново",
   settings: "исправьте файл настроек",
   installPlugin: "установите плагин",
   enablePlugin: "включите плагин в settings.json",
   updatePlugin: "обновите плагин",
-  installUiSdk: "установите скил ui-sdk в проект",
+  installUiSdk: "установите навык ui-sdk в проект",
 } as const;
 
-/** impeccable behind its release, or project copies behind the user's: «обновите скил и копии проектов». */
-const updateStep = (skill: boolean, copies: boolean): string => `обновите ${[skill ? "скил" : null, copies ? "копии проектов" : null].filter(Boolean).join(" и ")}`;
+/** impeccable behind its release, or project copies behind the user's: «обновите навык и копии проектов». A skill is
+ * «навык» in every word the server sends (p1-assess-craft-env#cand-6). */
+const updateStep = (skill: boolean, copies: boolean): string => `обновите ${[skill ? "навык" : null, copies ? "копии проектов" : null].filter(Boolean).join(" и ")}`;
 
 /** A missing hook script: put it back, or drop its hook — «верните скрипт или уберите его хук из файла настроек». */
 const scriptStep = (n: number): string => (n === 1 ? "верните скрипт или уберите его хук из файла настроек" : "верните скрипты или уберите их хуки из файлов настроек");
@@ -87,6 +93,7 @@ export const CAUSE = {
   denied: "здесь хранятся переписка сессий агента или ключи",
   env: "в .env-файлах хранятся ключи и токены",
   dot: "ссылка ведёт к имени, начинающемуся с точки: под такими именами хранятся ключи, токены и переписка сессий агента",
+  dotName: "имя начинается с точки: под такими именами хранятся ключи, токены и переписка сессий агента",
   outside: "ссылка ведёт за пределы просматриваемых папок",
   cycle: "ссылка ведёт в папку, которая её содержит",
   hops: `цепочка ссылок длиннее ${HOPS_MAX} шагов`,
@@ -353,8 +360,9 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     return { chain: shown, real, followed: true, broken: false, cause: null };
   }
 
-  /** `<source>:<path>` → the source and the path's segments, each checked before anything is touched. */
-  function parse(at: string): { source: Source; segs: string[] } | Refusal {
+  /** `<source>:<path>` → the source and the path's segments, each checked before anything is touched. A malformed
+   * address is 400; a well-formed one through a dot name is refused as CONTRACT refuses a file, 403 with its cause. */
+  function parse(at: string, what: "dir" | "file"): { source: Source; segs: string[] } | Refusal {
     const m = /^(user):([\s\S]*)$/.exec(at) ?? /^(account|project|plugin):([^:/\\]+):([\s\S]*)$/.exec(at);
     if (!m) return refuse(400, "Недопустимый адрес", "адрес — источник и путь в нём: user:skills/<имя>");
     const id = m[1] === "user" ? "user" : `${m[1]}:${m[2]}`;
@@ -363,9 +371,9 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     if (segs.length > DEPTH_MAX) return refuse(400, "Недопустимый адрес", `путь глубже ${DEPTH_MAX} папок`);
     for (const s of segs) {
       if (s === "" || s === "." || s === "..") return refuse(400, "Недопустимый адрес", "в пути пустая часть, «.» или «..»");
-      if (s.startsWith(".")) return refuse(400, "Недопустимый адрес", "имена с точки не показываются");
       if (/[\\:\0]/.test(s)) return refuse(400, "Недопустимый адрес", "в имени «\\», «:» или нулевой символ");
     }
+    if (segs.some((s) => s.startsWith("."))) return refuse(403, what === "file" ? "Файл не показывается" : "Папка не показывается", CAUSE.dotName);
     const source = sources.find((s) => s.id === id);
     if (!source) return refuse(404, `Источник ${id} не найден`);
     return { source, segs };
@@ -377,6 +385,10 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     if (!folder) return refuse(404, `Папка ${segs[0]} не найдена`);
     const start = realOf(folder.path);
     if (!start) return refuse(404, `Папка ${segs[0]} не найдена`);
+    // the source's own folder may itself be a link (a junction ~/.claude/skills, a plugin's installPath): it is held to
+    // the reach a link is, or to its own config folder, which the server was told of
+    const own = source.kind === "user" || source.kind === "account" ? realOf(source.root) : null;
+    if (!inReach(start) && !(own && under(start, own))) return refuse(403, "Папка не показывается", CAUSE.outside);
     if (isDenied(start)) return refuse(403, "Папка не показывается", CAUSE.denied);
     if (!dotFree(start)) return refuse(403, "Папка не показывается", CAUSE.dot);
     let cur = start;
@@ -432,7 +444,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
   const opensAsDir = (e: EnvEntry) => e.kind === "dir" || e.targetKind === "dir";
 
   function dir(at: string): EnvAnswer<EnvDir> {
-    const parsed = parse(at);
+    const parsed = parse(at, "dir");
     if ("status" in parsed) return parsed;
     const walked = walk(parsed.source, parsed.segs, "dir");
     if ("status" in walked) return walked;
@@ -446,14 +458,29 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     }
     const visited = [...walked.visited, walked.path];
     const shown = all.filter((d) => !d.name.startsWith("."));
+    // a link sorts by its target's kind, so each link is read before the sort — links are few; every other entry sorts
+    // by its Dirent and is stat'ed only when it is among the shown
+    const links = new Map(shown.filter((d) => d.isSymbolicLink()).map((d) => [d.name, entryOf(walked.path, d, visited)]));
+    const opens = (d: Dirent) => {
+      const link = links.get(d.name);
+      return d.isDirectory() || (link !== undefined && opensAsDir(link));
+    };
     const entries = shown
-      .map((d) => entryOf(walked.path, d, visited))
-      .sort((a, b) => Number(opensAsDir(b)) - Number(opensAsDir(a)) || a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
-    return { status: 200, body: { entries: entries.slice(0, DIR_MAX), hiddenDot: all.length - shown.length, more: Math.max(0, entries.length - DIR_MAX) } };
+      .sort((a, b) => Number(opens(b)) - Number(opens(a)) || a.name.localeCompare(b.name, "en", { sensitivity: "base" }))
+      .slice(0, DIR_MAX)
+      .map((d) => links.get(d.name) ?? entryOf(walked.path, d, visited));
+    return { status: 200, body: { entries, hiddenDot: all.length - shown.length, more: Math.max(0, shown.length - DIR_MAX) } };
   }
 
+  /** The first byte at or before `at` that starts a UTF-8 character. */
+  const charStart = (bytes: Buffer, at: number) => {
+    let i = Math.min(at, bytes.length);
+    while (i > 0 && i < bytes.length && (bytes[i] & 0xc0) === 0x80) i--;
+    return i;
+  };
+
   function file(at: string): EnvAnswer<EnvFile> {
-    const parsed = parse(at);
+    const parsed = parse(at, "file");
     if ("status" in parsed) return parsed;
     if (parsed.segs.length < 2) return refuse(400, "Недопустимый адрес", "адрес называет папку, а не файл");
     const walked = walk(parsed.source, parsed.segs, "file");
@@ -473,13 +500,17 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     if (BINARY_EXT.has(extname(real).toLowerCase()) || BINARY_EXT.has(extname(name).toLowerCase())) return { status: 200, body: { ...base, text: null, binary: true } };
     let bytes: Buffer;
     try {
-      bytes = io.read(real, Math.min(st.size, TEXT_MAX));
+      bytes = io.read(real, Math.min(st.size, TEXT_MAX + READ_PAST));
     } catch (e) {
       return refuse(404, `Файл ${name} не прочитан`, e instanceof Error ? e.message : String(e));
     }
     if (bytes.subarray(0, SNIFF).includes(0)) return { status: 200, body: { ...base, text: null, binary: true } };
-    const { text, masked } = maskSecrets(new TextDecoder("utf-8").decode(bytes));
-    return { status: 200, body: { ...base, text, masked, truncated: st.size > TEXT_MAX, binary: false } };
+    // masked past the cap, then cut at it: a secret the cap cuts leaves as its mask, never as a prefix (cand-2)
+    const decoder = new TextDecoder("utf-8");
+    const whole = decoder.decode(bytes);
+    const truncated = st.size > TEXT_MAX;
+    const { text, masked } = maskSecrets(whole, truncated ? decoder.decode(bytes.subarray(0, charStart(bytes, TEXT_MAX))).length : whole.length);
+    return { status: 200, body: { ...base, text, masked, truncated, binary: false } };
   }
 
   // ── STATUS ────────────────────────────────────────────────────────────────────────────────────
@@ -562,7 +593,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     const refOf = (ref: string): string | null => {
       const loose = (readText(join(common, ...ref.split("/")), 128) ?? "").trim();
       if (/^[0-9a-f]{40}$/.test(loose)) return loose;
-      const packed = readText(join(common, "packed-refs"), TEXT_MAX) ?? "";
+      const packed = readText(join(common, "packed-refs"), PACKED_REFS_MAX) ?? "";
       return new RegExp(`^([0-9a-f]{40}) ${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m").exec(packed)?.[1] ?? null;
     };
     const ref = /^ref:\s*(\S+)$/.exec(head)?.[1] ?? null;
@@ -581,13 +612,20 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     owner: string;
   }
 
+  /** A settings file that exists but could not be read: its display path, why, and its realpath. */
+  interface Unread {
+    settings: string;
+    cause: string;
+    real: string;
+  }
+
   const SCRIPT = /(?:"[^"]*?\.(?:mjs|cjs|js|ts|ps1|exe|sh)"|'[^']*?\.(?:mjs|cjs|js|ts|ps1|exe|sh)'|[^\s"']+\.(?:mjs|cjs|js|ts|ps1|exe|sh))(?=[\s"']|$)/g;
   const PROJECT_DIR = /^(?:\$\{?CLAUDE_PROJECT_DIR\}?|%CLAUDE_PROJECT_DIR%)/;
 
   /** The hooks each settings file registers: event, matcher and the script path a command runs — nothing else; and the
    * settings files that exist but could not be read, with why. */
-  function readHooks(): { hooks: Hook[]; unread: { settings: string; cause: string }[] } {
-    const unread: { settings: string; cause: string }[] = [];
+  function readHooks(): { hooks: Hook[]; unread: Unread[] } {
+    const unread: Unread[] = [];
     const files: { path: string; owner: string; project: string | null }[] = [];
     for (const s of sources)
       if (s.kind === "user" || s.kind === "account") for (const n of ["settings.json", "settings.local.json"]) files.push({ path: join(s.root, n), owner: s.root, project: null });
@@ -600,7 +638,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       if (!real || done.has(fold(real))) continue;
       done.add(fold(real));
       const read = readJsonOf(f.path);
-      if (read.failed) unread.push({ settings: display(f.path), cause: read.failed });
+      if (read.failed) unread.push({ settings: display(f.path), cause: read.failed, real });
       const settings = read.value as { hooks?: Record<string, unknown> } | null;
       for (const [event, groups] of Object.entries(settings?.hooks ?? {})) {
         if (!Array.isArray(groups)) continue;
@@ -645,9 +683,10 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
   const overConfigs = (name: string, fails: string[], what: string): EnvCheck => check(name, fails.length === 0, `${fails.join(", ")}: ${what}`);
   const inProjects = (n: number) => `в ${n} ${plural(n, ["проекте", "проектах", "проектах"])}`;
 
-  /** Places that find the same copy in the same state are one: their names joined. */
-  function grouped(places: (EnvPlace & { key: string })[]): EnvPlace[] {
-    const by = new Map<string, EnvPlace & { key: string; names: string[] }>();
+  /** Places that find the same copy in the same state are one: their names joined. A place may carry `folded`, the path
+   * its line shows when it joins others — «<проект>/.claude/skills/impeccable» for each project's own copy. */
+  function grouped(places: (EnvPlace & { key: string; folded?: string })[]): EnvPlace[] {
+    const by = new Map<string, EnvPlace & { key: string; folded?: string; names: string[] }>();
     for (const p of places) {
       const k = `${p.key}|${p.state}`;
       const g = by.get(k);
@@ -655,7 +694,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         if (!g.names.includes(p.who)) g.names.push(p.who);
       } else by.set(k, { ...p, names: [p.who] });
     }
-    return [...by.values()].map((g) => ({ who: g.names.join(", "), path: g.path, chain: g.chain, version: g.version, state: g.state }));
+    return [...by.values()].map((g) => ({ who: g.names.join(", "), path: g.names.length > 1 && g.folded ? g.folded : g.path, chain: g.chain, version: g.version, state: g.state }));
   }
 
   const link = (p: string) => (existsSync(p) || isLinkAt(p) ? follow(p, []) : null);
@@ -667,28 +706,42 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     }
   }
 
-  function fsloopDep(hooks: Hook[]): EnvDep {
+  function fsloopDep(hooks: Hook[], unread: Unread[]): EnvDep {
     const repo = projectSources().find((s) => s.folders.has("repo-skills")) ?? null;
     const repoReal = (k: string) => (repo ? realOf(join(repo.root, k)) : null);
     const places: (EnvPlace & { key: string })[] = [];
-    const fails = { skill: [] as string[], agents: [] as string[], hooks: [] as string[], guard: [] as string[] };
-    let cause: string | null = null;
+    const fails = { skill: [] as string[], agents: [] as string[], hooks: [] as string[], guard: [] as string[], guardUnread: [] as string[] };
+    /** The first problem met, and the step that clears it. */
+    let cause: { text: string; step: string } | null = null;
     for (const c of configs()) {
       const skill = join(c.root, "skills", "fsloop");
       const l = link(skill);
       const real = realOf(skill);
       const head = real ? skillHead(real) : null;
-      const why = !real ? "нет skills/fsloop" : !head ? "нет SKILL.md в skills/fsloop" : head.name !== "fsloop" ? "skills/fsloop — не скил fsloop" : repo && !same(real, repoReal(join("skills", "fsloop"))) ? "skills/fsloop не ведёт в репозиторий" : null;
+      const why = !real ? "нет skills/fsloop" : !head ? "нет SKILL.md в skills/fsloop" : head.name !== "fsloop" ? "skills/fsloop — не навык fsloop" : repo && !same(real, repoReal(join("skills", "fsloop"))) ? "skills/fsloop не ведёт в репозиторий" : null;
       if (why) fails.skill.push(c.label);
       const agents = !repo || same(realOf(join(c.root, "agents", "fsloop")), repoReal("agents"));
       const hooksOk = !repo || same(realOf(join(c.root, "hooks", "fsloop")), repoReal("hooks"));
       const own = ["settings.json", "settings.local.json"].map((n) => realOf(join(c.root, n)));
       const guard = hooks.some((h) => own.some((o) => same(o, h.owner)) && h.event === "PreToolUse" && /spike-guard\.mjs$/.test(h.script) && h.onFailure === "block");
+      // a settings file of this account that could not be read hides its hooks: the guard is unknown, not absent
+      const unreadOwn = guard ? null : (unread.find((u) => own.some((o) => same(o, u.real))) ?? null);
       if (!agents) fails.agents.push(c.label);
       if (!hooksOk) fails.hooks.push(c.label);
-      if (!guard) fails.guard.push(c.label);
+      if (!guard) (unreadOwn ? fails.guardUnread : fails.guard).push(c.label);
       const state: EnvState = !real ? "missing" : why || !agents || !hooksOk || !guard ? "broken" : "installed";
-      cause ??= why ? `${c.label}: ${why}` : !agents ? `${c.label}: agents/fsloop не ведёт в репозиторий` : !hooksOk ? `${c.label}: hooks/fsloop не ведёт в репозиторий` : !guard ? `${c.label}: spike-guard не зарегистрирован на PreToolUse с onFailure: block` : null;
+      const install = (text: string) => ({ text: `${c.label}: ${text}`, step: STEP.installFsloop });
+      cause ??= why
+        ? install(why)
+        : !agents
+          ? install("agents/fsloop не ведёт в репозиторий")
+          : !hooksOk
+            ? install("hooks/fsloop не ведёт в репозиторий")
+            : unreadOwn
+              ? { text: `${unreadOwn.settings} не прочитан: ${unreadOwn.cause}`, step: STEP.settings }
+              : !guard
+                ? install("spike-guard не зарегистрирован на PreToolUse с onFailure: block")
+                : null;
       // one place per account: each reaches the repo by its own chain of links
       places.push({ key: c.root, who: c.label, path: real ? display(real) : null, chain: l?.chain ?? [], version: null, state });
     }
@@ -701,8 +754,8 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       id: "fsloop",
       state,
       version: head ? [`коммит ${head.sha.slice(0, 7)}`, head.origin && head.origin !== "same" ? ORIGIN_WORD[head.origin] : null].filter(Boolean).join(" · ") : null,
-      cause: state === "installed" ? null : (cause ?? (own.length ? `${inProjects(own.length)} своя копия` : null)),
-      step: state === "installed" ? null : cause ? STEP.installFsloop : own.length ? STEP.ownFsloop : null,
+      cause: state === "installed" ? null : (cause?.text ?? (own.length ? `${inProjects(own.length)} своя копия` : null)),
+      step: state === "installed" ? null : cause ? cause.step : own.length ? STEP.ownFsloop : null,
       recordedIn: head && repo ? display(join(repo.root, ".git")) : null,
       at,
       places: grouped(places),
@@ -710,14 +763,19 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         overConfigs("skills/fsloop ведёт в репозиторий", fails.skill, "не ведёт"),
         overConfigs("agents/fsloop ведёт в agents/ репозитория", fails.agents, "не ведёт"),
         overConfigs("hooks/fsloop ведёт в hooks/ репозитория", fails.hooks, "не ведёт"),
-        overConfigs("хук fsloop spike-guard стоит на PreToolUse и при сбое блокирует (onFailure: block)", fails.guard, "не зарегистрирован"),
+        check(
+          "хук fsloop spike-guard стоит на PreToolUse и при сбое блокирует (onFailure: block)",
+          fails.guard.length + fails.guardUnread.length === 0,
+          [fails.guard.length ? `${fails.guard.join(", ")}: не зарегистрирован` : null, fails.guardUnread.length ? `${fails.guardUnread.join(", ")}: файл настроек не прочитан` : null].filter(Boolean).join("; "),
+        ),
         { ...check("в проектах нет своей копии fsloop", own.length === 0, `${inProjects(own.length)}: ${own.map((p) => p.label).join(", ")}`), shownIn: "places" },
       ],
     };
   }
 
-  /** A copy's scripts/VERSION is its engine's: «движок 0.1.16» — the skill's own version (4.7.0) is another scale. */
-  const engineWord = (version: string | null) => (version ? `движок ${version}` : null);
+  /** A copy's scripts/VERSION is the version of its program, the `impeccable` command its scripts run: «программа 0.1.16».
+   * The skill's own version is another scale, «навык 4.7.0»; each says which it is (p1-assess-craft-env#craft-5). */
+  const programWord = (version: string | null) => (version ? `программа ${version}` : null);
 
   /** One copy of impeccable: its realpath, versions and what a launch needs of it. */
   function impeccableCopy(dir: string) {
@@ -734,7 +792,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     const userCopy = configs()
       .map((c) => ({ c, copy: impeccableCopy(join(c.root, "skills", "impeccable")) }))
       .find((x) => x.copy);
-    const places: (EnvPlace & { key: string })[] = [];
+    const places: (EnvPlace & { key: string; folded?: string })[] = [];
     const old: { label: string; version: string }[] = [];
     let broken: string | null = null;
     const projects = projectSources();
@@ -744,8 +802,17 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         const behind = own.version !== null && userCopy?.copy?.version != null && newer(userCopy.copy.version, own.version);
         if (behind) old.push({ label: p.label, version: own.version ?? "" });
         if (own.broken) broken ??= `${p.label}: ${own.broken}`;
-        // a copy is keyed by where it lies: projects that hold the same version each hold their own copy
-        places.push({ key: own.real, who: p.label, path: display(join(p.root, ".claude", "skills", "impeccable")), chain: [], version: engineWord(own.version), state: own.broken ? "broken" : behind ? "outdated" : "installed" });
+        // each project holds its own copy at the same place in it: copies at one version fold into one line, which names
+        // that place once, «<проект>/.claude/skills/impeccable» (p1-verdict-critic-craft-verdict-2#craft-3)
+        places.push({
+          key: `project:${own.version ?? ""}`,
+          who: p.label,
+          path: display(join(p.root, ".claude", "skills", "impeccable")),
+          folded: "<проект>/.claude/skills/impeccable",
+          chain: [],
+          version: programWord(own.version),
+          state: own.broken ? "broken" : behind ? "outdated" : "installed",
+        });
         continue;
       }
       for (const c of configs()) {
@@ -756,7 +823,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
           continue;
         }
         if (copy.broken) broken ??= `${c.label}: ${copy.broken}`;
-        places.push({ key: copy.real, who: p?.label ?? c.label, path: display(userCopy?.c === c ? path : join(userCopy?.c.root ?? c.root, "skills", "impeccable")), chain: link(join(userCopy?.c.root ?? c.root, "skills", "impeccable"))?.chain ?? [], version: engineWord(copy.version), state: copy.broken ? "broken" : "installed" });
+        places.push({ key: copy.real, who: p?.label ?? c.label, path: display(userCopy?.c === c ? path : join(userCopy?.c.root ?? c.root, "skills", "impeccable")), chain: link(join(userCopy?.c.root ?? c.root, "skills", "impeccable"))?.chain ?? [], version: programWord(copy.version), state: copy.broken ? "broken" : "installed" });
       }
     }
     const latest = word(((readJson(join(home, ".impeccable", "update-check.json")) as { latestVersion?: unknown } | null)?.latestVersion as string | undefined) ?? null);
@@ -773,17 +840,17 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       id: "impeccable",
       state,
       // the skill's version and the engine's are two scales: each says which it is
-      version: skill ? `скил ${skill}${behindRelease ? `, вышла ${latest}` : ""}` : engineWord(engineVersion),
-      cause: broken ?? (old.length ? `${inProjects(old.length)} своя копия, движок ${olds.join(", ")}` : state === "missing" ? "ни один запуск его не находит" : null),
+      version: skill ? `навык ${skill}${behindRelease ? `, вышла ${latest}` : ""}` : programWord(engineVersion),
+      cause: broken ?? (old.length ? `${inProjects(old.length)} своя копия с программой ${olds.join(", ")}` : state === "missing" ? "ни один запуск его не находит" : null),
       step: state === "installed" ? null : broken ? STEP.reinstall : state === "missing" ? STEP.installImpeccable : behindRelease || old.length ? updateStep(behindRelease, old.length > 0) : null,
       recordedIn: lock?.skills && "impeccable" in lock.skills ? display(join(home, ".agents", ".skill-lock.json")) : null,
       at: userAt ? `${userAt}:skills/impeccable` : null,
       places: grouped(places).sort((a, b) => Number(b.state !== "installed") - Number(a.state !== "installed")),
       checks: [
         check("scripts/impeccable и scripts/VERSION на месте", !broken, broken),
-        engineVersion ? { name: `движок ${engineVersion} скачан`, ok: true, cause: engine ? null : "движок скачается при первом запуске" } : check("движок", false, "нет scripts/VERSION"),
-        { ...check(`версия скила не ниже вышедшей${latest ? ` (${latest})` : ""}`, !behindRelease, `установлена ${skill}`), shownIn: "version" },
-        { ...check(`в проектах нет копии с движком старше ${engineVersion ?? "своего"}`, old.length === 0, old.map((o) => `${o.label} ${o.version}`).join(", ")), shownIn: "places" },
+        engineVersion ? { name: `программа ${engineVersion} скачана`, ok: true, cause: engine ? null : "программа скачается при первом запуске" } : check("программа", false, "нет scripts/VERSION"),
+        { ...check(`версия навыка не ниже вышедшей${latest ? ` (${latest})` : ""}`, !behindRelease, `установлена ${skill}`), shownIn: "version" },
+        { ...check(`в проектах нет копии с программой старше ${engineVersion ?? "своей"}`, old.length === 0, old.map((o) => `${o.label} ${o.version}`).join(", ")), shownIn: "places" },
       ],
     };
   }
@@ -830,7 +897,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       version ??= word(typeof manifest?.version === "string" ? manifest.version : null) ?? p.version;
       recordedIn ??= display(join(p.config, "plugins", "installed_plugins.json"));
       if (lacking.length) {
-        cause ??= `нет скила ${lacking.join(", ")}`;
+        cause ??= `нет навыка ${lacking.join(", ")}`;
         step ??= STEP.updatePlugin;
       }
       if (!checks.length) checks.push(check(`plugin.json называет ${MATTPOCOCK_NEEDS.join(", ")}`, lacking.length === 0, `нет ${lacking.join(", ")}`));
@@ -924,7 +991,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
 
   /** «Хуки настроек»: a settings file that cannot be read hides its hooks, so it is «сломан» and named first; a
    * registered script that is gone is «устарел» in the state that says the hook fails on its events. */
-  function hooksDep(hooks: Hook[], unread: { settings: string; cause: string }[]): EnvDep {
+  function hooksDep(hooks: Hook[], unread: Unread[]): EnvDep {
     const missing = [...new Set(hooks.filter((h) => !h.exists).map((h) => h.script))];
     const bySettings = [...new Set(hooks.map((h) => h.settings))];
     const n = missing.length;
@@ -960,7 +1027,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     sources = readSources();
     dotRoots = dotRootsOf();
     const { hooks, unread } = readHooks();
-    const byId: Record<DepId, () => EnvDep> = { fsloop: () => fsloopDep(hooks), impeccable: impeccableDep, "mattpocock-skills": mattpocockDep, "ui-sdk": uiSdkDep, "ai-socket": aiSocketDep, hooks: () => hooksDep(hooks, unread) };
+    const byId: Record<DepId, () => EnvDep> = { fsloop: () => fsloopDep(hooks, unread), impeccable: impeccableDep, "mattpocock-skills": mattpocockDep, "ui-sdk": uiSdkDep, "ai-socket": aiSocketDep, hooks: () => hooksDep(hooks, unread) };
     return {
       readAt: new Date(now()).toISOString(),
       sources: sources.map(({ id, kind, label, path, configEnv, folders }) => ({ id, kind: kind as SourceKind, label, path, configEnv, folders: [...folders].map(([key, f]) => ({ key, label: f.label })) })),
