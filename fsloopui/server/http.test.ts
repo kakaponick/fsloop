@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, inject, test } from "vitest";
-import { criticReport, writeRun } from "../fixtures/make.ts";
+import { criticReport, ENV_ACCOUNT, ENV_PLANTED, writeEnv, writeRun } from "../fixtures/make.ts";
 import { createApp } from "./http.ts";
 
 const NOW = Date.parse("2026-11-16T10:00:00Z");
@@ -381,5 +381,94 @@ describe("POST /api/critics — the third write (surfaces/critics.md → CONTRAC
     expect(served.critics.error).toEqual(expect.any(String));
     expect(served.critics.lenses.every((r: { choice: unknown }) => r.choice === null)).toBe(true);
     rmSync(critics);
+  });
+});
+
+describe("GET /api/env, /api/env/dir, /api/env/file — the agent's environment, read-only (surfaces/env.md → CONTRACT)", () => {
+  const home = join(temp, "env-home");
+  const projects = join(temp, "env-dev");
+  writeEnv({ home, projects, now: NOW });
+  const envApp = createApp({ roots: [projects], distDir: dist, poll: false, envHome: home, configDir: join(home, ENV_ACCOUNT) });
+  afterAll(() => envApp.close());
+  const envGet = (path: string, init?: RequestInit) => envApp.handle(new Request(`http://127.0.0.1:4747${path}`, init));
+  const at = (route: string, address: string) => envGet(`${route}?at=${encodeURIComponent(address)}`);
+
+  test("/api/env: the sources, the six rows and the hooks, never cached, never sniffed", async () => {
+    const res = await envGet("/api/env");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    const body = await res.json();
+    expect(body.deps.map((d: { id: string; state: string }) => `${d.id}=${d.state}`)).toEqual(["fsloop=installed", "impeccable=outdated", "mattpocock-skills=installed", "ui-sdk=installed", "ai-socket=installed", "hooks=outdated"]);
+    expect(body.sources[0]).toMatchObject({ id: "user", label: "~/.claude" });
+  });
+
+  test("/api/env/dir and /api/env/file answer by address, with the same headers", async () => {
+    const dir = await at("/api/env/dir", "user:skills");
+    expect(dir.status).toBe(200);
+    expect(dir.headers.get("x-content-type-options")).toBe("nosniff");
+    expect((await dir.json()).entries.map((e: { name: string }) => e.name)).toContain("impeccable");
+    const file = await at("/api/env/file", "user:skills/impeccable/SKILL.md");
+    expect(file.status).toBe(200);
+    expect(file.headers.get("cache-control")).toBe("no-store");
+    expect((await file.json()).text).toContain("name: impeccable");
+  });
+
+  test("the refusals: a bad address 400, a refused file 403, a missing one 404 — each in the contract's words", async () => {
+    expect((await at("/api/env/dir", "user:skills/../..")).status).toBe(400);
+    const refused = await at("/api/env/file", "user:hooks/worklog/sync.log");
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual({ error: "Файл не показывается", cause: "в журналах и логах бывают ключи и переписка сессий" });
+    // a project's settings sit beside its folders, never in one: the address names no file
+    expect((await at("/api/env/file", "project:shop:settings.json")).status).toBe(400);
+    expect((await at("/api/env/dir", "project:shop:settings.json")).status).toBe(404);
+    const settings = await at("/api/env/file", "user:hooks/fsloop/../settings.json");
+    expect(settings.status).toBe(400);
+    const missing = await at("/api/env/file", "user:hooks/none.md");
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: "Файл none.md не найден" });
+    const noAt = await envGet("/api/env/file");
+    expect(noAt.status).toBe(400);
+  });
+
+  test("GET only; a foreign host or page is refused as on every route", async () => {
+    for (const path of ["/api/env", "/api/env/dir?at=user:skills", "/api/env/file?at=user:skills/notes/README.md"]) {
+      expect((await envGet(path, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(405);
+      expect((await envApp.handle(new Request(`http://evil.example${path}`, { headers: { host: "evil.example" } }))).status).toBe(403);
+      expect((await envGet(path, { headers: { origin: "https://evil.example" } })).status).toBe(403);
+    }
+  });
+
+  test("no response of any route carries a planted secret: every folder walked and every file opened through the API", async () => {
+    const bodies: string[] = [];
+    const take = async (res: Response) => {
+      const text = await res.text();
+      bodies.push(text);
+      return JSON.parse(text);
+    };
+    const snapshot = await take(await envGet("/api/env"));
+    const queue: string[] = snapshot.sources.flatMap((s: { id: string; folders: { key: string }[] }) => s.folders.map((f) => `${s.id}:${f.key}`));
+    // the direct tries too: the settings, the credentials, the secret store, the sessions, by every name a request can give
+    for (const address of ["user:settings.json", "user:.credentials.json", "account:work:settings.json", "user:hooks/.env", "user:skills/../../.secrets/api.env", "user:skills/../.ssh/id_rsa", "user:projects/-dev-fsloop/session.jsonl", "project:shop:skills/impeccable/.env"]) {
+      await take(await at("/api/env/file", address));
+      await take(await at("/api/env/dir", address));
+    }
+    let opened = 0;
+    while (queue.length) {
+      const address = queue.shift() as string;
+      const dir = await take(await at("/api/env/dir", address));
+      for (const e of dir.entries ?? []) {
+        const child = `${address}/${e.name}`;
+        if (e.kind === "dir" || e.targetKind === "dir") {
+          if (child.split("/").length < 9) queue.push(child);
+        } else {
+          await take(await at("/api/env/file", child));
+          opened++;
+        }
+      }
+    }
+    expect(opened).toBeGreaterThan(40);
+    const all = bodies.join("\n");
+    for (const [name, value] of Object.entries(ENV_PLANTED)) expect(all.includes(value), name).toBe(false);
   });
 });

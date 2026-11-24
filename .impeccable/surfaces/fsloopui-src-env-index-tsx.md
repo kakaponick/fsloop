@@ -1,0 +1,163 @@
+---
+version: 1
+slug: "fsloopui-src-env-index-tsx"
+primary_target: "fsloopui/src/env/index.tsx"
+related_targets: []
+---
+
+LENS: shape
+JUDGED:
+- —
+SHAPE:
+- ANSWERS: «Всё ли, что нужно агенту fsloop, есть на этой машине, откуда каждая часть берётся и какой она версии — и что лежит в папках skills, agents и hooks?». Source: `common.md` → `## Reading`, the line «удобный viewer client…» (j36, settled): «one page that answers "is everything fsloop needs installed and where?", then opens any skill, agent or hook to read it». The unit adds the `PRODUCT.md` → Surfaces row «Окружение агента | Всё ли, что нужно fsloop, установлено на этой машине и откуда берётся; что лежит в папках skills, agents и hooks». The surface is in impeccable's Operate mode, as a read-only tool page (`ux goal`; impeccable SKILL → Modes).
+- WALK: (1) Entry. The sidebar's foot row «Окружение агента», or `/env` typed in, or the band's popover below 980 px (ENTRY). (2) First load. The page region shows the framed «Загрузка…» spinner at its final size (Strict 2). `/env` with no `at` is replaced, not pushed, by the address of the first dependency whose state is not «установлен» — today `/env?at=user:skills/impeccable` — and when all are fine, by fsloop's own entry. This is the same rule as `/` → `defaultRun` (`ux 3`, `ux 5`: never a blank reader). (3) Loaded. The identity line, the status list (6 rows), the `rule` line, then the browser: the tree on the left, the reader on the right, and the status bar under both. (4) A status row's value is a link. It reveals that dependency's copy in the tree, marks it with `TARGET_MARK`, and the reader shows the copy with its outcome rows first. History is pushed. (5) The tree. →, or a click on the chevron, expands a branch. Its children load lazily from `/api/env/dir`. While they load, the branch shows ui-sdk's loading state. A failed load sets `data-failed`, the branch reads «Папка не прочитана: <причина>», and expanding it again retries. A link node reads «name ⇢ ~/…/target». A followed link expands into its target's children. A link that points outside the read roots does not expand; its title reads «ведёт за пределы просматриваемых папок». A broken link shows an amber margin dot and «ссылка никуда не ведёт». (6) Opening a file (click or Enter) pushes `?at=<source>:<path>`. The reader shows the file. Markdown renders as `RunningText`. Any other text renders as one mono code block in a bordered box that scrolls sideways. A binary file reads «Двоичный файл, 19 МБ — не показывается». A file over the cap shows its first 256 KB and the line «Показаны первые 256 КБ из 1,1 МБ». A refused file reads «settings.json не показывается: в файлах настроек хранятся ключи и токены. Хуки из него — в строке «Хуки настроек»» (`ux 0`, `ux 1`: why, and where the fact went). A masked value reads «••••••», with «Скрыто значений: N» in the file's facts. (7) The «Хуки настроек» row opens `?at=hooks`: the hook registry grouped by settings file, each script linking to its tree node, and a missing script with an amber dot. (8) «Перечитать» shows a spinner in the button with the label «Перечитываю…» and disables it (`ui` → async lifecycle). Values update in place, rows never move (Strict 1), and the status bar's age resets. A failed re-read shows `PartFailed` «Окружение не прочитано: <причина>» with «Повторить». (9) Below a 52 rem container the tree folds into a ui-sdk popover. Its trigger is a 28 px line at the browser's top that reads the open path («~/.claude / skills / impeccable ▾»). Choosing a node closes the popover and puts focus on the reader's title. (10) Back and Forward restore `at`. Tree expansion is kept as last left (`usePref` `env:tree-open`). A run picked in the sidebar leaves for its page, and Back returns here at the same node. (11) The lost-connection strip is the shell's. This page has no stream, so a fetch that fails while offline is that region's `PartFailed`.
+- RANGES (measured on this machine 24.11.2026, 13:30–13:41 МСК, read-only):
+  - Sources: 12 roots.
+    - `~/.claude`.
+    - 3 account folders. `~/.claude_gddj7128`, `~/.claude_hasanfallahdost` (this session's `CLAUDE_CONFIG_DIR`) and `~/.claude_pomawewka`. Each has its own `skills/`: 19 junctions into `~/.claude/skills` plus its own `synced` (230 files in hasanfallahdost). `agents` and `hooks` are junctions to `~/.claude/agents` and `~/.claude/hooks`; `settings.json` is a symlink to `~/.claude`'s.
+    - The 6 projects holding run folders: db.ren.net, fsloop, hangar, max-auto, tga, tgtrigger.
+    - 2 enabled plugins with folders: mattpocock-skills 1.3.2, claude-md-management 1.0.0.
+  - Skills:
+    - `~/.claude/skills`: 21 entries, 2635 files, 43.5 MB, depth 11. `synced` alone holds 1930 files in 5 UUID buckets. `.trash` holds 165 files. 7 entries are junctions: impeccable, cloudflare, find-skills, sandbox-sdk and shadcn ⇢ `~/.agents/skills/*`; fsloop and fsloop-audit ⇢ the repo.
+    - Projects: 1–5 skill entries each, 19 in all. db.ren.net's `vuln-check/.cache` holds 3047 files, 37 MB, 1822 entries in one folder and a 5.2 MB file. hangar, max-auto, tga and tgtrigger each carry `.claude/skills/impeccable` with a 19 MB `impeccable.exe`.
+    - Plugin mattpocock-skills: 114 files in 5 groups.
+  - Agents:
+    - `~/.claude/agents`: 5 `.md` plus `fsloop` ⇢ the repo's `agents/` (8 files).
+    - Projects: 0–5 each (fsloop has none under `.claude/`).
+  - Hooks:
+    - `~/.claude/hooks`: 12 scripts, `worklog/` (8 files), `fsloop` ⇢ the repo's `hooks/` (4 files), and 1 dot file.
+    - Projects: 8–13 files each.
+  - Registered hooks:
+    - `~/.claude/settings.json`: 13 events, 11 distinct scripts, all present. One of them is outside `~/.claude`: `~/.orca/agent-hooks/orca-agent-hook.exe`, on 13 events.
+    - `~/.claude/settings.local.json`: PostToolUse and Stop both run `~/.claude/skills/impeccable/scripts/hook.mjs`, which does not exist.
+    - hangar, max-auto, tga and tgtrigger: 4 scripts each via `$CLAUDE_PROJECT_DIR`, all present.
+  - Largest text files: `fsl.mjs` 154 KB; `DESIGN.md`-sized markdown up to 70 KB; one data JSON of 1.1 MB (`impeccable/scripts/data/font-index.json`).
+  - Deepest link chain: 2 hops (account `skills/fsloop` ⇢ `~/.claude/skills/fsloop` ⇢ repo `skills/fsloop`). Largest folder walked without dot entries: 63 entries (`cloudflare/references`).
+  - Empty: a project with no `.claude/agents` or `.claude/hooks` (fsloop) shows only the folders that exist. A source with none of them reads «В проекте нет папок skills, agents, hooks».
+  - Typical state today: 4 status rows green, 2 amber — impeccable «устарел» and «Хуки настроек» «1 скрипт не найден».
+- LEADS:
+  - First the margin dots of the status list, as in the sidebar's «Ждут вас»: amber or red only where something waits on the operator (`ux 8`). On a non-green row the value is ink-1 («устарел · движок 4.7.0, вышла 4.10.0 · в 4 проектах своя копия 0.1.14»). Green rows are ink-2 (The Lead Rule).
+  - In the reader: the title in `title-lg`, then the outcome rows «Состояние», «Где находит запуск» and «Проверки», before the facts and the document (`ux 9`).
+  - No `title-xl`: `DESIGN.md` → Hierarchy reserves it for the run page's lead and page-level messages.
+- ACTIONS:
+  - Page main action, in the identity line's right cluster: one ghost button «Перечитать». The data changes only outside this UI (an install or an update), and the page has no stream (`table` → Contract vs. chrome allows a manual refresh exactly then).
+  - Row actions on a tree node, through `Menu` (right-click, the ContextMenu key, Shift+F10): «Скопировать путь» (the real path), «Скопировать путь цели» (links only), «Скопировать адрес» (the URL). `copyItem` and the toast «Скопировано: <что>» (Run conventions «Row menus»).
+  - The pinned action, click and Enter: open the node (a branch toggles; a file or entry opens in the reader).
+  - In the reader: the copy button beside «Путь», as with a finding's «место».
+  - No selection. No destructive action: the page writes nothing (`rules/ui` → Scope).
+- ENTRY:
+  - Nav group: the shell's sidebar. Label «Окружение агента».
+  - Placement: one fixed 32 px `ListRow` at the sidebar's foot, under the `HeldStrip`, with a `rule` above it, always reserved (Strict 1).
+    - Its margin dot: the worst state's tone, drawn only when a state waits on the operator (amber or red). Empty when everything is in place: no decorative green on every page.
+    - Its right fact: «2 требуют внимания», or nothing.
+    - It wears the current mark while `/env` is open.
+  - Below 980 px the same row stands at the foot of the band's popover panel; the band's line is unchanged.
+  - Route `/env?at=<source>:<path>`, with `at=hooks` for the registry. The tab title is «fsloopUI · Окружение агента».
+  - The shell fetches `/api/env` once per load for the foot row, and `/env`'s «Перечитать» refreshes it.
+- BLOCKS:
+  - Shell. `src/app/shell.tsx` adds `<Route path="/env">`. `rules/ui` → Layout 1's «the opened run's page» becomes «the opened run's page or the environment page». `src/app/sidebar.tsx` gets the foot row, `EnvLink` (`ListRow`, `StatusDot`, `TARGET_MARK`).
+  - Page, `src/env/`.
+    - `index.tsx`: the page frame — identity, status, browser, `StatusBar`.
+    - `words.ts`: the page's words.
+  - Identity line. h1 «Окружение агента» at base 600, then xs ink-3 «эта машина · только чтение», then «Перечитать» as `Button` ghost 28.
+  - Status. One `FactList` of 6 rows, 28 px each, in a fixed order that never reorders on a refresh:
+    - fsloop, impeccable, mattpocock-skills, ui-sdk, ai-socket, «Хуки настроек»;
+    - label: the dependency's name, xs ink-3;
+    - value: `StatusDot` plus the compact «state · version · cause», one line, truncated, whole in its title, the value a `LINK_LOOK` link to its copy;
+    - header budget ≈ 44 + 168 + 16 = 228 px, the run page's 230.
+  - Browser. The «Отчёты» rail and reader idiom: the tree at `w-66`, then 24 px, then the reader. The rail folds below `@min-[52rem]`, as `src/views/reports/index.tsx` does at `WIDE`.
+    - Tree. `EnvTree`, the one new component, on ui-sdk `tree` (`@ui-sdk/react/tree`: `loadChildren`, links, virtualized). No tree exists in `src/ui`, and `rules/ui` → Components 2 says a library component first.
+    - Tree rows. 32 px, opening with the 24 px margin cell and its `rule`, the dot only where the node has a state. Then 16 px of indent per level and a chevron on branches; no folder or file icons, because the chevron already tells a branch (`ux 2`).
+    - Tree names. Mono 12/16 ink-1. A link's «⇢ target» is mono ink-3; the target truncates and the name keeps its width (`rules/ui` → Tables 5).
+    - Tree roots. Sans sm 600 with an ink-3 kind: «~/.claude · пользователь», «~/.claude_hasanfallahdost · аккаунт, CLAUDE_CONFIG_DIR», «fsloop · проект», «mattpocock-skills 1.3.2 · плагин».
+    - Tree behaviour. Focused row `shadow-focus-row`; current node `TARGET_MARK`; one Tab stop with ↑/↓/←/→/Home/End (ui-sdk's).
+    - Reader. A `SCROLLER` with the title in `title-lg`, a `FactList` (outcome rows first, then Путь, Ссылка (each hop), Версия, Записана в, Файлов · размер, Изменён at «HH:MM МСК», «С точкой (не показаны): N», «Скрыто значений: N»), then the main document (SKILL.md, the agent's `.md`, README) or the opened file.
+    - The registry view. A `FlatList` of 44 px `ListRow`s under one `GroupHeading` per settings file. L1: the script path in mono, with «есть» / «не найден» at the right. L2: events · matcher.
+    - Narrow. A ui-sdk `popover` holding the same `EnvTree`.
+  - Shared parts reused. `Loading`, `PartFailed`, `EmptyState`, `Message`, `RunningText`, `StatusDot`, `LinkButton`, `Menu`/`copyItem`, `Hint`, `usePref`, `revealIn`, `StatusBar` («12 источников · прочитано 5 мин назад», МСК in its title).
+  - Shared state map. `shared/env.ts`: the state map (value → label, compact and full form, tone, rank; `rules/ui` → Conventions 1) and the types.
+  - Server.
+    - `server/env.ts`: sources, status checks, dir and file reads.
+    - `server/mask.ts`: a pure masking module with its own test.
+    - Three GET routes in `http.ts`'s `ROUTES`.
+  - The unit also names `PRODUCT.md` (the Surfaces row; Product Purpose gains «and the agent's environment on this machine», from the user's words), `DESIGN.md` plus `.impeccable/design.json` (the `EnvTree` component and the foot row in the Sidebar section) and `.claude/rules/ui.md` (Layout 1, Scope).
+- OPTIONS:
+  - (E1) The status list on top, then one ui-sdk tree of the sources mirroring disk, then a reader. This is the «Отчёты» rail and reader idiom. It serves `ux 9` (outcome first), `ux 2` (one detail per object; links shown as links and followed on demand), Layout 2 (every node has an address) and impeccable critique heuristic 4, Consistency (the same rail and reader as «Отчёты», the same identity, facts and status bar as the run page).
+  - (E2) Tabs «Состояние · Скилы · Агенты · Хуки», each a `DataTable` across all sources with a «Источник» filter, a file opening in an expanded row. It strains `table` → Contract vs. chrome (a columns menu, filters and pager for at most 150 rows), flattens a file tree into rows that lose their folder, puts a 154 KB file into a row's detail where a document belongs, and hides the status behind a tab while browsing.
+  - (E3) A resolved «как видит запуск» list. Pick an account and a project, then a flat list of the skills, agents and hooks a launch loads, with their chains. It answers «can a launch find it» best, but it hides the disk folders the user asked to browse («просмотр папки skills, agents, hooks») and puts two pickers before any content (`ux 3`).
+- CHOSEN: E1. It is the only structure where the answer to «всё ли на месте» leads, where every folder the user named is browsable as it lies on disk with links shown as links, and where a stranger already knows the parts: the run page's identity and facts, and «Отчёты»'s rail and reader. E3's strength is kept inside the dependency detail as the «Где находит запуск» rows, grouped by copy («hangar, max-auto, tga, tgtrigger — своя копия 0.1.14»; «db.ren.net, fsloop — ~/.claude/skills/impeccable 0.1.16»), so a fact is never repeated per account (`ux 2`).
+- CONTRACT:
+  - Routes. Read-only, GET only, behind `handle`'s existing `foreign()` loopback and origin guard, every response JSON with `cache-control: no-store` and `x-content-type-options: nosniff`:
+    - `GET /api/env`. Returns `{readAt, sources[{id, kind user|account|project|plugin, label, path (~-relative), configEnv}], deps[{id, state, version, recordedIn, places[{who, path, chain[], version, state}], checks[{name, ok, cause}]}], hooks[{settings (display path), event, matcher, script (display path), exists}]}`.
+    - `GET /api/env/dir?at=<source>:<rel>`. Returns `{entries[{name, kind dir|file|link, target, followed, broken, size, mtime, refused?}], hiddenDot, more}`.
+    - `GET /api/env/file?at=<source>:<rel>`. Returns `{text (masked), size, mtime, masked, truncated, binary}`. A refused file is 403 `{error: «Файл не показывается», cause}`. A missing one is 404 `{error: «Файл <name> не найден»}`.
+  - Roots. Addressed by id only, never by a path from the request (the `FRAME_NAME` discipline):
+    - `user` → `~/.claude/{skills, agents, hooks}`;
+    - `account:<name>` → each `~/.claude_*` holding `settings.json`, plus the server's own `CLAUDE_CONFIG_DIR`, `/{skills, agents, hooks}`;
+    - `project:<name>` → each project under the server's roots holding `.claude/fsloop/runs`, `/.claude/{skills, agents, hooks, rules}`; for the fsloop repo also `skills/`, `agents/`, `hooks/`;
+    - `plugin:<name>` → each enabled plugin's `installPath` from `installed_plugins.json`, `/skills`;
+    - never a config folder's own root.
+  - Containment.
+    - `rel` is split on `/`. Each segment is non-empty, never `.` or `..`, never starts with `.`, and has no `\`, `:` or NUL. Depth is at most 12 segments.
+    - `realpath(resolve(root, rel))` must start with `realpath(root) + sep`, or with the realpath of a link target named by an entry inside the root.
+    - A link is followed only when its realpath lies under the home folder or a project root and outside the denied set. At most 4 hops; a cycle stops at the first repeated realpath. Otherwise the entry is listed with `followed: false`.
+    - The denied set is re-checked after realpath, so no link can reach it.
+  - Refused, never read and never walked:
+    - every name starting with «.» (`.trash`, `.cache`, `.staging`, `.credentials.json`, `.claude.json*`, `.subagent-tokens-last-input.json`; they count only in `hiddenDot`);
+    - by name: `settings.json`, `settings.local.json`, `*.jsonl`, `*.log`, `.env*`, `*.pem`, `*.key`, `*.p12`, `id_*`, `known_hosts`;
+    - by realpath: under `~/.secrets`, `~/.ssh`, or a config folder's `projects/`, `sessions/`, `session-env/`, `shell-snapshots/`, `paste-cache/`, `file-history/`, `todos/`, `ide/`, `socket/`, `backups/`, `telemetry/`, `plugins/data/`; also `history.jsonl` and `~/.claude.json*`.
+  - What the server parses but never sends. From each `settings.json` and `settings.local.json` the server takes only the hook event names, the matchers, and the script path each command runs (a path ending `.mjs|.cjs|.js|.ts|.ps1|.exe|.sh`, with `~` and `$CLAUDE_PROJECT_DIR` expanded), plus the names in `enabledPlugins`. From `installed_plugins.json` it takes only name, version, `gitCommitSha` and `installPath`. Nothing else of these files leaves the server. `.claude.json` and `.credentials.json` are never opened.
+  - Masking. Server-side, before the text leaves, in the pure `server/mask.ts`:
+    - (1) An assignment — `NAME=value`, `"name": "value"` or `name: value` — whose name matches `/secret|token|passw|pwd|api[-_]?key|auth|bearer|cookie|credential|private[-_]?key|session[-_]?id/i`, when the value is a literal of at least 8 non-space characters and not a reference (`$X`, `${X}`, `process.env.X`, `<…>`).
+    - (2) Token shapes anywhere: `sk-ant-…`, `sk-[A-Za-z0-9]{32,}`, `gh[pousr]_…{36,}`, `github_pat_…`, `xox[abpr]-…`, `AKIA[0-9A-Z]{16}`, `AIza…{35}`, a JWT `eyJ….….…`, a Telegram bot token `\d{8,10}:[\w-]{35}`, `Bearer <20+ chars>`, and a whole PEM private-key block.
+    - (3) Any `SECRET_<NAME>` value: the names the apix secret guard guards.
+    - Each match becomes «••••••» (fixed width, so the length is not leaked) and is counted into `masked`.
+    - Patterns only: the viewer never reads `~/.secrets`, so it cannot match stored values by equality. The denylist is the first defence.
+  - Limits.
+    - Text up to 256 KB per file; larger reads the first 256 KB and sets `truncated`.
+    - Binary when a NUL appears in the first 8 KB, or by extension (png, jpg, gif, webp, ico, exe, dll, wasm, zip, woff2, pdf): no text, size only.
+    - At most 500 entries per folder, then `more: N`.
+    - Status checks spawn no process that can reach the network or write. The impeccable launcher (which may download) is never run; only the cached engine `~/.impeccable/bin/<VERSION>/impeccable.exe --version`, with a 3 s timeout, if that write-free run holds (ASSUMPTIONS).
+- STATUS:
+  - One state map in `shared/env.ts`, checked per place a launch starts: each account folder × each project holding runs, resolving `<project>/.claude/skills/<name>` first, then `<config>/skills/<name>` through its links, then the enabled plugins (`run.md` → impeccable launcher order).
+  - «установлен», green. Every place resolves the dependency: each link hop resolves, `SKILL.md` exists and its frontmatter `name` matches, and the dependency's own checks pass. Nothing newer is recorded.
+  - «устарел», amber. It works, but a newer one is recorded, or a place loads an older copy than the others.
+  - «сломан», red. Found, but a launch cannot use it: a dead link hop, no `SKILL.md`, a missing launcher, a missing agents or hooks link, a required skill missing from the plugin.
+  - «не установлен». Red when fsloop needs it; neutral with «необязателен» for ai-socket, which fsloop skips when absent (`spike.md` step 6). A dependency the place does not need (ui-sdk outside a project whose rules name it) gets no row there.
+  - Checks per dependency:
+    - fsloop. `skills/fsloop` resolves to the repo's `skills/fsloop` in every account (today 2 hops); `agents/fsloop` ⇢ repo `agents/` with its 8 files; `hooks/fsloop` ⇢ repo `hooks/`; spike-guard registered on PreToolUse with `onFailure: "block"` (`install.mjs`'s own check). «устарел» when a project carries its own copy of `skills/fsloop`, `agents` or the guard, as `install.mjs` warns. Version: the repo's HEAD («a606d6d · 24.11 13:20 МСК · 12 коммитов не отправлены · 15 файлов изменены»).
+    - impeccable. `scripts/impeccable` and `scripts/VERSION` exist; the engine for that VERSION is cached (`~/.impeccable/bin/0.1.16/impeccable.exe`), or the row reads «движок скачается при первом запуске» as a neutral note. «устарел» when the engine's `--version` (4.7.0) is below `~/.impeccable/update-check.json` `latestVersion` (4.10.0, checked 24.11 11:45 МСК), or when a project copy's `VERSION` is below the user copy's (0.1.14 in hangar, max-auto, tga, tgtrigger against 0.1.16). Recorded in `~/.agents/.skill-lock.json` (pbakaus/impeccable, updated 20.10).
+    - mattpocock-skills. Enabled in `settings.json` `enabledPlugins`; `installPath` exists; `plugin.json` lists `code-review`, `codebase-design` (with `DEEPENING.md`), `diagnosing-bugs` and `tdd`. «устарел» when `installed_plugins.json` `gitCommitSha` (abeeaf9566) differs from the marketplace clone's HEAD (abeeaf9, 19.11) or its `plugin.json` version (1.3.2) is newer. Today «установлен».
+    - ui-sdk. Only in projects whose `.claude/rules` name it (fsloop): `.claude/skills/ui-sdk/SKILL.md` exists and `skills-lock.json` holds its entry (vercel-labs/ui @ 926dab8). Version shown with the installed `@ui-sdk/react` (0.1.0-beta.16). «сломан» when the rules name it and the skill is gone.
+    - ai-socket. `~/.claude/skills/ai-socket/SKILL.md` and `~/bin/socket` exist. «версия не записана».
+    - «Хуки настроек». Every script path registered in each settings file exists. «устарел» (amber, «1 скрипт не найден») today: `settings.local.json` → `~/.claude/skills/impeccable/scripts/hook.mjs` on PostToolUse and Stop.
+  - A place's own state is shown in «Где находит запуск». The row's state is the worst over places, with its cause naming where.
+ASSUMPTIONS:
+- impeccable shape Phase 1, Round 1 (purpose, people, success) — the operator checks, before or after unattended runs, that the agent's environment holds what fsloop loads and where it resolves from, then reads a skill, agent or hook — `## Reading` j36 and `PRODUCT.md` → Users.
+- Phase 1, Round 2 (real content, ranges, states, untouched) — RANGES measured on this machine; untouched: Strict 1–3, the world «Поля», ui-sdk as the one library, Russian copy, and the server writes nothing for this page — measured; `rules/ui`; the prompt.
+- Phase 2 — a whole surface inside an established world (new-work §3). `concept-seed` and the decision page were not run (unattended); E1–E3 judged by rule — `fsloop/ui.md` → Unattended; `law/ui.md` → Precedence.
+- FORK: account folders — chose `~/.claude` plus every `~/.claude_*` holding `settings.json`, plus the server's `CLAUDE_CONFIG_DIR`, over only `CLAUDE_CONFIG_DIR`. Why: launches run under any of the 3 measured accounts, a server started by `npm start` from a plain terminal may not carry the variable, and the account trees are cheap because they load lazily.
+- FORK: projects — chose the 6 under the server's roots that hold `.claude/fsloop/runs`, over the fsloop repo alone. Why: a project copy shadows the user's (impeccable 0.1.14 in 4 projects, measured), so «где находит запуск» differs per project.
+- FORK: plugins — the enabled plugins that have an `installPath` (mattpocock-skills, claude-md-management); the builtins have no folder.
+- FORK: entries whose name starts with «.» are neither listed nor read, and only counted in the folder's facts. Why: `.trash` (165 files), `.cache` (3047 files) and `.staging` tell nothing about the environment, and dot files are where session data and credentials live (`ux 0` rung 2).
+- FORK: no live updates. The page reads on open and on «Перечитать». Why: the environment changes rarely, and only outside the UI; watching 2600+ files recursively costs more than it tells.
+- FORK: no name search in this unit. Why: at most 21 entries per folder is browsable in two levels; a search across lazy branches needs its own server index (CANDIDATES).
+- FORK: status tones. Red for a required dependency that is missing or broken (a launch fails). Amber for «устарел» and a missing hook script (works, the operator should act). Green for «установлен». Neutral for optional or not recorded (`ux 8`; `DESIGN.md` Signal-Only Rule).
+- FORK: the entry sits in the sidebar's foot, not its head. Why: the head's 44 px line holds the product name and the lost-connection fact; the foot row is fixed, reserved and carried into the band's popover without changing the band.
+- FORK: `/env` with no address opens the first not-green dependency's copy, else fsloop's own. Why: the `defaultRun` pattern, and never an empty reader (`ux 3`, `ux 5`).
+- Tree rows carry no folder or file icons — the chevron marks a branch, and a link reads «⇢ target» — assumed, from `ux 2` and `ux goal` → Compact.
+- No `title-xl` on this page — `DESIGN.md` → Hierarchy keeps xl for the run page's lead and page-level messages; the lead is the dot column and ink-1, as in the sidebar.
+- The engine's `--version` writes nothing (for example `~/.impeccable/update-check.json`) — unverified. The unit checks the files' mtimes before and after; if it writes, the impeccable check drops to `scripts/VERSION` against the project copies alone, and «вышла 4.10.0» comes only from the already-written `update-check.json`.
+- The algorithm behind `skills-lock.json` `computedHash` is unknown — not measured. ui-sdk's check is presence plus a lock entry; local drift of the skill folder is not computed.
+- Measured corrections to `common.md`:
+  - The ui-sdk skill is the fsloop project's own (`.claude/skills/ui-sdk`, locked in the repo's `skills-lock.json`), not in any config folder.
+  - The `CLAUDE_CONFIG_DIR`'s `skills/fsloop` is a junction to `~/.claude/skills/fsloop`, itself a junction to the repo: 2 hops.
+  - Its `agents` and `hooks` are junctions; its `settings.json` is a symlink to `~/.claude/settings.json`.
+- PRODUCT.md Product Purpose gains the environment clause, and `rules/ui` Scope and Layout 1 are re-worded for a second page in the shell's main region — source: the user's words j36; the unit writes them (`law/ui.md` → The law grows with the code).
+- A tree of disk folders is not a data table — `table #1–15` do not apply; the world's margin, dot, current mark and focus row do — assumed, from `DESIGN.md` → Layout, The margin column.
+CANDIDATES:
+- A name search across all sources (`/api/env/find?q=`, at most 200 hits) once browsing proves slow.
+- In an impeccable copy's detail, a diff of a project copy against the user copy (0.1.14 against 0.1.16).
+- Flag `~/.agents/skills/ai-socket`, a second copy that differs from `~/.claude/skills/ai-socket` and that no launch reads.
+- Show the plugin cache's leftover `mattpocock-skills/1.3.1` as unused.
+- Outside this surface: 30 `~/.claude.json.tmp.*` leftovers sit in the home folder. They carry account data; for the operator to clean, never for the viewer to open.

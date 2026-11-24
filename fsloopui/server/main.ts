@@ -1,5 +1,5 @@
-// fsloopUI's server: `node server/main.ts [<root of projects> …] [--port=4747]`. Binds 127.0.0.1 only, reads run
-// folders, writes nothing but a run's human.jsonl. Node runs this TypeScript as is (type stripping): no build step.
+// fsloopUI's server: `node server/main.ts [<root of projects> …] [--port=4747] [--env-home=<dir>]`. Binds 127.0.0.1
+// only, reads run folders and the agent's environment, writes nothing but a run's human.jsonl, models.json and critics.json. Node runs this TypeScript as is (type stripping): no build step.
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -18,7 +18,7 @@ function requestOf(req: IncomingMessage, origin: string): Request {
   return new Request(new URL(req.url ?? "/", origin), { method: req.method, headers, body, duplex: "half" } as RequestInit);
 }
 
-export async function startServer({ roots, port = DEFAULT_PORT, intervalMs }: { roots: string[]; port?: number; intervalMs?: number }): Promise<{ server: Server; url: string; runs: number; close: () => Promise<void> }> {
+export async function startServer({ roots, port = DEFAULT_PORT, intervalMs, envHome, configDir = process.env.CLAUDE_CONFIG_DIR ?? null }: { roots: string[]; port?: number; intervalMs?: number; envHome?: string; configDir?: string | null }): Promise<{ server: Server; url: string; runs: number; close: () => Promise<void> }> {
   const distDir = join(dirname(fileURLToPath(import.meta.url)), "..", "dist");
   // The port listens first; a request that comes before the roots are read waits for them (runtime cand-1).
   let made: (app: App) => void = () => {};
@@ -49,7 +49,8 @@ export async function startServer({ roots, port = DEFAULT_PORT, intervalMs }: { 
   });
   const url = `http://${HOST}:${(server.address() as AddressInfo).port}/`;
   await new Promise((done) => setImmediate(done));
-  const app = createApp({ roots, distDir, intervalMs });
+  // the agent's environment: the server's own CLAUDE_CONFIG_DIR and roots, the user's home unless --env-home names one
+  const app = createApp({ roots, distDir, intervalMs, envHome, configDir });
   made(app);
   return {
     server,
@@ -71,11 +72,13 @@ if (import.meta.main) {
   const port = portArg ? Number(portArg.slice("--port=".length)) : DEFAULT_PORT;
   const roots = args.filter((a) => !a.startsWith("--"));
   const list = (roots.length ? roots : [process.cwd()]).map((r) => resolve(r));
+  // the fixture root's environment (`npm run fixtures` writes it to fixtures/root/.home) instead of the user's own
+  const envHome = args.find((a) => a.startsWith("--env-home="))?.slice("--env-home=".length);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     console.error(`fsloopUI: --port must be a port number, got ${portArg}`);
     process.exit(4);
   }
-  startServer({ roots: list, port }).then(
+  startServer({ roots: list, port, envHome: envHome ? resolve(envHome) : undefined, configDir: envHome ? null : (process.env.CLAUDE_CONFIG_DIR ?? null) }).then(
     ({ url, runs }) => console.log(`fsloopUI on ${url} — ${runs} run folders under ${list.join(", ")}`),
     (e) => {
       console.error(`fsloopUI: cannot listen on ${HOST}:${port} — ${e instanceof Error ? e.message : e}`);

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { beforeAll, describe, expect, inject, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
 import { MAKE_NOW } from "./global-setup.ts";
 import { livenessOf } from "../shared/liveness.ts";
 import { cardOf, lastWriteOf } from "../server/card.ts";
@@ -9,7 +10,7 @@ import { discover } from "../server/discover.ts";
 import { startServer } from "../server/main.ts";
 import { readRun } from "../server/run.ts";
 import { targetsOf, walkRun, type Walk } from "../server/walk.ts";
-import { makeFixtureRoot, runId, unitCommits } from "./make.ts";
+import { ENV_PLANTED, ENV_PROJECTS, makeFixtureRoot, runId, unitCommits, writeEnv } from "./make.ts";
 
 describe("unitCommits", () => {
   test("code-6 · a commit's Fsloop-Closes trailer names every id the brief's «## Closes» names, two on one line too — the set the record's unit closes", () => {
@@ -38,6 +39,52 @@ function snapshot(dir: string): string[] {
   walk(dir);
   return out;
 }
+
+describe("writeEnv — the agent's environment, as this machine measured it (surfaces/env.md → RANGES)", () => {
+  const temp = mkdtempSync(join(tmpdir(), "fsloopui-make-env-"));
+  afterAll(() => rmSync(temp, { recursive: true, force: true }));
+  const home = join(temp, "home");
+  const projects = join(temp, "dev");
+  const made = writeEnv({ home, projects, now: NOW });
+  const P = (...p: string[]) => join(projects, ...p);
+
+  test("impeccable and fsloop behind links in ~/.claude/skills; the account reaches fsloop two hops deep", () => {
+    expect(lstatSync(join(home, ".claude", "skills", "impeccable")).isSymbolicLink()).toBe(true);
+    expect(realpathSync(join(home, ".claude", "skills", "impeccable"))).toBe(realpathSync(join(home, ".agents", "skills", "impeccable")));
+    const accountFsloop = join(made.account, "skills", "fsloop");
+    expect(lstatSync(accountFsloop).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(home, ".claude", "skills", "fsloop")).isSymbolicLink()).toBe(true);
+    expect(realpathSync(accountFsloop)).toBe(realpathSync(P("fsloop", "skills", "fsloop")));
+  });
+
+  test("four projects carry an older impeccable; settings.local.json registers a script that does not exist; one plugin is off", () => {
+    for (const name of ["shop", "bots", "admin", "trigger"]) expect(readFileSync(P(name, ".claude", "skills", "impeccable", "scripts", "VERSION"), "utf8").trim()).toBe("0.1.14");
+    expect(readFileSync(join(home, ".agents", "skills", "impeccable", "scripts", "VERSION"), "utf8").trim()).toBe("0.1.16");
+    const local = readFileSync(join(home, ".claude", "settings.local.json"), "utf8");
+    expect(local).toContain("skills/impeccable/scripts/hook.mjs");
+    expect(existsSync(join(home, ".agents", "skills", "impeccable", "scripts", "hook.mjs"))).toBe(false);
+    const settings = JSON.parse(readFileSync(join(home, ".claude", "settings.json"), "utf8"));
+    expect(settings.enabledPlugins).toMatchObject({ "mattpocock-skills@mattpocock": true, "claude-md-management@claude-plugins-official": false });
+    // every project holds a run folder, so the server finds it
+    for (const name of ENV_PROJECTS) expect(readdirSync(P(name, ".claude", "fsloop", "runs")).length).toBeGreaterThan(0);
+  });
+
+  test("each planted value lies where a real machine keeps its secrets, and nowhere it may be served from unmasked", () => {
+    expect(readFileSync(join(home, ".claude", ".credentials.json"), "utf8")).toContain(ENV_PLANTED.credentials);
+    expect(readFileSync(join(home, ".claude.json"), "utf8")).toContain(ENV_PLANTED.claudeJson);
+    expect(readFileSync(join(home, ".secrets", "api.env"), "utf8")).toContain(ENV_PLANTED.secrets);
+    expect(readFileSync(join(home, ".claude", "settings.json"), "utf8")).toContain(ENV_PLANTED.settingsEnv);
+    expect(readFileSync(join(home, ".claude", "skills", "notes", "README.md"), "utf8")).toContain(ENV_PLANTED.skAnt);
+    // no token shape whole in the tree's own text: each is built at run time
+    const source = readFileSync(join(import.meta.dirname, "make.ts"), "utf8");
+    for (const v of [ENV_PLANTED.skAnt, ENV_PLANTED.ghp]) expect(source).not.toContain(v);
+  });
+
+  test("every file it writes is dated now", () => {
+    expect(statSync(join(home, ".claude", "skills", "find-skills", "SKILL.md")).mtimeMs).toBe(NOW);
+    expect(statSync(P("fsloop", "skills", "fsloop", "SKILL.md")).mtimeMs).toBe(NOW);
+  });
+});
 
 describe("makeFixtureRoot", () => {
   let runs: ReturnType<typeof discover>;

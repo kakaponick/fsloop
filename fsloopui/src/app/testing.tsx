@@ -9,7 +9,7 @@ import type { ReactElement } from "react";
 import { MemoryRouter, useLocation, useNavigate, useNavigationType, type Location, type NavigateFunction, type NavigationType } from "react-router-dom";
 import { inject } from "vitest";
 import { APP_NOW } from "../../fixtures/global-setup.ts";
-import { makeFixtureRoot, PROJECTS, runId } from "../../fixtures/make.ts";
+import { makeFixtureRoot, PROJECTS, runId, writeEnv } from "../../fixtures/make.ts";
 import { createApp } from "../../server/http.ts";
 import type { RunCard } from "../../shared/model.ts";
 import { UiProvider } from "../ui/provider.tsx";
@@ -51,13 +51,25 @@ export function fixtureApp({ only, empty = false }: { only?: number[]; empty?: b
   else if (!shared) makeFixtureRoot(root, { now: NOW, only });
   const dist = join(temp, "dist");
   mkdirSync(dist);
-  // No poller (code-1): a write moves the server itself through `pulse()`, and a test waits for its condition.
-  const app = createApp({ roots: [root], distDir: dist, poll: false, git: () => null });
+  // No poller (code-1): a write moves the server itself through `pulse()`, and a test waits for its condition. The
+  // agent's environment the shell reads is a fixture of its own, written on its first read — never this machine's.
+  const envHome = join(temp, "env-home");
+  const envProjects = join(temp, "env-dev");
+  const app = createApp({ roots: [root], distDir: dist, poll: false, git: () => null, envHome, configDir: null, envRoots: [envProjects] });
   const requests: string[] = [];
   let answer: ((path: string) => Promise<Response> | null) | null = null;
   let current: Connection | null = null;
+  let envWritten = false;
 
-  const handle = (path: string) => app.handle(new Request(`http://127.0.0.1:4747${path}`));
+  const env = () => {
+    if (!envWritten) writeEnv({ home: envHome, projects: envProjects, now: NOW });
+    envWritten = true;
+    return { home: envHome, projects: envProjects };
+  };
+  const handle = (path: string) => {
+    if (path.startsWith("/api/env")) env();
+    return app.handle(new Request(`http://127.0.0.1:4747${path}`));
+  };
 
   async function connect(handlers: StreamHandlers) {
     const c: Connection = { closed: false, reader: null, handlers };
@@ -110,6 +122,8 @@ export function fixtureApp({ only, empty = false }: { only?: number[]; empty?: b
 
   return {
     root: resolve(root),
+    /** The agent's environment the app reads, written now if no request has asked for it yet. */
+    env,
     app,
     transport,
     requests,

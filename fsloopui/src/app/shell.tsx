@@ -1,5 +1,6 @@
 // The shell (rules/ui → Layout 1; surfaces/shell.md → CHOSEN S2): two regions on two grounds — the sidebar of runs at
-// a fixed 20 rem on the darker shell, and the opened run's page on the sheet in the rest. The shell's grid owns the
+// a fixed 20 rem on the darker shell, and the opened run's page — or the agent's environment, `/env` — on the sheet in
+// the rest. The shell's grid owns the
 // only viewport breakpoint, 980 px. Above it each region scrolls on its own and the run page's view takes what its
 // header leaves. Below it the sidebar is a 40 px band above the page, its list in a popover, and the run page scrolls
 // as one: its header scrolls away, its tab strip sticks, and its view keeps the page's whole height under the strip.
@@ -8,7 +9,8 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
 import { Loading, PartFailed } from "../ui/index.ts";
 import { useLiveStore, useRuns } from "./live.tsx";
-import { runKeyOf, runPath } from "./routes.ts";
+import { ENV_PATH, runKeyOf, runPath } from "./routes.ts";
+import { EnvPage, EnvProvider } from "../env/index.tsx";
 import { Message } from "../ui/message.tsx";
 import { cn } from "@/lib/utils";
 import { GUTTER, RunPage } from "./run-page.tsx";
@@ -39,21 +41,25 @@ export function Shell() {
   const openKey = runKeyOf(pathname);
   const wide = useShellWide();
   return (
-    <div data-slot="shell" className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] min-[980px]:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)] min-[980px]:grid-rows-1">
-      <Sidebar openKey={openKey} band={!wide} />
-      {/* Below the breakpoint the page is one scroller and its view's flex basis is the page's height less the tab
-          strip (`--view-flex`, read by the run page's view region); above it the view takes the rest. */}
-      <main
-        data-slot="page"
-        className="@container/page flex min-h-0 min-w-0 flex-col overflow-y-auto bg-background max-[979px]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)] max-[979px]:[scrollbar-gutter:stable]"
-      >
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/r/*" element={openKey ? <RunPage key={openKey} runKey={openKey} /> : <Navigate replace to="/" />} />
-          <Route path="*" element={<Navigate replace to="/" />} />
-        </Routes>
-      </main>
-    </div>
+    // the agent's environment is read once per load, for the sidebar's foot row and the page it opens
+    <EnvProvider>
+      <div data-slot="shell" className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] min-[980px]:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)] min-[980px]:grid-rows-1">
+        <Sidebar openKey={openKey} band={!wide} envOpen={pathname === ENV_PATH} />
+        {/* Below the breakpoint the page is one scroller and its view's flex basis is the page's height less the tab
+            strip (`--view-flex`, read by the run page's view region); above it the view takes the rest. */}
+        <main
+          data-slot="page"
+          className="@container/page flex min-h-0 min-w-0 flex-col overflow-y-auto bg-background max-[979px]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)] max-[979px]:[scrollbar-gutter:stable]"
+        >
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/r/*" element={openKey ? <RunPage key={openKey} runKey={openKey} /> : <Navigate replace to="/" />} />
+            <Route path={ENV_PATH} element={<EnvPage />} />
+            <Route path="*" element={<Navigate replace to="/" />} />
+          </Routes>
+        </main>
+      </div>
+    </EnvProvider>
   );
 }
 

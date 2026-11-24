@@ -21,7 +21,8 @@ afterEach(() => {
 });
 
 const sidebar = () => screen.getByRole("complementary", { name: "Прогоны" });
-const rows = () => [...sidebar().querySelectorAll<HTMLElement>("a[data-slot=list-row]")];
+// the runs' rows: the list's own, not the environment's foot row under it
+const rows = () => [...sidebar().querySelectorAll<HTMLElement>("[data-slot=sidebar-list] a[data-slot=list-row]")];
 const hrefs = () => rows().map((r) => r.getAttribute("href"));
 const second = (row: HTMLElement) => row.querySelectorAll("[data-slot=list-line]")[1]?.textContent;
 const ready = () => waitFor(() => expect(rows().length).toBeGreaterThan(0));

@@ -374,4 +374,35 @@ describe("the sidebar over the fixture root of 63", () => {
     expect(screen.queryByRole("dialog", { name: "Прогоны" })).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
   });
+
+  test("surfaces/env.md → ENTRY · the foot row: 32 px under the held strip with a rule above, its dot and fact only while something waits; the current mark on /env", async () => {
+    renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
+    await ready();
+    const foot = sidebar().querySelector("[data-slot=env-link]") as HTMLElement;
+    // it follows the held strip, last in the sidebar, there before the environment is read
+    expect(foot.previousElementSibling?.getAttribute("data-slot")).toBe("held-strip");
+    expect(foot).toHaveClass("border-t", "border-rule");
+    const link = within(foot).getByRole("link", { name: /Окружение агента/ });
+    expect(link.getAttribute("href")).toBe("/env");
+    await applyStylesheet();
+    expect(usedBlockSize(link)).toBe(32);
+    await waitFor(() => expect(link.textContent).toBe("Окружение агента2 требуют внимания"));
+    expect(link.querySelector("[data-slot=dot]")?.getAttribute("data-tone")).toBe("warning");
+    expect(link.className).not.toContain("shadow-current");
+  });
+
+  test("surfaces/env.md → ENTRY · below 980 px the foot row stands at the foot of the band's popover; choosing it closes the popover and puts focus on the page's h1", async () => {
+    const user = userEvent.setup();
+    const { probe } = renderShell(fx.transport, { path: `/r/${keyOf(24)}`, wide: false });
+    await user.click(await within(sidebar()).findByRole("button", { name: "Прогоны · 2 ждут вас" }));
+    await act(settle);
+    const popover = screen.getByRole("dialog", { name: "Прогоны" });
+    const foot = popover.querySelector("[data-slot=env-link]") as HTMLElement;
+    expect(foot.parentElement?.lastElementChild).toBe(foot);
+    await user.click(within(foot).getByRole("link"));
+    await act(settle);
+    await waitFor(() => expect(probe.location?.pathname).toBe("/env"));
+    expect(screen.queryByRole("dialog", { name: "Прогоны" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Окружение агента" })));
+  });
 });

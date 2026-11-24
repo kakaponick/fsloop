@@ -1,0 +1,124 @@
+// «Окружение агента»'s own words (common.md → Design conventions «Where a view keeps its words»). The states' words
+// are the shared map's (`shared/env.ts`); everything else the page says is here, built once and tested.
+import type { EnvSource, SourceKind } from "../../shared/env.ts";
+import { count, type Forms } from "../../shared/text.ts";
+
+export const ENV_TITLE = "Окружение агента";
+export const ENV_CAPTION = "эта машина · только чтение";
+export const REREAD = "Перечитать";
+export const REREADING = "Перечитываю…";
+/** PartFailed's «<Что> не прочитано: …», neuter. */
+export const ENV_WHAT = "Окружение";
+export const TREE_LABEL = "Папки окружения";
+export const STATUS_LABEL = "Что нужно fsloop";
+export const NOUN_SOURCE: Forms = ["источник", "источника", "источников"];
+
+const KIND_WORD: Record<SourceKind, string> = { user: "пользователь", account: "аккаунт", project: "проект", plugin: "плагин" };
+
+/** A source's root in the tree: «~/.claude · пользователь», «~/.claude_x · аккаунт, CLAUDE_CONFIG_DIR». */
+export const sourceKind = (s: Pick<EnvSource, "kind" | "configEnv">): string => `${KIND_WORD[s.kind]}${s.configEnv ? ", CLAUDE_CONFIG_DIR" : ""}`;
+
+export const LINK_OUTSIDE = "ведёт за пределы просматриваемых папок";
+export const LINK_BROKEN = "ссылка никуда не ведёт";
+export const NO_FOLDERS = "Здесь нет папок skills, agents, hooks";
+/** A root's title: where it lies and what it is; the server's own account says why it is named so. */
+export const sourceTitle = (s: Pick<EnvSource, "kind" | "configEnv" | "path">): string =>
+  `${s.path} — ${s.configEnv ? "папка аккаунта, с которой запущен этот сервер (его CLAUDE_CONFIG_DIR)" : KIND_WORD[s.kind]}`;
+export const EMPTY_FOLDER = "Папка пуста";
+export const PICK_NODE = "Выберите папку или файл в дереве";
+
+/** A branch that did not load: «Папка не прочитана: <причина>»; expanding it again retries. */
+export const folderFailed = (cause: string): string => `Папка не прочитана: ${cause}`;
+const ENTRY: Forms = ["запись", "записи", "записей"];
+/** Entries past the folder's cap: «и ещё 1 322 записи — показаны первые 500». */
+export const moreEntries = (n: number): string => `и ещё ${count(n, ENTRY)} — показаны первые 500`;
+/** A folder's dot entries: «3 записи — имя начинается с точки». */
+export const hiddenText = (n: number): string => `${count(n, ENTRY)} — имя начинается с точки`;
+/** Values the server masked: «2 — похожи на ключи и токены», on a folder «… в SKILL.md». */
+export const maskedText = (n: number, file?: string): string => `${n}${file ? ` в ${file}` : ""} — похожи на ключи и токены`;
+
+/** A size as a person reads it: «640 Б», «12 КБ», «1,1 МБ», «19 МБ». */
+export function bytes(n: number): string {
+  const units = ["Б", "КБ", "МБ", "ГБ"];
+  let v = n;
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u++;
+  }
+  const shown = u === 0 || v >= 10 ? String(Math.round(v)) : (Math.round(v * 10) / 10).toString().replace(".", ",");
+  return `${shown} ${units[u]}`;
+}
+
+export const binaryText = (size: number): string => `Двоичный файл, ${bytes(size)} — не показывается`;
+export const truncatedText = (shown: number, size: number): string => `Показаны первые ${bytes(shown)} из ${bytes(size)}`;
+export const refusedText = (name: string, cause: string): string => `${name} не показывается: ${cause}`;
+
+/** The reader's facts, in the order they stand. */
+export const FACT = {
+  state: "Состояние",
+  places: "Где находит запуск",
+  checks: "Проверки",
+  path: "Путь",
+  link: "Ссылка ведёт в",
+  version: "Версия",
+  recorded: "Версия записана в",
+  contents: "В папке",
+  size: "Размер",
+  modified: "Изменён",
+  hidden: "Не показаны",
+  masked: "Скрыто значений",
+  read: "Окружение прочитано",
+} as const;
+
+/** A place reached through links: «через 2 ссылки». */
+export const hops = (n: number): string => `через ${count(n, ["ссылку", "ссылки", "ссылок"])}`;
+
+/** «все 5 пройдены», or the failed ones. */
+export const checksPassed = (n: number): string => `все ${n} пройдены`;
+/** «12 файлов, 3 папки». */
+export function contentsText(files: number, folders: number): string {
+  const parts = [folders ? count(folders, ["папка", "папки", "папок"]) : null, files ? count(files, ["файл", "файла", "файлов"]) : null].filter(Boolean);
+  return parts.length ? parts.join(", ") : EMPTY_FOLDER.toLowerCase();
+}
+
+export const HOOKS_TITLE = "Хуки настроек";
+export const SCRIPT_FOUND = "есть";
+export const SCRIPT_MISSING = "не найден";
+export const NOUN_HOOK: Forms = ["хук", "хука", "хуков"];
+/** A hook row's second line: «PostToolUse · инструменты Edit|Write», or «Stop · любой инструмент» with no matcher. */
+export const hookEvents = (events: readonly string[], matcher: string | null): string => `${events.join(", ")} · ${matcher ? `инструменты ${matcher}` : "любой инструмент"}`;
+export const HOOKS_CAPTION = "Скрипты, которые Claude Code запускает на событиях агента, — по файлам настроек, где они записаны";
+export const NO_HOOKS = "Ни один файл настроек не записывает хуков: fsloop без своего spike-guard не защищает .claude/fsloop/spike";
+
+/** The row menu's words: «Скопировать путь», «… путь, куда ведёт ссылка», «… адрес в fsloopUI». */
+export const COPY = { path: "путь", target: "путь, куда ведёт ссылка", address: "адрес в fsloopUI" } as const;
+
+/** The narrow tree's trigger: the open path, «~/.claude / skills / impeccable». */
+export function openPath(at: string | null, sources: readonly EnvSource[]): string {
+  if (at === null) return TREE_LABEL;
+  if (at === "hooks") return HOOKS_TITLE;
+  const parsed = splitAt(at);
+  const source = parsed && sources.find((s) => s.id === parsed.source);
+  if (!parsed || !source) return at;
+  const [key, ...rest] = parsed.rel;
+  const folder = source.folders.find((f) => f.key === key)?.label ?? key;
+  return [source.label, folder, ...rest].join(" / ");
+}
+
+/** An address's source id and its path's segments; null for the registry or a malformed one. */
+export function splitAt(at: string): { source: string; rel: string[] } | null {
+  const m = /^(user):(.+)$/.exec(at) ?? /^(account|project|plugin):([^:/]+):(.+)$/.exec(at);
+  if (!m) return null;
+  return m[1] === "user" ? { source: "user", rel: m[2].split("/") } : { source: `${m[1]}:${m[2]}`, rel: m[3].split("/") };
+}
+
+/** A node's display path on disk: the source's folder, its folder's own name and the rest. */
+export function displayPath(at: string, sources: readonly EnvSource[]): string | null {
+  const parsed = splitAt(at);
+  const source = parsed && sources.find((s) => s.id === parsed.source);
+  if (!parsed || !source) return null;
+  const [key, ...rest] = parsed.rel;
+  const folder = source.folders.find((f) => f.key === key)?.label ?? key;
+  return [source.path, folder, ...rest].join("/");
+}

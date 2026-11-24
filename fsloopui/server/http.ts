@@ -1,6 +1,8 @@
 // The HTTP handler of fsloopUI: a web Request in, a Response out — the run list, one run, the live tick stream,
-// frames, the three writes (the verdict, the agents' models, the critics) and the built client. main.ts puts it behind node:http on 127.0.0.1.
+// frames, the three writes (the verdict, the agents' models, the critics), the agent's environment (read-only) and the
+// built client. main.ts puts it behind node:http on 127.0.0.1.
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, extname, join, resolve, sep } from "node:path";
 import { HUMAN_VERDICTS } from "../../skills/fsloop/fsl.mjs";
 import { VERDICT, type Verdict } from "../shared/states.ts";
@@ -8,6 +10,7 @@ import type { Git } from "./run.ts";
 import { createStore } from "./store.ts";
 import { locksOf } from "../shared/critics.ts";
 import { writeCritics } from "./critics.ts";
+import { createEnv, type EnvReader } from "./env.ts";
 import { writeModels } from "./models.ts";
 import { appendVerdicts, isVerdict } from "./verdict.ts";
 
@@ -22,6 +25,12 @@ export interface AppOptions {
   poll?: boolean;
   now?: () => number;
   git?: Git;
+  /** The home folder the agent's environment is read from; the user's own by default. */
+  envHome?: string;
+  /** The server's own CLAUDE_CONFIG_DIR, read as one more account folder. */
+  configDir?: string | null;
+  /** The projects the environment reads; the run roots by default. */
+  envRoots?: string[];
 }
 
 /** A frame's file name: no folder, no traversal — the run is looked up by key, never joined into a path. */
@@ -81,7 +90,14 @@ export const REPORT_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*\.md$/;
 const MODELS_BODY_MAX = 16 * 1024;
 const MODELS_TOO_LARGE = "Тело запроса больше 16 КБ";
 
-const ROUTES: Record<string, string> = { "/api/runs": "GET", "/api/run": "GET", "/api/events": "GET", "/api/frame": "GET", "/api/report": "GET", "/api/verdict": "POST", "/api/models": "POST", "/api/critics": "POST" };
+const ROUTES: Record<string, string> = { "/api/runs": "GET", "/api/run": "GET", "/api/events": "GET", "/api/frame": "GET", "/api/report": "GET", "/api/verdict": "POST", "/api/models": "POST", "/api/critics": "POST", "/api/env": "GET", "/api/env/dir": "GET", "/api/env/file": "GET" };
+
+/** The environment's answers: never cached, never sniffed into another type (surfaces/env.md → CONTRACT → Routes). */
+const envJson = (status: number, body: unknown) => {
+  const res = json(status, body);
+  res.headers.set("x-content-type-options", "nosniff");
+  return res;
+};
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const hostnameOf = (host: string): string | null => {
@@ -112,8 +128,11 @@ function foreign(req: Request, url: URL): string | null {
 /** A POST body is JSON by its content type: a form or plain-text body — what a page sends with no preflight — is refused. */
 const isJson = (req: Request) => (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase() === "application/json";
 
-export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now = Date.now, git }: AppOptions) {
+export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now = Date.now, git, envHome, configDir = null, envRoots = roots }: AppOptions) {
   const store = createStore({ roots, git });
+  // The environment reader is made on the first /api/env* request: a server nobody asks about it reads nothing of it.
+  let envReader: EnvReader | null = null;
+  const envOf = () => (envReader ??= createEnv({ home: envHome ?? homedir(), configDir, roots: envRoots, now }));
   // The roots walked once and read by the first tick, each folder read after its walk, before anything is answered
   // (improve-17: the walk that dates each card is the tick's own; f35: no clock decides what the walk missed); from
   // there on every tick walks them without holding a request.
@@ -318,6 +337,21 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
     return new Response(readFileSync(target), { headers: { "content-type": TYPES[extname(target)] ?? "application/octet-stream", "cache-control": target.endsWith("index.html") ? "no-cache" : "public, max-age=31536000, immutable" } });
   }
 
+  /** The agent's environment: the snapshot, a folder or a file by its address; read-only, outside the run store. */
+  function env(url: URL): Response {
+    try {
+      const reader = envOf();
+      if (url.pathname === "/api/env") return envJson(200, reader.snapshot());
+      const at = url.searchParams.get("at");
+      if (at === null) return envJson(400, { error: "Недопустимый адрес", cause: "нет параметра at" });
+      const answer = url.pathname === "/api/env/dir" ? reader.dir(at) : reader.file(at);
+      return envJson(answer.status, answer.body);
+    } catch (e) {
+      console.error("fsloopUI: environment read failed", e);
+      return envJson(500, { error: "Окружение не прочитано", cause: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
   async function handle(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const refused = foreign(req, url);
@@ -326,6 +360,8 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
     if (url.pathname.startsWith("/api/")) {
       if (!method) return json(404, { error: `Нет такого адреса: ${url.pathname}` });
       if (req.method !== method) return json(405, { error: `Метод ${req.method} не поддерживается` });
+      // the environment waits for no tick: it reads no run
+      if (url.pathname.startsWith("/api/env")) return env(url);
       // With no poller the caller moves the server step by step: a request sees every tick it started. The poller's
       // own ticks never hold a request but the first, which dates the cards; neither does the store's walk itself.
       await first;

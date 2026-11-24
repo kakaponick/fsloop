@@ -43,6 +43,13 @@ function createTracker() {
   };
 }
 
+/** Sets the tab's title for a page of the shell that is no run's: «fsloopUI · Окружение агента». */
+export function usePageTitle(page: string) {
+  useEffect(() => {
+    document.title = `${PRODUCT} · ${page}`;
+  }, [page]);
+}
+
 /** Sets the tab's title for the open run; `run` null leaves the product's name alone. */
 export function useRunTitle(run: { project: string; id: string; stage: string } | null, version: number | null) {
   const [tracker] = useState(createTracker);

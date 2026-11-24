@@ -226,6 +226,38 @@ describe("improve-17 · withLive(run, card): what a view reads of a running laun
   });
 });
 
+describe("env(), envDir(at), envFile(at) — the agent's environment", () => {
+  const snapshot = { readAt: "2026-11-24T10:30:00.000Z", sources: [], deps: [], hooks: [] };
+  test("env() reads /api/env as served; a refusal throws the server's words", async () => {
+    const ok = fakeTransport(() => json(200, snapshot));
+    expect(await createApi(ok.transport).env()).toEqual(snapshot);
+    expect(ok.calls).toEqual([{ method: "GET", path: "/api/env" }]);
+    const down = fakeTransport(() => json(500, { error: "Окружение не прочитано", cause: "EACCES" }));
+    await expect(createApi(down.transport).env()).rejects.toThrow("EACCES");
+  });
+
+  test("envDir and envFile ask by the address, encoded, and hand back the folder or the file", async () => {
+    const dir = { entries: [], hiddenDot: 1, more: 0 };
+    const t = fakeTransport((c) => json(200, c.path.startsWith("/api/env/dir") ? dir : { text: "# x", size: 3, mtime: "2026-11-24T10:00:00.000Z", masked: 0, truncated: false, binary: false }));
+    const api = createApi(t.transport);
+    expect(await api.envDir("account:work:skills/fsloop")).toEqual({ ok: true, value: dir });
+    expect(await api.envFile("user:skills/impeccable/SKILL.md")).toMatchObject({ ok: true, value: { text: "# x" } });
+    expect(t.calls.map((c) => c.path)).toEqual(["/api/env/dir?at=account%3Awork%3Askills%2Ffsloop", "/api/env/file?at=user%3Askills%2Fimpeccable%2FSKILL.md"]);
+  });
+
+  test("a refused or missing file is an answer with the server's words, not a failure", async () => {
+    const refused = fakeTransport(() => json(403, { error: "Файл не показывается", cause: "это файл ключа" }));
+    expect(await createApi(refused.transport).envFile("user:hooks/key.pem")).toEqual({ ok: false, status: 403, error: "Файл не показывается", cause: "это файл ключа" });
+    const missing = fakeTransport(() => json(404, { error: "Файл none.md не найден" }));
+    expect(await createApi(missing.transport).envFile("user:hooks/none.md")).toEqual({ ok: false, status: 404, error: "Файл none.md не найден", cause: null });
+  });
+
+  test("a server that fails throws the cause, so the part reads «не прочитан»", async () => {
+    const t = fakeTransport(() => json(500, { error: "Окружение не прочитано", cause: "EIO" }));
+    await expect(createApi(t.transport).envDir("user:skills")).rejects.toThrow("EIO");
+  });
+});
+
 describe("frameSrc(runKey, name)", () => {
   test("a frame's address, both names encoded", () => {
     expect(frameSrc(KEY, "u3 shell 1440.png")).toBe("/api/frame?run=tga%2Fa098a7d4&name=u3%20shell%201440.png");

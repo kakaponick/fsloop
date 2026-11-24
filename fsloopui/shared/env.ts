@@ -1,0 +1,161 @@
+// The fsloop agent's environment on this machine (surfaces/env.md → STATUS, CONTRACT): the one state map of a
+// dependency — value → word, full form, tone, rank (rules/ui → Conventions 1) — the six rows in their fixed order, the
+// rules every surface of it reads, and the shapes the three routes serve. The server computes each state once
+// (rules/ui → Conventions 3); the client reads it.
+import { plural } from "./text.ts";
+import type { StateEntry, Tone } from "./states.ts";
+
+export type EnvState = "broken" | "missing" | "outdated" | "optional" | "installed";
+
+/** Worst first: `rank` orders the states, and the worst over places is the lowest. */
+export const ENV_STATE: Record<EnvState, StateEntry> = {
+  broken: { compact: "сломан", full: "сломан — запуск находит его, но не может использовать", tone: "danger", rank: 0, meaning: "Найден, но запуск не может его использовать: ссылка никуда не ведёт, нет SKILL.md или нужного файла." },
+  missing: { compact: "не установлен", full: "не установлен — fsloop без него не работает", tone: "danger", rank: 1, meaning: "Запуск fsloop его не находит, а он нужен." },
+  outdated: { compact: "устарел", full: "устарел — работает, но есть версия новее", tone: "warning", rank: 2, meaning: "Работает, но вышла версия новее или где-то лежит копия старше остальных." },
+  optional: { compact: "не установлен", full: "не установлен — необязателен: fsloop обходится без него", tone: "neutral", rank: 3, meaning: "Не установлен; fsloop обходится без него." },
+  installed: { compact: "установлен", full: "установлен — запуск находит его в каждом месте", tone: "success", rank: 4, meaning: "Каждый запуск находит его, проверки проходят, новее версии нет." },
+};
+
+export type DepId = "fsloop" | "impeccable" | "mattpocock-skills" | "ui-sdk" | "ai-socket" | "hooks";
+
+/** The status rows in a fixed order that a refresh never changes (Strict 1). */
+export const DEPS: readonly { id: DepId; label: string }[] = [
+  { id: "fsloop", label: "fsloop" },
+  { id: "impeccable", label: "impeccable" },
+  { id: "mattpocock-skills", label: "mattpocock-skills" },
+  { id: "ui-sdk", label: "ui-sdk" },
+  { id: "ai-socket", label: "ai-socket" },
+  { id: "hooks", label: "Хуки настроек" },
+];
+
+export type SourceKind = "user" | "account" | "project" | "plugin";
+
+/** A root the viewer reads, addressed by id only (`user`, `account:<name>`, `project:<name>`, `plugin:<name>`). */
+export interface EnvSource {
+  id: string;
+  kind: SourceKind;
+  /** «~/.claude», «fsloop», «mattpocock-skills 1.3.2». */
+  label: string;
+  /** The folder, `~`-relative where it lies under the home folder. */
+  path: string;
+  /** The server's own `CLAUDE_CONFIG_DIR`. */
+  configEnv: boolean;
+  /** The top folders the source shows that exist: the key its addresses start with, and the name the tree shows
+   * («skills»; a project's «.claude/skills», whose key is `skills`; the fsloop repo's own `repo-skills`, shown «skills»). */
+  folders: { key: string; label: string }[];
+}
+
+export interface EnvCheck {
+  name: string;
+  ok: boolean;
+  cause: string | null;
+}
+
+/** Where a launch starts — an account × a project — and what it finds there. */
+export interface EnvPlace {
+  /** «hangar, max-auto, tga, tgtrigger» — places that find the same copy are one. */
+  who: string;
+  /** The copy found, as a display path; null when none. */
+  path: string | null;
+  /** Each link hop from the place to the copy, display paths. */
+  chain: string[];
+  version: string | null;
+  state: EnvState;
+}
+
+export interface EnvDep {
+  id: DepId;
+  state: EnvState;
+  /** «0.1.16», «движок 4.7.0, вышла 4.10.0», «a606d6d · 12 коммитов не отправлены». */
+  version: string | null;
+  /** Why the state is not «установлен», naming where. */
+  cause: string | null;
+  /** Where the version is recorded (a display path). */
+  recordedIn: string | null;
+  /** The tree address of the copy the row opens: `<source>:<path>`, or `hooks` for the registry. */
+  at: string | null;
+  places: EnvPlace[];
+  checks: EnvCheck[];
+}
+
+/** One hook a settings file registers: its event, matcher and the script its command runs — nothing else of the file. */
+export interface EnvHook {
+  settings: string;
+  event: string;
+  matcher: string | null;
+  script: string;
+  exists: boolean;
+  /** The script's tree address when it lies under a source. */
+  at: string | null;
+}
+
+export interface EnvSnapshot {
+  readAt: string;
+  sources: EnvSource[];
+  deps: EnvDep[];
+  hooks: EnvHook[];
+}
+
+export interface EnvEntry {
+  name: string;
+  kind: "dir" | "file" | "link";
+  /** A link's final target, as a display path. */
+  target: string | null;
+  /** Each hop of a link, display paths: two for the account's fsloop. */
+  chain: string[];
+  /** What a followed link leads to. */
+  targetKind: "dir" | "file" | null;
+  /** A link the viewer follows: under the home folder or a project, outside the denied set. */
+  followed: boolean;
+  /** A link whose target does not exist. */
+  broken: boolean;
+  size: number | null;
+  mtime: string | null;
+  /** Why the file is never read, or the link never followed («в файлах настроек хранятся ключи и токены. …»). */
+  refused?: string;
+}
+
+export interface EnvDir {
+  entries: EnvEntry[];
+  /** Entries whose name starts with «.»: counted, never listed. */
+  hiddenDot: number;
+  /** Entries past the cap. */
+  more: number;
+}
+
+export interface EnvFile {
+  /** The text, masked; null for a binary file. */
+  text: string | null;
+  size: number;
+  mtime: string;
+  /** How many values were masked. */
+  masked: number;
+  truncated: boolean;
+  binary: boolean;
+}
+
+/** The worst state over places; no place at all — nothing found — is «не установлен». */
+export function worstState(states: readonly EnvState[]): EnvState {
+  if (!states.length) return "missing";
+  return states.reduce((a, b) => (ENV_STATE[b].rank < ENV_STATE[a].rank ? b : a));
+}
+
+const WAITS: readonly Tone[] = ["danger", "warning"];
+const NEEDS = ["требует внимания", "требуют внимания", "требуют внимания"] as const;
+
+/** The sidebar foot row's dot and fact: the rows that wait on the operator, red over amber; none — no dot, no fact. */
+export function attention(deps: readonly Pick<EnvDep, "state">[]): { count: number; tone: Tone | null; text: string } {
+  const waiting = deps.filter((d) => WAITS.includes(ENV_STATE[d.state].tone));
+  if (!waiting.length) return { count: 0, tone: null, text: "" };
+  const tone = waiting.some((d) => ENV_STATE[d.state].tone === "danger") ? "danger" : "warning";
+  return { count: waiting.length, tone, text: `${waiting.length} ${plural(waiting.length, NEEDS)}` };
+}
+
+/** A status row's value: «state · version · cause», cause last so truncation cuts only it. */
+export const depLine = (dep: Pick<EnvDep, "state" | "version" | "cause">): string => [ENV_STATE[dep.state].compact, dep.version, dep.cause].filter(Boolean).join(" · ");
+
+/** Where `/env` with no address leads: the first row not «установлен» that waits on the operator, else fsloop's copy. */
+export function envHome(deps: readonly Pick<EnvDep, "id" | "state" | "at">[]): string | null {
+  const first = deps.find((d) => d.at && WAITS.includes(ENV_STATE[d.state].tone));
+  return first?.at ?? deps.find((d) => d.id === "fsloop")?.at ?? null;
+}

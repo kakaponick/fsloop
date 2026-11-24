@@ -14,10 +14,11 @@ In his words: «можешь написать прототип интерфей�
 
 ## Product Purpose
 
-fsloopUI is the reading interface of fsloop runs. It reads the run folders under a root of projects (`.claude/fsloop/runs/<id>/` in each), and shows them live, without a reload:
+fsloopUI is the reading interface of fsloop runs, and of the agent's environment on this machine. It reads the run folders under a root of projects (`.claude/fsloop/runs/<id>/` in each), and shows them live, without a reload:
 
 - **Прогоны** — a sidebar of run cards across projects: the project, the run's settings, its state and liveness.
 - **Прогон** — one run's page: what it is, where it stands, and what it produced, in its views «Находки», «Юниты», «Отчёты», «Соглашения», «Журнал».
+- **Окружение агента** — the agent's environment on this machine, read-only and outside any run: whether everything an fsloop launch needs — fsloop itself, impeccable, the mattpocock-skills plugin, ui-sdk, ai-socket, the hooks the settings register — is installed, where each part resolves from and at what version; and the `skills`, `agents` and `hooks` folders of the user's config folders, the projects and the plugins, each file readable, links shown as links. Settings files, credentials and session data stay out of it, and a value shaped like a secret is masked.
 
 It writes three things, all the operator's own: his verdict on a finding («оценка»), to the run's `human.jsonl`; on a running run, the model each fsloop agent role runs on from its next launch («Модели агентов»), to the run's `models.json`, which the orchestrator reads before each launch; and, on a running run, which critic launches the run makes at each stage and how the design critic runs its assessments A and B («Критики»), to the run's `critics.json`, which the orchestrator reads before each critic launch — a critic a gate needs stays on. Success is reading every finding of a run, with the run's decision on it, in comfort, and knowing at a glance what each running run is doing — without opening a run folder.
 
@@ -79,6 +80,7 @@ State words:
 | Журнал | What the run decided without me, why, and on what basis |
 | Модели агентов (диалог) | Which model does each fsloop agent role of this run use now, which of those did I choose instead of the default, and from which launch does my choice apply |
 | Критики прогона (диалог) | Which critics does this run launch at each stage, which of them did I turn off, which can't be turned off and why, and how does the design critic run its assessments A and B |
+| Окружение агента | Всё ли, что нужно fsloop, установлено на этой машине и откуда берётся; что лежит в папках skills, agents и hooks |
 | Набор компонентов (`/kit`, dev) | How each shared part of fsloopUI looks and behaves in its states, at production's sizes |
 
 ## Success criteria

@@ -1,11 +1,12 @@
-// The client's one way to the server: the run list, a run, the tick stream, the three writes, a report's text and
-// a frame's address. Every call goes through a transport — the browser's `fetch` and `EventSource` in the app, the
+// The client's one way to the server: the run list, a run, the tick stream, the three writes, a report's text, a
+// frame's address and the agent's environment. Every call goes through a transport — the browser's `fetch` and `EventSource` in the app, the
 // server's own handler in the tests — and every refusal reads as an Error carrying the server's own words.
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import type { RunCard, ServedRun, UserVerdict } from "../../shared/model.ts";
 import type { AssessmentKey, CriticChoices, LensKey, Mode } from "../../shared/critics.ts";
 import type { Choices, ModelWord, RoleKey } from "../../shared/models.ts";
 import type { Verdict } from "../../shared/states.ts";
+import type { EnvDir, EnvFile, EnvSnapshot } from "../../shared/env.ts";
 
 export interface Versions {
   list: number;
@@ -96,6 +97,25 @@ export interface Api {
   critics(body: CriticsBody): Promise<SavedCritics>;
   /** A launch's report as written. Read again only when the report's record in the run has changed since. */
   report(runKey: string, file: string): Promise<string>;
+  /** The agent's environment: its sources, the status rows and the settings' hooks. */
+  env(): Promise<EnvSnapshot>;
+  /** A folder of the environment by its address (`<source>:<path>`). */
+  envDir(at: string): Promise<EnvRead<EnvDir>>;
+  /** A file of the environment by its address, its text masked by the server. */
+  envFile(at: string): Promise<EnvRead<EnvFile>>;
+}
+
+/** A folder or a file the server answered for: its content, or the refusal it gave — a bad address, a refused or a
+ * missing one — in its own words. A server that failed throws instead. */
+export type EnvRead<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404; error: string; cause: string | null };
+
+async function envRead<T>(res: Response): Promise<EnvRead<T>> {
+  if (res.ok) return { ok: true, value: (await res.json()) as T };
+  if (res.status === 400 || res.status === 403 || res.status === 404) {
+    const body = (await res.json().catch(() => ({}))) as { error?: unknown; cause?: unknown };
+    return { ok: false, status: res.status, error: typeof body.error === "string" ? body.error : `сервер ответил ${res.status}`, cause: typeof body.cause === "string" ? body.cause : null };
+  }
+  return refused(res);
 }
 
 /** The server's words for a refusal: a report's cause first, else its error, else the status. */
@@ -212,6 +232,13 @@ export function createApi(transport: Transport): Api {
       else reads.delete(id);
       return text;
     },
+    async env() {
+      const res = await transport.get("/api/env");
+      if (!res.ok) return refused(res);
+      return (await res.json()) as EnvSnapshot;
+    },
+    envDir: async (at) => envRead<EnvDir>(await transport.get(`/api/env/dir?${query({ at })}`)),
+    envFile: async (at) => envRead<EnvFile>(await transport.get(`/api/env/file?${query({ at })}`)),
   };
 }
 

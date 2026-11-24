@@ -1,0 +1,353 @@
+// The environment reader (surfaces/env.md → CONTRACT, STATUS), called directly against a temp home and projects
+// folder written by the fixture builder as this machine measures them — junctions two hops deep, an older project copy
+// of impeccable, a hook script that does not exist, a disabled plugin — plus the containment cases this file adds.
+// Every read goes through the reader's io, so a spy proves what is never opened.
+import { mkdirSync, mkdtempSync, readdirSync, lstatSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as childProcess from "node:child_process";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { ENV_ACCOUNT, ENV_PLANTED, linkDir, writeEnv } from "../fixtures/make.ts";
+import { createEnv, nodeIo, type EnvIo } from "./env.ts";
+
+// Every way to start a process, watched: the reader starts none (CONTRACT → Limits; the engine's `--version` was
+// measured to print the scripts' VERSION, which the reader already reads, so it is not run either).
+vi.mock("node:child_process", async (original) => {
+  const real = await original<typeof import("node:child_process")>();
+  return { ...real, spawn: vi.fn(), spawnSync: vi.fn(), exec: vi.fn(), execSync: vi.fn(), execFile: vi.fn(), execFileSync: vi.fn(), fork: vi.fn() };
+});
+
+const NOW = Date.parse("2026-11-24T10:30:00Z");
+const temp = mkdtempSync(join(tmpdir(), "fsloopui-env-"));
+afterAll(() => rmSync(temp, { recursive: true, force: true }));
+const home = join(temp, "home");
+const projects = join(temp, "dev");
+writeEnv({ home, projects, now: NOW });
+const claude = join(home, ".claude");
+
+// containment: a link out of the roots, a cycle, a link into the denied set, a link to nothing
+mkdirSync(join(temp, "elsewhere"));
+writeFileSync(join(temp, "elsewhere", "x.md"), "outside the roots");
+linkDir(join(temp, "elsewhere"), join(claude, "skills", "outside"));
+linkDir(join(claude, "skills"), join(claude, "skills", "loop"));
+linkDir(join(claude, "projects"), join(claude, "skills", "sessions-link"));
+mkdirSync(join(temp, "gone"));
+linkDir(join(temp, "gone"), join(claude, "skills", "dead"));
+rmSync(join(temp, "gone"), { recursive: true });
+// the caps
+const many = join(claude, "agents", "many");
+mkdirSync(many);
+for (let i = 0; i < 503; i++) writeFileSync(join(many, `agent-${String(i).padStart(3, "0")}.md`), "a");
+writeFileSync(join(many, ".hidden-a"), "a");
+writeFileSync(join(many, ".hidden-b"), "b");
+const hooks = join(claude, "hooks");
+writeFileSync(join(hooks, "big.md"), "line of text\n".repeat(Math.ceil((300 * 1024) / 13)).slice(0, 300 * 1024));
+writeFileSync(join(hooks, "blob.bin"), Buffer.concat([Buffer.from("head"), Buffer.alloc(4), Buffer.from("tail")]));
+writeFileSync(join(hooks, "pic.png"), "not really a png, never read");
+// refused by name, each holding a planted value
+const REFUSED = ["settings.json", "app.log", "key.pem", "id_ed25519", "known_hosts", "events.jsonl"];
+for (const name of REFUSED) writeFileSync(join(hooks, name), `TOKEN=${ENV_PLANTED.settingsEnv}\n`);
+
+const reads: string[] = [];
+const lists: string[] = [];
+const io: EnvIo = {
+  read: (path, max) => {
+    reads.push(path);
+    return nodeIo.read(path, max);
+  },
+  list: (path) => {
+    lists.push(path);
+    return nodeIo.list(path);
+  },
+};
+const env = createEnv({ home, configDir: join(home, ENV_ACCOUNT), roots: [projects], io });
+const touched = () => [...reads, ...lists].map((p) => p.replace(/\\/g, "/"));
+beforeEach(() => {
+  reads.length = 0;
+  lists.length = 0;
+});
+
+describe("containment — a request names a source by id and a path inside it, never anything else", () => {
+  const DEEP = `user:skills/${Array.from({ length: 13 }, (_, i) => `d${i}`).join("/")}`;
+  test.each([
+    ["..", "user:skills/../settings.json"],
+    ["a dot segment", "user:skills/./notes"],
+    ["a dot name", "user:skills/.trash/old/SKILL.md"],
+    ["a backslash", "user:skills/notes\\..\\..\\settings.json"],
+    ["a colon", "user:skills/C:/Windows"],
+    ["NUL", "user:skills/notes\u0000/README.md"],
+    ["an empty segment", "user:skills//notes"],
+    ["depth 13", DEEP],
+  ])("%s is refused before anything is read", (_, at) => {
+    expect(env.dir(at).status).toBe(400);
+    expect(env.file(at).status).toBe(400);
+    expect(touched()).toEqual([]);
+  });
+
+  test("a config folder's own root and its other folders are no source folder", () => {
+    for (const at of ["user:settings.json", "user:projects/-dev-fsloop/session.jsonl", "user:", "account:work:settings.json", "nobody:x:skills"]) {
+      expect([400, 404]).toContain(env.file(at).status);
+      expect([400, 404]).toContain(env.dir(at).status);
+    }
+    expect(touched()).toEqual([]);
+  });
+
+  test("a link out of the roots is listed, never followed", () => {
+    const res = env.dir("user:skills/outside");
+    expect(res).toEqual({ status: 403, body: { error: "Папка не показывается", cause: "ссылка ведёт за пределы просматриваемых папок" } });
+    expect(env.file("user:skills/outside/x.md").status).toBe(403);
+    expect(touched().some((p) => p.includes("/elsewhere"))).toBe(false);
+  });
+
+  test("a cycle stops at the first repeated folder", () => {
+    expect(env.dir("user:skills/loop")).toEqual({ status: 403, body: { error: "Папка не показывается", cause: "ссылка ведёт в папку, которая её содержит" } });
+  });
+
+  test("a link into the denied set is refused after its realpath, and nothing under it is read", () => {
+    expect(env.dir("user:skills/sessions-link").status).toBe(403);
+    expect(env.file("user:skills/sessions-link/-dev-fsloop/session.jsonl").status).toBe(403);
+    expect(touched().some((p) => p.includes("/projects"))).toBe(false);
+  });
+});
+
+describe("dir — a folder's entries, links shown as links", () => {
+  test("~/.claude/skills: every link with its target, followed or not, the broken one marked", () => {
+    const res = env.dir("user:skills");
+    expect(res.status).toBe(200);
+    if (res.status !== 200) return;
+    const by = Object.fromEntries(res.body.entries.map((e) => [e.name, e]));
+    expect(by.impeccable).toMatchObject({ kind: "link", target: "~/.agents/skills/impeccable", targetKind: "dir", followed: true, broken: false });
+    expect(by.outside).toMatchObject({ kind: "link", followed: false, broken: false });
+    expect(by.dead).toMatchObject({ kind: "link", followed: false, broken: true });
+    expect(by.loop).toMatchObject({ kind: "link", followed: false });
+    expect(by["sessions-link"]).toMatchObject({ kind: "link", followed: false });
+    expect(by.notes).toMatchObject({ kind: "dir" });
+    expect(by[".trash"]).toBeUndefined();
+    expect(res.body.hiddenDot).toBe(1);
+    expect(res.body.more).toBe(0);
+  });
+
+  test("the account's fsloop is two hops deep, each hop named, and it opens", () => {
+    const res = env.dir("account:work:skills");
+    if (res.status !== 200) throw new Error(`dir: ${res.status}`);
+    const fsloop = res.body.entries.find((e) => e.name === "fsloop");
+    expect(fsloop).toMatchObject({ kind: "link", followed: true, targetKind: "dir" });
+    expect(fsloop?.chain).toEqual(["~/.claude/skills/fsloop", projects.replace(/\\/g, "/") + "/fsloop/skills/fsloop"]);
+    const file = env.file("account:work:skills/fsloop/SKILL.md");
+    expect(file.status).toBe(200);
+    if (file.status === 200) expect(file.body.text).toContain("name: fsloop");
+  });
+
+  test("a folder past 500 entries shows 500 and counts the rest; dot entries only counted", () => {
+    const res = env.dir("user:agents/many");
+    if (res.status !== 200) throw new Error(`dir: ${res.status}`);
+    expect(res.body.entries).toHaveLength(500);
+    expect(res.body.more).toBe(3);
+    expect(res.body.hiddenDot).toBe(2);
+  });
+
+  test("a refused file is listed with its reason, and listing reads none of them", () => {
+    const res = env.dir("user:hooks");
+    if (res.status !== 200) throw new Error(`dir: ${res.status}`);
+    const settings = res.body.entries.find((e) => e.name === "settings.json");
+    expect(settings?.refused).toBe("в файлах настроек хранятся ключи и токены. Хуки из него — в строке «Хуки настроек»");
+    for (const name of REFUSED) expect(res.body.entries.find((e) => e.name === name)?.refused).toBeTruthy();
+    expect(reads).toEqual([]);
+  });
+
+  test("a missing folder is a 404 that names it", () => {
+    expect(env.dir("user:skills/none")).toEqual({ status: 404, body: { error: "Папка none не найдена" } });
+  });
+});
+
+describe("file — a file's text, masked, capped, never a refused one", () => {
+  test.each(REFUSED)("%s is refused and never opened", (name) => {
+    const res = env.file(`user:hooks/${name}`);
+    expect(res.status).toBe(403);
+    if (res.status === 403) expect(res.body.error).toBe("Файл не показывается");
+    expect(reads).toEqual([]);
+  });
+
+  test("a markdown file reads masked, with the count; a reference stays", () => {
+    const res = env.file("user:skills/notes/README.md");
+    if (res.status !== 200) throw new Error(`file: ${res.status}`);
+    expect(res.body.text).not.toContain(ENV_PLANTED.skAnt);
+    expect(res.body.text).not.toContain(ENV_PLANTED.ghp);
+    expect(res.body.text).toContain("ANTHROPIC_API_KEY=$ANTHROPIC_API_KEY");
+    expect(res.body).toMatchObject({ masked: 2, truncated: false, binary: false });
+  });
+
+  test("a file over 256 KB reads its first 256 KB, truncated", () => {
+    const res = env.file("user:hooks/big.md");
+    if (res.status !== 200) throw new Error(`file: ${res.status}`);
+    expect(res.body).toMatchObject({ size: 300 * 1024, truncated: true, binary: false });
+    expect(Buffer.byteLength(res.body.text ?? "")).toBeLessThanOrEqual(256 * 1024);
+  });
+
+  test("a NUL in the first 8 KB is binary; a binary extension is never opened", () => {
+    expect(env.file("user:hooks/blob.bin")).toMatchObject({ status: 200, body: { binary: true, text: null, size: 12 } });
+    reads.length = 0;
+    expect(env.file("user:hooks/pic.png")).toMatchObject({ status: 200, body: { binary: true, text: null } });
+    expect(reads).toEqual([]);
+  });
+
+  test("a missing file is a 404 that names it", () => {
+    expect(env.file("user:hooks/none.md")).toEqual({ status: 404, body: { error: "Файл none.md не найден" } });
+  });
+});
+
+describe("snapshot — the sources and STATUS's states on the measured shapes", () => {
+  const snap = env.snapshot();
+  const dep = (id: string) => snap.deps.find((d) => d.id === id);
+  const P = projects.replace(/\\/g, "/");
+
+  test("the sources: ~/.claude, the account as CLAUDE_CONFIG_DIR, the five projects, the one enabled plugin", () => {
+    expect(snap.sources.map((s) => [s.id, s.kind, s.label, s.configEnv])).toEqual([
+      ["user", "user", "~/.claude", false],
+      ["account:work", "account", "~/.claude_work", true],
+      ["project:admin", "project", "admin", false],
+      ["project:bots", "project", "bots", false],
+      ["project:fsloop", "project", "fsloop", false],
+      ["project:shop", "project", "shop", false],
+      ["project:trigger", "project", "trigger", false],
+      ["plugin:mattpocock-skills", "plugin", "mattpocock-skills 1.3.2", false],
+    ]);
+    expect(snap.sources.find((s) => s.id === "user")?.folders).toEqual([
+      { key: "skills", label: "skills" },
+      { key: "agents", label: "agents" },
+      { key: "hooks", label: "hooks" },
+    ]);
+    expect(snap.sources.find((s) => s.id === "project:fsloop")?.folders).toEqual([
+      { key: "skills", label: ".claude/skills" },
+      { key: "rules", label: ".claude/rules" },
+      { key: "repo-skills", label: "skills" },
+      { key: "repo-agents", label: "agents" },
+      { key: "repo-hooks", label: "hooks" },
+    ]);
+  });
+
+  test("the six rows in their order: 4 green, impeccable and the settings' hooks amber", () => {
+    expect(snap.deps.map((d) => [d.id, d.state])).toEqual([
+      ["fsloop", "installed"],
+      ["impeccable", "outdated"],
+      ["mattpocock-skills", "installed"],
+      ["ui-sdk", "installed"],
+      ["ai-socket", "installed"],
+      ["hooks", "outdated"],
+    ]);
+  });
+
+  test("fsloop resolves to the repo from ~/.claude and, two hops deep, from the account", () => {
+    const d = dep("fsloop");
+    expect(d).toMatchObject({ at: "project:fsloop:repo-skills/fsloop", version: "коммит a606d6d · есть неотправленные коммиты", cause: null });
+    expect(d?.places).toEqual([
+      { who: "~/.claude", path: `${P}/fsloop/skills/fsloop`, chain: [`${P}/fsloop/skills/fsloop`], version: null, state: "installed" },
+      { who: "~/.claude_work", path: `${P}/fsloop/skills/fsloop`, chain: ["~/.claude/skills/fsloop", `${P}/fsloop/skills/fsloop`], version: null, state: "installed" },
+    ]);
+    expect(d?.checks.every((c) => c.ok)).toBe(true);
+  });
+
+  test("impeccable: behind its release, and four projects load an older copy of their own", () => {
+    const d = dep("impeccable");
+    expect(d).toMatchObject({ at: "user:skills/impeccable", version: "4.7.0, вышла 4.10.0", cause: "в 4 проектах своя копия, движок 0.1.14", recordedIn: "~/.agents/.skill-lock.json" });
+    expect(d?.places).toEqual([
+      { who: "admin, bots, shop, trigger", path: `${P}/admin/.claude/skills/impeccable`, chain: [], version: "движок 0.1.14", state: "outdated" },
+      { who: "fsloop", path: "~/.claude/skills/impeccable", chain: ["~/.agents/skills/impeccable"], version: "движок 0.1.16", state: "installed" },
+    ]);
+    expect(d?.checks).toContainEqual({ name: "движок 0.1.16 скачан", ok: true, cause: null });
+  });
+
+  test("mattpocock-skills, ui-sdk and ai-socket, each where a launch finds it", () => {
+    expect(dep("mattpocock-skills")).toMatchObject({ state: "installed", version: "1.3.2", at: "plugin:mattpocock-skills:skills" });
+    expect(dep("ui-sdk")).toMatchObject({ state: "installed", version: "0.1.0-beta.16", at: "project:fsloop:skills/ui-sdk" });
+    expect(dep("ai-socket")).toMatchObject({ state: "installed", version: "версия не записана", at: "user:skills/ai-socket" });
+  });
+
+  test("the settings' hooks: one script that does not exist, on two events", () => {
+    expect(dep("hooks")).toMatchObject({ state: "outdated", cause: "1 скрипт не найден", at: "hooks" });
+    const missing = snap.hooks.filter((h) => !h.exists);
+    expect(missing).toEqual([
+      { settings: "~/.claude/settings.local.json", event: "PostToolUse", matcher: "Edit|Write", script: "~/.claude/skills/impeccable/scripts/hook.mjs", exists: false, at: null },
+      { settings: "~/.claude/settings.local.json", event: "Stop", matcher: null, script: "~/.claude/skills/impeccable/scripts/hook.mjs", exists: false, at: null },
+    ]);
+    expect(snap.hooks).toContainEqual({ settings: "~/.claude/settings.json", event: "PreToolUse", matcher: "Bash|PowerShell", script: "~/.claude/hooks/fsloop/spike-guard.mjs", exists: true, at: "user:hooks/fsloop/spike-guard.mjs" });
+    expect(snap.hooks).toContainEqual({ settings: `${P}/shop/.claude/settings.json`, event: "Stop", matcher: null, script: `${P}/shop/.claude/hooks/review-gate.mjs`, exists: true, at: "project:shop:hooks/review-gate.mjs" });
+    // a program on the PATH is no script; the script it runs is
+    expect(snap.hooks.some((h) => h.script.endsWith("powershell.exe"))).toBe(false);
+    expect(snap.hooks).toContainEqual(expect.objectContaining({ event: "Notification", script: "~/.claude/hooks/notify.ps1" }));
+  });
+
+  test("a settings file gives its hooks and nothing else; the files that hold secrets are never opened", () => {
+    reads.length = 0;
+    const text = JSON.stringify(env.snapshot());
+    for (const value of Object.values(ENV_PLANTED)) expect(text).not.toContain(value);
+    const opened = touched();
+    for (const never of ["/.credentials.json", "/.claude.json", "/.secrets", "/.ssh", "/projects/", "/history.jsonl", "/plugins/data", "/.env"]) expect(opened.filter((p) => p.includes(never))).toEqual([]);
+  });
+});
+
+describe("snapshot — the other states", () => {
+  /** A fresh environment, changed by `change` before it is read. */
+  function variant(change: (paths: ReturnType<typeof writeEnv>) => void) {
+    const dir = mkdtempSync(join(temp, "variant-"));
+    const made = writeEnv({ home: join(dir, "home"), projects: join(dir, "dev"), now: NOW });
+    change(made);
+    const snap = createEnv({ home: made.home, configDir: null, roots: [made.projects] }).snapshot();
+    return (id: string) => snap.deps.find((d) => d.id === id);
+  }
+
+  test("a repo without SKILL.md: fsloop «сломан», naming where", () => {
+    const dep = variant(({ repo }) => rmSync(join(repo, "skills", "fsloop", "SKILL.md")));
+    expect(dep("fsloop")).toMatchObject({ state: "broken", cause: "~/.claude: нет SKILL.md в skills/fsloop" });
+  });
+
+  test("mattpocock-skills disabled in the settings: «не установлен», red", () => {
+    const dep = variant(({ claude }) => {
+      const path = join(claude, "settings.json");
+      const settings = JSON.parse(nodeIo.read(path, 1 << 20).toString("utf8"));
+      settings.enabledPlugins["mattpocock-skills@mattpocock"] = false;
+      writeFileSync(path, JSON.stringify(settings));
+    });
+    expect(dep("mattpocock-skills")).toMatchObject({ state: "missing", cause: "выключен в ~/.claude/settings.json" });
+  });
+
+  test("no ai-socket: «не установлен», necessary for nothing", () => {
+    const dep = variant(({ claude }) => rmSync(join(claude, "skills", "ai-socket"), { recursive: true }));
+    expect(dep("ai-socket")).toMatchObject({ state: "optional", at: null });
+  });
+
+  test("every hook script in place: «Хуки настроек» «установлен»", () => {
+    const dep = variant(({ claude }) => rmSync(join(claude, "settings.local.json")));
+    expect(dep("hooks")).toMatchObject({ state: "installed", cause: null });
+  });
+});
+
+/** Every file under a folder, with its mtime, links not followed. */
+function mtimes(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      const s = lstatSync(p);
+      if (s.isDirectory() && !s.isSymbolicLink()) walk(p);
+      out.push(`${p} ${s.mtimeMs}`);
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+describe("read-only", () => {
+  test("a snapshot and every read leave every file and folder as it was", () => {
+    const before = [...mtimes(home), ...mtimes(projects)];
+    env.snapshot();
+    env.dir("user:skills");
+    env.file("user:skills/impeccable/SKILL.md");
+    expect([...mtimes(home), ...mtimes(projects)]).toEqual(before);
+  });
+
+  test("a snapshot starts no process", () => {
+    env.snapshot();
+    for (const fn of ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"] as const) expect(vi.mocked(childProcess[fn])).not.toHaveBeenCalled();
+  });
+});

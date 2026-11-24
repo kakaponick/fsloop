@@ -1,0 +1,320 @@
+// The environment's reader (surfaces/env.md → BLOCKS → Reader): what the open address is, outcome first (`ux 9`). Its
+// title in lg, then one fact list — for a dependency's copy its state, where a launch finds it and its checks, then
+// the path, each link hop, the version and where it is recorded, what the folder holds, when it changed, what was
+// hidden — then the document: a folder's SKILL.md or README, an opened markdown file as running text, any other text
+// as one mono block that scrolls sideways. A binary, a cut, a refused or a missing file says so in its place. The
+// registry (`at=hooks`) lists every hook a settings file registers, grouped by that file, each script linked to its
+// node in the tree. A new read of the environment reads the open address again and replaces it where it stands.
+import { CopyIcon } from "lucide-react";
+import { Fragment, useEffect, useState, type Ref } from "react";
+import { Link } from "react-router-dom";
+import { ENV_STATE, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvSnapshot } from "../../shared/env.ts";
+import { mskDateTime, mskTime } from "../../shared/text.ts";
+import { useApi, type EnvRead } from "@/api";
+import { cn } from "@/lib/utils";
+import { Button, copyLabel, copyText, Dot, FactList, flatItem, FlatList, GroupHeading, Hint, LINK_LOOK, ListRow, Loading, PartFailed, RunningText, StatusDot, type Fact } from "@/ui";
+import { envPath } from "../app/routes.ts";
+import { opensAsDir } from "./tree.tsx";
+import {
+  binaryText,
+  bytes,
+  checksPassed,
+  contentsText,
+  COPY,
+  displayPath,
+  EMPTY_FOLDER,
+  FACT,
+  hiddenText,
+  hookEvents,
+  hops,
+  HOOKS_CAPTION,
+  HOOKS_TITLE,
+  maskedText,
+  NO_HOOKS,
+  NOUN_HOOK,
+  refusedText,
+  SCRIPT_FOUND,
+  SCRIPT_MISSING,
+  splitAt,
+  truncatedText,
+} from "./words.ts";
+
+export interface EnvReaderProps {
+  at: string;
+  snap: EnvSnapshot;
+  /** Moves with every read of the environment: the open address is read again. */
+  version: number;
+  now: number;
+  /** The title, where focus lands once a node is chosen in the narrow tree. */
+  titleRef?: Ref<HTMLHeadingElement>;
+}
+
+const TEXT_SHOWN = 256 * 1024;
+const MAIN_DOCS = ["SKILL.md", "README.md"];
+
+type Read =
+  | { kind: "dir"; dir: EnvDir; entry: EnvEntry | null; doc: { name: string; read: EnvRead<EnvFile> } | null }
+  | { kind: "file"; file: EnvFile; entry: EnvEntry | null }
+  | { kind: "refused"; cause: string }
+  | { kind: "missing"; error: string; cause: string | null }
+  | { kind: "failed"; cause: string };
+
+export function EnvReader({ at, snap, version, now, titleRef }: EnvReaderProps) {
+  if (at === "hooks") return <HooksRegistry snap={snap} now={now} titleRef={titleRef} />;
+  return <NodeReader at={at} snap={snap} version={version} now={now} titleRef={titleRef} />;
+}
+
+function Title({ text, titleRef }: { text: string; titleRef?: Ref<HTMLHeadingElement> }) {
+  return (
+    <h2 ref={titleRef} tabIndex={-1} data-slot="env-reader-title" title={text} className="m-0 truncate title-lg text-foreground outline-none">
+      {text}
+    </h2>
+  );
+}
+
+/** The outcome rows of a dependency's copy: its state with its cause, where a launch finds it, its checks. */
+function outcomeFacts(dep: EnvDep): Fact[] {
+  const failed = dep.checks.filter((c) => !c.ok);
+  return [
+    { key: "state", label: FACT.state, outcome: true, value: <StatusDot state={ENV_STATE[dep.state]} form="full" detail={dep.cause ?? undefined} /> },
+    {
+      key: "places",
+      label: FACT.places,
+      outcome: true,
+      value: dep.places.length ? (
+        <ul role="list" className="m-0 flex list-none flex-col p-0">
+          {dep.places.map((p) => (
+            <li key={`${p.who}|${p.path}`} className="flex min-w-0 items-baseline gap-1.5">
+              {p.state !== "installed" && <Dot tone={ENV_STATE[p.state].tone} className="self-center" />}
+              <span className="min-w-0 break-words">
+                {p.who} — <span className="font-mono text-xs">{p.path ?? ENV_STATE[p.state].compact}</span>
+                {p.version && <span className="text-ink-2"> {p.version}</span>}
+                {p.chain.length > 1 && <span className="text-muted-foreground"> · {hops(p.chain.length)}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <span className="text-ink-2">—</span>
+      ),
+    },
+    {
+      key: "checks",
+      label: FACT.checks,
+      outcome: true,
+      value: !dep.checks.length ? (
+        <span className="text-ink-2">—</span>
+      ) : failed.length ? (
+        <ul role="list" className="m-0 flex list-none flex-col p-0">
+          {failed.map((c) => (
+            <li key={c.name} className="break-words">
+              {c.name}
+              {c.cause && <span className="text-ink-2"> — {c.cause}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <span className="text-ink-2">{checksPassed(dep.checks.length)}</span>
+      ),
+    },
+  ];
+}
+
+function PathValue({ path }: { path: string }) {
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1">
+      <span className="min-w-0 font-mono text-xs break-all">{path}</span>
+      <Hint label={copyLabel(COPY.path)}>
+        <Button size="icon-xs" aria-label={copyLabel(COPY.path)} onClick={() => void copyText(path, COPY.path)}>
+          <CopyIcon />
+        </Button>
+      </Hint>
+    </span>
+  );
+}
+
+const time = (iso: string, now: number) => <span title={mskDateTime(iso)}>{mskTime(iso, now)}</span>;
+
+function NodeReader({ at, snap, version, now, titleRef }: Omit<EnvReaderProps, "at"> & { at: string }) {
+  const api = useApi();
+  const [read, setRead] = useState<{ at: string; read: Read } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    const parsed = splitAt(at);
+    const parent = parsed && parsed.rel.length > 1 ? at.slice(0, at.lastIndexOf("/")) : null;
+    const name = parsed?.rel[parsed.rel.length - 1] ?? at;
+    (async (): Promise<Read> => {
+      const [dir, up] = await Promise.all([api.envDir(at), parent ? api.envDir(parent) : Promise.resolve(null)]);
+      const entry = up?.ok ? (up.value.entries.find((e) => e.name === name) ?? null) : null;
+      if (dir.ok) {
+        const main = MAIN_DOCS.map((n) => dir.value.entries.find((e) => e.kind !== "dir" && !opensAsDir(e) && e.name === n && !e.refused)).find(Boolean);
+        return { kind: "dir", dir: dir.value, entry, doc: main ? { name: main.name, read: await api.envFile(`${at}/${main.name}`) } : null };
+      }
+      if (dir.status === 403) return { kind: "refused", cause: dir.cause ?? dir.error };
+      const file = await api.envFile(at);
+      if (file.ok) return { kind: "file", file: file.value, entry };
+      if (file.status === 403) return { kind: "refused", cause: file.cause ?? file.error };
+      return { kind: "missing", error: file.status === 404 ? file.error : dir.error, cause: file.status === 404 ? file.cause : (dir.cause ?? file.cause) };
+    })().then(
+      (r) => live && setRead({ at, read: r }),
+      (e) => live && setRead({ at, read: { kind: "failed", cause: e instanceof Error ? e.message : String(e) } }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, at, version, attempt]);
+
+  const parsed = splitAt(at);
+  const name = parsed?.rel[parsed.rel.length - 1] ?? at;
+  // a new address shows the spinner; a re-read of the same one keeps what it shows until the answer
+  if (!read || read.at !== at) return <Loading className="min-h-40" />;
+  const r = read.read;
+  const dep = snap.deps.find((d) => d.at === at) ?? null;
+  const path = displayPath(at, snap.sources);
+  const entry = r.kind === "dir" || r.kind === "file" ? r.entry : null;
+  const facts: Fact[] = [...(dep ? outcomeFacts(dep) : [])];
+  if (path) facts.push({ key: "path", label: FACT.path, value: <PathValue path={path} /> });
+  if (entry?.kind === "link")
+    facts.push({
+      key: "link",
+      label: FACT.link,
+      value: (
+        <span className="flex min-w-0 flex-col">
+          {entry.chain.map((hop, i) => (
+            <span key={`${i}-${hop}`} className="font-mono text-xs break-all">
+              ⇢ {hop}
+            </span>
+          ))}
+        </span>
+      ),
+    });
+  if (dep?.version) facts.push({ key: "version", label: FACT.version, value: dep.version });
+  if (dep?.recordedIn) facts.push({ key: "recorded", label: FACT.recorded, value: <span className="font-mono text-xs break-all">{dep.recordedIn}</span> });
+  if (r.kind === "dir") {
+    const folders = r.dir.entries.filter(opensAsDir).length;
+    facts.push({ key: "contents", label: FACT.contents, value: contentsText(r.dir.entries.length - folders + r.dir.more, folders) });
+    if (r.dir.hiddenDot) facts.push({ key: "hidden", label: FACT.hidden, value: hiddenText(r.dir.hiddenDot) });
+  }
+  if (r.kind === "file") facts.push({ key: "size", label: FACT.size, value: bytes(r.file.size) });
+  const mtime = r.kind === "file" ? r.file.mtime : entry?.mtime;
+  if (mtime) facts.push({ key: "modified", label: FACT.modified, value: time(mtime, now) });
+  if (r.kind === "file" && r.file.masked) facts.push({ key: "masked", label: FACT.masked, value: maskedText(r.file.masked) });
+  if (r.kind === "dir" && r.doc?.read.ok && r.doc.read.value.masked) facts.push({ key: "masked", label: FACT.masked, value: maskedText(r.doc.read.value.masked, r.doc.name) });
+
+  return (
+    <article data-slot="env-reader" aria-label={name} className="flex min-w-0 flex-col gap-4 pt-4">
+      <Title text={name} titleRef={titleRef} />
+      {(r.kind === "dir" || r.kind === "file") && <FactList facts={facts} label={name} />}
+      {r.kind === "dir" && (r.doc ? <Document name={r.doc.name} read={r.doc.read} /> : !r.dir.entries.length && <p className="m-0 text-sm text-ink-2">{EMPTY_FOLDER}</p>)}
+      {r.kind === "file" && <FileText name={name} file={r.file} />}
+      {r.kind === "refused" && (
+        <>
+          {dep && <FactList facts={facts} label={name} />}
+          <p data-slot="env-refused" className="m-0 max-w-measure text-sm text-foreground">
+            {refusedText(name, r.cause)}
+          </p>
+        </>
+      )}
+      {r.kind === "missing" && (
+        <p data-slot="env-missing" className="m-0 max-w-measure text-sm text-foreground">
+          {r.error}
+          {r.cause && <span className="text-ink-2"> — {r.cause}</span>}
+        </p>
+      )}
+      {r.kind === "failed" && <PartFailed what={name} cause={r.cause} onRetry={() => setAttempt((n) => n + 1)} />}
+    </article>
+  );
+}
+
+/** A folder's main document under its facts. */
+function Document({ name, read }: { name: string; read: EnvRead<EnvFile> }) {
+  if (!read.ok) return <p className="m-0 max-w-measure text-sm text-foreground">{read.status === 403 ? refusedText(name, read.cause ?? read.error) : read.error}</p>;
+  return <FileText name={name} file={read.value} />;
+}
+
+/** Markdown with its frontmatter as a block of its own, so the head reads as data and the body as text. */
+function markdown(text: string): string {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
+  return m ? `\`\`\`yaml\n${m[1]}\n\`\`\`\n\n${text.slice(m[0].length)}` : text;
+}
+
+function FileText({ name, file }: { name: string; file: EnvFile }) {
+  if (file.binary) return <p className="m-0 text-sm text-ink-2">{binaryText(file.size)}</p>;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      {file.truncated && <p className="m-0 text-xs text-muted-foreground">{truncatedText(TEXT_SHOWN, file.size)}</p>}
+      {/\.md$/i.test(name) ? (
+        <RunningText text={markdown(file.text ?? "")} />
+      ) : (
+        <pre data-slot="env-text" tabIndex={0} className="m-0 max-w-full overflow-x-auto rounded-md border border-border bg-code px-3 py-2 font-mono text-xs [scrollbar-gutter:stable]">
+          <code>{file.text}</code>
+        </pre>
+      )}
+    </div>
+  );
+}
+
+/** The hooks every settings file registers, one row per script and matcher, grouped by the file. */
+function HooksRegistry({ snap, now, titleRef }: { snap: EnvSnapshot; now: number; titleRef?: Ref<HTMLHeadingElement> }) {
+  const dep = snap.deps.find((d) => d.id === "hooks") ?? null;
+  const groups = new Map<string, { script: string; matcher: string | null; events: string[]; exists: boolean; at: string | null }[]>();
+  for (const h of snap.hooks as EnvHook[]) {
+    const rows = groups.get(h.settings) ?? groups.set(h.settings, []).get(h.settings) ?? [];
+    const row = rows.find((r) => r.script === h.script && r.matcher === h.matcher);
+    if (row) {
+      if (!row.events.includes(h.event)) row.events.push(h.event);
+    } else rows.push({ script: h.script, matcher: h.matcher, events: [h.event], exists: h.exists, at: h.at });
+  }
+  return (
+    <article data-slot="env-reader" aria-label={HOOKS_TITLE} className="flex min-w-0 flex-col gap-4 pt-4">
+      <Title text={HOOKS_TITLE} titleRef={titleRef} />
+      <p className="-mt-2 m-0 max-w-measure text-xs text-muted-foreground">{HOOKS_CAPTION}</p>
+      {dep && <FactList facts={[...outcomeFacts(dep).filter((f) => f.key !== "places"), { key: "read", label: FACT.read, value: time(snap.readAt, now) }]} label={HOOKS_TITLE} />}
+      {groups.size === 0 ? (
+        <p className="m-0 text-sm text-ink-2">{NO_HOOKS}</p>
+      ) : (
+        <FlatList label={HOOKS_TITLE}>
+          {[...groups].map(([settings, rows]) => (
+            <Fragment key={settings}>
+              <GroupHeading label={<span className="font-mono">{settings}</span>} count={rows.length} noun={NOUN_HOOK} />
+              {rows.map((row) => {
+                const fact = row.exists ? SCRIPT_FOUND : SCRIPT_MISSING;
+                const name = { text: <span className="font-mono font-normal">{row.script}</span>, title: row.script };
+                const second = hookEvents(row.events, row.matcher);
+                const key = `${settings}|${row.script}|${row.matcher}`;
+                return row.at ? (
+                  <ListRow key={key} {...flatItem(key)} name={name} fact={fact} second={second} className="border-b border-border" render={<Link to={envPath(row.at)} />} />
+                ) : (
+                  <ListRow key={key} {...flatItem(key)} name={name} fact={<span className={cn(!row.exists && "text-foreground")}>{fact}</span>} second={second} tone={row.exists ? undefined : "warning"} className="border-b border-border" />
+                );
+              })}
+            </Fragment>
+          ))}
+        </FlatList>
+      )}
+    </article>
+  );
+}
+
+/** The status list's value of a row: the dot, then «state · version · cause» as a link to its copy, one line, whole in
+ * its title; ink-1 where it waits on the operator, ink-2 where it is in place (The Lead Rule). */
+export function DepValue({ dep, line }: { dep: EnvDep; line: string }) {
+  const entry = ENV_STATE[dep.state];
+  const loud = entry.tone === "danger" || entry.tone === "warning";
+  const ink = loud ? "text-foreground" : "text-ink-2";
+  return (
+    <span data-slot="env-dep" data-dep={dep.id} className="flex min-w-0 items-baseline gap-1.5">
+      <Dot tone={entry.tone} className="self-center" />
+      {dep.at ? (
+        <Link to={envPath(dep.at)} title={line} className={cn("min-w-0 truncate", LINK_LOOK, ink)}>
+          {line}
+        </Link>
+      ) : (
+        <span title={line} className={cn("min-w-0 truncate", ink)}>
+          {line}
+        </span>
+      )}
+    </span>
+  );
+}

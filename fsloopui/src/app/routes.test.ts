@@ -16,6 +16,16 @@ describe("routes", () => {
     expect(loaded.registry).toBe(false);
   });
 
+  test("the environment's address keeps its source and path readable: /env?at=user:skills/impeccable", async () => {
+    const { envPath, ENV_PATH } = await import("./routes.ts");
+    expect(ENV_PATH).toBe("/env");
+    expect(envPath()).toBe("/env");
+    expect(envPath("user:skills/impeccable")).toBe("/env?at=user:skills/impeccable");
+    expect(envPath("account:hasanfallahdost:skills/fsloop/SKILL.md")).toBe("/env?at=account:hasanfallahdost:skills/fsloop/SKILL.md");
+    expect(envPath("hooks")).toBe("/env?at=hooks");
+    expect(new URLSearchParams(envPath("project:a b:skills/x&y").split("?")[1]).get("at")).toBe("project:a b:skills/x&y");
+  });
+
   test("gap 8 (f15): a convention's address is a query key of its own, built as every other object's", async () => {
     const { runPath } = await import("./routes.ts");
     expect(runPath("tga/a098a7d4", { view: "conventions", convention: "12" })).toBe("/r/tga/a098a7d4?view=conventions&convention=12");

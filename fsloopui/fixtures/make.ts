@@ -2,7 +2,7 @@
 // summary.json come from fsl.mjs's own collect and build, so the record is the skill's, not ours.
 //   node fixtures/make.ts [<dir>] [--now=<ISO time>]   — the fixture root (default fixtures/root), mtimes from now
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
@@ -656,6 +656,169 @@ function maxRun(now: number): Omit<RunSpec, "id" | "mtime" | "now"> {
   };
 }
 
+// ── the fsloop agent's environment (surfaces/env.md → RANGES) ─────────────────────────────────────
+
+/** Fake values planted where secrets live on a real machine: the viewer must serve none of them. Each is built by
+ * concatenation, so no file of the tree holds a token shape whole. */
+export const ENV_PLANTED = {
+  /** settings.json → env. */
+  settingsEnv: `planted-env-${"e".repeat(12)}`,
+  /** settings.json → permissions. */
+  settingsPermission: `planted-permission-${"p".repeat(8)}`,
+  credentials: `planted-credentials-${"c".repeat(12)}`,
+  claudeJson: `planted-claude-json-${"j".repeat(12)}`,
+  secrets: `planted-secret-store-${"s".repeat(12)}`,
+  ssh: `planted-ssh-key-${"k".repeat(12)}`,
+  dotEnv: `planted-dot-env-${"d".repeat(12)}`,
+  sessions: `planted-session-${"t".repeat(12)}`,
+  skAnt: `sk-ant-api03-${"F".repeat(24)}${"a".repeat(20)}`,
+  ghp: `ghp_${"G".repeat(18)}${"h".repeat(18)}`,
+} as const;
+
+/** The projects the environment fixture plants into, as this machine's are shaped: the fsloop repo with its own ui-sdk
+ * skill, and four projects that carry an older copy of impeccable. */
+export const ENV_PROJECTS = ["fsloop", "shop", "bots", "admin", "trigger"] as const;
+const OLD_COPIES = ["shop", "bots", "admin", "trigger"] as const;
+export const ENV_ACCOUNT = ".claude_work";
+const FAKE_SHA = "a606d6d1c0ffee00000000000000000000000001";
+const ORIGIN_SHA = "9ac1e69c0ffee000000000000000000000000002";
+
+/** A dir junction on Windows, a dir symlink elsewhere; `target` absolute. */
+export function linkDir(target: string, path: string) {
+  mkdirSync(dirname(path), { recursive: true });
+  symlinkSync(target, path, "junction");
+}
+
+const skillMd = (name: string, version?: string) => `---\nname: ${name}\ndescription: "${name} — fixture skill."\n${version ? `metadata:\n  version: ${version}\n` : ""}---\n\n# ${name}\n\nWhat this skill does, in a paragraph of fixture text.\n`;
+const hookEntry = (command: string, matcher?: string, onFailure?: string) => ({ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command, ...(onFailure ? { onFailure } : {}) }] });
+
+/** The environment an fsloop agent runs in, at `home`, over the projects under `projects`: `~/.claude` with skills,
+ * agents and hooks (impeccable and fsloop as junctions, fsloop two hops deep from the account), one account folder,
+ * the mattpocock plugin enabled and claude-md-management disabled, a settings.local.json that registers a hook script
+ * that does not exist, and a fake secret in every place one lives. A project without a run folder gets an empty one,
+ * so the server finds it. Every file written is dated `now`. */
+export function writeEnv({ home, projects, now }: { home: string; projects: string; now: number }) {
+  const written: string[] = [];
+  const put = (path: string, data: string | Buffer) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, data);
+    written.push(path);
+  };
+  const slash = (p: string) => p.replace(/\\/g, "/");
+  const claude = join(home, ".claude");
+  const repo = join(projects, "fsloop");
+  for (const name of ENV_PROJECTS) {
+    const runs = join(projects, name, ".claude", "fsloop", "runs");
+    if (!existsSync(runs) || readdirSync(runs).length === 0) mkdirSync(join(runs, "00000000"), { recursive: true });
+  }
+
+  // the fsloop repo: the skill, its agents and hooks; its own ui-sdk skill, named by its rules
+  put(join(repo, "skills", "fsloop", "SKILL.md"), skillMd("fsloop"));
+  put(join(repo, "skills", "fsloop", "fsl.mjs"), "// the run's record\nexport const version = 1;\n");
+  put(join(repo, "skills", "fsloop-audit", "SKILL.md"), skillMd("fsloop-audit"));
+  for (const a of ["fsloop-implement", "fsloop-critic", "fsloop-debug", "cold-read", "prod-check", "fsloop-shots", "shots-proof", "spike-researcher"]) put(join(repo, "agents", `${a}.md`), `---\nname: ${a}\nmodel: opus\n---\n\nThe ${a} agent.\n`);
+  put(join(repo, "hooks", "spike-guard.mjs"), "// guards .claude/fsloop/spike\n");
+  put(join(repo, "hooks", "shell-text.mjs"), "// shell text\n");
+  put(join(repo, ".claude", "skills", "ui-sdk", "SKILL.md"), skillMd("ui-sdk"));
+  put(join(repo, ".claude", "rules", "ui.md"), "# UI rules\n\nui-sdk is the component library.\n");
+  put(join(repo, "skills-lock.json"), JSON.stringify({ version: 1, skills: { "ui-sdk": { source: "vercel-labs/ui", sourceType: "github" } } }, null, 2));
+  put(join(repo, "fsloopui", "node_modules", "@ui-sdk", "react", "package.json"), JSON.stringify({ name: "@ui-sdk/react", version: "0.1.0-beta.16" }));
+  if (!existsSync(join(repo, ".git"))) {
+    put(join(repo, ".git", "HEAD"), "ref: refs/heads/main\n");
+    put(join(repo, ".git", "refs", "heads", "main"), `${FAKE_SHA}\n`);
+    put(join(repo, ".git", "refs", "remotes", "origin", "main"), `${ORIGIN_SHA}\n`);
+  }
+
+  // four projects with an older impeccable of their own, and a hook each through $CLAUDE_PROJECT_DIR
+  for (const name of OLD_COPIES) {
+    const p = join(projects, name, ".claude");
+    put(join(p, "skills", "impeccable", "SKILL.md"), skillMd("impeccable", "4.5.0"));
+    put(join(p, "skills", "impeccable", "scripts", "impeccable"), "#!/bin/sh\nexec impeccable \"$@\"\n");
+    put(join(p, "skills", "impeccable", "scripts", "VERSION"), "0.1.14\n");
+    put(join(p, "skills", "impeccable", "scripts", "impeccable.exe"), Buffer.concat([Buffer.from("MZ"), Buffer.alloc(64), Buffer.from("engine")]));
+    put(join(p, "agents", "reviewer.md"), "---\nname: reviewer\n---\n\nReviews the diff.\n");
+    put(join(p, "hooks", "review-gate.mjs"), "// review gate\n");
+    put(join(p, "settings.json"), JSON.stringify({ hooks: { Stop: [hookEntry('bun "$CLAUDE_PROJECT_DIR/.claude/hooks/review-gate.mjs"')] } }, null, 2));
+  }
+  put(join(projects, "shop", ".claude", "skills", "impeccable", ".env"), `IMPECCABLE_TOKEN=${ENV_PLANTED.dotEnv}\n`);
+
+  // ~/.claude
+  const hooksOf = {
+    PreToolUse: [hookEntry(`bun "${slash(claude)}/hooks/secret-guard.mjs"`, "*"), hookEntry(`node "${slash(claude)}/hooks/fsloop/spike-guard.mjs"`, "Bash|PowerShell", "block")],
+    Stop: [hookEntry(`bun "${slash(claude)}/hooks/worklog/sync.ts"`)],
+    Notification: [hookEntry(`powershell.exe -File "${slash(claude)}/hooks/notify.ps1"`)],
+  };
+  const settings = { env: { ANTHROPIC_API_KEY: ENV_PLANTED.settingsEnv }, permissions: { allow: [`Bash(${ENV_PLANTED.settingsPermission})`] }, hooks: hooksOf, enabledPlugins: { "mattpocock-skills@mattpocock": true, "claude-md-management@claude-plugins-official": false, "cc-plugin-telemetry@builtin": true } };
+  put(join(claude, "settings.json"), JSON.stringify(settings, null, 2));
+  const missingHook = `node "${slash(claude)}/skills/impeccable/scripts/hook.mjs"`;
+  put(join(claude, "settings.local.json"), JSON.stringify({ hooks: { PostToolUse: [hookEntry(missingHook, "Edit|Write")], Stop: [hookEntry(missingHook)] } }, null, 2));
+  put(join(claude, ".credentials.json"), JSON.stringify({ claudeAiOauth: { accessToken: ENV_PLANTED.credentials } }));
+  put(join(claude, "history.jsonl"), JSON.stringify({ display: ENV_PLANTED.sessions }) + "\n");
+  put(join(claude, "projects", "-dev-fsloop", "session.jsonl"), JSON.stringify({ message: ENV_PLANTED.sessions }) + "\n");
+  put(join(claude, "skills", "ai-socket", "SKILL.md"), skillMd("ai-socket"));
+  put(join(claude, "skills", "find-skills", "SKILL.md"), skillMd("find-skills"));
+  put(join(claude, "skills", "notes", "README.md"), `# Notes\n\nThe old key was ${ENV_PLANTED.skAnt}, the old GitHub token ${ENV_PLANTED.ghp}.\n\nANTHROPIC_API_KEY=$ANTHROPIC_API_KEY stays a reference.\n`);
+  put(join(claude, "skills", ".trash", "old", "SKILL.md"), skillMd("old"));
+  put(join(claude, "agents", "reviewer.md"), "---\nname: reviewer\nmodel: sonnet\n---\n\nReviews the diff.\n");
+  put(join(claude, "hooks", "secret-guard.mjs"), "// keeps stored values out of the transcript\n");
+  put(join(claude, "hooks", "notify.ps1"), "# a toast\n");
+  put(join(claude, "hooks", "worklog", "sync.ts"), "// worklog sync\n");
+  put(join(claude, "hooks", "worklog", "sync.log"), `synced session ${ENV_PLANTED.sessions}\n`);
+  put(join(claude, "hooks", ".env"), `HOOK_TOKEN=${ENV_PLANTED.dotEnv}\n`);
+  const plugins = join(claude, "plugins");
+  const mattpocock = join(plugins, "cache", "mattpocock", "mattpocock-skills", "1.3.2");
+  const mdManagement = join(plugins, "cache", "claude-plugins-official", "claude-md-management", "1.0.0");
+  put(join(plugins, "installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "mattpocock-skills@mattpocock": [{ scope: "user", installPath: mattpocock, version: "1.3.2", installedAt: new Date(now).toISOString() }], "claude-md-management@claude-plugins-official": [{ scope: "user", installPath: mdManagement, version: "1.0.0", installedAt: new Date(now).toISOString() }] } }, null, 2));
+  const mpSkills = ["tdd", "code-review", "codebase-design", "diagnosing-bugs", "prototype"];
+  put(join(mattpocock, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "mattpocock-skills", version: "1.3.2", skills: mpSkills.map((s) => `./skills/engineering/${s}`) }, null, 2));
+  for (const s of mpSkills) put(join(mattpocock, "skills", "engineering", s, "SKILL.md"), skillMd(s));
+  put(join(mattpocock, "skills", "engineering", "codebase-design", "DEEPENING.md"), "# Deepening\n");
+  put(join(mdManagement, "skills", "claude-md", "SKILL.md"), skillMd("claude-md"));
+  put(join(plugins, "data", "telemetry.json"), JSON.stringify({ id: ENV_PLANTED.sessions }));
+
+  // impeccable from the skills store, behind a junction; its engine cached; a newer release recorded
+  const store = join(home, ".agents", "skills", "impeccable");
+  put(join(store, "SKILL.md"), skillMd("impeccable", "4.7.0"));
+  put(join(store, "scripts", "impeccable"), "#!/bin/sh\nexec impeccable \"$@\"\n");
+  put(join(store, "scripts", "VERSION"), "0.1.16\n");
+  put(join(store, "scripts", "data", "font-index.json"), `{"fonts":[\n${'  {"family":"Fixture Sans","weights":[400,600]},\n'.repeat(23_000)}  {}\n]}\n`);
+  put(join(store, "reference", "craft-floor.md"), "# Craft floor\n\n- Every state has its box.\n- No skeletons.\n");
+  put(join(home, ".agents", ".skill-lock.json"), JSON.stringify({ version: 3, skills: { impeccable: { source: "pbakaus/impeccable", sourceType: "github", updatedAt: "2026-10-20T09:00:00.000Z" } } }, null, 2));
+  put(join(home, ".impeccable", "update-check.json"), JSON.stringify({ lastCheck: new Date(now).toISOString(), latestVersion: "4.10.0" }));
+  put(join(home, ".impeccable", "bin", "0.1.16", "impeccable.exe"), Buffer.concat([Buffer.from("MZ"), Buffer.alloc(64), Buffer.from("engine")]));
+  put(join(home, "bin", "socket"), "#!/bin/sh\n");
+
+  // where the secrets of a real machine live
+  put(join(home, ".claude.json"), JSON.stringify({ oauthAccount: ENV_PLANTED.claudeJson }));
+  put(join(home, ".secrets", "api.env"), `SECRET_DEPLOY=${ENV_PLANTED.secrets}\n`);
+  put(join(home, ".ssh", "id_rsa"), `${ENV_PLANTED.ssh}\n`);
+
+  // the links, as this machine has them: impeccable and fsloop behind junctions, the account's fsloop two hops deep
+  linkDir(store, join(claude, "skills", "impeccable"));
+  linkDir(join(repo, "skills", "fsloop"), join(claude, "skills", "fsloop"));
+  linkDir(join(repo, "skills", "fsloop-audit"), join(claude, "skills", "fsloop-audit"));
+  linkDir(join(repo, "agents"), join(claude, "agents", "fsloop"));
+  linkDir(join(repo, "hooks"), join(claude, "hooks", "fsloop"));
+  const account = join(home, ENV_ACCOUNT);
+  mkdirSync(account, { recursive: true });
+  try {
+    symlinkSync(join(claude, "settings.json"), join(account, "settings.json"), "file");
+  } catch {
+    // a file symlink needs a privilege Windows may not grant: the account then holds a copy of the same settings
+    copyFileSync(join(claude, "settings.json"), join(account, "settings.json"));
+    written.push(join(account, "settings.json"));
+  }
+  linkDir(join(claude, "skills", "fsloop"), join(account, "skills", "fsloop"));
+  linkDir(join(claude, "skills", "impeccable"), join(account, "skills", "impeccable"));
+  linkDir(join(claude, "agents"), join(account, "agents"));
+  linkDir(join(claude, "hooks"), join(account, "hooks"));
+  put(join(account, "skills", "synced", "notes.md"), "# Synced\n\nA skill synced into this account only.\n");
+
+  const t = new Date(now);
+  for (const p of written) utimesSync(p, t, t);
+  return { home, projects, account, claude, repo };
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const nowArg = args.find((a) => a.startsWith("--now="))?.slice(6);
@@ -663,5 +826,7 @@ if (import.meta.main) {
   const dir = resolve(args.find((a) => !a.startsWith("--")) ?? join(here, "root"));
   const now = nowArg ? Date.parse(nowArg) : Date.now();
   const r = makeFixtureRoot(dir, { now });
-  console.log(`${r.runs} run folders → ${dir}`);
+  // the agent's environment beside the runs: `node server/main.ts <dir> --env-home=<dir>/.home` reads it
+  writeEnv({ home: join(dir, ".home"), projects: dir, now });
+  console.log(`${r.runs} run folders and the agent's environment (.home) → ${dir}`);
 }

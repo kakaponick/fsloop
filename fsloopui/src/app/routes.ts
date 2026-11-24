@@ -36,6 +36,15 @@ export function splitKey(key: string): { project: string; id: string } {
   return { project: key.slice(0, at), id: key.slice(at + 1) };
 }
 
+/** The agent's environment: a page of the shell, not of a run (surfaces/env.md → ENTRY). */
+export const ENV_PATH = "/env";
+
+/** The environment page, open at an address (`<source>:<path>`, or `hooks` for the registry); its `:` and `/` stay
+ * readable in the URL. */
+export function envPath(at: string | null = null): string {
+  return at ? `${ENV_PATH}?at=${encodeURIComponent(at).replace(/%3A/gi, ":").replace(/%2F/gi, "/")}` : ENV_PATH;
+}
+
 /** The view the query names; «Находки» when it names none or an unknown one. */
 export function viewOf(search: string): ViewId {
   const v = new URLSearchParams(search).get("view");

@@ -189,6 +189,21 @@ describe("the shell's walk", () => {
     expect(screen.getByRole("tablist", { name: "Разделы прогона" })).toHaveClass("sticky", "top-0", "h-10", "bg-background");
   });
 
+  test("12 · surfaces/env.md · `/env` is the shell's second page: the sidebar keeps the runs, the page region holds the environment, the tab names it", async () => {
+    const app = open();
+    const { probe } = renderShell(app.transport, { path: "/env" });
+    await waitFor(() => expect(probe.location?.search).toBe("?at=user:skills/impeccable"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Окружение агента" })).toBeInTheDocument();
+    expect(screen.getByRole("main").querySelector("[data-slot=env-page]")).not.toBeNull();
+    await waitFor(() => expect(rowHrefs()).toContain(`/r/${keyOf(24)}`));
+    expect(document.title).toBe("fsloopUI · Окружение агента");
+    // a run picked in the sidebar leaves for its page; Back returns here at the same address
+    await userEvent.click(within(sidebar()).getAllByRole("link").find((a) => a.getAttribute("href") === `/r/${keyOf(24)}`) as HTMLElement);
+    await loaded();
+    act(() => probe.navigate?.(-1));
+    await waitFor(() => expect(probe.location?.search).toBe("?at=user:skills/impeccable"));
+  });
+
   test("11 · no runs under the root: which root, and that a new run appears by itself", async () => {
     const app = open({ empty: true });
     renderShell(app.transport, { path: "/" });
