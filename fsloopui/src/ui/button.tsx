@@ -1,0 +1,47 @@
+// The product's button (rules/ui → Components 1–3; surfaces/shell.md → WORLD controls) on ui-sdk's button, styled
+// from the theme: ghost by default — ink-2, muted on hover —, outline as the secondary, primary — the pencil fill —
+// only for the operator's own commit. Controls are 28 px inline and in toolbars, 32 px in a dialog's footer; `none`
+// leaves the box to a caller that sizes it by a token (a frame's thumbnail).
+import { Button as Base } from "@ui-sdk/react/button";
+import type { ComponentProps } from "react";
+import { cn } from "@/lib/utils";
+
+/** Focus on every control: the ring in --ring, drawn only for the keyboard. */
+export const CONTROL_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+const VARIANT = {
+  ghost: "text-ink-2 hover:bg-muted hover:text-foreground",
+  outline: "border border-border text-foreground hover:bg-muted",
+  primary: "bg-pencil text-primary-foreground hover:bg-pencil/90",
+} as const;
+
+const SIZE = {
+  xs: "h-6 gap-1 px-1.5 text-xs [&_svg]:size-3.5",
+  sm: "h-7 gap-1.5 px-2.5 text-sm [&_svg]:size-4",
+  md: "h-8 gap-1.5 px-3 text-sm [&_svg]:size-4",
+  "icon-xs": "size-6 [&_svg]:size-3.5",
+  "icon-sm": "size-7 [&_svg]:size-4",
+  icon: "size-8 [&_svg]:size-4",
+  none: "",
+} as const;
+
+export type ButtonVariant = keyof typeof VARIANT;
+export type ButtonSize = keyof typeof SIZE;
+
+export type ButtonProps = ComponentProps<typeof Base> & { variant?: ButtonVariant; size?: ButtonSize; className?: string };
+
+export function Button({ variant = "ghost", size = "sm", className, ...props }: ButtonProps) {
+  return (
+    <Base
+      className={cn(
+        "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md font-normal whitespace-nowrap transition-colors duration-(--duration-fast) ease-(--ease) select-none motion-reduce:transition-none [&_svg]:shrink-0",
+        "aria-disabled:cursor-default aria-disabled:opacity-50 data-[disabled]:cursor-default data-[disabled]:opacity-50",
+        CONTROL_FOCUS,
+        VARIANT[variant],
+        SIZE[size],
+        className,
+      )}
+      {...props}
+    />
+  );
+}

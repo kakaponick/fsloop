@@ -10,7 +10,7 @@ import { STEPS } from "../../shared/states.ts";
 import { NOUNS } from "../../shared/text.ts";
 import { applyStylesheet } from "../app/layout-testing.ts";
 import { MissingLine, missingText } from "./absent.tsx";
-import { EmptyState, emptyStateText, emptyWhen } from "./empty-state.tsx";
+import { EmptyState, emptyStateText, emptyWhen, RESET_FILTERS, resetLabel } from "./empty-state.tsx";
 import { baseName, fileFailure, folderFailure } from "./failure.ts";
 import { Loading } from "./loading.tsx";
 import { PartFailed, partFailedText } from "./part-failed.tsx";
@@ -25,9 +25,9 @@ describe("loading", () => {
     expect(screen.getAllByRole("status")).toHaveLength(1);
   });
 
-  test("a table's first load is framed over the whole region", () => {
+  test("a table's first load is framed over the whole region — the table's own bordered box", () => {
     render(<Loading framed />);
-    expect(screen.getByRole("status")).toHaveClass("border", "rounded-lg", "size-full");
+    expect(screen.getByRole("status")).toHaveClass("border", "border-border", "rounded-md", "size-full");
   });
 
   test("no part of the product imports the library's skeleton (rules/ui → Strict 2): a walk over src/", () => {
@@ -95,6 +95,30 @@ describe("empty state", () => {
     expect(onReset).toHaveBeenCalledOnce();
   });
 
+  test("the reset names what it clears — one function picks «Сбросить фильтры» or «Сбросить поиск», where only a search narrows", async () => {
+    expect(resetLabel({ onlySearch: false })).toBe("Сбросить фильтры");
+    expect(resetLabel({ onlySearch: true })).toBe("Сбросить поиск");
+    expect(RESET_FILTERS).toBe("Сбросить фильтры");
+    const onReset = vi.fn();
+    // cold-read: where a search alone narrows, the words name the search, never «фильтры»
+    const bySearch = emptyStateText({ form: "filtered", noun: NOUNS.run, filters: ["поиск «zzz»"], onlySearch: true, onReset });
+    expect(bySearch).toEqual({ title: "Нет прогонов, подходящих под поиск", description: "Поиск «zzz»" });
+    expect(bySearch.title.split(" ")).toHaveLength(5);
+    render(<EmptyState form="filtered" noun={NOUNS.run} filters={["поиск «zzz»"]} onlySearch onReset={onReset} />);
+    expect(screen.getByText("Нет прогонов, подходящих под поиск")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Сбросить фильтры" })).toBeNull();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Сбросить поиск" }));
+    expect(onReset).toHaveBeenCalledOnce();
+  });
+
+  test("Strict 1: the empty state owns its spacing and sits at its final size — a call site adds none; its words start on the list's content edge", () => {
+    const { container } = render(<EmptyState form="never" noun={NOUNS.finding} />);
+    const empty = container.querySelector("[data-slot=empty-state]") as HTMLElement;
+    expect(empty).toHaveAttribute("data-form", "never");
+    expect(empty).toHaveClass("min-h-40", "py-8", "pl-8", "pr-6");
+    expect(empty.querySelector("[data-slot=empty-title]")).toHaveClass("text-sm", "text-foreground", "max-w-measure");
+  });
+
   test("improve-4 (2), design-1: a named view filtered to none names the view and what fills it (rules/ui → Conventions 16), then the search and «Сбросить фильтры»", async () => {
     const onReset = vi.fn();
     const named = { form: "filtered", noun: NOUNS.unit, filters: ["Поиск: «zzz»"], view: { label: "Заблокированы", fills: ["заблокирован"] }, onReset } as const;
@@ -134,8 +158,14 @@ describe("a part that failed", () => {
     expect(partFailedText("Отчёт critique-3.md", "файл занят другим процессом")).toBe("Отчёт critique-3.md не прочитан: файл занят другим процессом");
     expect(partFailedText("Папка прогона", "нет доступа", "f")).toBe("Папка прогона не прочитана: нет доступа");
     render(<PartFailed what="Список юнитов" cause="units.md не разобран" />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Список юнитов не прочитан: units.md не разобран");
+    const failed = screen.getByRole("alert");
+    expect(failed).toHaveTextContent("Список юнитов не прочитан: units.md не разобран");
+    expect(failed).toHaveAttribute("data-slot", "part-failed");
     expect(screen.queryByRole("button")).toBeNull();
+    // in its own place, with a warning dot, at the height its «Повторить» would take: no box of its own
+    expect(failed.querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
+    expect(failed).toHaveClass("min-h-7", "text-sm");
+    expect(failed.className).not.toMatch(/\b(?:border|rounded-\w+|bg-\w+)\b/);
   });
 
   test("«Повторить» stands only where a retry is given", async () => {
@@ -223,10 +253,14 @@ describe("p2-assess-critic-improve#improve-13: one not-found line on all four su
     const sentence = document.querySelector("[data-slot=missing-sentence]") as HTMLElement;
     const subject = sentence.querySelector("[data-slot=not-found]") as HTMLElement;
     expect(sentence).toHaveTextContent(/^Юнит u99 не найден: в этом прогоне юниты u1–u3\.$/);
+    // the theme's inks, whatever their values: read off spans that wear the tokens
+    const ink = document.body.appendChild(Object.assign(document.createElement("span"), { className: "text-foreground" }));
+    const muted = document.body.appendChild(Object.assign(document.createElement("span"), { className: "text-muted-foreground" }));
     await applyStylesheet();
-    // DESIGN.md → Colors, light: ink #18171f — the subject and the rest of the sentence alike, never muted #625f78
-    expect(getComputedStyle(subject).color).toBe("rgb(24, 23, 31)");
-    expect(getComputedStyle(sentence).color).toBe("rgb(24, 23, 31)");
+    // ink-1 — the subject and the rest of the sentence alike, never the muted ink
+    expect(getComputedStyle(ink).color).not.toBe(getComputedStyle(muted).color);
+    expect(getComputedStyle(subject).color).toBe(getComputedStyle(ink).color);
+    expect(getComputedStyle(sentence).color).toBe(getComputedStyle(ink).color);
   });
 
   test("MissingLine: one line — the sentence truncates with the whole in its title, «Закрыть» keeps its box", async () => {

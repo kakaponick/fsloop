@@ -392,7 +392,9 @@ describe("tabs with counts", () => {
     const countOf = (t: Element) => t.querySelector('[data-slot="tab-count"]') as HTMLElement;
     expect(ink(countOf(triggers[3]))).toBe(ink(triggers[3]));
     expect(ink(triggers[3])).not.toBe(ink(triggers[1]));
-    expect(ink(countOf(triggers[1]))).toBe(ink(triggers[1]));
+    // every count is ink-3 (surfaces/shell.md → WORLD tabs): beside a tab that holds something too, quieter than its label
+    expect(ink(countOf(triggers[1]))).toBe(ink(triggers[3]));
+    expect(ink(countOf(triggers[1]))).not.toBe(ink(triggers[1]));
     // the weight stays: a count that turns from zero live changes no tab's width (Strict 1)
     expect(getComputedStyle(triggers[3]).fontWeight).toBe(getComputedStyle(triggers[1]).fontWeight);
     const chosen = ink(triggers[0]);
@@ -429,7 +431,7 @@ describe("tabs with counts", () => {
     const { container } = render(<CountTabs sticky value="findings" onValueChange={() => {}} tabs={tabs} label="Разделы прогона" className="px-5" />);
     const list = screen.getByRole("tablist", { name: "Разделы прогона" });
     expect(list).toHaveAttribute("data-sticky", "");
-    expect(list).toHaveClass("sticky", "top-0", "z-10", "w-full", "shrink-0", "border-b", "bg-background", "overflow-x-auto", "overflow-y-hidden", "group-data-horizontal/tabs:h-10", "px-5");
+    expect(list).toHaveClass("sticky", "top-0", "z-10", "w-full", "shrink-0", "border-b", "bg-background", "overflow-x-auto", "overflow-y-hidden", "h-10", "px-5");
     // the root draws no box: the strip sticks within the region that scrolls its panels, or the page's
     expect(container.querySelector("[data-slot=tabs]")).toHaveClass("contents");
     render(<CountTabs value="findings" onValueChange={() => {}} tabs={tabs} label="Разделы отчёта" />);

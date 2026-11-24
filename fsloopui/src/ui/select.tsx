@@ -1,15 +1,14 @@
-// Choosing from a list (ui → Choosing from a list, Widths; table #11): a fixed set of at most 7 options is a select,
-// a longer set or one that grows with the data is a combobox searched in its field, at most 10 rows in view. Both
-// triggers show «Поле: значение» and nothing else; each option carries its count over the unfiltered set in a
-// reserved tabular slot, a muted «0» — in the list only, never copied into the closed trigger (table #11).
-import { ChevronDownIcon } from "lucide-react";
-import { useState } from "react";
+// Choosing from a list (ui → Choosing from a list, Widths; table #11) on ui-sdk's select: a fixed set of at most 7
+// options is a select, a longer set or one that grows with the data is the same select searched in its field, at
+// most 10 rows in view. Both triggers show «Поле: значение» and nothing else; each option carries its count over the
+// unfiltered set in a reserved tabular slot, a muted «0» — in the list only, never copied into the closed trigger
+// (table #11). The chosen option is the operator's own: its check is pencil. The list is raised like every overlay.
+import { Select, SelectContent, SelectEmpty, SelectInput, SelectItem, SelectItemIndicator, SelectList, SelectTrigger, type ListFilter } from "@ui-sdk/react/select";
+import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { num } from "../../shared/text.ts";
-import { Button } from "@/components/ui/button";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { CONTROL_FOCUS } from "./button.tsx";
+import { OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
 
 export interface CountOption {
   value: string;
@@ -30,7 +29,10 @@ export interface CountOption {
 function OptionText({ option }: { option: CountOption }) {
   return (
     <span className="flex min-w-0 items-baseline gap-1">
-      <span className="shrink-0">{option.label}</span>
+      {/* the label whole beside a second part, which is cut first; alone, a long one is cut, whole in its title */}
+      <span className={option.detail ? "shrink-0" : "min-w-0 truncate"} title={option.detail ? undefined : option.label}>
+        {option.label}
+      </span>
       {option.detail && (
         <span data-slot="option-detail" title={option.detail} className="max-w-72 truncate text-muted-foreground">
           — {option.detail}
@@ -43,8 +45,32 @@ function OptionText({ option }: { option: CountOption }) {
 /** An option's count in its reserved slot. */
 export function OptionCount({ n }: { n: number | undefined }) {
   if (n === undefined) return null;
-  return <span className={cn("ml-auto min-w-count text-right tabular-nums text-muted-foreground", n > 0 && "text-foreground")}>{num(n)}</span>;
+  return <span className={cn("ml-auto min-w-count shrink-0 text-right text-muted-foreground tabular-nums", n > 0 && "text-foreground")}>{num(n)}</span>;
 }
+
+/** A trigger: a 28 px outline field showing «Поле: значение», its chevron in ink-3. */
+const TRIGGER = cn("inline-flex h-7 w-fit max-w-full cursor-pointer items-center gap-1.5 rounded-md border border-border px-2.5 text-sm text-foreground hover:bg-muted data-[open]:bg-muted", CONTROL_FOCUS);
+/** The open list: at most 10 rows of 28 px in view, scrolling inside; at least the trigger's width. */
+const CONTENT = cn(OVERLAY, OVERLAY_MOTION, "z-50 max-w-(--available-width) min-w-(--anchor-width) overflow-hidden outline-none");
+const LIST = "max-h-70 overflow-y-auto p-1";
+/** An option: 28 px, 8 px before its row and 32 px after it, where the chosen one's check stands. */
+const OPTION = "relative flex h-7 cursor-default items-center rounded-sm pr-8 pl-2 text-sm outline-none select-none data-[highlighted]:bg-muted data-[disabled]:text-muted-foreground";
+
+function Option({ option, label }: { option: CountOption; label: string }) {
+  return (
+    <SelectItem value={option.value} label={label} className={OPTION}>
+      <span data-slot="option-row" className="flex min-w-0 flex-1 items-baseline gap-4">
+        <OptionText option={option} />
+        <OptionCount n={option.count} />
+      </span>
+      <SelectItemIndicator className="absolute right-2 flex size-4 items-center justify-center text-pencil">
+        <CheckIcon aria-hidden="true" className="size-3.5" />
+      </SelectItemIndicator>
+    </SelectItem>
+  );
+}
+
+const Chevron = () => <ChevronDownIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />;
 
 export const SELECT_MAX_OPTIONS = 7;
 
@@ -61,27 +87,21 @@ export interface CountSelectProps {
 export function CountSelect({ label, value, onValueChange, options, className }: CountSelectProps) {
   if (options.length > SELECT_MAX_OPTIONS) throw new Error(`CountSelect «${label}»: ${options.length} options, a select holds at most ${SELECT_MAX_OPTIONS} — use CountCombobox`);
   return (
-    <Select value={value} onValueChange={onValueChange}>
-      <SelectTrigger size="sm" aria-label={label} className={cn("w-fit", className)}>
+    <Select value={value} onValueChange={(next: string | null) => next !== null && onValueChange(next)}>
+      <SelectTrigger aria-label={label} className={cn(TRIGGER, className)}>
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="text-muted-foreground">{label}:</span>
-          {/* the value's own label: the library would copy the whole item, its count included */}
-          <SelectValue>{options.find((o) => o.value === value)?.label ?? value}</SelectValue>
+          {/* the value's own label: the option's row would bring its count along */}
+          <span className="truncate">{options.find((o) => o.value === value)?.label ?? value}</span>
         </span>
+        <Chevron />
       </SelectTrigger>
-      <SelectContent position="popper" align="start">
-        <SelectGroup>
+      <SelectContent align="start" sideOffset={4} className={CONTENT}>
+        <SelectList className={LIST}>
           {options.map((option) => (
-            // the library wraps an item's children in its item text, the last span, sized by its content: grown to the
-            // item's width, it gives the row the whole line, so every count ends in one column (craft-4)
-            <SelectItem key={option.value} value={option.value} className="*:[span]:last:flex-1">
-              <span className="flex w-full items-baseline gap-4">
-                <OptionText option={option} />
-                <OptionCount n={option.count} />
-              </span>
-            </SelectItem>
+            <Option key={option.value} option={option} label={option.label} />
           ))}
-        </SelectGroup>
+        </SelectList>
       </SelectContent>
     </Select>
   );
@@ -111,44 +131,42 @@ export function comboboxValueText(value: readonly string[], options: readonly Co
   return value.length === 1 ? first : `${first} и ещё ${value.length - 1}`;
 }
 
+/** The search matches an option's words or its id, in any case: «u4» finds u4 and u40, «craft» a critic's report. */
+export const matchOption: ListFilter<string> = (item, query) => {
+  const q = query.trim().toLocaleLowerCase("ru");
+  return !q || item.label.toLocaleLowerCase("ru").includes(q) || item.value.toLocaleLowerCase("ru").includes(q);
+};
+
 export function CountCombobox({ label, value, onValueChange, options, single = false, placeholder, anyLabel = "все", className }: CountComboboxProps) {
-  const [open, setOpen] = useState(false);
-  const chosen = new Set(value);
-  const pick = (v: string) => {
-    if (single) {
-      onValueChange(chosen.has(v) ? [] : [v]);
-      setOpen(false);
-      return;
-    }
-    onValueChange(chosen.has(v) ? value.filter((x) => x !== v) : [...value, v]);
-  };
+  const text = comboboxValueText(value, options, anyLabel);
+  const parts = (
+    <>
+      <SelectTrigger aria-label={`${label}: ${text}`} className={cn(TRIGGER, className)}>
+        <span className="text-muted-foreground">{label}:</span>
+        <span className="truncate">{text}</span>
+        <Chevron />
+      </SelectTrigger>
+      <SelectContent align="start" sideOffset={4} className={cn(CONTENT, "min-w-56")}>
+        <SelectInput placeholder={placeholder} aria-label={placeholder} className="h-8 w-full border-0 border-b border-border bg-transparent px-2.5 text-sm text-foreground outline-none placeholder:text-muted-foreground" />
+        <SelectEmpty className="px-2.5 py-2 text-sm text-muted-foreground">Нет совпадений — измените запрос</SelectEmpty>
+        <SelectList className={LIST}>
+          {options.map((option) => (
+            // the words the search reads: the label; the id is matched too (`matchOption`)
+            <Option key={option.value} option={option} label={option.label} />
+          ))}
+        </SelectList>
+      </SelectContent>
+    </>
+  );
+  if (single)
+    return (
+      <Select value={value[0] ?? null} filter={matchOption} onValueChange={(next: string | null) => onValueChange(next === null ? [] : [next])}>
+        {parts}
+      </Select>
+    );
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" role="combobox" aria-expanded={open} aria-label={`${label}: ${comboboxValueText(value, options, anyLabel)}`} className={cn("w-fit font-normal", className)}>
-          <span className="text-muted-foreground">{label}:</span>
-          <span>{comboboxValueText(value, options, anyLabel)}</span>
-          <ChevronDownIcon data-icon="inline-end" className="text-muted-foreground" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-auto min-w-56 p-0">
-        <Command>
-          <CommandInput placeholder={placeholder} aria-label={placeholder} />
-          <CommandList>
-            <CommandEmpty>Нет совпадений — измените запрос</CommandEmpty>
-            <CommandGroup>
-              {options.map((option) => (
-                <CommandItem key={option.value} value={`${option.label} ${option.value}`} data-checked={chosen.has(option.value)} onSelect={() => pick(option.value)}>
-                  <span className="truncate" title={option.label}>
-                    {option.label}
-                  </span>
-                  <OptionCount n={option.count} />
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+    <Select multiple value={[...value]} filter={matchOption} onValueChange={(next: string[]) => onValueChange([...next])}>
+      {parts}
+    </Select>
   );
 }

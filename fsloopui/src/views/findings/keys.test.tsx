@@ -3,7 +3,7 @@
 // next one without a verdict (craft-review cand-4); «Свернуть все» closes every open detail from the toolbar's right
 // cluster, its box held whether or not a row is open (u4-shape cand-1; rules/ui → Strict 1).
 import "../../ui/test-setup.ts";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { criticReport, lines } from "../../../fixtures/make.ts";
@@ -87,8 +87,9 @@ describe("cand-4 (craft review): verdict keys", () => {
     await waitFor(() => expect(new URLSearchParams(view.probe.location?.search).get("finding")).toBe(d));
 
     // focus inside the detail rates its finding; in the note a digit is text
-    const toggle = within(detail(d) as HTMLElement).getByRole("radio", { name: "не та серьёзность" });
-    fireEvent.focus(toggle);
+    const toggle = within(detail(d) as HTMLElement).getByRole("button", { name: "не та серьёзность" });
+    // ui-sdk opens a tooltip on the element's real focus, never on a bare focus event
+    act(() => toggle.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Оценить клавишей3$/);    const note = within(detail(d) as HTMLElement).getByLabelText("Заметка к оценке");
     await user.click(note);
     await user.keyboard("3");
@@ -253,7 +254,7 @@ describe("p2-assess-critic-improve#improve-14: rating keeps its pace", () => {
     await waitFor(() => expect(sentFor(y).slice(sent)).toEqual([{ run: KEY, findings: [y], verdict: "wrong-severity", note: null }]));
 
     // a choice in the detail saves again, and the line reads the saved verdict once more
-    await user.click(within(detail(y) as HTMLElement).getByRole("radio", { name: "согласен" }));
+    await user.click(within(detail(y) as HTMLElement).getByRole("button", { name: "согласен" }));
     await waitFor(() => expect(line).toHaveTextContent(/^согласен · /));
     view.unmount();
   });

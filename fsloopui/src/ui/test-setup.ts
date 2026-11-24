@@ -2,6 +2,7 @@
 // that the library's primitives call (pointer capture, scrollIntoView, ResizeObserver, matchMedia, the popover API).
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
+import { prepareAnnouncements } from "@ui-sdk/core";
 import { afterEach } from "vitest";
 import { resetPrefsMemory } from "./storage.ts";
 
@@ -35,6 +36,12 @@ proto.showPopover = () => {};
 proto.hidePopover = () => {};
 (window.Element.prototype as unknown as Record<string, unknown>).getAnimations = () => [];
 document.head.append(Object.assign(document.createElement("style"), { textContent: "[popover] { display: block !important }" }));
+
+// ui-sdk speaks through two live regions of its own at the end of the body (a tooltip or the toaster creates them):
+// a `status` and an `alert`. They are made here, once per file, and kept out of the accessibility tree a test queries,
+// so «the» status or alert of a view is the view's own; a test of an announcement reads `[data-ui-sdk-announcer]`.
+prepareAnnouncements(document);
+for (const region of document.querySelectorAll("[data-ui-sdk-announcer]")) region.setAttribute("aria-hidden", "true");
 
 class NoopResizeObserver {
   observe() {}

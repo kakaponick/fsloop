@@ -90,7 +90,7 @@ describe("live updates of «Находки»", () => {
     const order = ids();
     const id = order[1];
     await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
-    await user.click(screen.getByRole("radio", { name: "согласен" }));
+    await user.click(within(screen.getByRole("group", { name: "Ваша оценка" })).getByRole("button", { name: "согласен" }));
     expect(row(id).querySelector("td[data-col=verdict]")).toHaveTextContent("согласен");
     expect(ids()).toEqual(order);
     expect(within(row(id)).getByText("вне фильтра")).toBeInTheDocument();

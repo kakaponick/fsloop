@@ -6,8 +6,8 @@
 import type { ReactNode } from "react";
 import { NOT_RECORDED } from "../../shared/states.ts";
 import { capital, count, NOUNS } from "../../shared/text.ts";
-import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { Button } from "./button.tsx";
 import type { Gender } from "./part-failed.tsx";
 import { StatusDot } from "./status-dot.tsx";
 

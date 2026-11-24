@@ -1,9 +1,9 @@
 // A part that failed (rules/ui → Conventions 14): a file of the run folder that cannot be read fails in its own
-// place — «<Что> не прочитан: <причина>» — and the rest of the run shows. «Повторить» stands only where a retry can
-// change the result: the caller passes `onRetry` only then.
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
+// place — a warning dot, then «<Что> не прочитан: <причина>» — and the rest of the run shows. No box of its own (the
+// sheet draws no boxed sections); its line keeps the 28 px a «Повторить» takes, so the button never moves it.
+// «Повторить» stands only where a retry can change the result: the caller passes `onRetry` only then.
 import { cn } from "@/lib/utils";
+import { Button } from "./button.tsx";
 import { Dot } from "./status-dot.tsx";
 
 export type Gender = "m" | "f" | "n";
@@ -26,14 +26,14 @@ export interface PartFailedProps {
 
 export function PartFailed({ what, cause, gender = "m", onRetry, className }: PartFailedProps) {
   return (
-    <Alert data-slot="part-failed" className={cn("flex w-fit max-w-full items-center gap-3", className)}>
+    <div role="alert" data-slot="part-failed" className={cn("flex min-h-7 w-fit max-w-full items-center gap-2 text-sm text-foreground", className)}>
       <Dot tone="warning" />
-      <AlertDescription className="min-w-0 text-foreground">{partFailedText(what, cause, gender)}</AlertDescription>
+      <span className="min-w-0 break-words">{partFailedText(what, cause, gender)}</span>
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry}>
           {RETRY}
         </Button>
       )}
-    </Alert>
+    </div>
   );
 }

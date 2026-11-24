@@ -9,8 +9,8 @@ import { useState } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { LIVENESS } from "../../shared/liveness.ts";
 import { SEVERITY, UNIT_STATE } from "../../shared/states.ts";
-import { Button } from "@/components/ui/button";
 import { applyStylesheet, innerWidth, leftEdge } from "../app/layout-testing.ts";
+import { Button } from "./button.tsx";
 import { AppDialog } from "./dialog.tsx";
 import { keyLabel, Keys } from "./kbd.tsx";
 import { copyItem, copyLabel, Menu, PLACE_WHAT } from "./menu.tsx";
@@ -29,9 +29,12 @@ describe("toast", () => {
       notify.error("Оценка не сохранилась", { cause: "сервер не ответил", action: { label: "Повторить", onClick: retry } });
     });
     expect(await screen.findByText("Скопировано: путь брифа")).toBeInTheDocument();
-    const error = (await screen.findByText("Оценка не сохранилась")).closest("[data-sonner-toast]") as HTMLElement;
+    const error = (await screen.findByText("Оценка не сохранилась")).closest("[data-slot=toast]") as HTMLElement;
     expect(error).toHaveTextContent("сервер не ответил");
     expect(error).toHaveAttribute("data-type", "error");
+    // raised like every overlay: the raised ground, a --rule border, the overlay shadow; the failure's dot, never a fill
+    expect(error).toHaveClass("bg-popover", "border-rule", "shadow-overlay");
+    expect(error.querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "danger");
     expect(within(error).getByRole("button", { name: "Закрыть уведомление" })).toBeInTheDocument();
     await user.click(within(error).getByRole("button", { name: "Повторить" }));
     expect(retry).toHaveBeenCalledOnce();
@@ -61,7 +64,7 @@ describe("toast", () => {
     await act(async () => {
       expect(await copyText("x", "ссылку")).toBe(false);
     });
-    const toast = (await screen.findByText("Не скопировано: ссылку")).closest("[data-sonner-toast]");
+    const toast = (await screen.findByText("Не скопировано: ссылку")).closest("[data-slot=toast]");
     expect(toast).toHaveAttribute("data-type", "error");
     expect(toast).toHaveTextContent("Нет доступа к буферу обмена");
   });
@@ -78,11 +81,33 @@ describe("dialog", () => {
     const opener = screen.getByRole("button", { name: "Оценить…" });
     await user.click(opener);
     const dialog = screen.getByRole("dialog", { name: "Оценка для 12 находок" });
-    expect(dialog).toHaveClass("max-h-dialog-cap");
+    expect(dialog).toHaveAttribute("data-slot", "dialog-content");
+    expect(dialog).toHaveClass("max-h-dialog-cap", "bg-popover", "border-rule", "rounded-lg", "shadow-overlay");
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
     expect(within(dialog).getByText("Тело").parentElement).toHaveClass("overflow-y-auto");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(opener).toHaveFocus();
+  });
+
+  test("closed with no trigger of its own, focus lands where `returnFocus` names", async () => {
+    const user = userEvent.setup();
+    function Host() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <Button onClick={() => setOpen(true)}>Оценить 3 находки…</Button>
+          <Button data-testid="list">Список</Button>
+          <AppDialog open={open} onOpenChange={setOpen} title="Оценка для 3 находок" returnFocus={() => screen.getByTestId("list")} />
+        </>
+      );
+    }
+    renderUi(<Host />);
+    await user.click(screen.getByRole("button", { name: "Оценить 3 находки…" }));
+    await screen.findByRole("dialog", { name: "Оценка для 3 находок" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByTestId("list")).toHaveFocus();
   });
 
   test("its ✕ is named in Russian", async () => {
@@ -107,6 +132,9 @@ describe("tooltip and glossary", () => {
     await user.tab();
     const tip = await screen.findByRole("tooltip");
     expect(tip).toHaveTextContent("Найти находку/");
+    // raised, never an ink ground: plain xs text on the raised ground with a --rule border
+    expect(tip).toHaveClass("bg-popover", "border-rule", "text-xs", "text-foreground", "shadow-overlay");
+    expect(tip.className).not.toMatch(/\bbg-foreground\b/);
   });
 
   test("p3-review-critic-craft#craft-5: a hint opens on the side its caller names — below, where what stands above the control stays in view; above by default", async () => {
@@ -117,8 +145,10 @@ describe("tooltip and glossary", () => {
       </Hint>,
     );
     await user.tab();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Оценить клавишей1$/);
-    expect(document.querySelector("[data-slot=tooltip-content]")).toHaveAttribute("data-side", "bottom");
+    const below = await screen.findByRole("tooltip");
+    expect(below).toHaveTextContent(/^Оценить клавишей1$/);
+    expect(below).toHaveAttribute("data-slot", "tooltip-content");
+    expect(below).toHaveAttribute("data-side", "bottom");
     view.unmount();
     renderUi(
       <Hint label="Найти находку">
@@ -126,8 +156,7 @@ describe("tooltip and glossary", () => {
       </Hint>,
     );
     await user.tab();
-    await screen.findByRole("tooltip");
-    expect(document.querySelector("[data-slot=tooltip-content]")).toHaveAttribute("data-side", "top");
+    expect(await screen.findByRole("tooltip")).toHaveAttribute("data-side", "top");
   });
 
   test("a glossary keeps its bounds: at most 8 entries of at most 80 characters", () => {
@@ -250,11 +279,15 @@ describe("select and combobox", () => {
     expect(second).toHaveAttribute("title", "пишется, проверяется, отладка, вливается");
     // the highlight on another option: a highlighted one takes the library's ink throughout
     await user.keyboard("{ArrowUp}");
+    // the theme's muted ink, whatever its value: read off a span that wears the token
+    const probe = document.body.appendChild(Object.assign(document.createElement("span"), { className: "text-muted-foreground" }));
     await applyStylesheet();
+    const muted = getComputedStyle(probe).color;
     const s = getComputedStyle(second);
-    // one line in muted ink (light #625f78), cut at its 18 rem cap with an ellipsis — its box is the option's one line
-    expect([s.whiteSpace, s.overflow, s.textOverflow, s.color, s.maxWidth]).toEqual(["nowrap", "hidden", "ellipsis", "rgb(98, 95, 120)", "288px"]);
-    expect(getComputedStyle(second.previousElementSibling as HTMLElement).color).not.toBe("rgb(98, 95, 120)");
+    // one line in muted ink, cut at its 18 rem cap with an ellipsis — its box is the option's one line
+    expect([s.whiteSpace, s.overflow, s.textOverflow, s.color, s.maxWidth]).toEqual(["nowrap", "hidden", "ellipsis", muted, "288px"]);
+    expect(getComputedStyle(second.previousElementSibling as HTMLElement).color).not.toBe(muted);
+    probe.remove();
   });
 
   test("p3-review-critic-craft-2#craft-4: the counts stand in one right-aligned column — the option's text box spans the item, so every count ends at the same x", async () => {
@@ -276,17 +309,16 @@ describe("select and combobox", () => {
     await user.click(screen.getByRole("combobox", { name: "Вид" }));
     const options = await screen.findAllByRole("option");
     await applyStylesheet();
-    // an open list whose items are 240 px wide: the item's padding is 6 px before, 32 px after (the check's room)
+    // an open list whose items are 240 px wide: the item's padding is 8 px before, 32 px after (the check's room)
     const ITEM = 240;
     for (const option of options) {
-      // the library's item text — the last span, which the option does not otherwise size — holds the row
-      const text = option.lastElementChild as HTMLElement;
-      const row = text.firstElementChild as HTMLElement;
+      // the option's row holds the label and the count; the check of the chosen one sits in the room after it
+      const row = option.querySelector("[data-slot=option-row]") as HTMLElement;
       const count = row.lastElementChild as HTMLElement;
       expect(count).toHaveTextContent(/^\d+$/);
-      // the text box grows to the item's content box, the row fills it, the count is pushed to its end
-      expect(getComputedStyle(text).flexGrow).toBe("1");
-      expect(getComputedStyle(row).width).toBe("100%");
+      // the row fills the item's content box, the count is pushed to its end
+      expect(getComputedStyle(row).flexGrow).toBe("1");
+      expect(getComputedStyle(row).minWidth).toBe("0px");
       expect(getComputedStyle(count).marginLeft).toBe("auto");
       expect(leftEdge(row, option) + innerWidth(row, option, ITEM)).toBe(208);
     }
@@ -308,6 +340,8 @@ describe("menu", () => {
     screen.getByRole("button", { name: "Действия" }).focus();
     await user.keyboard("{Enter}");
     const menu = await screen.findByRole("menu");
+    expect(menu).toHaveAttribute("data-slot", "menu-content");
+    expect(menu).toHaveClass("bg-popover", "border-rule", "rounded-lg", "shadow-overlay");
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Открыть отчёт", "Скопировать ссылку", "Скопировать место"]);
     expect(within(menu).getByRole("menuitem", { name: "Скопировать место" })).toHaveAttribute("aria-disabled", "true");
     for (let i = 0; i < 3 && document.activeElement?.textContent !== "Скопировать ссылку"; i++) await user.keyboard("{ArrowDown}");

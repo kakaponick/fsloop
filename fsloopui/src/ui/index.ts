@@ -1,5 +1,5 @@
-// fsloopUI's shared components (DESIGN.md → Components): every presentational part a view builds from, over the
-// shadcn library in src/components/ui. A view imports from here, never a second copy of a part.
+// fsloopUI's shared components (DESIGN.md → Components): every presentational part a view builds from, over ui-sdk's
+// components. A view imports from here, never a second copy of a part.
 export { CLOSE, Dash, MissingLine, missingText, NotFound, NotRecorded, notFoundText, NUMBERED, numberRange, numberText, OBJECT_WORDS, type NumberedKind, type ObjectKind } from "./absent.tsx";
 export { AddressLink, addressLabel, AddressMenu, addressWhat, itemName, type AddressLinkProps } from "./address.tsx";
 export { Clamp, COLLAPSE, EXPAND, type ClampProps } from "./clamp.tsx";
@@ -7,9 +7,12 @@ export { ChoiceToggles, type Choice, type ChoiceTogglesProps } from "./choice-to
 export { CountLink, type CountLinkProps } from "./count-link.tsx";
 export { CountTabs, CountTabsContent, TabCount, type CountTab, type CountTabsProps } from "./count-tabs.tsx";
 export { AppDialog, type AppDialogProps } from "./dialog.tsx";
-export { EmptyState, emptyStateText, emptyWhen, RESET_FILTERS, type EmptyStateProps, type EmptyWhen } from "./empty-state.tsx";
+export { Button, CONTROL_FOCUS, type ButtonProps, type ButtonSize, type ButtonVariant } from "./button.tsx";
+export { BACKDROP, DIALOG_BOX } from "./dialog.tsx";
+export { EmptyState, emptyStateText, emptyWhen, RESET_FILTERS, RESET_SEARCH, resetLabel, type EmptyStateProps, type EmptyWhen } from "./empty-state.tsx";
+export { LIST_ROW, OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
 export { baseName, fileFailure, folderFailure } from "./failure.ts";
-export { FactList, MORE, type Fact, type FactListProps } from "./fact-list.tsx";
+export { FactList, MORE, type Fact, type FactListProps, type LeadFact } from "./fact-list.tsx";
 export { FieldCap, type FieldCapProps } from "./field-cap.tsx";
 export { OverflowCue, pastEdge, useOverflowCue, type CueEdge } from "./overflow-cue.tsx";
 export { Fold, FoldTrigger, useFold, type FoldProps } from "./fact-list.tsx";

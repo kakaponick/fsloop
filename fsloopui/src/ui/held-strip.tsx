@@ -84,7 +84,7 @@ export function HeldStrip({ counts, noun, leftKind = "filter", onApply, classNam
           title={full}
           aria-label={full}
           onClick={onApply}
-          className="flex h-full w-full min-w-0 items-center px-2 text-left text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          className="flex h-full w-full min-w-0 items-center px-2 text-left text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           <span className="hidden truncate @md:inline">{full}</span>
           <span className="truncate @md:hidden">{compact}</span>

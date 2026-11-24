@@ -1,13 +1,16 @@
 // The fact list (ui → Roles: fact list; ux 9; rules/ui → Layout 3): one label–value table — one label column, one
-// value column, one fact to a row. Outcome rows open it, the facts follow, and the facts the user decides by least
-// fold behind one «Подробнее» row at its end, open or closed as the user last left it (browser storage). A label that
-// names a term a new user cannot read alone carries its glossary (ui → Glossary: on the label that names the term,
-// never on the value). The label column is as wide as every label, the folded ones included, so opening «Подробнее»
-// moves no value (Strict 1).
+// value column, one fact to a row. A lead fact may open it — the object's state at the display step, `title-xl`, with
+// an sm ink-2 second line, spanning both columns so its size never widens the label column (design-8). Outcome rows
+// follow, then the facts; the facts the user decides by least fold behind one «Подробнее» row at its end, on ui-sdk's
+// collapsible, open or closed as the user last left it (browser storage). Every row is 28 px: one sm line of 20 px
+// with 4 px above and below. A label that names a term a new user cannot read alone carries its glossary (ui →
+// Glossary: on the label that names the term, never on the value). The label column is as wide as every label, in
+// ink-3, the folded ones included, so opening «Подробнее» moves no value (Strict 1).
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { CONTROL_FOCUS } from "./button.tsx";
 import { usePref } from "./storage.ts";
 import { GlossaryTooltip, type GlossaryEntry } from "./tooltip.tsx";
 
@@ -22,8 +25,18 @@ export interface Fact {
   key?: string;
 }
 
+/** The one fact that leads the list: «Ждёт вас», else «Итог», else «Этап» on the run page. */
+export interface LeadFact {
+  label: string;
+  value: ReactNode;
+  /** Its second line: the cause, or what closed it and when. */
+  detail?: ReactNode;
+}
+
 export interface FactListProps {
   facts: readonly Fact[];
+  /** The fact at the display step, first in the list. */
+  lead?: LeadFact;
   /** The facts behind «Подробнее». */
   more?: readonly Fact[];
   /** The storage key of the fold's open state: one per kind of page («run», «report»). */
@@ -42,11 +55,11 @@ export function useFold(key: string, initial = false): [boolean, (open: boolean)
 }
 
 /** The fold's trigger, the one part every fold draws (the design check: a fold behind «Подробнее»): a chevron and
- * «Подробнее» in muted ink, on the library's Collapsible — FactList's last row, a page's sections. */
+ * «Подробнее» in ink-3, on ui-sdk's collapsible trigger — FactList's last row, a page's sections. */
 export function FoldTrigger() {
   return (
-    <CollapsibleTrigger className="group/more -ml-1 inline-flex items-center gap-1 rounded-sm px-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
-      <ChevronRightIcon aria-hidden="true" className="size-3.5 transition-transform group-data-[state=open]/more:rotate-90 motion-reduce:transition-none" />
+    <CollapsibleTrigger className={cn("group/more -ml-1 inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm px-1 text-sm text-muted-foreground hover:text-foreground", CONTROL_FOCUS)}>
+      <ChevronRightIcon aria-hidden="true" className="size-3.5 transition-transform duration-(--duration-fast) ease-(--ease) group-data-[open]/more:rotate-90 motion-reduce:transition-none" />
       {MORE}
     </CollapsibleTrigger>
   );
@@ -66,11 +79,15 @@ export interface FoldProps {
 export function Fold({ foldKey, label, children, className }: FoldProps) {
   const [open, setOpen] = useFold(foldKey);
   return (
-    <Collapsible open={open} onOpenChange={setOpen} data-slot="fold" role="group" aria-label={label} className={cn("flex min-w-0 flex-col gap-4", className)}>
+    <Collapsible
+      open={open}
+      onOpenChange={(next) => setOpen(next)}
+      render={<div data-slot="fold" role="group" aria-label={label} className={cn("flex min-w-0 flex-col gap-4", className)} />}
+    >
       <div className="flex h-7 items-center">
         <FoldTrigger />
       </div>
-      <CollapsibleContent className="flex min-w-0 flex-col gap-4">{children}</CollapsibleContent>
+      <CollapsiblePanel className="flex min-w-0 flex-col gap-4">{children}</CollapsiblePanel>
     </Collapsible>
   );
 }
@@ -81,44 +98,66 @@ function LabelSizer({ text }: { text: string }) {
   return <span aria-hidden="true" data-slot="label-sizer" data-text={text} className="invisible block h-0 overflow-hidden after:content-[attr(data-text)]" />;
 }
 
+/** One sm line of 20 px with 4 px above and below: a 28 px row. */
+const CELL = "min-h-7 py-1 text-sm";
+
 function Row({ fact, sizers = [] }: { fact: Fact; sizers?: readonly string[] }) {
   return (
     <div className="contents" data-slot="fact" data-outcome={fact.outcome ? "" : undefined}>
-      <dt className="text-muted-foreground">
+      <dt className={cn(CELL, "text-muted-foreground")}>
         {fact.glossary ? <GlossaryTooltip term={fact.label} entries={fact.glossary} className="text-left" /> : fact.label}
         {sizers.map((text) => (
           <LabelSizer key={text} text={text} />
         ))}
       </dt>
-      <dd className="m-0 min-w-0 break-words">{fact.value}</dd>
+      <dd className={cn(CELL, "m-0 min-w-0 break-words")}>{fact.value}</dd>
     </div>
   );
 }
 
-export function FactList({ facts, more = [], foldKey = "facts", label, className }: FactListProps) {
+/** The lead: «<label>: <value>» at the display step on one line, its second line under it — both columns wide. */
+function Lead({ lead }: { lead: LeadFact }) {
+  return (
+    <div data-slot="fact-lead" className="col-span-2 flex min-w-0 flex-wrap items-baseline gap-x-2 pb-2">
+      <dt className="title-xl text-ink-2 after:content-[':']">{lead.label}</dt>
+      <dd className="m-0 min-w-0 title-xl break-words text-foreground">{lead.value}</dd>
+      {lead.detail && (
+        <dd data-slot="fact-lead-detail" className="m-0 basis-full text-sm text-ink-2">
+          {lead.detail}
+        </dd>
+      )}
+    </div>
+  );
+}
+
+const LIST = "m-0 grid grid-cols-[auto_minmax(0,1fr)] content-start items-baseline gap-x-4 gap-y-0";
+
+export function FactList({ facts, lead, more = [], foldKey = "facts", label, className }: FactListProps) {
   const [open, setOpen] = useFold(foldKey);
   const ordered = [...facts.filter((f) => f.outcome), ...facts.filter((f) => !f.outcome)];
   // the folded labels hold their room in the first label's cell, open or closed
   const sizers = [...new Set(more.map((f) => f.label))];
+  const rows = (
+    <>
+      {lead && <Lead lead={lead} />}
+      {ordered.map((fact, i) => (
+        <Row key={fact.key ?? fact.label} fact={fact} sizers={i === 0 ? sizers : undefined} />
+      ))}
+    </>
+  );
+  const list = <dl data-slot="fact-list" aria-label={label} className={cn(LIST, className)} />;
+  if (!more.length) return <dl data-slot="fact-list" aria-label={label} className={cn(LIST, className)}>{rows}</dl>;
   return (
-    <Collapsible open={open} onOpenChange={setOpen} asChild>
-      <dl data-slot="fact-list" aria-label={label} className={cn("m-0 grid grid-cols-[auto_minmax(0,1fr)] content-start items-baseline gap-x-4 gap-y-1", className)}>
-        {ordered.map((fact, i) => (
-          <Row key={fact.key ?? fact.label} fact={fact} sizers={i === 0 ? sizers : undefined} />
+    <Collapsible open={open} onOpenChange={(next) => setOpen(next)} render={list}>
+      {rows}
+      <div className="col-span-2 flex h-7 items-center">
+        <FoldTrigger />
+      </div>
+      <CollapsiblePanel className="contents">
+        {more.map((fact) => (
+          <Row key={fact.key ?? fact.label} fact={fact} />
         ))}
-        {more.length > 0 && (
-          <>
-            <div className="col-span-2">
-              <FoldTrigger />
-            </div>
-            <CollapsibleContent className="contents">
-              {more.map((fact) => (
-                <Row key={fact.key ?? fact.label} fact={fact} />
-              ))}
-            </CollapsibleContent>
-          </>
-        )}
-      </dl>
+      </CollapsiblePanel>
     </Collapsible>
   );
 }

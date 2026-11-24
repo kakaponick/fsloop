@@ -1,18 +1,27 @@
-// The dialog (ui → Dialogs return focus, A dialog fits its viewport; ux 7): one layer, a title always, the body
-// scrolling inside a height cap, the footer's actions at content width on the right. Escape, ✕ and the overlay
-// close it, and focus returns to its opener — the trigger, or the element `returnFocus` names.
+// The dialog (ui → Dialogs return focus, A dialog fits its viewport; ux 7) on ui-sdk's dialog: one layer, a title
+// always, the body scrolling inside a height cap, the footer's actions at content width on the right. Escape, ✕ and
+// the backdrop close it, and focus returns to its opener — the trigger, or the element `returnFocus` names. It is
+// raised like every overlay over the dimmed page, and enters and leaves as every overlay does.
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog";
 import { XIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { useRef, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { CLOSE } from "./absent.tsx";
+import { Button } from "./button.tsx";
+import { OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
 import { Hint } from "./tooltip.tsx";
+
+/** The page dimmed behind a modal: the overlay token, fading with the dialog. */
+export const BACKDROP = "fixed inset-0 z-50 bg-overlay transition-opacity duration-(--duration-base) ease-(--ease) data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[ending-style]:duration-(--duration-fast) motion-reduce:transition-none";
+
+/** A dialog's box: raised, centred in the viewport at content height, never taller than its cap. */
+export const DIALOG_BOX = cn(OVERLAY, OVERLAY_MOTION, "fixed inset-0 z-50 m-auto h-fit max-h-dialog-cap outline-none");
 
 export interface AppDialogProps {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   /** The element that opens it; focus returns to it on close. */
-  trigger?: ReactNode;
+  trigger?: ReactElement;
   /** The title asks or names the task: «Оценка для 12 находок». */
   title: string;
   description?: ReactNode;
@@ -25,32 +34,31 @@ export interface AppDialogProps {
 }
 
 export function AppDialog({ open, onOpenChange, trigger, title, description, children, footer, returnFocus, className }: AppDialogProps) {
+  const box = useRef<HTMLDivElement>(null);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
+    <Dialog open={open} onOpenChange={(next) => onOpenChange?.(next)}>
+      {trigger && <DialogTrigger render={trigger} />}
+      <DialogBackdrop className={BACKDROP} />
       <DialogContent
-        showCloseButton={false}
-        className={cn("flex max-h-dialog-cap flex-col gap-3", className)}
-        onCloseAutoFocus={(event) => {
-          const target = returnFocus?.();
-          if (target) {
-            event.preventDefault();
-            target.focus();
-          }
+        ref={box}
+        // a field that took focus as it mounted (React's `autoFocus` writes no attribute ui-sdk could find) keeps it
+        initialFocus={() => {
+          const active = document.activeElement;
+          return active instanceof HTMLElement && active !== box.current && box.current?.contains(active) ? active : null;
         }}
+        finalFocus={returnFocus ? () => returnFocus() ?? undefined : undefined}
+        className={cn(DIALOG_BOX, "flex w-full max-w-lg flex-col gap-3 p-4", className)}
       >
-        <DialogHeader className="pr-8">
-          <DialogTitle>{title}</DialogTitle>
-          {description ? <DialogDescription>{description}</DialogDescription> : <DialogDescription className="sr-only">{title}</DialogDescription>}
-        </DialogHeader>
+        <div className="flex flex-col gap-1 pr-8">
+          <DialogTitle className="m-0 text-base font-semibold text-foreground">{title}</DialogTitle>
+          {description && <DialogDescription className="m-0 text-sm text-ink-2">{description}</DialogDescription>}
+        </div>
         {children && <div className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable]">{children}</div>}
-        {footer && <DialogFooter>{footer}</DialogFooter>}
+        {footer && <div className="flex justify-end gap-2">{footer}</div>}
         {/* Last in the focus order: the first focus lands on the dialog's own content, not on ✕ and its tooltip. */}
-        <Hint label="Закрыть" keys={["Escape"]}>
-          <DialogClose asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Закрыть" className="absolute top-2 right-2">
-              <XIcon />
-            </Button>
+        <Hint label={CLOSE} keys={["Escape"]}>
+          <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label={CLOSE} className="absolute top-2 right-2" />}>
+            <XIcon aria-hidden="true" />
           </DialogClose>
         </Hint>
       </DialogContent>

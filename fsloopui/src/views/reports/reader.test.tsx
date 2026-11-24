@@ -32,6 +32,8 @@ const accountsFrames = run.surfaces.find((s) => s.key === "accounts")?.frames.le
 const open = (report: string, extra: Record<string, string> = {}, over = run) => renderOver(fx, over, runPath(KEY, { view: "reports", report, ...extra }), ReportsView);
 const reader = () => document.querySelector("[data-slot=report-reader]") as HTMLElement;
 const tabNames = () => within(reader()).queryAllByRole("tab").map((t) => t.textContent);
+/** The severity filter: the shared choice toggles, a group of toggle buttons. */
+const severities = () => within(reader()).getByRole("group", { name: "Серьёзность находок" });
 /** «Файл отчёта» once its text has arrived. */
 const loadedFile = async () => {
   await waitFor(() => expect(reader().querySelector("[data-slot=report-file]")).toBeTruthy());
@@ -304,20 +306,23 @@ describe("a critic's report", () => {
     const user = userEvent.setup({ delay: null });
     open("p1-map-craft-accounts");
     const list = reader().querySelector("[data-slot=report-findings]") as HTMLElement;
-    await user.click(screen.getByRole("radio", { name: /^critical/ }));
+    await user.click(within(severities()).getByRole("button", { name: /^critical/ }));
     expect(list.querySelectorAll("[data-slot=finding-row]")).toHaveLength(3);
   });
 
   test("improve-2 (1): the severity filter is the shared choice toggles — the pressed one ink, no key tooltip", async () => {
     const user = userEvent.setup({ delay: null });
     open("p1-review-critic-craft");
-    const group = within(reader()).getByRole("radiogroup", { name: "Серьёзность находок" });
-    await user.click(within(group).getByRole("radio", { name: "critical" }));
+    const group = severities();
+    await user.click(within(group).getByRole("button", { name: "critical" }));
+    // the theme's pencil, whatever its value: read off a span that wears the token
+    const pencil = document.body.appendChild(Object.assign(document.createElement("span"), { className: "bg-pencil" }));
     await applyStylesheet();
-    // DESIGN.md → Colors, light: ink #18171f on the pressed item, as on the verdict's
-    expect(getComputedStyle(within(group).getByRole("radio", { name: "critical" })).backgroundColor).toBe("rgb(24, 23, 31)");
-    expect(getComputedStyle(within(group).getByRole("radio", { name: "все" })).backgroundColor).not.toBe("rgb(24, 23, 31)");
-    await user.hover(within(group).getByRole("radio", { name: "major" }));
+    // the pressed item in pencil, as on the verdict's
+    expect(getComputedStyle(within(group).getByRole("button", { name: "critical" })).backgroundColor).toBe(getComputedStyle(pencil).backgroundColor);
+    expect(getComputedStyle(within(group).getByRole("button", { name: "все" })).backgroundColor).not.toBe(getComputedStyle(pencil).backgroundColor);
+    pencil.remove();
+    await user.hover(within(group).getByRole("button", { name: "major" }));
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
@@ -329,14 +334,14 @@ describe("a critic's report", () => {
     const user = userEvent.setup({ delay: null });
     open("p1-review-critic-craft");
     const line = reader().querySelector("[data-slot=severity-bar]") as HTMLElement;
-    const group = within(line).getByRole("radiogroup", { name: "Серьёзность находок" });
+    const group = within(line).getByRole("group", { name: "Серьёзность находок" });
     const shown = line.querySelector("[data-slot=severity-shown]") as HTMLElement;
     await applyStylesheet();
     // Strict 1: the line holds its 28 px with nothing hidden, the group first, so the count beside it moves nothing
     expect(usedBlockSize(line)).toBe(28);
     expect(line.firstElementChild).toBe(group);
     expect(shown).toHaveTextContent(/^$/);
-    await user.click(within(group).getByRole("radio", { name: "critical" }));
+    await user.click(within(group).getByRole("button", { name: "critical" }));
     await applyStylesheet();
     expect(usedBlockSize(line)).toBe(28);
     expect(line.firstElementChild).toBe(group);
@@ -391,7 +396,7 @@ describe("a critic's report", () => {
     view.unmount();
     // «показать все» beside a chosen severity
     view = open("p1-review-critic-craft");
-    await user.click(within(reader()).getByRole("radio", { name: "critical" }));
+    await user.click(within(severities()).getByRole("button", { name: "critical" }));
     const all = within(reader().querySelector("[data-slot=severity-shown]") as HTMLElement).getByRole("button", { name: "показать все" });
     await applyStylesheet();
     expect(underline(all)).toBe("underline");
@@ -456,7 +461,7 @@ describe("a critic's report", () => {
 
   test("cand-1: the severity filter carries no counts — the outcome row above holds them, the tab the total", () => {
     open("p1-map-craft-accounts");
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["все", "critical", "major", "minor"]);
+    expect(within(severities()).getAllByRole("button").map((r) => r.textContent)).toEqual(["все", "critical", "major", "minor"]);
     expect(reader().querySelector("[data-slot=report-severity]")).toHaveTextContent("18 находок3 critical6 major9 minor");
     expect(screen.getByRole("tab", { name: /^Находки/ })).toHaveTextContent("Находки18");
   });
@@ -464,11 +469,11 @@ describe("a critic's report", () => {
   test("cand-3: the severity chosen stays for the view — another report opens on it; one without that severity shows all", async () => {
     const user = userEvent.setup({ delay: null });
     const view = open("p1-map-craft-accounts");
-    await user.click(screen.getByRole("radio", { name: "critical" }));
+    await user.click(within(severities()).getByRole("button", { name: "critical" }));
     expect(readPref(SEVERITY_PREF, "all")).toBe("critical");
     view.unmount();
     open("p1-map-craft-bots");
-    expect(screen.getByRole("radio", { name: "critical" })).toHaveAttribute("aria-checked", "true");
+    expect(within(severities()).getByRole("button", { name: "critical" })).toHaveAttribute("aria-pressed", "true");
     expect(reader().querySelectorAll("[data-slot=report-findings] [data-slot=finding-row]")).toHaveLength(3);
   });
 
@@ -477,7 +482,7 @@ describe("a critic's report", () => {
     const own = new Set(reportFindings(run.findings, "p1-map-craft-accounts").map((f) => f.id));
     const softened = { ...run, findings: run.findings.map((f) => (own.has(f.id) && f.severity === "critical" ? { ...f, severity: "major" as const } : f)) };
     open("p1-map-craft-accounts", {}, softened);
-    expect(screen.getByRole("radio", { name: "все" })).toHaveAttribute("aria-checked", "true");
+    expect(within(severities()).getByRole("button", { name: "все" })).toHaveAttribute("aria-pressed", "true");
     expect(reader().querySelectorAll("[data-slot=report-findings] [data-slot=finding-row]")).toHaveLength(18);
     expect(readPref(SEVERITY_PREF, "all")).toBe("critical");
   });

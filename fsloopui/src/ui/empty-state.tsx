@@ -1,12 +1,13 @@
 // The empty state (ui → Empty states; rules/ui → Conventions 15), one component in three forms (the design check's
 // convention): not yet — what fills the view and at which stage, the stage word from the shared map, never a
-// literal; never — the run is past that stage or closed; filtered to none — the active filters and «Сбросить
-// фильтры». An empty state is never a false one: a failed load is the part-failed message, not this.
+// literal; never — the run is past that stage or closed; filtered to none — the active filters and one reset whose
+// label names what it clears. An empty state is never a false one: a failed load is the part-failed message, not
+// this. It sits in its list's own region at its final size and owns its spacing — no call site adds any (Strict 1) —
+// its words starting on the list's content edge, after the margin.
 import { STAGE_WORDS, stageOf, STEPS, type Step } from "../../shared/states.ts";
 import { capital, count, type Forms } from "../../shared/text.ts";
-import { Button } from "@/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { cn } from "@/lib/utils";
+import { Button } from "./button.tsx";
 
 export type EmptyStateProps = (
   | {
@@ -26,7 +27,10 @@ export type EmptyStateProps = (
       noun: Forms;
       filters: readonly string[];
       onReset: () => void;
-      /** The way out's words, when it is not «Сбросить фильтры»: «Очистить поиск» where the search alone emptied it. */
+      /** Only a search narrows the list (the sidebar): the reset reads «Сбросить поиск». */
+      onlySearch?: boolean;
+      /** A label of the caller's own, where its search box already names the clearing («Очистить поиск» in the
+       * table kit); `resetLabel()` picks it everywhere else. */
       resetLabel?: string;
       /** The named view («Вид») the list is in, when it is one with filters of its own (rules/ui → Conventions 16):
        * its label and what fills it — its states, from its own definition in the view's query — and, when the view
@@ -34,7 +38,6 @@ export type EmptyStateProps = (
       view?: { label: string; fills: readonly string[]; hid?: { search: string; count: number } };
     }
 ) & { className?: string };
-
 
 /** The words of each form; the component and the tests read the same function. */
 export function emptyStateText(props: EmptyStateProps): { title: string; description?: string } {
@@ -44,6 +47,8 @@ export function emptyStateText(props: EmptyStateProps): { title: string; descrip
     case "never":
       return { title: `В этом прогоне не было ${props.noun[2]}`, description: props.description };
     case "filtered": {
+      // a search alone narrows the list: the words name the search, never «фильтры» (cold-read)
+      if (props.onlySearch && !props.view) return { title: `Нет ${props.noun[2]}, подходящих под поиск`, description: props.filters.length ? capital(props.filters.join(" · ")) : undefined };
       const filters = props.filters.length ? `Фильтры: ${props.filters.join(" · ")}` : null;
       if (!props.view) return { title: `Нет ${props.noun[2]}, подходящих под фильтры`, description: filters ?? undefined };
       const { label, fills, hid } = props.view;
@@ -57,6 +62,10 @@ export function emptyStateText(props: EmptyStateProps): { title: string; descrip
 }
 
 export const RESET_FILTERS = "Сбросить фильтры";
+export const RESET_SEARCH = "Сбросить поиск";
+
+/** The reset's one label: what it clears — the search where only a search narrows the list, else the filters. */
+export const resetLabel = ({ onlySearch }: { onlySearch: boolean }): string => (onlySearch ? RESET_SEARCH : RESET_FILTERS);
 
 /** Why a list is empty before any filter: not yet (the stage that fills it, with a view's own lead) or never. */
 export type EmptyWhen = { form: "not-yet"; step: Step; lead?: string; subject?: string } | { form: "never"; description?: string };
@@ -73,18 +82,22 @@ export function emptyWhen(run: { closed: boolean | null; mode: string | null; no
 export function EmptyState(props: EmptyStateProps) {
   const { title, description } = emptyStateText(props);
   return (
-    <Empty data-slot="empty-state" data-form={props.form} className={cn("border-0", props.className)}>
-      <EmptyHeader className="max-w-measure">
-        <EmptyTitle className="font-normal text-muted-foreground">{title}</EmptyTitle>
-        {description && <EmptyDescription className="text-sm">{description}</EmptyDescription>}
-      </EmptyHeader>
+    <div data-slot="empty-state" data-form={props.form} className={cn("flex min-h-40 w-full flex-col items-start justify-center gap-3 py-8 pr-6 pl-8", props.className)}>
+      <div className="flex max-w-measure flex-col gap-1">
+        <p data-slot="empty-title" className="m-0 max-w-measure text-sm text-foreground">
+          {title}
+        </p>
+        {description && (
+          <p data-slot="empty-description" className="m-0 text-sm text-ink-2">
+            {description}
+          </p>
+        )}
+      </div>
       {props.form === "filtered" && (
-        <EmptyContent>
-          <Button variant="outline" size="sm" onClick={props.onReset}>
-            {props.resetLabel ?? RESET_FILTERS}
-          </Button>
-        </EmptyContent>
+        <Button variant="outline" size="sm" onClick={props.onReset}>
+          {props.resetLabel ?? resetLabel({ onlySearch: props.onlySearch ?? false })}
+        </Button>
       )}
-    </Empty>
+    </div>
   );
 }

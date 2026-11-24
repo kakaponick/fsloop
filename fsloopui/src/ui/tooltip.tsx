@@ -1,11 +1,23 @@
-// Tooltips (ui → Tooltip, Glossary): a tooltip holds plain text only, one of three — an icon-only control's name
-// (at most three words, its shortcut as `Kbd`), a blocked action's reason, or a glossary on a term's dotted label.
-// A glossary is bounded: at most 8 entries, each «value — meaning» at most 80 characters.
-import type { ReactNode } from "react";
+// Tooltips (ui → Tooltip, Glossary) on ui-sdk's tooltip: plain text only, one of three — an icon-only control's name
+// (at most three words, its shortcut as `Kbd`), a blocked action's reason, or a glossary on a term's dotted label. A
+// glossary is bounded: at most 8 entries, each «value — meaning» at most 80 characters. The tooltip is raised like
+// every overlay, never an ink ground; tooltips group without a provider, so a second one opens at once.
+import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
+import type { ReactElement } from "react";
 import type { StateEntry } from "../../shared/states.ts";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { CONTROL_FOCUS } from "./button.tsx";
 import { Keys } from "./kbd.tsx";
+import { OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
+
+/** How long the pointer rests on a trigger before its tooltip opens; focus opens it at once. */
+export const HINT_DELAY = 300;
+
+const TIP = cn(OVERLAY, OVERLAY_MOTION, "z-50 max-w-xs px-2 py-1 text-xs data-[instant]:transition-none");
+
+// A tooltip stays in the page while closed, to name its trigger: kept in place, its text would join the text of the
+// label or cell it sits in (a fact's label, a column header). Inside a dialog or a menu it stays with its parent.
+const tipHost = () => (typeof document === "undefined" ? undefined : document.body);
 
 export interface HintProps {
   /** The control's name: a verb and its object, or the noun of what it opens. */
@@ -15,15 +27,16 @@ export interface HintProps {
   /** Where it opens: above the control unless said — below where what stands above the control is what the control
    * answers (the verdict toggles under «Ваша оценка»; craft-5). */
   side?: "top" | "bottom";
-  children: ReactNode;
+  /** The control itself: it takes the tooltip's trigger props and forwards them to its element. */
+  children: ReactElement;
 }
 
 /** The name of an icon-only control, or a blocked action's reason. */
 export function Hint({ label, keys, side = "top", children }: HintProps) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side={side}>
+    <Tooltip delay={HINT_DELAY} container={tipHost()}>
+      <TooltipTrigger render={children} />
+      <TooltipContent side={side} sideOffset={6} className={cn(TIP, "flex items-center gap-1.5")}>
         {label}
         {keys && keys.length > 0 && <Keys codes={keys} />}
       </TooltipContent>
@@ -64,13 +77,19 @@ export interface GlossaryTooltipProps {
 export function GlossaryTooltip({ term, entries, className }: GlossaryTooltipProps) {
   const lines = glossaryLines(entries);
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button type="button" data-slot="glossary-term" className={cn("cursor-help rounded-sm underline decoration-muted-foreground decoration-dotted underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50", className)}>
-          {term}
-        </button>
+    <Tooltip delay={HINT_DELAY} container={tipHost()}>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            data-slot="glossary-term"
+            className={cn("cursor-help rounded-sm underline decoration-muted-foreground decoration-dotted underline-offset-4", CONTROL_FOCUS, className)}
+          />
+        }
+      >
+        {term}
       </TooltipTrigger>
-      <TooltipContent className="flex-col items-start gap-1">
+      <TooltipContent sideOffset={6} className={cn(TIP, "flex flex-col items-start gap-1")}>
         {lines.map((line) => (
           <span key={line} className="block">
             {line}

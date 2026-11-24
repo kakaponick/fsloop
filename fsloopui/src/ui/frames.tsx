@@ -1,12 +1,15 @@
 // Frames (rules/ui → Layout 7; ui → Wheel): a thumbnail reserves its box before the image loads, so the list never
-// shifts; a frame opens in a viewer over the page, named by its file, and steps through the set by ‹ ›, ←/→ and the
-// wheel — one step per gesture, stopping at the ends; Escape closes it and focus returns to the thumbnail.
+// shifts; a frame opens in a viewer over the page — ui-sdk's dialog — named by its file, and steps through the set by
+// ‹ ›, ←/→ and the wheel — one step per gesture, stopping at the ends; Escape closes it and focus returns to the
+// thumbnail.
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/react/dialog";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useRef, useState, type WheelEvent } from "react";
 import { count, NOUNS, num, ofCount } from "../../shared/text.ts";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { Button } from "./button.tsx";
+import { CLOSE } from "./absent.tsx";
+import { BACKDROP, DIALOG_BOX } from "./dialog.tsx";
 import { Hint } from "./tooltip.tsx";
 
 export interface Frame {
@@ -35,11 +38,11 @@ export function FrameThumb({ frame, onOpen, ref }: FrameThumbProps) {
   return (
     <Button
       ref={ref}
-      type="button"
       variant="outline"
+      size="none"
       data-slot="frame-thumb"
       aria-label={`Открыть кадр ${frame.name}`}
-      className="h-thumb-h w-thumb-w shrink-0 cursor-zoom-in overflow-hidden rounded-sm bg-muted p-0"
+      className="h-thumb-h w-thumb-w cursor-zoom-in overflow-hidden rounded-sm bg-muted p-0"
       onClick={onOpen}
     >
       <img src={frame.src} alt="" width={THUMB.width} height={THUMB.height} loading="lazy" decoding="async" className="size-full object-cover object-top" />
@@ -79,22 +82,13 @@ export function FrameViewer({ frames, index, onIndexChange, returnFocus, now = (
   const last = at === frames.length - 1;
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onIndexChange(null)}>
+      <DialogBackdrop className={BACKDROP} />
       {frame && (
         <DialogContent
-          showCloseButton={false}
           data-slot="frame-viewer"
-          className="flex w-auto max-w-none flex-col gap-2 p-3 sm:max-w-none"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault();
-            stage.current?.focus();
-          }}
-          onCloseAutoFocus={(event) => {
-            const target = returnFocus?.();
-            if (target) {
-              event.preventDefault();
-              target.focus();
-            }
-          }}
+          initialFocus={() => stage.current ?? undefined}
+          finalFocus={returnFocus ? () => returnFocus() ?? undefined : undefined}
+          className={cn(DIALOG_BOX, "flex w-fit max-w-none flex-col gap-2 p-3")}
           onKeyDown={(event) => {
             if (event.key === "ArrowRight") step(1);
             else if (event.key === "ArrowLeft") step(-1);
@@ -103,31 +97,27 @@ export function FrameViewer({ frames, index, onIndexChange, returnFocus, now = (
           }}
         >
           <div className="flex items-center gap-3">
-            <DialogTitle className="min-w-0 truncate font-mono text-xs font-normal">{frame.name}</DialogTitle>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {frameCounter(at, frames.length)}
-            </span>
+            <DialogTitle className="m-0 min-w-0 truncate font-mono text-xs font-normal text-foreground">{frame.name}</DialogTitle>
+            <span className="text-xs text-muted-foreground tabular-nums">{frameCounter(at, frames.length)}</span>
             <DialogDescription className="sr-only">← и → или колесо листают кадры, Esc закрывает просмотр</DialogDescription>
-            <Hint label="Закрыть" keys={["Escape"]}>
-              <DialogClose asChild>
-                <Button variant="ghost" size="icon-sm" className="ml-auto" aria-label="Закрыть">
-                  <XIcon />
-                </Button>
+            <Hint label={CLOSE} keys={["Escape"]}>
+              <DialogClose render={<Button variant="ghost" size="icon-sm" className="ml-auto" aria-label={CLOSE} />}>
+                <XIcon aria-hidden="true" />
               </DialogClose>
             </Hint>
           </div>
           <div className="flex items-center gap-2">
             <Hint label="Предыдущий кадр" keys={["ArrowLeft"]}>
-              <Button variant="outline" size="icon" aria-label="Предыдущий кадр" aria-disabled={first} className={cn(first && "opacity-50")} onClick={() => step(-1)}>
-                <ChevronLeftIcon />
+              <Button variant="outline" size="icon" aria-label="Предыдущий кадр" aria-disabled={first} onClick={() => step(-1)}>
+                <ChevronLeftIcon aria-hidden="true" />
               </Button>
             </Hint>
             <div ref={stage} tabIndex={-1} data-slot="frame-stage" className="flex h-stage-h w-stage-w items-center justify-center overflow-hidden rounded-md bg-muted outline-none" onWheel={onWheel}>
               <img key={frame.src} src={frame.src} alt={`Кадр ${frame.name}`} className="max-h-full max-w-full object-contain" />
             </div>
             <Hint label="Следующий кадр" keys={["ArrowRight"]}>
-              <Button variant="outline" size="icon" aria-label="Следующий кадр" aria-disabled={last} className={cn(last && "opacity-50")} onClick={() => step(1)}>
-                <ChevronRightIcon />
+              <Button variant="outline" size="icon" aria-label="Следующий кадр" aria-disabled={last} onClick={() => step(1)}>
+                <ChevronRightIcon aria-hidden="true" />
               </Button>
             </Hint>
           </div>
@@ -171,7 +161,7 @@ export function FrameStrip({ frames, limit = 16, now, className }: FrameStripPro
         />
       ))}
       {rest > 0 && (
-        <Button ref={more} variant="outline" className="h-thumb-h" onClick={() => openAt(limit, more.current)}>
+        <Button ref={more} variant="outline" size="none" className="h-thumb-h px-3 text-sm" onClick={() => openAt(limit, more.current)}>
           ещё {count(rest, NOUNS.frame)}
         </Button>
       )}

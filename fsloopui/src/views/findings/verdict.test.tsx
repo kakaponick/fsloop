@@ -89,7 +89,7 @@ describe("setting a verdict over u1's handler", () => {
     expect(line).toHaveTextContent(VERDICT_PROMPT);
     expect(line).toHaveClass("h-5", "truncate");
     await writeNote(user, detail(id), "верно, проверил");
-    await user.click(within(detail(id)).getByRole("radio", { name: "согласен" }));
+    await user.click(within(detail(id)).getByRole("button", { name: "согласен" }));
     // at once, before the write returns
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(/^согласен · 19:41 МСК$/);
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toBe(line);
@@ -104,8 +104,8 @@ describe("setting a verdict over u1's handler", () => {
     await waitFor(() => expect(detail(id)).toBeTruthy());
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(/^согласен · 19:41 МСК$/);
     expect(within(detail(id)).getByLabelText("Заметка к оценке")).toHaveValue("верно, проверил");
-    // design-10: the pressed state is the item's own `aria-checked` — its tooltip writes `data-state` over it
-    expect(within(detail(id)).getByRole("radio", { name: "согласен" })).toHaveAttribute("aria-checked", "true");
+    // design-10: the pressed state is the toggle's own `aria-pressed`, its tooltip around it or not
+    expect(within(detail(id)).getByRole("button", { name: "согласен" })).toHaveAttribute("aria-pressed", "true");
   });
 
   test("«Оценить…» on a selection of 12 with one note: 12 rows at once, 12 lines, kept on a re-read", async () => {
@@ -128,7 +128,7 @@ describe("setting a verdict over u1's handler", () => {
     const dialog = await screen.findByRole("dialog", { name: "Оценка для 12 находок" });
     expect(within(dialog).getByLabelText("Заметка к оценке")).toHaveFocus();
     await writeNote(user, dialog, "один повод на всех");
-    await user.click(within(dialog).getByRole("radio", { name: "не согласен" }));
+    await user.click(within(dialog).getByRole("button", { name: "не согласен" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     for (const id of twelve) expect(verdictCell(id)).toHaveTextContent("не согласен");
     await waitFor(() => expect(app.human(N).filter((l) => l.note === "один повод на всех")).toHaveLength(12));
@@ -152,8 +152,8 @@ describe("setting a verdict over u1's handler", () => {
     await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
     app.fail("Оценка не сохранилась: EACCES: permission denied, open 'human.jsonl'");
     await writeNote(user, detail(id), "ложная: место другое");
-    await user.click(within(detail(id)).getByRole("radio", { name: "ложная находка" }));
-    const toast = (await screen.findByText(SAVE_FAILED)).closest("[data-sonner-toast]") as HTMLElement;
+    await user.click(within(detail(id)).getByRole("button", { name: "ложная находка" }));
+    const toast = (await screen.findByText(SAVE_FAILED)).closest("[data-slot=toast]") as HTMLElement;
     expect(toast).toHaveTextContent("EACCES: permission denied, open 'human.jsonl'");
     expect(verdictCell(id)).toHaveTextContent("—");
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(VERDICT_PROMPT);
@@ -175,7 +175,7 @@ describe("setting a verdict over u1's handler", () => {
     const heading = within(d).getByRole("heading", { name: SECTION.verdict });
     const line = d.querySelector("[data-slot=verdict-line]") as HTMLElement;
     const group = d.querySelector("[data-slot=toggle-group]") as HTMLElement;
-    const radios = within(group).getAllByRole("radio");
+    const radios = within(group).getAllByRole("button");
     const note = within(d).getByLabelText("Заметка к оценке");
     const status = d.querySelector("[data-slot=note-status]") as HTMLElement;
     expect(radios.map((r) => r.textContent)).toEqual(["согласен", "не согласен", "не та серьёзность", "ложная находка"]);
@@ -207,13 +207,16 @@ describe("setting a verdict over u1's handler", () => {
     // the note's field, then Shift+Tab back onto the group's one stop: with nothing pressed, its first toggle
     await user.click(within(detail(id)).getByLabelText("Заметка к оценке"));
     await user.tab({ shift: true });
-    const agree = within(detail(id)).getByRole("radio", { name: "согласен" });
+    const agree = within(detail(id)).getByRole("button", { name: "согласен" });
     expect(agree).toHaveFocus();
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Оценить клавишей1$/);
-    await user.click(within(detail(id)).getByRole("radio", { name: "не согласен" }));
+    await user.click(within(detail(id)).getByRole("button", { name: "не согласен" }));
+    // the theme's pencil, whatever its value: read off a span that wears the token
+    const pencil = document.body.appendChild(Object.assign(document.createElement("span"), { className: "bg-pencil" }));
     await applyStylesheet();
-    // DESIGN.md → Colors, light: ink #18171f — the pressed item, under its open tooltip's trigger
-    expect(getComputedStyle(within(detail(id)).getByRole("radio", { name: "не согласен" })).backgroundColor).toBe("rgb(24, 23, 31)");
+    // the pressed item is the operator's own, in pencil, under its open tooltip's trigger
+    expect(getComputedStyle(within(detail(id)).getByRole("button", { name: "не согласен" })).backgroundColor).toBe(getComputedStyle(pencil).backgroundColor);
+    pencil.remove();
     await waitFor(() => expect(linesOf(id)).toHaveLength(1));
   });
 
@@ -237,7 +240,7 @@ describe("setting a verdict over u1's handler", () => {
     expect(status()).toHaveTextContent(NOTE_UNSAVED_FIRST);
     expect(status()).toHaveClass("h-6");
     // the choice saves the draft with it
-    await user.click(within(detail(id)).getByRole("radio", { name: "согласен" }));
+    await user.click(within(detail(id)).getByRole("button", { name: "согласен" }));
     expect(status()).toHaveTextContent(/^$/);
     await waitFor(() => expect(linesOf(id)).toEqual([{ finding: id, verdict: "agree", note: "черновик", at: AT }]));
     // a changed note after the choice: the line says so and its button saves it with the same verdict
@@ -259,9 +262,9 @@ describe("setting a verdict over u1's handler", () => {
     await loaded();
     const id = bodyRows()[17].dataset.rowId as string;
     await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
-    await user.click(within(detail(id)).getByRole("radio", { name: "согласен" }));
+    await user.click(within(detail(id)).getByRole("button", { name: "согласен" }));
     await waitFor(() => expect(linesOf(id)).toHaveLength(1));
-    await user.click(within(detail(id)).getByRole("radio", { name: "не та серьёзность" }));
+    await user.click(within(detail(id)).getByRole("button", { name: "не та серьёзность" }));
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(/^не та серьёзность · 19:41 МСК$/);
     await waitFor(() => expect(linesOf(id).map((l) => l.verdict)).toEqual(["agree", "wrong-severity"]));
     await waitFor(() => {

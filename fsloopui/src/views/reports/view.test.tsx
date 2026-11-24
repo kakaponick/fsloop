@@ -564,7 +564,7 @@ describe("the strict rules (rules/ui → Strict)", () => {
     // a filter's trigger hugs the value the user picked — the change is the user's own click (ui → Widths; f9)
     for (const id of ["filter-agent", "filter-lens", "filter-surface"]) expect(document.querySelector(`[data-toolbar-item=${id}] [data-slot=toolbar-sizer]`)).toBeNull();
     // the report's sections: a sticky strip, each finding one 32 px row (craft-13)
-    expect(document.querySelector("[data-slot=report-sections] [role=tablist]")).toHaveClass("sticky", "top-0", "group-data-horizontal/tabs:h-10");
+    expect(document.querySelector("[data-slot=report-sections] [role=tablist]")).toHaveClass("sticky", "top-0", "h-10");
     for (const r of document.querySelectorAll("[data-slot=report-findings] [data-slot=finding-row]")) expect(r).toHaveClass("h-8");
     // the ‹ › of the reader hold their place at both ends of the list
     expect(document.querySelector("[data-slot=report-neighbours]")?.children).toHaveLength(2);

@@ -1,26 +1,27 @@
-// Tabs with counts (rules/ui → Layout 4, Conventions 7; ui → Widths: tabs stay content-width, left-aligned): the
-// views of a run and a report's sections. Each tab carries its count in a box three tabular digits wide, so a
-// live count never moves its neighbours (Strict 1); a tab whose count is zero is muted whole, its label with its «0»,
-// in ink alone, every ink over 4.5:1 (`TAB_INK`, `ZERO_TAB`) — the weight stays, so a count that turns from zero moves nothing (improve-5 (1)); the active tab keeps
-// the weight of the others — its underline and ink mark it, so choosing a tab shifts nothing. ←/→ move between tabs.
+// Tabs with counts (rules/ui → Layout 4, Conventions 7; ui → Widths: tabs stay content-width, left-aligned) on
+// ui-sdk's tabs: the views of a run and a report's sections. The strip is 40 px with a --rule line under it; every tab
+// is sm in one weight — the chosen one in ink-1 with a 2 px pencil underline on that line, a tab that holds
+// something in ink-2, a zero tab in ink-3 whole, its label with its «0» — so choosing a tab or a count turning from
+// zero shifts nothing (Strict 1). Each count is tabular in ink-3 in a box three digits wide, so a live count never
+// moves its neighbours. ←/→ move between tabs and choose them.
 //
 // A sticky strip is this component's own form, written once: the list pinned to the top of the region that scrolls
-// it, on the page's ground, a hairline under it, its height reserved, scrolling sideways when narrower than its tabs.
-// The root then draws no box, so the list sticks within whatever scrolls its panels — a report's body — or the page.
+// it, on the page's ground, its height reserved, scrolling sideways when narrower than its tabs. The root then draws
+// no box, so the list sticks within whatever scrolls its panels — a report's body — or the page.
 //
 // A sticky strip with `overflow` never scrolls sideways: what does not fit folds from the right into «Ещё N», a menu of the
 // folded tabs beside the list (table #14 — the packing is the toolbar's one module). The open tab and the tabs the
 // caller keeps never fold, and every label left in the strip is whole. The strip measures its own room — the list
 // and its «Ещё N» box together — and its tabs, and folds before the frame paints, so nothing shows clipped and then
 // jumps (Strict 1).
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { count, num, type Forms } from "../../shared/text.ts";
-import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 // the file, not the table's index: the packing is pure and the index reaches back into this folder
 import { pack } from "@/table/pack.ts";
+import { Button } from "./button.tsx";
 import { Menu } from "./menu.tsx";
 
 export interface CountTab {
@@ -30,22 +31,19 @@ export interface CountTab {
   count: number | null;
 }
 
-/** A count in its reserved box: tabular numerals in its tab's ink — a zero tab is muted whole (`ZERO_TAB`). */
+/** A count in its reserved box: tabular numerals in ink-3. */
 export function TabCount({ n }: { n: number | null }) {
   return (
-    <span data-slot="tab-count" className="inline-block min-w-count text-left tabular-nums">
+    <span data-slot="tab-count" className="inline-block min-w-count text-left text-muted-foreground tabular-nums">
       {n === null ? "" : num(n)}
     </span>
   );
 }
 
-/** The tabs' three inks, each over 4.5:1 on the page in both themes (DESIGN.md → The Contrast Floor; craft-3): the
- * chosen tab in ink, a tab that holds something in ink at 80 % — the library's own inactive ink (ink at 60 % in the
- * light theme) falls under the floor —, a zero tab in muted ink, its label with its «0». The library's dark inks are
- * replaced, not stacked; chosen, a zero tab takes the chosen tab's ink like any other. `tokens.test.ts` computes all
- * three from the token values. */
-export const TAB_INK = "text-foreground/80 dark:text-foreground/80";
-export const ZERO_TAB = "text-muted-foreground dark:text-muted-foreground";
+/** The tabs' inks (surfaces/shell.md → WORLD tabs): a tab that holds something in ink-2, a zero tab in ink-3 whole;
+ * the chosen tab, a zero one too, in ink-1 (`data-selected`). `tokens.test.ts` computes them from the token values. */
+export const TAB_INK = "text-ink-2";
+export const ZERO_TAB = "text-muted-foreground";
 /** «Ещё N» reads as the tabs it folds. */
 export const MORE_INK = TAB_INK;
 
@@ -96,11 +94,14 @@ export function foldTabs(tabs: readonly { id: string; width: number }[], keep: R
   );
 }
 
-/** The sticky strip: 40 px on the page's ground with a hairline under it; the active tab's underline sits on it. */
-const STICKY_LIST = "sticky top-0 z-10 w-full max-w-full shrink-0 overflow-x-auto overflow-y-hidden border-b bg-background pb-0 group-data-horizontal/tabs:h-10";
-const STICKY_TRIGGER = "group-data-horizontal/tabs:after:bottom-0";
-/** «Ещё N» beside a sticky list: the same strip's ground, hairline and height. */
-const STICKY_MORE = "sticky top-0 z-10 h-10 border-b bg-background";
+/** The strip: 40 px, a --rule line under it on which the chosen tab's underline sits. */
+const STRIP = "flex h-10 items-stretch gap-1 border-b border-rule";
+const TAB =
+  "relative inline-flex h-full flex-none cursor-pointer items-center gap-1.5 px-2 text-sm font-normal whitespace-nowrap outline-none transition-colors duration-(--duration-fast) ease-(--ease) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[selected]:text-foreground motion-reduce:transition-none after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-transparent data-[selected]:after:bg-pencil";
+/** The sticky strip: on the page's ground at the top of what scrolls it, sideways when narrow. */
+const STICKY_LIST = "sticky top-0 z-10 w-full max-w-full shrink-0 overflow-x-auto overflow-y-hidden bg-background";
+/** «Ещё N» beside a sticky list: the same strip's ground, line and height. */
+const STICKY_MORE = "sticky top-0 z-10 h-10 border-b border-rule bg-background";
 
 export function CountTabs({ value, onValueChange, tabs, label, children, sticky = false, overflow, className }: CountTabsProps) {
   const list = useRef<HTMLDivElement>(null);
@@ -146,19 +147,19 @@ export function CountTabs({ value, onValueChange, tabs, label, children, sticky 
 
   const folds = tabs.filter((t) => hidden.has(t.value));
   return (
-    <Tabs value={value} onValueChange={onValueChange} className={cn("gap-0", sticky ? "contents" : className)}>
-      <TabsList ref={list} variant="line" aria-label={label} data-sticky={sticky ? "" : undefined} className={cn("justify-start", sticky && STICKY_LIST, sticky && className)}>
+    <Tabs value={value} onValueChange={(next) => next !== null && onValueChange(next)} className={cn(sticky ? "contents" : className)}>
+      <TabsList ref={list} aria-label={label} data-sticky={sticky ? "" : undefined} className={cn(STRIP, sticky && STICKY_LIST, sticky && className)}>
         {shown.map((tab) => (
-          <TabsTrigger key={tab.value} value={tab.value} className={cn("flex-none gap-1.5 px-2", TAB_INK, tab.count === 0 && ZERO_TAB, sticky && STICKY_TRIGGER)}>
+          <TabsTab key={tab.value} value={tab.value} className={cn(TAB, tab.count === 0 ? ZERO_TAB : TAB_INK)}>
             {tab.label}
             <TabCount n={tab.count} />
-          </TabsTrigger>
+          </TabsTab>
         ))}
       </TabsList>
       {overflow && folds.length > 0 && (
         <div ref={more} data-slot="tabs-more" className={cn("flex w-16 shrink-0 items-center pl-1", STICKY_MORE)}>
           <Menu label={overflow.label} groups={[folds.map((t) => ({ id: t.value, label: t.count === null ? t.label : `${t.label} ${num(t.count)}`, onSelect: () => onValueChange(t.value) }))]}>
-            <Button variant="ghost" size="sm" aria-label={moreTabsName(folds.length, overflow.noun)} className={cn("w-full px-2 font-medium hover:text-foreground", MORE_INK)}>
+            <Button variant="ghost" size="sm" aria-label={moreTabsName(folds.length, overflow.noun)} className={cn("w-full px-2 hover:text-foreground", MORE_INK)}>
               <span>{MORE_TABS}</span> <span className="tabular-nums">{num(folds.length)}</span>
             </Button>
           </Menu>
@@ -169,4 +170,4 @@ export function CountTabs({ value, onValueChange, tabs, label, children, sticky 
   );
 }
 
-export { TabsContent as CountTabsContent };
+export { TabsPanel as CountTabsContent };
