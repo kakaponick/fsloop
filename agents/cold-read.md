@@ -3,7 +3,7 @@ name: cold-read
 description: Cold reader of UI strings — reads the added and changed user-facing strings of a diff (message catalogs, or copy in markup) as a first-time user and names every word whose referent it cannot tell. Pass the diff as text; it reads nothing else.
 model: haiku
 effort: high
-tools: []
+tools: [Read]
 omitClaudeMd: true
 maxTurns: 1
 ---
