@@ -1,22 +1,18 @@
-// The run page's fact list in `ux 9` order (rules/ui → Layout 3): outcome rows — the stage, the liveness, what
-// waits on the operator, the units — then the verdict of a closed run; the settings, the counts and the facts decided by
-// least fold behind «Подробнее» — the settings first there, since the card beside the header shows them (improve-15
-// (1)). Every value is drawn from the card, so the rows stand
-// before the run is read — the finished passes too (p2-verdict craft-7): no row of the header ever loads. A value a live
-// change rewrites is one line, the whole of it in its title, so the header keeps its height (rules/ui → Strict 1);
-// what waits on the operator is one row per cause, each in full with links to its finding or unit — the one fact that
-// asks for him is never cut (`ui` → Page chrome) — in a box held at the height it first took, at least two lines, so
-// a cause that arrives live never moves the rows under it, and the causes past its end are counted on its last line;
-// released, it folds back to that height with «свернуть» (improve-11 (2)).
+// The run page's fact list in `ux 9` order (rules/ui → Layout 3; surfaces/shell.md → LEADS): one lead row at the
+// display step — «Ждёт вас» while something waits, else «Итог» for a closed run, else «Этап» — then the outcome rows
+// the lead leaves (Этап, Активность, Юниты for an open run; nothing more for a closed one), then behind «Подробнее» the
+// facts decided by least, the settings first. Every value is drawn from the card, so the rows stand before the run is
+// read: no row of the header ever loads. A value a live change rewrites is one line, the whole of it in its title, so
+// the header keeps its height (rules/ui → Strict 1). What waits holds one line under the lead — its first cause, then
+// «ещё N · показать» — and opens on the operator's click into every cause whole, with links to its finding or unit.
 // The words a new reader may not know are explained on the label that names them (ux 0; `ui` → Glossary): the
-// liveness words on «Активность», the causes on «Ждёт вас», the mode, «проход» and the mirror on «Настройки», the
-// pass outcomes on «Проходы» — the values read plain (craft-21, cand-8).
+// liveness words on «Активность», the mode, «проход» and the mirror on «Настройки», the pass outcomes on «Проходы».
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LIVENESS, type LivenessValue } from "../../shared/liveness.ts";
 import type { RunCard } from "../../shared/model.ts";
 import { NOT_RECORDED } from "../../shared/states.ts";
 import { duration, mskDateTime, mskTime } from "../../shared/text.ts";
-import { COLLAPSE, Dash, Dot, glossaryFrom, LinkButton, NotRecorded, RunningText, StatusDot, type Fact } from "../ui/index.ts";
+import { COLLAPSE, CONTROL_FOCUS, Dash, Dot, glossaryFrom, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
 import type { LoadedRun } from "../views/index.ts";
 import { cn } from "@/lib/utils";
 import { resolverFor, routerLink } from "./links.tsx";
@@ -24,22 +20,18 @@ import { SettingsParts } from "./settings.tsx";
 import {
   commitsLine,
   dataFromText,
-  NO_COMMITS,
   launchesLine,
   LIVENESS_TERMS,
   livenessShown,
-  NO_RECORD,
-  NOTHING_WAITS,
-  outcomeLine,
+  NO_COMMITS,
   PASSES_GLOSSARY,
   passesLine,
+  runLead,
   settingsGlossary,
   settingsParts,
   spendLine,
   stageLine,
   unitsLine,
-  waitCauses,
-  WAITS_GLOSSARY,
   waitsMoreText,
   type WaitCause,
 } from "./words.ts";
@@ -105,145 +97,70 @@ function Liveness({ live, lastWriteAt, now }: { live: LivenessValue & { lost: bo
   );
 }
 
-/** How many causes a held box of `height` hides: none when the last one ends inside it; otherwise its last line goes
- * to «ещё N», and every cause that starts on or below that line is counted (craft-9). Rows are measured from the
- * box's top. */
-export function hiddenCauses(height: number, rows: readonly { top: number; bottom: number }[], line: number): number {
-  if (!rows.length || rows[rows.length - 1].bottom <= height + 0.5) return 0;
-  const limit = height - line;
-  return rows.filter((r) => r.top >= limit - 0.5).length;
-}
-
-/** The causes a held box hides now, from its rows as laid out (none before the box is held). */
-function hiddenIn(box: HTMLElement): number {
-  if (!box.style.height) return 0;
-  const line = Number.parseFloat(getComputedStyle(box).lineHeight) || 20;
-  const rows = [...box.querySelectorAll<HTMLElement>("[data-slot=wait]")].map((r) => ({ top: r.offsetTop, bottom: r.offsetTop + r.offsetHeight }));
-  return hiddenCauses(Number.parseFloat(box.style.height), rows, line);
-}
-
-/** A box whose height is set once, from what it first holds — at least two lines, at most six — and kept through
- * every live change of its content: a cause that arrives never moves the rows under it (rules/ui → Strict 1). The
- * causes that start past its last line are counted there, «ещё 2 · показать», never left to a bare scrollbar; the
- * operator's click lets the box take them all (up to six lines, scrolling past), and «свернуть» under it returns the
- * box to its held height, focus on the count again (improve-11 (2): a released box folds back, Clamp's word). Only a
- * new width — the operator's own resize — measures it again (craft-9). `what` names the box for «Свернуть <what>». */
-function HeldBox({ slot, what, children }: { slot: string; what: string; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const moreButton = useRef<HTMLButtonElement>(null);
-  const [hidden, setHidden] = useState(0);
+/** What waits under the lead: one fixed 20 px line — the first cause, cut at its end and whole in its title, then
+ * «ещё N · показать» (or «показать» when that one cause is cut) — so a cause that arrives live moves nothing (rules/ui
+ * → Strict 1). The operator's click opens every cause whole, as fsloop wrote it, its ids linked once the run is read,
+ * in a box of at most six lines that scrolls inside, focus on it; «свернуть» folds it back, focus on the count. */
+function Waits({ causes, run }: { causes: WaitCause[]; run: LoadedRun | null }) {
   const [open, setOpen] = useState(false);
-  const opened = useRef(false);
-  const held = useRef<number | null>(null);
-  const folded = useRef(false);
+  const [cut, setCut] = useState(false);
+  const first = useRef<HTMLSpanElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const toggled = useRef(false);
 
   useLayoutEffect(() => {
-    const box = ref.current;
-    if (!box) return;
-    let width: number | null = null;
-    const measure = () => {
-      if (box.clientWidth === width) return;
-      width = box.clientWidth;
-      if (opened.current) return;
-      box.style.height = "";
-      held.current = box.offsetHeight;
-      box.style.height = `${held.current}px`;
-      setHidden(hiddenIn(box));
-    };
+    const el = first.current;
+    if (!el || open) return;
+    const measure = () => setCut(el.scrollWidth > el.clientWidth + 1);
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(box);
+    observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [open, causes]);
 
-  // A live change of the causes: count again what the held box hides.
-  useLayoutEffect(() => {
-    if (ref.current && !opened.current) setHidden(hiddenIn(ref.current));
-  }, [children]);
-
-  const showAll = () => {
-    opened.current = true;
-    if (ref.current) ref.current.style.height = "";
-    setOpen(true);
-    setHidden(0);
-    // the button goes with the click: focus lands on the box it opened, which now scrolls, never on the page's body
-    ref.current?.focus({ preventScroll: true });
-  };
-  const foldBack = () => {
-    const box = ref.current;
-    opened.current = false;
-    if (box && held.current !== null) {
-      box.style.height = `${held.current}px`;
-      box.scrollTop = 0;
-      setHidden(hiddenIn(box));
-    }
-    folded.current = true;
-    setOpen(false);
-  };
-  // «свернуть» goes with its click: focus lands on the count that opens the box again — or, when the causes shrank
-  // while the box was open and no count is drawn, on the box itself, never the page's body (code-26)
   useEffect(() => {
-    if (!folded.current || open) return;
-    folded.current = false;
-    (moreButton.current ?? ref.current)?.focus({ preventScroll: true });
+    if (!toggled.current) return;
+    (open ? list : more).current?.focus({ preventScroll: true });
   }, [open]);
-  const more = open ? 0 : hidden;
-  return (
-    <>
-      <div
-        ref={ref}
-        data-slot={slot}
-        tabIndex={-1}
-        className={cn("relative max-h-[6lh] min-h-[2lh] rounded-sm outline-none [scrollbar-gutter:stable] focus-visible:ring-3 focus-visible:ring-ring/50", more ? "overflow-hidden" : "overflow-y-auto")}
-      >
-        {children}
-        {more > 0 && (
-          <button
-            ref={moreButton}
-            type="button"
-            aria-expanded="false"
-            onClick={showAll}
-            className="absolute inset-x-0 bottom-0 h-lh rounded-sm bg-background text-left text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            {waitsMoreText(more)}
-          </button>
+
+  const toggle = (next: boolean) => {
+    toggled.current = true;
+    setOpen(next);
+  };
+  const resolve = run ? resolverFor(run) : undefined;
+  const hidden = causes.length - 1;
+
+  if (!open)
+    return (
+      <div data-slot="waits-box" className="flex h-5 min-w-0 items-baseline gap-2">
+        <span ref={first} data-slot="wait" title={causes[0].text} className="min-w-0 truncate">
+          {causes[0].text}
+        </span>
+        {(hidden > 0 || cut) && (
+          <LinkButton ref={more} className="shrink-0 text-sm text-ink-2" aria-expanded="false" onClick={() => toggle(true)}>
+            {hidden > 0 ? waitsMoreText(hidden) : SHOW}
+          </LinkButton>
         )}
       </div>
-      {open && (
-        <LinkButton className="h-lh text-muted-foreground" aria-expanded="true" aria-label={`Свернуть ${what}`} onClick={foldBack}>
-          {COLLAPSE}
-        </LinkButton>
-      )}
-    </>
+    );
+  return (
+    <div className="flex min-w-0 flex-col items-start gap-1">
+      <ul ref={list} data-slot="waits" role="list" tabIndex={-1} className={cn("m-0 flex max-h-[6lh] w-full list-none flex-col gap-1 overflow-y-auto rounded-sm p-0 [scrollbar-gutter:stable]", CONTROL_FOCUS)}>
+        {causes.map((cause, i) => (
+          <li key={`${cause.kind}-${i}`} data-slot="wait" data-kind={cause.kind}>
+            <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} className="text-sm" />
+          </li>
+        ))}
+      </ul>
+      <LinkButton className="text-sm text-ink-2" aria-expanded="true" aria-label="Свернуть «Ждёт вас»" onClick={() => toggle(false)}>
+        {COLLAPSE}
+      </LinkButton>
+    </div>
   );
 }
 
-/** One row per cause, each wrapping to its whole text, its ids linked once the run is read; held in its box. The
- * cause's word reads plain: «Ждёт вас» explains it. */
-function Waits({ causes, run }: { causes: WaitCause[]; run: LoadedRun | null }) {
-  const resolve = run ? resolverFor(run) : undefined;
-  return (
-    <HeldBox slot="waits-box" what="«Ждёт вас»">
-      {causes.length ? (
-        <ul data-slot="waits" role="list" className="m-0 flex list-none flex-col gap-1 p-0">
-          {causes.map((cause, i) => (
-            <li key={`${cause.kind}-${i}`} data-slot="wait" data-kind={cause.kind} className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-baseline gap-x-1.5">
-              <span className="flex h-lh items-center self-start">
-                <Dot tone="warning" />
-              </span>
-              <span data-slot="wait-term" className="whitespace-nowrap">
-                {cause.term}
-              </span>
-              {cause.text ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} className="pl-0.5" /> : <span />}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <StatusDot state={{ tone: "neutral", label: NOTHING_WAITS }} className="text-muted-foreground" />
-      )}
-    </HeldBox>
-  );
-}
+const SHOW = "показать";
 
 /** The settings in one muted row: «worktree · до 2 проходов · до 3 юнитов сразу · claude-opus-5-5». */
 function Settings({ card }: { card: RunCard }) {
@@ -268,54 +185,36 @@ export interface RunFactsOptions {
   lost?: boolean;
 }
 
-export function runFacts(card: RunCard, now: number, { run = null, lost = false }: RunFactsOptions = {}): { facts: Fact[]; more: Fact[] } {
+/** The run's lead, its outcome rows and the facts behind «Подробнее». «Подробнее» opens with the settings; a row a
+ * later unit adds about the run's set-up (its agents' models) stands right after them. */
+export function runFacts(card: RunCard, now: number, { run = null, lost = false }: RunFactsOptions = {}): { lead: LeadFact; facts: Fact[]; more: Fact[] } {
   const live = livenessShown(card, now, lost);
   const activity: Fact = { label: "Активность", outcome: true, glossary: LIVENESS_GLOSSARY, value: <Liveness live={live} lastWriteAt={card.lastWriteAt} now={now} /> };
   const folder: Fact = { label: "Папка прогона", value: <PathValue path={card.dir} /> };
+  const l = runLead(card, now);
+  const lead: LeadFact = {
+    label: l.label,
+    value: l.tone ? (
+      <span className="inline-flex items-center gap-2">
+        <Dot tone={l.tone} />
+        {l.value}
+      </span>
+    ) : (
+      l.value
+    ),
+    detail: l.causes ? <Waits causes={l.causes} run={run} /> : l.detail && <One title={l.detail}>{l.detail}</One>,
+  };
 
-  if (!card.recorded)
-    return {
-      facts: [
-        {
-          label: "Этап",
-          outcome: true,
-          value: (
-            <One>
-              <NotRecorded cause={NO_RECORD} />
-            </One>
-          ),
-        },
-        activity,
-      ],
-      more: [...(card.mode ? [settingsFact(card)] : []), folder],
-    };
+  if (!card.recorded) return { lead, facts: [activity], more: [...(card.mode ? [settingsFact(card)] : []), folder] };
 
-  const verdict = outcomeLine(card.outcome);
+  const units: Fact = { label: "Юниты", outcome: true, value: text(unitsLine(card.units, card.unitsTotal)) };
+  const facts: Fact[] = card.closed ? [] : [...(l.causes ? [{ label: "Этап", outcome: true, value: text(stageLine(card, now)) }] : []), activity, units];
   const end = card.closed ? card.updatedAt : null;
   const spend = spendLine(card.spend);
   // The card carries the finished passes, so the row never waits for the run (p2-verdict craft-7).
   const passes = passesLine(card.passes);
-  const facts: Fact[] = [
-    { label: "Этап", outcome: true, value: text(stageLine(card, now)) },
-    ...(card.closed ? [] : [activity, { label: "Ждёт вас", outcome: true, glossary: WAITS_GLOSSARY, value: <Waits causes={waitCauses(card)} run={run} /> }]),
-    { label: "Юниты", outcome: true, value: text(unitsLine(card.units, card.unitsTotal)) },
-    ...(card.closed
-      ? [
-          {
-            label: "Итог",
-            outcome: true,
-            value: (
-              <One title={verdict.text}>
-                <StatusDot state={{ tone: verdict.tone, label: verdict.text }} truncate />
-              </One>
-            ),
-          },
-        ]
-      : []),
-  ];
   const commits = commitsLine(card);
   const more: Fact[] = [
-    // improve-15 (1) · the settings lead the fold: the card beside the header shows them, the header keeps the outcome.
     settingsFact(card),
     {
       label: "Начат",
@@ -350,5 +249,5 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
     folder,
     { label: "Версия run.json", value: card.version === null ? notRecorded : text(String(card.version)) },
   ];
-  return { facts, more };
+  return { lead, facts, more };
 }

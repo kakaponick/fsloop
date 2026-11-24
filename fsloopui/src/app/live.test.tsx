@@ -7,6 +7,8 @@ import { afterEach, describe, expect, test } from "vitest";
 import { writeRun } from "../../fixtures/make.ts";
 import type { RunCard, ServedRun } from "../../shared/model.ts";
 import type { StreamHandlers, Transport } from "@/api";
+import { writePref } from "../ui/index.ts";
+import { applyStylesheet, usedBlockSize } from "./layout-testing.ts";
 import { createLiveStore } from "./live.tsx";
 import { fixtureApp, json, keyOf, MIN, NOW, renderShell, type FixtureApp } from "./testing.tsx";
 import { join } from "node:path";
@@ -19,44 +21,75 @@ afterEach(() => {
 });
 
 const sidebar = () => screen.getByRole("complementary", { name: "Прогоны" });
-const cardHrefs = () => [...sidebar().querySelectorAll("[data-slot=run-card]")].map((c) => c.getAttribute("href"));
+const rows = () => [...sidebar().querySelectorAll<HTMLElement>("a[data-slot=list-row]")];
+const hrefs = () => rows().map((r) => r.getAttribute("href"));
+const second = (row: HTMLElement) => row.querySelectorAll("[data-slot=list-line]")[1]?.textContent;
+const ready = () => waitFor(() => expect(rows().length).toBeGreaterThan(0));
 const loaded = () => screen.findByRole("tab", { name: /Находки/ });
 const UNITS_COMMITTED = "| unit | pass | state | tree | title |\n|---|---|---|---|---|\n| u1 | 1 | committed 1a2b3c4d | — | dialogs page |\n";
+const UNITS_BLOCKED = "| unit | pass | state | tree | title |\n|---|---|---|---|---|\n| u1 | 1 | blocked: waits for the user | — | dialogs page |\n";
 
 describe("the live store", () => {
-  test("a change in a run folder updates its card in place: same node, same place, no strip", async () => {
+  test("a change in a run folder updates its row in place: same node, same place, no strip", async () => {
     const app = open();
     renderShell(app.transport, { path: `/r/${keyOf(0)}` });
-    await within(sidebar()).findByText("1 прогон идёт");
-    const card = within(sidebar()).getByRole("link", { name: /077e72d5/ });
-    expect(card.querySelector("[data-slot=card-units]")).toHaveTextContent("0 из 1 юнита закоммичено · 1 в работе");
-    const order = cardHrefs();
+    await ready();
+    const row = within(sidebar()).getByRole("link", { name: /077e72d5/ });
+    expect(second(row)).toBe("ревью · проход 1 из 2 · 0/1 юнита");
+    const order = hrefs();
     app.write(24, "units.md", UNITS_COMMITTED);
-    await waitFor(() => expect(card.querySelector("[data-slot=card-units]")).toHaveTextContent("1 из 1 юнита закоммичен"));
-    expect(within(sidebar()).getByRole("link", { name: /077e72d5/ })).toBe(card);
-    expect(cardHrefs()).toEqual(order);
+    await waitFor(() => expect(second(row)).toBe("ревью · проход 1 из 2 · 1/1 юнита"));
+    expect(within(sidebar()).getByRole("link", { name: /077e72d5/ })).toBe(row);
+    expect(hrefs()).toEqual(order);
     expect(sidebar().querySelector("[data-slot=held-strip] button")).toBeNull();
   });
 
-  test("new runs and a card whose group changed wait in the strip, and are placed on click", async () => {
+  test("new runs wait in the strip, and are placed on click, by start time", async () => {
     const user = userEvent.setup();
     const app = open();
     renderShell(app.transport, { path: `/r/${keyOf(0)}` });
-    await within(sidebar()).findByText("1 прогон идёт");
+    await ready();
     const runs = join(app.root, "shop", ".claude", "fsloop", "runs");
     for (const id of ["ne000001", "ne000002"]) writeRun(join(runs, id), { id, goal: `New run ${id}`, started: new Date(NOW - 2 * MIN).toISOString(), mtime: NOW - MIN, now: NOW, record: true });
-    // The long-silent run writes again: it belongs to the running group now.
+    // The silent run writes again: its liveness changes in place, its group and rank do not.
     app.write(3, "logs/tick.log", "tick\n");
-    const strip = await within(sidebar()).findByRole("button", { name: "2 новых прогона · 1 прогон сместился · показать" });
+    const strip = await within(sidebar()).findByRole("button", { name: "2 новых прогона · показать" });
     // Held: nothing is placed until the click.
-    expect(cardHrefs()).toEqual(["/r/fsloop/077e72d5"]);
-    expect(sidebar().querySelector('[data-slot=mini-row][href="/r/shop/37d5a31e"]')).not.toBeNull();
+    expect(hrefs()).toEqual(["/r/fsloop/077e72d5", "/r/shop/37d5a31e", `/r/${keyOf(0)}`]);
     await user.click(strip);
     // By start time, newest first: the two new runs (a tie, by key), the live run of 10:38, the one of 03:41.
-    expect(cardHrefs()).toEqual(["/r/shop/ne000001", "/r/shop/ne000002", "/r/fsloop/077e72d5", "/r/shop/37d5a31e"]);
-    expect(sidebar().querySelector('[data-slot=mini-row][href="/r/shop/37d5a31e"]')).toBeNull();
+    expect(hrefs()).toEqual(["/r/shop/ne000001", "/r/shop/ne000002", "/r/fsloop/077e72d5", "/r/shop/37d5a31e", `/r/${keyOf(0)}`]);
     expect(sidebar().querySelector("[data-slot=held-strip] button")).toBeNull();
-    expect(within(sidebar()).getByText("4 прогона идут")).toBeInTheDocument();
+    expect(sidebar().querySelector("[data-slot=group-heading]")).toHaveTextContent(/^Открытые4$/);
+  });
+
+  test("Strict 1 · a live change moves nothing: the held order, every row's box, the «новое» edge mark and the strip's line keep their place; a run that now waits changes its words in place and waits in the strip", async () => {
+    const user = userEvent.setup();
+    writePref("runs:seen", { [keyOf(3)]: "2000-01-01T00:00:00.000Z" });
+    const app = open();
+    renderShell(app.transport, { path: `/r/${keyOf(24)}` });
+    await loaded();
+    await applyStylesheet();
+    const strip = () => sidebar().querySelector("[data-slot=held-strip]") as HTMLElement;
+    const boxes = () => rows().map((r) => [r.getAttribute("href"), usedBlockSize(r), r.classList.contains("shadow-edge")]);
+    const before = boxes();
+    expect(before).toEqual([
+      [`/r/${keyOf(24)}`, 60, false],
+      [`/r/${keyOf(3)}`, 60, true],
+      [`/r/${keyOf(0)}`, 44, false],
+    ]);
+    expect(usedBlockSize(strip())).toBe(28);
+    app.write(3, "units.md", UNITS_BLOCKED);
+    const show = await within(sidebar()).findByRole("button", { name: "1 прогон сместился · показать" });
+    await applyStylesheet();
+    expect(boxes()).toEqual(before);
+    expect(usedBlockSize(strip())).toBe(28);
+    const waiting = rows()[1];
+    expect(second(waiting)).toBe("юнит u1 заблокирован");
+    expect(waiting.querySelector("[data-slot=list-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
+    await user.click(show);
+    expect(hrefs()).toEqual([`/r/${keyOf(3)}`, `/r/${keyOf(24)}`, `/r/${keyOf(0)}`]);
+    expect([...sidebar().querySelectorAll("[data-slot=group-heading]")].map((h) => h.textContent)).toEqual(["Ждут вас1", "Открытые1", "Закрытые1"]);
   });
 
   test("the open run re-reads in place: the view keeps its node, the focus stays, no loading state comes back", async () => {
@@ -91,11 +124,11 @@ describe("the live store", () => {
     expect(await screen.findByText("Нет связи с сервером fsloopUI · данные от 19:41 МСК")).toBeInTheDocument();
     // Changed while the stream is down: nothing arrives.
     app.write(24, "units.md", UNITS_COMMITTED);
-    const card = within(sidebar()).getByRole("link", { name: /077e72d5/ });
-    expect(card.querySelector("[data-slot=card-units]")).toHaveTextContent("0 из 1 юнита закоммичено · 1 в работе");
+    const row = within(sidebar()).getByRole("link", { name: /077e72d5/ });
+    expect(second(row)).toBe("ревью · проход 1 из 2 · 0/1 юнита");
     const before = app.requests.length;
     act(() => app.restore());
-    await waitFor(() => expect(card.querySelector("[data-slot=card-units]")).toHaveTextContent("1 из 1 юнита закоммичен"));
+    await waitFor(() => expect(second(row)).toBe("ревью · проход 1 из 2 · 1/1 юнита"));
     const after = app.requests.slice(before);
     expect(after).toContain("/api/runs");
     expect(after).toContain(`/api/run?run=${encodeURIComponent(keyOf(24))}`);

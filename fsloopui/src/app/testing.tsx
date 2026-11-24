@@ -11,6 +11,7 @@ import { inject } from "vitest";
 import { APP_NOW } from "../../fixtures/global-setup.ts";
 import { makeFixtureRoot, PROJECTS, runId } from "../../fixtures/make.ts";
 import { createApp } from "../../server/http.ts";
+import type { RunCard } from "../../shared/model.ts";
 import { UiProvider } from "../ui/provider.tsx";
 import { ClockProvider } from "./clock.tsx";
 import type { StreamHandlers, Transport } from "@/api";
@@ -154,6 +155,101 @@ export function fixtureApp({ only, empty = false }: { only?: number[]; empty?: b
 export type FixtureApp = ReturnType<typeof fixtureApp>;
 
 export const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+/** A run's card as the server builds it, with what a case says. */
+export const makeCard = (over: Partial<RunCard>): RunCard => ({
+  project: "tga",
+  id: "a1",
+  recorded: true,
+  goal: null,
+  mode: "worktree",
+  N: 2,
+  K: 3,
+  models: ["claude-opus-5-5"],
+  mirror: false,
+  sessions: [],
+  stage: "p1-review",
+  stageLabel: "проход 1 · ревью",
+  step: null,
+  since: null,
+  closed: false,
+  outcome: null,
+  units: {},
+  unitsTotal: 0,
+  blocked: [],
+  launches: 0,
+  running: 0,
+  runningLastAt: {},
+  launchCount: 0,
+  spend: null,
+  passes: [],
+  commits: null,
+  redGate: null,
+  startedAt: null,
+  updatedAt: null,
+  lastWriteAt: null,
+  errors: 0,
+  dir: "",
+  worktree: null,
+  version: 1,
+  ...over,
+  key: over.key ?? `${over.project ?? "tga"}/${over.id ?? "a1"}`,
+});
+
+/** The real root of this machine on 24.11.2026 (surfaces/shell.md → RANGES): 70 recorded runs in 6 projects — 6 open,
+ * 2 of them waiting on the operator, 64 closed — and 3 folders without run.json. `key` is a closed run, the oldest to
+ * close, whose record still names a failed stage check. */
+export const REAL = { key: "tga/a098a7d4", open: 6, waiting: 2, closed: 64, unrecorded: 3 } as const;
+
+const REAL_PROJECTS: Record<string, string> = { shop: "tga", fsloop: "fsloop", bots: "max-auto", admin: "db.ren.net", trigger: "tgtrigger" };
+const CLONES = "ads.ren.net";
+const at = (iso: string | null) => (iso ? Date.parse(iso) || 0 : 0);
+
+/** The fixture root's 63 cards in the real root's shape: its open runs past six closed (the waiting ones kept open),
+ * its closed ones cloned up to 64 under a sixth project, every project renamed to one of the machine's. `source`
+ * names the fixture run each card is read from. */
+export function realShape(cards: readonly RunCard[]): { cards: RunCard[]; source: Map<string, string> } {
+  const waits = (c: RunCard) => c.redGate !== null || c.blocked.length > 0;
+  const open = cards.filter((c) => c.recorded && c.closed === false).sort((a, b) => Number(waits(b)) - Number(waits(a)) || a.key.localeCompare(b.key));
+  const kept = new Set(open.slice(0, REAL.open).map((c) => c.key));
+  const shut = (c: RunCard): RunCard => ({ ...c, closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: true, held: [] }, redGate: null, blocked: [] });
+  const base = cards.map((c) => (c.recorded && c.closed === false && !kept.has(c.key) ? shut(c) : c));
+  const closed = base.filter((c) => c.recorded && c.closed === true);
+  const clones = Array.from({ length: REAL.closed - closed.length }, (_, i) => ({ ...closed[i % closed.length], project: CLONES, id: `c${String(i + 1).padStart(7, "0")}`, source: closed[i % closed.length].key }));
+  const source = new Map<string, string>();
+  const renamed = [...base.map((c) => ({ ...c, project: REAL_PROJECTS[c.project] ?? c.project, source: c.key })), ...clones].map(({ source: from, ...c }) => {
+    const card = { ...c, key: `${c.project}/${c.id}` } as RunCard;
+    source.set(card.key, from);
+    return card;
+  });
+  const oldest = renamed.filter((c) => c.recorded && c.closed === true && c.project !== CLONES).sort((a, b) => at(a.updatedAt) - at(b.updatedAt))[0];
+  const [project, id] = REAL.key.split("/");
+  source.set(REAL.key, source.get(oldest.key) as string);
+  source.delete(oldest.key);
+  Object.assign(oldest, { key: REAL.key, project, id, redGate: { at: "2026-10-23T12:00:00Z", problems: ["p2-assess-critic-code#code-2 has no decision row"] } });
+  return { cards: renamed, source };
+}
+
+/** The fixture app answering in the real root's shape: the list, and each run read from its fixture folder under its
+ * new address. */
+export function serveRealShape(fx: FixtureApp): void {
+  let source = new Map<string, string>();
+  const read = (path: string) => fx.app.handle(new Request(`http://127.0.0.1:4747${path}`));
+  fx.answer((path) => {
+    if (path === "/api/runs")
+      return read(path).then(async (res) => {
+        const body = (await res.json()) as { list: RunCard[] };
+        const shaped = realShape(body.list);
+        source = shaped.source;
+        return json(200, { ...body, list: shaped.cards });
+      });
+    const key = path.startsWith("/api/run?") ? new URLSearchParams(path.slice(path.indexOf("?"))).get("run") : null;
+    const from = key ? source.get(key) : undefined;
+    if (!key || !from || from === key) return null;
+    const [project, id] = [key.slice(0, key.lastIndexOf("/")), key.slice(key.lastIndexOf("/") + 1)];
+    return read(`/api/run?run=${encodeURIComponent(from)}`).then(async (res) => (res.ok ? json(200, { ...(await res.json()), key, project, id }) : res));
+  });
+}
 
 /** The shell above its breakpoint (`wide`) or below it: jsdom has no layout, so the shell's one media query answers
  * as the test says; every other query keeps the setup's answer. */

@@ -1,18 +1,20 @@
-// The shell (rules/ui → Layout 1; shell → CHOSEN B): two regions — the sidebar of runs at a fixed 316 px and the
-// opened run's page in the rest. The shell's grid owns the only viewport breakpoint, 980 px. Above it each region
-// scrolls on its own and the run page's view takes what its header leaves. Below it the sidebar is a band above the
-// page, capped low and listing every run as a mini row, and the run page scrolls as one: its header scrolls away,
-// its tab strip sticks, and its view keeps the page's whole height under the strip — so the view keeps its rows.
+// The shell (rules/ui → Layout 1; surfaces/shell.md → CHOSEN S2): two regions on two grounds — the sidebar of runs at
+// a fixed 20 rem on the darker shell, and the opened run's page on the sheet in the rest. The shell's grid owns the
+// only viewport breakpoint, 980 px. Above it each region scrolls on its own and the run page's view takes what its
+// header leaves. Below it the sidebar is a 40 px band above the page, its list in a popover, and the run page scrolls
+// as one: its header scrolls away, its tab strip sticks, and its view keeps the page's whole height under the strip.
 import { useSyncExternalStore } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
 import { Loading, PartFailed } from "../ui/index.ts";
 import { useLiveStore, useRuns } from "./live.tsx";
 import { runKeyOf, runPath } from "./routes.ts";
-import { Message, RunPage } from "./run-page.tsx";
+import { Message } from "../ui/message.tsx";
+import { cn } from "@/lib/utils";
+import { GUTTER, RunPage } from "./run-page.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { useRunTitle } from "./title.ts";
-import { emptyRootText } from "./words.ts";
+import { emptyRootText, NO_RUNS } from "./words.ts";
 
 /** The shell's one breakpoint (rules/ui → Layout 1): the classes below repeat it as `min-[980px]` / `max-[979px]`. */
 export const SHELL_WIDE = "(min-width: 980px)";
@@ -37,13 +39,13 @@ export function Shell() {
   const openKey = runKeyOf(pathname);
   const wide = useShellWide();
   return (
-    <div data-slot="shell" className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] min-[980px]:grid-cols-[calc(var(--spacing)*79)_minmax(0,1fr)] min-[980px]:grid-rows-1">
+    <div data-slot="shell" className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] min-[980px]:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)] min-[980px]:grid-rows-1">
       <Sidebar openKey={openKey} band={!wide} />
       {/* Below the breakpoint the page is one scroller and its view's flex basis is the page's height less the tab
           strip (`--view-flex`, read by the run page's view region); above it the view takes the rest. */}
       <main
         data-slot="page"
-        className="@container/page flex min-h-0 min-w-0 flex-col overflow-y-auto max-[979px]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)] max-[979px]:[scrollbar-gutter:stable]"
+        className="@container/page flex min-h-0 min-w-0 flex-col overflow-y-auto bg-background max-[979px]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)] max-[979px]:[scrollbar-gutter:stable]"
       >
         <Routes>
           <Route path="/" element={<Home />} />
@@ -73,11 +75,15 @@ function Home() {
   if (list.status === "loading") return <Loading className="flex-1" />;
   if (list.status === "error")
     return (
-      <div className="px-5 py-4">
+      <div className={cn("py-4", GUTTER)}>
         <PartFailed what="Список прогонов" cause={list.cause} onRetry={store.retryList} />
       </div>
     );
   const target = defaultRun(list.cards);
   if (target) return <Navigate replace to={runPath(target.key)} />;
-  return <Message>{emptyRootText(list.roots)}</Message>;
+  return (
+    <Message title={NO_RUNS} level={1} className={GUTTER}>
+      {emptyRootText(list.roots)}
+    </Message>
+  );
 }

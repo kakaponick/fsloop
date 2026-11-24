@@ -1,203 +1,202 @@
 // @vitest-environment jsdom
 import "../ui/test-setup.ts";
+import { settle } from "@ui-sdk/core/testing";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
-import { glossaryLines, writePref } from "../ui/index.ts";
+import { glossaryLines } from "../ui/index.ts";
+import { arrange, GROUPS } from "./held.ts";
 import {
-  activityLine,
-  cardLabel,
-  closedLine,
-  foldTitle,
-  launchesLine,
-  LIVENESS_WIDEST,
+  bandLabel,
+  GROUP_LABEL,
   livenessShown,
-  miniDetail,
-  miniTitle,
+  OPEN_GLOSSARY,
   runMatches,
-  runningCount,
-  RUNS_GLOSSARY,
+  runRow,
   SEARCH_PLACEHOLDER,
+  settingsCompact,
   settingsLine,
-  sidebarHead,
-  stageCompact,
-  stageLine,
-  unitsLine,
   waitCauses,
   WAITS_GLOSSARY,
-  waitsLine,
+  waitsShort,
 } from "./words.ts";
-import { nextWaiting } from "./held.ts";
-import { fixtureApp, json, keyOf, MIN, NOW, renderShell, type FixtureApp } from "./testing.tsx";
-import { applyStylesheet, contentWidth, flexRow, innerWidth, leftEdge, textWidth, usedBlockSize } from "./layout-testing.ts";
+import { fixtureApp, json, keyOf, makeCard, MIN, NOW, REAL, renderShell, serveRealShape, type FixtureApp } from "./testing.tsx";
+import { applyStylesheet, usedBlockSize } from "./layout-testing.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString();
+const DAY = 24 * 60 * MIN;
 const words = (s: string) => s.split(" ").length;
 
-describe("the card's words, built once", () => {
-  test("the running count agrees its verb", () => {
-    expect(runningCount(3)).toBe("3 прогона идут");
-    expect(runningCount(1)).toBe("1 прогон идёт");
-    expect(runningCount(21)).toBe("21 прогон идёт");
-    expect(runningCount(0)).toBe("Сейчас ни один прогон не идёт — новый появится здесь сам");
-  });
+const card = makeCard;
 
-  test("craft-22 · a silent run is not counted as going", () => {
-    const mixed = runningCount(2, 1);
-    expect(mixed).toBe("2 прогона идут · 1 молчит");
-    expect(words(mixed)).toBe(6);
-    expect(runningCount(1, 3)).toBe("1 прогон идёт · 3 молчат");
-    expect(runningCount(0, 2)).toBe("2 прогона молчат");
-    expect(runningCount(0, 1)).toBe("1 прогон молчит");
-  });
+const GATE = { at: "2026-10-23T12:00:00Z", problems: ["p2-assess-critic-code#code-2 has no decision row"] };
 
-  test("improve-6, p3-review-critic-code#code-8 · the head is built once, in the parts the sidebar renders: how many go, then the waiting part's count and verb; alone, the waiting part names its runs", () => {
-    const head = sidebarHead(3, 0, 2);
-    // the head's words as the sidebar renders them are counted on its rendered line (improve-6 (1) below; code-4)
-    expect(head).toEqual({ lead: "3 прогона идут", waiting: { count: 2, suffix: "ждут вас" } });
-    const widest = sidebarHead(2, 1, 1);
-    expect(widest).toEqual({ lead: "2 прогона идут · 1 молчит", waiting: { count: 1, suffix: "ждёт вас" } });
-    expect(words(widest.lead as string)).toBe(6);
-    expect(sidebarHead(0, 0, 1)).toEqual({ lead: null, waiting: { count: 1, noun: ["прогон", "прогона", "прогонов"], suffix: "ждёт вас" } });
-    expect(sidebarHead(0, 2, 5)).toEqual({ lead: "2 прогона молчат", waiting: { count: 5, suffix: "ждут вас" } });
-    expect(sidebarHead(3, 0, 0)).toEqual({ lead: "3 прогона идут", waiting: null });
-    expect(sidebarHead(0, 0, 0)).toEqual({ lead: null, waiting: null });
-    expect(sidebarHead(1, 0, 21).waiting?.suffix).toBe("ждёт вас");
-  });
-
-  test("improve-6 · the head's waiting part opens the next waiting run after the current one, in the sidebar's order; none when the current run is the only one", () => {
-    const order = ["a", "b", "c", "d", "e"];
-    const waiting = new Set(["b", "d"]);
-    expect(nextWaiting(order, waiting, "a")).toBe("b");
-    expect(nextWaiting(order, waiting, "b")).toBe("d");
-    expect(nextWaiting(order, waiting, "d")).toBe("b");
-    expect(nextWaiting(order, waiting, "e")).toBe("b");
-    expect(nextWaiting(order, waiting, null)).toBe("b");
-    expect(nextWaiting(order, new Set(["b"]), "b")).toBeNull();
-    expect(nextWaiting(order, new Set(), "a")).toBeNull();
-  });
-
-  test("the settings: mode, passes, units at once, models, the mirror", () => {
-    expect(settingsLine({ mode: "worktree", N: 2, K: 3, models: ["claude-opus-5-5", "claude-sonnet-5-5"], mirror: true })).toBe("worktree · до 2 проходов · до 3 юнитов сразу · claude-opus-5-5 · claude-sonnet-5-5 · зеркало .spike");
-    expect(settingsLine({ mode: "inline", N: null, K: 1, models: [], mirror: false })).toBe("inline · до 1 юнита сразу");
-  });
-
-  test("the stage: its word, the pass of N, since when in МСК, the step last; craft-17 · the card's compact form", () => {
-    const facts = { recorded: true, closed: false, stage: "p2-assess", stageLabel: "проход 2 · приёмка", N: 3, step: "u23 ждёт решения", since: "2026-11-15T18:41:00Z" };
-    const s = stageLine(facts, NOW);
-    expect(s).toBe("приёмка · проход 2 из 3 · с 15.11 21:41 МСК · u23 ждёт решения");
-    expect(words(s)).toBe(15);
-    const c = stageCompact(facts, NOW);
-    expect(c).toBe("приёмка · проход 2 из 3 · на этапе 22 ч · u23 ждёт решения");
-    expect(words(c)).toBe(15);
-    expect(stageCompact({ ...facts, step: null, since: iso(NOW - 3 * MIN) }, NOW)).toBe("приёмка · проход 2 из 3 · на этапе 3 мин");
-    expect(stageLine({ recorded: true, closed: false, stage: "p1-review", stageLabel: "проход 1 · ревью", N: null, step: null, since: "2026-11-16T12:38:00Z" }, NOW)).toBe("ревью · проход 1 · с 15:38 МСК");
-    expect(stageLine({ recorded: true, closed: true, stage: null, stageLabel: "прогон закрыт", N: 2, step: null, since: null }, NOW)).toBe("прогон закрыт");
-  });
-
-  test("the units: committed of all, in work; the noun after «из» in the genitive", () => {
-    const u = unitsLine({ committed: 2, implement: 2, verify: 1, ready: 15 }, 20);
-    expect(u).toBe("2 из 20 юнитов закоммичено · 3 в работе");
-    expect(words(u)).toBe(9);
-    expect(unitsLine({ committed: 30, implement: 1, verify: 1, blocked: 1, ready: 5, drafted: 4 }, 42)).toBe("30 из 42 юнитов закоммичено · 2 в работе");
-    expect(unitsLine({ committed: 1 }, 1)).toBe("1 из 1 юнита закоммичен");
-    expect(unitsLine({ implement: 1 }, 21)).toBe("0 из 21 юнита закоммичено · 1 в работе");
-    expect(unitsLine({}, 0)).toBe("юнитов ещё нет");
-  });
-
-  test("the activity: how long it goes, every agent launch; craft-17 · the card's compact form; improve-11 (1) · no commit count — the units line says what is committed, so «0 коммитов» never stands beside committed units", () => {
-    // 33 recorded and 1 running: the model's launchCount.
-    const facts = { closed: false, startedAt: iso(NOW - 125 * MIN), launchCount: 34 };
-    const a = activityLine(facts, NOW);
-    expect(a).toBe("идёт 2 ч 05 мин · 34 запуска агента");
-    expect(words(a)).toBe(9);
-    const c = activityLine(facts, NOW, { compact: true });
-    expect(c).toBe("идёт 2 ч · 34 запуска");
-    expect(words(c)).toBe(6);
-    expect(activityLine({ closed: true, startedAt: iso(NOW - 125 * MIN), launchCount: 1 }, NOW)).toBe("1 запуск агента");
-    expect(launchesLine(98, 1)).toBe("98 запусков агента · 1 работает");
-  });
-
-  test("craft-3 · what waits, one cause to a row; craft-4 · liveness while the connection is lost", () => {
-    const gate = { at: "2026-11-16T16:21:00Z", problems: ["p2-assess-critic-code#code-2 has no decision row", "p2-assess-critic-craft#craft-1 has no decision row"] };
-    expect(waitCauses({ redGate: gate, blocked: [{ id: "u23", why: "waits for the user" }, { id: "u7", why: null }] })).toEqual([
-      { kind: "gate", term: "красный гейт", text: "p2-assess-critic-code#code-2 has no decision row\np2-assess-critic-craft#craft-1 has no decision row" },
-      { kind: "blocked", term: "заблокирован", text: "u23 — waits for the user" },
-      { kind: "blocked", term: "заблокирован", text: "u7" },
-    ]);
-    expect(waitCauses({ redGate: null, blocked: [] })).toEqual([]);
-    // p3-review-critic-craft#craft-3 · the entry is true beside «работает»: the gate stops the next stage, not the run's work
-    const gateLine = "красный гейт — проверка этапа не пройдена: следующий этап ждёт вашего решения";
-    expect(glossaryLines(WAITS_GLOSSARY)).toEqual([gateLine, "заблокирован — Юнит остановлен: прогон ждёт решения или другого юнита."]);
-    expect(words(gateLine)).toBe(12);
-    expect(gateLine.length).toBeLessThanOrEqual(80);
-    const card = { lastWriteAt: iso(NOW - 2 * MIN), closed: false };
-    expect(livenessShown(card, NOW, false)).toMatchObject({ state: "working", label: "работает", tone: "neutral", lost: false });
-    expect(livenessShown({ ...card, lastWriteAt: iso(NOW - 40 * MIN) }, NOW, true)).toMatchObject({ state: "silent", label: "нет связи", tone: "neutral", lost: true });
-    expect(livenessShown({ ...card, closed: true }, NOW, true)).toMatchObject({ label: "закрыт", lost: false });
-    expect(LIVENESS_WIDEST).toBe("молчит · 59 мин");
-    expect(cardLabel({ project: "admin", id: "a5b5ec85" }, "работает", true)).toBe("admin · a5b5ec85 · работает · новое");
-  });
-
-  test("what waits on the operator: the red gate and a blocked unit in one line", () => {
-    const gate = { at: "2026-11-16T16:21:00Z", problems: ["p2-assess-critic-code#code-2 has no decision row"] };
-    const both = waitsLine({ redGate: gate, blocked: [{ id: "u23", why: "waits for the user — the empty state's wording (j140)" }] });
-    expect(both).toEqual({ tone: "warning", text: "красный гейт: p2-assess-critic-code#code-2 has no decision row · заблокирован u23 — waits for the user — the empty state's wording (j140)" });
-    expect(waitsLine({ redGate: { at: gate.at, problems: ["a", "b", "c"] }, blocked: [] }).text).toBe("красный гейт: a и ещё 2");
-    expect(waitsLine({ redGate: null, blocked: [{ id: "u7", why: null }, { id: "u9", why: "x" }] }).text).toBe("2 юнита заблокированы: u7, u9");
-    expect(waitsLine({ redGate: null, blocked: [] })).toEqual({ tone: "neutral", text: "ничего — прогон идёт сам" });
-  });
-
-  test("craft-4 · a mini row's detail: what waits first, «нет связи» while lost, no clock time — an age already says when; the time in its title, «новое» too; a fold's title", () => {
-    const calm = { redGate: null, blocked: [] };
-    expect(foldTitle("Закрытые", 53)).toBe("Закрытые · 53");
-    const closed = { ...calm, project: "shop", id: "1a2b3c4d", goal: "Run 0: bring the «a» and «b» pages to the law. Keep every fact.", recorded: true, closed: true, outcome: { pushed: true, goalMet: true, held: [] }, updatedAt: "2026-11-15T20:40:00Z", lastWriteAt: null };
-    // p2-verdict craft-2 · a closed run's first line is its goal's outcome alone; the push moves to the second line.
-    expect(miniDetail(closed, NOW)).toEqual({ tone: "success", fact: "цель достигнута", text: "цель достигнута" });
-    expect(miniDetail({ ...closed, outcome: { pushed: false, goalMet: false, held: [] } }, NOW)).toEqual({ tone: "neutral", fact: "цель не достигнута", text: "цель не достигнута" });
-    expect(miniDetail({ ...closed, outcome: { pushed: false, goalMet: null, held: [] } }, NOW)).toEqual({ tone: "neutral", fact: "коммиты не отправлены", text: "коммиты не отправлены" });
-    expect(miniDetail({ ...closed, outcome: null }, NOW)).toEqual({ tone: "neutral", fact: "не записано", text: "не записано" });
-    const silent = { ...calm, project: "shop", id: "37d5a31e", goal: null, recorded: true, closed: false, outcome: null, updatedAt: null, lastWriteAt: "2026-11-16T09:41:00Z" };
-    expect(miniDetail(silent, NOW)).toEqual({ tone: "warning", fact: "молчит · 7 ч", text: "молчит · 7 ч" });
-    expect(miniDetail(silent, NOW, { lost: true })).toEqual({ tone: "neutral", fact: "нет связи", text: "нет связи" });
-    // p2-verdict craft-2 · «state · age · cause», the cause last, so a narrow row cuts only it (rules/ui → Conventions 1);
-    // p2-verdict-critic-craft-verdict-4#craft-1 · the liveness keeps its own tone, the wait carries the amber of its own.
-    const waits = miniDetail({ ...silent, lastWriteAt: iso(NOW - MIN), redGate: { at: "2026-11-16T16:21:00Z", problems: ["x"] }, blocked: [{ id: "u23", why: "y" }] }, NOW);
-    expect(waits).toEqual({ tone: "neutral", fact: "работает", waits: "красный гейт · заблокирован u23", text: "работает · красный гейт · заблокирован u23" });
-    expect(words(waits.text)).toBe(7);
-    expect(miniDetail({ ...silent, redGate: { at: "2026-11-16T16:21:00Z", problems: ["x"] } }, NOW)).toEqual({ tone: "warning", fact: "молчит · 7 ч", waits: "красный гейт", text: "молчит · 7 ч · красный гейт" });
-    expect(miniDetail({ ...calm, recorded: false, closed: null, outcome: null, updatedAt: null, lastWriteAt: "2026-11-13T16:41:00Z" }, NOW)).toEqual({ tone: "neutral", fact: "не записано", text: "не записано: в папке нет run.json" });
-    // The title keeps the whole: the time the face drops, and «новое», which has no column of its own.
-    const title = miniTitle(silent, "молчит · 7 ч", NOW, true);
-    expect(title).toBe("shop · 37d5a31e · молчит · 7 ч · последняя запись 12:41 МСК · новое");
-    expect(words(title)).toBe(15);
-    expect(miniTitle(closed, "цель достигнута · коммиты отправлены", NOW, false)).toBe("shop · 1a2b3c4d · цель достигнута · коммиты отправлены · закрыт 15.11 23:40 МСК");
-    // p1-review cand-3 · a closed run's row tells itself apart by its date and its goal's first words, on its second
-    // line; p2-verdict craft-2 · unpushed commits open it (a pushed run's push is in the title), the moment compact
-    // (rules/ui → Conventions 10), the goal last; p2-verdict-critic-craft-verdict-4#craft-2 · no «закрыт», which the
-    // fold «Закрытые» already says.
-    const line = closedLine({ ...closed, outcome: { pushed: false, goalMet: false, held: [] } }, NOW);
-    expect(line).toBe("коммиты не отправлены · 20 ч назад · Run 0: bring the «a» and «b» pages to the law. Keep every fact.");
-    expect(words(line)).toBe(22);
-    expect(closedLine(closed, NOW)).toBe("20 ч назад · Run 0: bring the «a» and «b» pages to the law. Keep every fact.");
-    expect(closedLine({ ...closed, outcome: { pushed: false, goalMet: false, held: [] }, goal: null }, NOW)).toBe("коммиты не отправлены · 20 ч назад");
-    // A run whose goal was never judged reads its push on the first line: the second does not repeat it.
-    expect(closedLine({ ...closed, outcome: { pushed: true, goalMet: null, held: [] } }, NOW)).toBe("20 ч назад · Run 0: bring the «a» and «b» pages to the law. Keep every fact.");
-    expect(closedLine({ ...closed, outcome: null, goal: null }, NOW)).toBe("20 ч назад");
-  });
-
-  test("p1-review cand-3 · the sidebar's search: every word in the project, the id or the goal", () => {
-    const card = { project: "admin", id: "a5b5ec85", goal: "Bring every section to the law" };
-    expect(SEARCH_PLACEHOLDER).toBe("Проект, id, цель");
-    expect(runMatches(card, "")).toBe(true);
-    expect(runMatches(card, "  ")).toBe(true);
-    expect(runMatches(card, "ADMIN")).toBe(true);
-    expect(runMatches(card, "a5b5")).toBe(true);
-    expect(runMatches(card, "admin section")).toBe(true);
-    expect(runMatches(card, "admin shop")).toBe(false);
-    expect(runMatches({ ...card, goal: null }, "section")).toBe(false);
+describe("the sidebar's groups, computed once (held.ts)", () => {
+  test("design-3, design-4 · «Ждут вас» → «Открытые» → «Закрытые» → «Без записи прогона»: an open run that waits leads, a closed run with a failed stage check stays closed; no long-silent group — a group never comes from the clock", () => {
+    expect(GROUPS).toEqual(["waiting", "open", "closed", "unrecorded"]);
+    expect(GROUPS.map((g) => GROUP_LABEL[g])).toEqual(["Ждут вас", "Открытые", "Закрытые", "Без записи прогона"]);
+    const cards = [
+      card({ id: "o1", startedAt: "2026-11-16T09:00:00Z", lastWriteAt: iso(NOW - 32 * DAY) }),
+      card({ id: "w1", startedAt: "2026-10-20T10:00:00Z", redGate: GATE, lastWriteAt: iso(NOW - 32 * DAY) }),
+      card({ id: "c1", closed: true, redGate: GATE, updatedAt: "2026-11-20T10:00:00Z" }),
+      card({ id: "u1", recorded: false, closed: null }),
+      card({ id: "o2", startedAt: "2026-11-16T12:00:00Z", lastWriteAt: iso(NOW - MIN) }),
+      card({ id: "w2", startedAt: "2026-10-22T10:00:00Z", blocked: [{ id: "u7", why: null }] }),
+      card({ id: "c2", closed: true, updatedAt: "2026-11-22T10:00:00Z" }),
+    ];
+    expect(arrange(cards)).toEqual({ waiting: ["tga/w2", "tga/w1"], open: ["tga/o2", "tga/o1"], closed: ["tga/c2", "tga/c1"], unrecorded: ["tga/u1"] });
   });
 });
+
+describe("a run's row, in words built once (words.ts)", () => {
+  test("an open run, 60 px: project · id with its liveness; what waits in plain words, loud; else its stage and units; its settings, compact, the whole in the title", () => {
+    const waiting = card({ lastWriteAt: iso(NOW - 2 * MIN), redGate: GATE, blocked: [{ id: "u23", why: "y" }], units: { committed: 12, implement: 1 }, unitsTotal: 25 });
+    expect(runRow(waiting, "waiting", NOW)).toEqual({
+      tone: "warning",
+      fact: "работает",
+      factTitle: null,
+      second: { text: "проверка этапа не пройдена · юнит u23 заблокирован", title: "проверка этапа не пройдена · юнит u23 заблокирован" },
+      loud: true,
+      third: { text: "worktree · до 2 проходов · до 3 юнитов сразу · opus-5-5", title: "worktree · до 2 проходов · до 3 юнитов сразу · claude-opus-5-5" },
+      label: "tga · a1 · работает · проверка этапа не пройдена · юнит u23 заблокирован",
+    });
+    const calm = runRow(card({ lastWriteAt: iso(NOW - 12 * MIN), units: { committed: 12, implement: 1 }, unitsTotal: 25 }), "open", NOW);
+    expect(calm).toMatchObject({ tone: "neutral", fact: "тихо · 12 мин", second: { text: "ревью · проход 1 из 2 · 12/25 юнитов" }, loud: false });
+    expect(words(calm.second.text)).toBe(9);
+    // an October wait: silent 32 days, amber for both the wait and the silence
+    expect(runRow(card({ lastWriteAt: iso(NOW - 32 * DAY), blocked: [{ id: "u1", why: null }, { id: "u2", why: null }] }), "waiting", NOW)).toMatchObject({
+      tone: "warning",
+      fact: "молчит · 32 д",
+      second: { text: "2 юнита заблокированы" },
+      loud: true,
+    });
+    expect(runRow(card({ lastWriteAt: iso(NOW - 32 * DAY), units: { committed: 1 }, unitsTotal: 1 }), "open", NOW)).toMatchObject({ tone: "warning", second: { text: "ревью · проход 1 из 2 · 1/1 юнита" } });
+    // lost connection: nothing past the data's time is claimed
+    expect(runRow(card({ lastWriteAt: iso(NOW - 2 * MIN) }), "open", NOW, { lost: true })).toMatchObject({ tone: "neutral", fact: "нет связи" });
+    expect(runRow(card({ lastWriteAt: iso(NOW - 2 * MIN) }), "open", NOW, { gone: true })).toMatchObject({ tone: "neutral", fact: "папки больше нет" });
+  });
+
+  test("craft-4 · a closed run, 44 px: its age since close at the right, the МСК moment in its title; its outcome whole, then its settings; green only for a met goal", () => {
+    const met = card({ closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: true, held: [] }, updatedAt: "2026-11-14T16:41:00Z" });
+    expect(runRow(met, "closed", NOW)).toEqual({
+      tone: "success",
+      fact: "2 д назад",
+      factTitle: "закрыт 14.11 19:41 МСК",
+      second: {
+        text: "цель достигнута · коммиты отправлены · worktree · до 2 проходов · до 3 юнитов сразу · opus-5-5",
+        title: "цель достигнута · коммиты отправлены · worktree · до 2 проходов · до 3 юнитов сразу · claude-opus-5-5",
+      },
+      loud: false,
+      third: null,
+      label: "tga · a1 · закрыт 14.11 19:41 МСК · цель достигнута · коммиты отправлены",
+    });
+    // a failed stage check on a closed run asks nothing: no amber
+    expect(runRow({ ...met, redGate: GATE, outcome: { pushed: false, goalMet: false, held: [] } }, "closed", NOW)).toMatchObject({ tone: "neutral", second: { text: expect.stringMatching(/^цель не достигнута · коммиты не отправлены · /) } });
+    const bare = card({ recorded: false, closed: null, stageLabel: "не записано", mode: null, N: null, K: null, models: [] });
+    expect(runRow(bare, "unrecorded", NOW)).toEqual({
+      tone: "neutral",
+      fact: null,
+      factTitle: null,
+      second: { text: "в папке нет run.json", title: "в папке нет run.json" },
+      loud: false,
+      third: null,
+      label: "tga · a1 · не записано: в папке нет run.json",
+    });
+  });
+
+  test("Strict 1 · a row's lines come from its group, never from a live change: a run that closed while held among the open keeps three lines", () => {
+    const closed = card({ closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: true, held: [] }, updatedAt: "2026-11-16T16:00:00Z" });
+    const held = runRow(closed, "open", NOW);
+    expect(held.third).not.toBeNull();
+    expect(held.second.text).toBe("цель достигнута · коммиты отправлены");
+    const opened = runRow(card({ lastWriteAt: iso(NOW - MIN) }), "closed", NOW);
+    expect(opened.third).toBeNull();
+  });
+
+  test("the settings, compact for a row: mode · до N проходов · K юнитов сразу · the model without its vendor; whole in the title", () => {
+    const s = { mode: "worktree", N: 4, K: 1, models: ["claude-opus-5-5", "claude-sonnet-5-5"], mirror: true };
+    expect(settingsCompact(s)).toBe("worktree · до 4 проходов · до 1 юнита сразу · opus-5-5 · sonnet-5-5 · зеркало .spike");
+    expect(settingsLine(s)).toBe("worktree · до 4 проходов · до 1 юнита сразу · claude-opus-5-5 · claude-sonnet-5-5 · зеркало .spike");
+    expect(settingsCompact({ mode: "inline", N: null, K: 5, models: [], mirror: false })).toBe("inline · до 5 юнитов сразу");
+  });
+
+  test("craft-3 · what waits, in plain words: «проверка этапа не пройдена», «юнит u7 заблокирован» — no internal word in any row, heading or glossary", () => {
+    expect(waitsShort(card({ redGate: GATE }))).toBe("проверка этапа не пройдена");
+    expect(waitsShort(card({ blocked: [{ id: "u7", why: null }] }))).toBe("юнит u7 заблокирован");
+    expect(waitsShort(card({ redGate: GATE, blocked: [{ id: "u7", why: null }, { id: "u9", why: null }] }))).toBe("проверка этапа не пройдена · 2 юнита заблокированы");
+    expect(waitsShort(card({}))).toBeNull();
+    expect(waitCauses(card({ redGate: { at: GATE.at, problems: ["a", "b"] }, blocked: [{ id: "u23", why: "waits for the user" }, { id: "u7", why: null }] }))).toEqual([
+      { kind: "gate", text: "a" },
+      { kind: "gate", text: "b" },
+      { kind: "blocked", text: "юнит u23 заблокирован: waits for the user" },
+      { kind: "blocked", text: "юнит u7 заблокирован" },
+    ]);
+    const shown = [
+      ...Object.values(GROUP_LABEL),
+      ...glossaryLines(WAITS_GLOSSARY),
+      ...glossaryLines(OPEN_GLOSSARY),
+      runRow(card({ redGate: GATE }), "waiting", NOW).label,
+      bandLabel(70, 2),
+    ];
+    for (const s of shown) expect(s, s).not.toMatch(/гейт|gate|red/i);
+  });
+
+  test("the glossaries: «Ждут вас» says what each wait asks; «Открытые» the liveness words and the edge mark — each entry within 80 characters, at most 8", () => {
+    expect(glossaryLines(WAITS_GLOSSARY)).toEqual([
+      "проверка этапа не пройдена — следующий этап не начнётся без вашего решения",
+      "заблокирован — Юнит остановлен: прогон ждёт решения или другого юнита.",
+    ]);
+    expect(glossaryLines(OPEN_GLOSSARY)).toEqual([
+      "работает — прогон писал файлы меньше 5 мин назад",
+      "тихо — прогон не писал файлы 5–30 мин",
+      "молчит — прогон не писал файлы больше 30 мин",
+      "серая полоса слева — прогон изменился с тех пор, как вы его открывали",
+    ]);
+    for (const g of [WAITS_GLOSSARY, OPEN_GLOSSARY]) {
+      expect(g.length).toBeLessThanOrEqual(8);
+      for (const line of glossaryLines(g)) expect(line.length, line).toBeLessThanOrEqual(80);
+    }
+  });
+
+  test("the band's button below 980 px: «Прогоны · 2 ждут вас», else how many runs", () => {
+    expect(bandLabel(70, 2)).toBe("Прогоны · 2 ждут вас");
+    expect(bandLabel(70, 1)).toBe("Прогоны · 1 ждёт вас");
+    expect(bandLabel(70, 0)).toBe("Прогоны · 70");
+    expect(bandLabel(0, 0)).toBe("Прогоны · 0");
+  });
+
+  test("the search: every word in the project, the id or the goal; liveness while lost", () => {
+    const c = { project: "admin", id: "a5b5ec85", goal: "Bring every section to the law" };
+    expect(SEARCH_PLACEHOLDER).toBe("Проект, id, цель");
+    expect(runMatches(c, "  ")).toBe(true);
+    expect(runMatches(c, "ADMIN section")).toBe(true);
+    expect(runMatches(c, "admin shop")).toBe(false);
+    expect(livenessShown({ lastWriteAt: iso(NOW - 40 * MIN), closed: false }, NOW, true)).toMatchObject({ label: "нет связи", tone: "neutral", lost: true });
+  });
+});
+
+/** jsdom lays nothing out: the sidebar's list is laid as the stylesheet sizes it — a 28 px heading, a 60 px or a 44 px
+ * row by its height class — in a scroller `view` px tall at y = 100. */
+function layOutList(view: number) {
+  const original = Element.prototype.getBoundingClientRect;
+  const height = (el: Element) => (el.matches("[data-slot=group-heading]") ? 28 : el.classList.contains("h-15") ? 60 : el.classList.contains("h-11") ? 44 : 32);
+  const rect = (top: number, h: number) => ({ top, bottom: top + h, left: 0, right: 320, width: 320, height: h, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+  Element.prototype.getBoundingClientRect = function (this: Element) {
+    const scroller = this.closest("[data-slot=sidebar-list]");
+    if (!scroller) return original.call(this);
+    if (this === scroller) return rect(100, view);
+    if (!this.matches("[data-slot=list-row], [data-slot=group-heading]")) return original.call(this);
+    let y = 100 - scroller.scrollTop;
+    for (const el of scroller.querySelectorAll("[data-slot=list-row], [data-slot=group-heading]")) {
+      if (el === this) break;
+      y += height(el);
+    }
+    return rect(y, height(this));
+  };
+  return () => {
+    Element.prototype.getBoundingClientRect = original;
+  };
+}
 
 describe("the sidebar over the fixture root of 63", () => {
   let fx: FixtureApp;
@@ -208,555 +207,134 @@ describe("the sidebar over the fixture root of 63", () => {
   afterEach(() => fx.answer(null));
 
   const sidebar = () => screen.getByRole("complementary", { name: "Прогоны" });
-  const cards = () => [...sidebar().querySelectorAll<HTMLAnchorElement>("[data-slot=run-card]")];
-  const ready = async () => within(sidebar()).findByText("3 прогона идут");
-  /** Every run under `project`; every open run held by a red gate and two blocked units — with `waits` false, none held;
-   * every closed run at its widest outcome: goal not met, commits not pushed. `goals` gets each run's goal by its row's
-   * address. */
-  const answerWidest = (project: string, goals = new Map<string, string | null>(), { waits = true } = {}) =>
-    fx.answer((path) =>
-      path === "/api/runs"
-        ? fx.app.handle(new Request(`http://127.0.0.1${path}`)).then(async (res) => {
-            const body = (await res.json()) as { list: Record<string, unknown>[] };
-            body.list = body.list.map((c) => {
-              goals.set(`/r/${String(c.key)}`, (c.goal as string | null) ?? null);
-              const held = waits
-                ? { redGate: { at: "2026-11-16T16:21:00Z", problems: ["p2-assess-critic-code#code-2 has no decision row"] }, blocked: [{ id: "u23", why: null }, { id: "u7", why: null }] }
-                : { redGate: null, blocked: [] };
-              return {
-                ...c,
-                project,
-                ...(c.closed === false ? held : {}),
-                ...(c.closed === true ? { outcome: { pushed: false, goalMet: false, held: [] } } : {}),
-              };
-            });
-            return json(200, body);
-          })
-        : null,
-    );
+  const list = () => sidebar().querySelector("[data-slot=sidebar-list]") as HTMLElement;
+  const rows = (of: ParentNode = list()) => [...of.querySelectorAll<HTMLAnchorElement>("a[data-slot=list-row]")];
+  const headings = (of: ParentNode = list()) => [...of.querySelectorAll<HTMLElement>("[data-slot=group-heading]")].map((h) => h.textContent);
+  const ready = () => waitFor(() => expect(rows().length).toBeGreaterThan(0));
 
-  test("first load: «Загрузка…» with a spinner in the list's region, already at its size", async () => {
+  test("first load: «Загрузка…» with a spinner in the list's region; the search is there before the list", async () => {
     let release!: () => void;
     const held = new Promise<void>((done) => (release = done));
     fx.answer((path) => (path === "/api/runs" ? held.then(() => fx.app.handle(new Request(`http://127.0.0.1${path}`))) : null));
     renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    const list = sidebar().querySelector("[data-slot=sidebar-list]") as HTMLElement;
-    expect(list).toHaveClass("flex-1", "min-h-0");
-    expect(within(list).getByRole("status")).toHaveTextContent("Загрузка…");
-    // The search's line is there before the list: the list lands under it, nothing moves.
+    expect(within(list()).getByRole("status")).toHaveTextContent("Загрузка…");
     expect(within(sidebar()).getByRole("searchbox")).toBeInTheDocument();
     fx.answer(null);
     await act(async () => release());
     await ready();
   });
 
-  test("the head: the product, «Прогоны» and how many go; the running group as full cards, newest start first", async () => {
+  test("design-2 · four groups under sticky 28 px headings with their counts, no fold anywhere; an open run's row 60 px and a closed run's 44 px on the list's `ListRow`, the margin dot by its state", async () => {
     renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
     await ready();
     expect(within(sidebar()).getByText("fsloopUI")).toBeInTheDocument();
-    expect(within(sidebar()).getByText("Прогоны")).toBeInTheDocument();
-    expect(cards().map((c) => c.getAttribute("href"))).toEqual(["/r/fsloop/077e72d5", "/r/bots/42d34077", "/r/admin/a5b5ec85"]);
+    // fixtures/make.ts: admin a5b5ec85 and trigger 08989893 wait; five other runs are open; 53 closed; 3 without a record
+    expect(headings()).toEqual(["Ждут вас2", "Открытые5", "Закрытые53", "Без записи прогона3"]);
+    expect(list().querySelectorAll("[aria-expanded], [data-slot=sidebar-fold], [data-slot=collapsible-trigger]")).toHaveLength(0);
+    const all = rows();
+    expect(all).toHaveLength(63);
+    expect(all.slice(0, 2).map((r) => r.getAttribute("href"))).toEqual([`/r/${keyOf(40)}`, `/r/${keyOf(50)}`]);
+    await applyStylesheet();
+    for (const h of list().querySelectorAll("[data-slot=group-heading]")) {
+      expect(usedBlockSize(h)).toBe(28);
+      expect(getComputedStyle(h).position).toBe("sticky");
+    }
+    const height = (n: number) => usedBlockSize(rows().find((r) => r.getAttribute("href") === `/r/${keyOf(n)}`) as HTMLElement);
+    expect([height(40), height(24), height(0), height(7)]).toEqual([60, 60, 44, 44]);
+    const dot = (n: number) => rows().find((r) => r.getAttribute("href") === `/r/${keyOf(n)}`)?.querySelector("[data-slot=list-margin] [data-slot=dot]")?.getAttribute("data-tone");
+    // waits: amber; working: neutral; silent past 30 min: amber; a closed run with its goal unmet: neutral
+    expect([dot(40), dot(24), dot(3), dot(0)]).toEqual(["warning", "neutral", "warning", "neutral"]);
   });
 
-  test("craft-21 · «Прогоны» explains the words the cards show: the liveness, «новое», what waits; improve-6 (5) · «новое» names the mini row's edge bar too", async () => {
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
+  test("an open row reads project · id · liveness, what waits in ink-1, the settings; a closed row its outcome and its age; the link is named whole", async () => {
+    renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
     await ready();
-    const term = within(sidebar()).getByRole("button", { name: "Прогоны" });
-    expect(term).toHaveAttribute("data-slot", "glossary-term");
-    expect(term.closest("[data-slot=sidebar-list]")).toBeNull();
-    expect(glossaryLines(RUNS_GLOSSARY)).toEqual([
-      "работает — Прогон или его агенты писали файлы меньше 5 минут назад.",
-      "тихо — Прогон не писал файлы 5–30 минут: агент думает или ждёт долгую команду.",
-      "молчит — Нет записей больше 30 минут: прогон мог встать — проверьте его сессию.",
-      // improve-6 (5) · «новое» is also the bar at a mini row's left edge: the glossary names both.
-      "новое, полоса у левого края — Прогон изменился с тех пор, как вы его открывали",
-      // improve-6 (1) · the head's waiting part, closed by the cold read: what «ждёт вас» means
-      "ждёт вас — Прогону нужно ваше решение: красный гейт или заблокированный юнит",
-      "красный гейт — проверка этапа не пройдена: следующий этап ждёт вашего решения",
-      "заблокирован — Юнит остановлен: прогон ждёт решения или другого юнита.",
-    ]);
-    // ui → Glossary → Bound: every entry within 80 characters with its value, at most 8 entries
-    for (const line of glossaryLines(RUNS_GLOSSARY)) expect(line.length, line).toBeLessThanOrEqual(80);
-    expect(RUNS_GLOSSARY.length).toBeLessThanOrEqual(8);
+    const admin = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(40)}`) as HTMLElement;
+    const lines = [...admin.querySelectorAll("[data-slot=list-line]")];
+    expect(lines.map((l) => l.textContent)).toEqual(["admin a5b5ec85работает", "проверка этапа не пройдена · юнит u23 заблокирован", "worktree · до 2 проходов · до 3 юнитов сразу · opus-5-5"]);
+    expect(lines[1].querySelector(".text-foreground")).toHaveTextContent("проверка этапа не пройдена · юнит u23 заблокирован");
+    expect(admin).toHaveAccessibleName("admin · a5b5ec85 · работает · проверка этапа не пройдена · юнит u23 заблокирован");
+    const closed = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(0)}`) as HTMLElement;
+    const closedLines = [...closed.querySelectorAll("[data-slot=list-line]")].map((l) => l.textContent);
+    expect(closedLines[0]).toMatch(/^shop \w{8}9 ч назад$/);
+    // what the open row's «12/25 юнитов» counts, whole in its title
+    const calm = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(24)}`) as HTMLElement;
+    expect(calm.querySelectorAll("[data-slot=list-line] [title]")[1]).toHaveAttribute("title", "ревью · проход 1 из 2 · 0 из 1 юнита закоммичено · 1 в работе");
+    expect(closedLines[1]).toMatch(/^цель не достигнута · коммиты не отправлены · /);
+    expect(closed.querySelector("[title^='закрыт ']")).toHaveAttribute("title", expect.stringMatching(/^закрыт \d\d:\d\d МСК$/));
+    // nothing focusable inside a row: one link as a whole
+    for (const r of rows()) expect(r.querySelectorAll("a, button, input, [tabindex]")).toHaveLength(0);
+    expect(sidebar().textContent).not.toMatch(/гейт/);
   });
 
-  test("improve-6 (1), design-16 · the head reads «3 прогона идут · 2 ждут вас» on its reserved line; «2 ждут вас» links in CountLink's look to the next waiting run after the current one — admin, then the silent trigger run", async () => {
+  test("the headings' glossaries: «Ждут вас» explains each wait, «Открытые» the liveness words", async () => {
+    renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
+    await ready();
+    for (const term of ["Ждут вас", "Открытые"]) {
+      const button = within(list()).getByRole("button", { name: term });
+      expect(button).toHaveAttribute("data-slot", "glossary-term");
+      expect(button.closest("[data-slot=group-heading]")).not.toBeNull();
+    }
+  });
+
+  test("craft-1 · at the real root's shape — 6 open, 2 waiting, 64 closed, 3 without a record — a closed run opened by URL is brought into view in the sidebar's own scroller under its sticky heading, and wears the pencil bar", async () => {
+    serveRealShape(fx);
+    const restore = layOutList(700);
+    try {
+      renderShell(fx.transport, { path: `/r/${REAL.key}` });
+      await ready();
+      expect(headings()).toEqual([`Ждут вас${REAL.waiting}`, `Открытые${REAL.open - REAL.waiting}`, `Закрытые${REAL.closed}`, `Без записи прогона${REAL.unrecorded}`]);
+      // the two waiting runs lead the list
+      const all = rows();
+      expect(all).toHaveLength(REAL.open + REAL.closed + REAL.unrecorded);
+      const lead = all.slice(0, REAL.waiting).map((r) => r.querySelector("[data-slot=list-margin] [data-slot=dot]")?.getAttribute("data-tone"));
+      expect(lead).toEqual(["warning", "warning"]);
+      const row = all.find((r) => r.getAttribute("href") === `/r/${REAL.key}`) as HTMLElement;
+      // a closed run with a failed stage check stays among the closed
+      expect(row.compareDocumentPosition(within(list()).getByText("Закрытые")) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+      expect(row).toHaveAttribute("aria-current", "page");
+      expect(row).toHaveClass("bg-muted", "shadow-current");
+      await waitFor(() => expect(list().scrollTop).toBeGreaterThan(0));
+      const box = list().getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      expect(r.top, "under the sticky heading").toBeGreaterThanOrEqual(box.top + 28);
+      expect(r.bottom, "inside the scroller's view").toBeLessThanOrEqual(box.bottom);
+      // revealing moves nothing but the list: focus stays where it was
+      expect(document.activeElement).not.toBe(row);
+    } finally {
+      restore();
+    }
+  });
+
+  test("the search narrows every group, the heading reads «1 из 53»; none — the filtered empty state with «Сбросить поиск»", async () => {
     const user = userEvent.setup();
-    const { probe } = renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await ready();
-    const head = sidebar().querySelector("[data-slot=running-count]") as HTMLElement;
-    expect(head.textContent).toBe("3 прогона идут · 2 ждут вас");
-    // p3-verdict-critic-code-verdict-2#code-4 · the word count of the rendered head, never of a string the test joins
-    expect(words(head.textContent as string)).toBe(7);
-    const link = within(head).getByRole("link", { name: "2 ждут вас" });
-    expect(link).toHaveAttribute("data-slot", "count-link");
-    expect(link.querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    expect(link).toHaveAttribute("href", "/r/admin/a5b5ec85");
-    await user.click(link);
-    expect(probe.location?.pathname).toBe("/r/admin/a5b5ec85");
-    // The silent run that waits too (fixtures/make.ts, «silent-waits»): from admin, the next one.
-    expect(keyOf(50)).toBe("trigger/08989893");
-    expect(within(head).getByRole("link", { name: "2 ждут вас" })).toHaveAttribute("href", `/r/${keyOf(50)}`);
-    // Strict 1: the line is one reserved line from the first paint; the waiting part keeps its words, the count before
-    // it gives way.
-    await applyStylesheet();
-    // one line of the head's 12 px type at its 16 px line height
-    expect(usedBlockSize(head.parentElement as HTMLElement)).toBe(16);
-    expect(getComputedStyle(head).flexWrap).toBe("nowrap");
-    expect(getComputedStyle(within(head).getByRole("link")).flexShrink).toBe("0");
-    expect(getComputedStyle(within(head).getByText("3 прогона идут")).textOverflow).toBe("ellipsis");
-  });
-
-  test("p3-review-critic-code#code-8 · the head as rendered, with no run going: the waiting part names its runs — «1 прогон ждёт вас», a link to the waiting run", async () => {
-    const running = new Set(["fsloop/077e72d5", "bots/42d34077", "admin/a5b5ec85"]);
-    fx.answer((path) =>
-      path === "/api/runs"
-        ? fx.app.handle(new Request(`http://127.0.0.1${path}`)).then(async (res) => {
-            const body = (await res.json()) as { list: Record<string, unknown>[] };
-            body.list = body.list.map((c) => (running.has(String(c.key)) ? { ...c, closed: true, outcome: { pushed: true, goalMet: true, held: [] }, redGate: null, blocked: [] } : c));
-            return json(200, body);
-          })
-        : null,
-    );
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    const link = await within(sidebar()).findByRole("link", { name: "1 прогон ждёт вас" });
-    const head = sidebar().querySelector("[data-slot=running-count]") as HTMLElement;
-    expect(head.textContent).toBe("1 прогон ждёт вас");
-    expect(words(head.textContent as string)).toBe(4);
-    expect(link).toHaveAttribute("href", `/r/${keyOf(50)}`);
-  });
-
-  test("design-16 · when the only waiting run is the one open, the waiting part is plain text: no link to the page the user is on", async () => {
-    fx.answer((path) =>
-      path === "/api/runs"
-        ? fx.app.handle(new Request(`http://127.0.0.1${path}`)).then(async (res) => {
-            const body = (await res.json()) as { list: Record<string, unknown>[] };
-            body.list = body.list.map((c) => (c.key === keyOf(50) ? { ...c, redGate: null, blocked: [] } : c));
-            return json(200, body);
-          })
-        : null,
-    );
-    renderShell(fx.transport, { path: "/r/admin/a5b5ec85" });
-    await ready();
-    const head = sidebar().querySelector("[data-slot=running-count]") as HTMLElement;
-    expect(head.textContent).toBe("3 прогона идут · 1 ждёт вас");
-    expect(within(head).queryByRole("link")).toBeNull();
-  });
-
-  test("improve-6 (2) · at 1440 a long-silent run's mini row takes a second reserved line, its goal's first words in muted small type, so two runs of one project tell apart — the one that waits gives that line to its wait (craft-1); in the narrow band it stays one 32 px line", async () => {
-    const silentRows = () => [...sidebar().querySelectorAll<HTMLElement>("[data-slot=sidebar-fold][data-group=silent] [data-slot=mini-row]")];
-    const first = renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await ready();
-    const rows = silentRows();
-    expect(rows).toHaveLength(4);
-    await applyStylesheet();
-    for (const row of rows) expect(usedBlockSize(row), row.title).toBe(48);
-    // p3-review-critic-craft#craft-1 · the silent run that waits (trigger/08989893) holds its wait there, not its goal
-    const calm = rows.filter((row) => !row.querySelector("[data-slot=mini-wait-line]"));
-    expect(rows.filter((row) => !calm.includes(row)).map((row) => row.getAttribute("href"))).toEqual([`/r/${keyOf(50)}`]);
-    const goals = calm.map((row) => {
-      const goal = row.querySelector("[data-slot=mini-goal]") as HTMLElement;
-      expect(goal, row.title).not.toBeNull();
-      expect(usedBlockSize(row), row.title).toBe(48);
-      expect(getComputedStyle(goal).fontSize).toBe("12px");
-      expect(getComputedStyle(goal).textOverflow).toBe("ellipsis");
-      // the goal is the muted second part: never part of the row's name
-      expect(row.getAttribute("aria-label")).not.toContain(goal.textContent);
-      return goal.textContent ?? "";
-    });
-    for (const goal of goals) expect(goal).toMatch(/^(Run \d+: |Set up )/);
-    expect(new Set(goals).size).toBe(3);
-    first.unmount();
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}`, wide: false });
-    await ready();
-    await applyStylesheet();
-    expect(silentRows()).toHaveLength(4);
-    for (const row of silentRows()) {
-      expect(row.querySelector("[data-slot=mini-goal]")).toBeNull();
-      expect(usedBlockSize(row)).toBe(32);
-    }
-  });
-
-  test("improve-6 (2) · at the 316 px sidebar a long-silent row keeps at least its goal's first word whole on its second line", async () => {
-    const goals = new Map<string, string | null>();
-    // no run waits: every silent row's second line is its goal (one that waits holds its wait there — craft-1)
-    answerWidest("db.ren.net", goals, { waits: false });
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await ready();
-    await applyStylesheet();
-    const rows = [...sidebar().querySelectorAll<HTMLElement>("[data-slot=sidebar-fold][data-group=silent] [data-slot=mini-row]")];
-    expect(rows).toHaveLength(4);
-    for (const row of rows) {
-      const second = row.querySelector("[data-slot=mini-goal]") as HTMLElement;
-      const goal = goals.get(row.getAttribute("href") ?? "");
-      expect(goal, `${row.title}: no goal`).toBeTruthy();
-      expect(second.textContent).toBe(goal);
-      const first = (goal as string).trim().split(/\s+/)[0];
-      const size = Number.parseFloat(getComputedStyle(second).fontSize);
-      expect(textWidth(first, { size }), `${row.title}: the goal's first word «${first}» is cut`).toBeLessThanOrEqual(innerWidth(second, sidebar(), 316));
-    }
-  });
-
-  test("p3-review-critic-craft#craft-1 · at 1440 a long-silent row that waits gives its second line to the wait on its amber dot — the goal's place, as the full card gives it — and its first line keeps the liveness whole on its own dot; the row stays 48 px", async () => {
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await ready();
-    const row = sidebar().querySelector(`[data-slot=mini-row][href="/r/${keyOf(50)}"]`) as HTMLElement;
-    expect(row.closest("[data-group=silent]")).not.toBeNull();
-    const state = row.querySelector("[data-slot=mini-state]") as HTMLElement;
-    expect(state.textContent).toBe("молчит · 14 д");
-    expect(state.querySelector("[data-slot=mini-waits]")).toBeNull();
-    expect(state.querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    expect(row.querySelector("[data-slot=mini-goal]")).toBeNull();
-    const wait = row.querySelector("[data-slot=mini-wait-line]") as HTMLElement;
-    // fixtures/make.ts «silent-waits»: its unit u1 is blocked
-    expect(wait.textContent).toBe("заблокирован u1");
-    expect(words(wait.textContent as string)).toBe(2);
-    expect(wait.querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    // the name and the title still say the whole state
-    expect(row).toHaveAccessibleName("trigger · 08989893 · молчит · 14 д · заблокирован u1");
-    await applyStylesheet();
-    expect(usedBlockSize(row)).toBe(48);
-    expect(getComputedStyle(wait).fontSize).toBe("12px");
-    expect(getComputedStyle(wait).flexWrap).toBe("nowrap");
-  });
-
-  test("improve-6 (3) · the current mini row wears the full card's 1 px ink border — the Item's reserved border turning ink, so nothing moves", async () => {
-    const user = userEvent.setup();
-    const first = renderShell(fx.transport, { path: "/r/admin/a5b5ec85" });
-    await ready();
-    await applyStylesheet();
-    const card = cards()[2];
-    expect(card).toHaveAttribute("aria-current", "page");
-    const ink = getComputedStyle(card).borderTopColor;
-    expect(getComputedStyle(cards()[0]).borderTopColor).not.toBe(ink);
-    first.unmount();
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await ready();
-    await user.click(within(sidebar()).getByRole("button", { name: "Закрытые · 53" }));
-    await applyStylesheet();
-    const rows = [...sidebar().querySelectorAll<HTMLElement>("[data-slot=mini-row]")];
-    const current = rows.find((r) => r.getAttribute("aria-current") === "page") as HTMLElement;
-    expect(current).toHaveAttribute("href", `/r/${keyOf(0)}`);
-    expect(getComputedStyle(current).borderTopColor).toBe(ink);
-    for (const row of [current, rows[0]]) expect(getComputedStyle(row).borderTopWidth).toBe("1px");
-    expect(getComputedStyle(rows[0]).borderTopColor).not.toBe(ink);
-  });
-
-  test("improve-6 (4) · the search's left edge lines up with the cards', and the head's top padding is the run header's", async () => {
-    renderShell(fx.transport, { path: "/r/admin/a5b5ec85" });
-    await ready();
-    await screen.findByRole("heading", { level: 1 });
-    await applyStylesheet();
-    const search = sidebar().querySelector("[data-slot=table-search]") as HTMLElement;
-    expect(leftEdge(search, sidebar())).toBe(leftEdge(cards()[0], sidebar()));
-    const head = sidebar().querySelector("[data-slot=sidebar-head]") as HTMLElement;
-    const header = document.querySelector("[data-slot=run-header]") as HTMLElement;
-    expect(getComputedStyle(head).paddingTop).toBe(getComputedStyle(header).paddingTop);
-  });
-
-  test("craft-35 · a card is named «project · id · liveness», the rest its description; the page's h1 is the first heading", async () => {
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await ready();
-    const card = cards()[2];
-    expect(card).toHaveAccessibleName("admin · a5b5ec85 · работает");
-    expect(card).toHaveAccessibleDescription(/^красный гейт · заблокирован u23Настройки.*Состояние/);
-    expect(within(sidebar()).queryByRole("heading")).toBeNull();
-    await screen.findByRole("heading", { level: 1 });
-    expect(screen.getAllByRole("heading")[0]).toHaveProperty("tagName", "H1");
-  });
-
-  test("a card: project · id · liveness, what waits or the goal in two reserved lines, «Настройки», «Состояние» (craft-3, craft-17, craft-18; cand-5 · what waits in a few words; craft-11 · « ·» with the part before it)", async () => {
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await ready();
-    const card = cards()[2];
-    const slot = (name: string, of: HTMLElement = card) => of.querySelector(`[data-slot=${name}]`) as HTMLElement;
-    expect(slot("card-project")).toHaveTextContent("admin");
-    expect(slot("card-id")).toHaveTextContent("a5b5ec85");
-    // craft-18 · the liveness sits in a box as wide as its widest form; «новое» has its slot whether shown or not.
-    const liveness = slot("card-liveness");
-    expect(slot("status-dot", liveness)).toHaveTextContent("работает");
-    // The sizers draw their words as generated content: they size the box and are no text a reader meets.
-    expect([...liveness.querySelectorAll("[data-slot=liveness-sizer]")].map((s) => [s.getAttribute("data-text"), s.textContent, s.classList.contains("invisible")])).toEqual([
-      ["молчит · 59 мин", "", true],
-      ["папки больше нет", "", true],
-    ]);
-    expect(within(liveness).getAllByText(/./)).toHaveLength(1);
-    expect(liveness).toHaveClass("grid", "shrink-0");
-    for (const c of cards()) expect(slot("new-mark", c)).toHaveClass("invisible");
-    // craft-3 · what waits sits under the head in two reserved lines, the goal's place; a calm card shows its goal there.
-    // cand-5 · it names every cause in a few words, so none is cut; the whole of each is in the title and on the page.
-    const waits = slot("card-waits");
-    expect(waits).toHaveClass("h-[2lh]");
-    expect(waits.querySelector(".line-clamp-2")).toHaveTextContent(/^красный гейт · заблокирован u23$/);
-    expect(waits).toHaveAttribute("title", "красный гейт: p2-assess-critic-code#code-2 has no decision row · заблокирован u23 — waits for the user — the empty state's wording (j140)");
-    expect(waits.querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    expect(slot("card-goal")).toBeNull();
-    expect(waits.compareDocumentPosition(slot("card-settings")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const calm = slot("card-goal", cards()[0]);
-    expect(calm).toHaveClass("h-[2lh]");
-    expect(calm.querySelector(".line-clamp-2")?.textContent?.startsWith("Run 24: ")).toBe(true);
-    expect(slot("card-waits", cards()[0])).toBeNull();
-    // craft-17 · ordinary values in compact forms, the whole in the title; an identifier never breaks inside.
-    expect(within(card).getByText("Настройки")).toBeInTheDocument();
-    expect(slot("card-settings")).toHaveTextContent("worktree · до 2 проходов · до 3 юнитов сразу · claude-opus-5-5");
-    // craft-11 · each « ·» stays with the part before it, inside its unbreakable span: no line opens on a separator.
-    const parts = [...slot("card-settings").querySelectorAll("[data-slot=setting]")];
-    expect(parts.map((p) => p.textContent)).toEqual(["worktree ·", "до 2 проходов ·", "до 3 юнитов сразу ·", "claude-opus-5-5"]);
-    for (const part of parts) expect(part).toHaveClass("whitespace-nowrap");
-    expect(within(card).getByText("Состояние")).toBeInTheDocument();
-    expect(slot("card-stage")).toHaveTextContent("приёмка · проход 2 из 2 · на этапе 22 ч");
-    expect(slot("card-stage")).toHaveAttribute("title", "приёмка · проход 2 из 2 · с 15.11 21:41 МСК");
-    expect(slot("card-units")).toHaveTextContent("30 из 42 юнитов закоммичено · 2 в работе");
-    expect(slot("card-activity")).toHaveTextContent("идёт 2 д · 98 запусков");
-    expect(slot("card-activity")).toHaveAttribute("title", "идёт 2 д · 98 запусков агента");
-  });
-
-  test("craft-1 · below the shell's breakpoint the band lists every run as a mini row; cand-10 · its list holds four whole rows, every row and fold 32 px", async () => {
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}`, wide: false });
-    await ready();
-    expect(sidebar()).not.toHaveClass("max-h-60");
-    expect(cards()).toHaveLength(0);
-    const rows = [...sidebar().querySelectorAll<HTMLAnchorElement>("[data-slot=mini-row]")];
-    expect(rows.slice(0, 3).map((r) => r.getAttribute("href"))).toEqual(["/r/fsloop/077e72d5", "/r/bots/42d34077", "/r/admin/a5b5ec85"]);
-    for (const r of rows.slice(0, 3)) expect(r).toHaveClass("h-8");
-    for (const fold of sidebar().querySelectorAll("[data-slot=sidebar-fold]")) {
-      expect(fold.className).not.toMatch(/\bp[ty]?-/);
-      expect(fold.querySelector("button")).toHaveClass("h-8", "border-t");
-    }
-  });
-
-  test("p2-verdict craft-1, p1-verdict cand-10 · below the breakpoint the band's list is 128 px — four whole 32 px rows — by its computed flex, from the first paint; every stop of its scroll shows whole rows, the closed runs' rows included", async () => {
-    const user = userEvent.setup();
-    let release!: () => void;
-    const held = new Promise<void>((done) => (release = done));
-    fx.answer((path) => (path === "/api/runs" ? held.then(() => fx.app.handle(new Request(`http://127.0.0.1${path}`))) : null));
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}`, wide: false });
-    const list = () => sidebar().querySelector("[data-slot=sidebar-list]") as HTMLElement;
-    await applyStylesheet();
-    // The band is a column whose height its content decides (the shell's `auto` row): the list's own flex sizes it.
-    expect(getComputedStyle(sidebar()).height).toBe("auto");
-    // First paint, «Загрузка…» in the region: already the list's height, so the list lands without moving the page.
-    expect(within(list()).getByRole("status")).toHaveTextContent("Загрузка…");
-    expect(usedBlockSize(list())).toBe(128);
-    fx.answer(null);
-    await act(async () => release());
-    await ready();
-    await user.click(within(sidebar()).getByRole("button", { name: "Закрытые · 53" }));
-    await user.click(within(sidebar()).getByRole("button", { name: "Без записи о прогоне · 3" }));
-    await applyStylesheet();
-    expect(usedBlockSize(list())).toBe(128);
-    // Every row of the list — the running, the long-silent, the 53 closed, the unrecorded, and each fold's header.
-    const rows = [...list().querySelectorAll<HTMLElement>("[data-slot=mini-row], [data-slot=sidebar-fold] > button")];
-    expect(rows).toHaveLength(3 + 4 + 53 + 3 + 3);
-    expect(rows.some((r) => r.matches(`[href="/r/${keyOf(0)}"]`))).toBe(true);
-    const box = getComputedStyle(list());
-    expect(box.scrollSnapType).toBe("y mandatory");
-    expect(getComputedStyle(list().querySelector("[data-slot=flat-list], [role=group]") as HTMLElement).rowGap).toMatch(/^(0px|normal)$/);
-    for (const r of rows) expect(getComputedStyle(r).scrollSnapAlign).toBe("start");
-    // The rows' edges, top to bottom; the scroll stops on each row's top, the last stop where the scroll ends.
-    const heights = rows.map((r) => usedBlockSize(r));
-    const top = Number.parseFloat(box.paddingTop) || 0;
-    const edges = heights.reduce<number[]>((acc, h) => [...acc, acc[acc.length - 1] + (h as number)], [top]);
-    const end = edges[edges.length - 1] + (Number.parseFloat(box.paddingBottom) || 0);
-    const stops = new Set(edges.slice(0, -1).map((t) => Math.min(t, end - 128)));
-    for (const stop of stops) {
-      expect(edges, `a stop at ${stop} px cuts the row above it`).toContain(stop);
-      expect(stop + 128 === end || edges.includes(stop + 128), `a stop at ${stop} px cuts the row at the box's end`).toBe(true);
-    }
-  });
-
-  test("craft-4 · a mini row: no «новое» column and no clock time after the age — both in its name and title; the project cuts first", async () => {
-    // fsloop's run changed since the operator last had it open: it reads «новое».
-    writePref("runs:seen", { [keyOf(24)]: "2000-01-01T00:00:00.000Z" });
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}`, wide: false });
-    await ready();
-    const rows = [...sidebar().querySelectorAll<HTMLAnchorElement>("[data-slot=mini-row]")];
-    // p2-verdict craft-2 · the liveness first, what waits after it: a narrow row cuts the cause, never the state.
-    expect(rows[2]).toHaveTextContent(/^admina5b5ec85работает · красный гейт · заблокирован u23$/);
-    expect(rows[2]).toHaveAccessibleName("admin · a5b5ec85 · работает · красный гейт · заблокирован u23");
-    expect(rows[2]).toHaveAttribute("title", "admin · a5b5ec85 · работает · красный гейт · заблокирован u23 · последняя запись 19:40 МСК");
-    expect(sidebar().querySelector("[data-slot=mini-row] [data-slot=new-mark]")).toBeNull();
-    expect(rows[2].querySelector("[data-slot=mini-project]")).toHaveClass("truncate");
-    // «новое» is the inset edge mark, which moves nothing, and the row's name.
-    expect(rows[0]).toHaveAttribute("data-new");
-    expect(rows[0]).toHaveClass("shadow-edge");
-    expect(rows[0]).toHaveAccessibleName(/^fsloop · 077e72d5 · .+ · новое$/);
-    expect(rows[1]).not.toHaveAttribute("data-new");
-  });
-
-  test("p2-verdict craft-2 · at the 316 px sidebar a mini row keeps its project's whole word — the widest project of this machine's runs — beside the widest closed state and the widest waiting state; the state keeps its words, a narrow row cuts only the cause", async () => {
-    const user = userEvent.setup();
-    // The projects with fsloop runs on this machine (common.md → production shape): the widest name at the row's face.
-    const PROJECTS = ["db.ren.net", "fsloop", "max-auto", "tga", "tgtrigger"];
-    const widest = PROJECTS.reduce((a, b) => (textWidth(b, { weight: 600 }) > textWidth(a, { weight: 600 }) ? b : a));
-    expect(widest).toBe("db.ren.net");
-    answerWidest(widest);
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await within(sidebar()).findByText("3 прогона идут");
-    await user.click(within(sidebar()).getByRole("button", { name: "Закрытые · 53" }));
-    await user.click(within(sidebar()).getByRole("button", { name: "Без записи о прогоне · 3" }));
-    await applyStylesheet();
-    // The sidebar's width is the shell grid's first column, as the stylesheet computes it.
-    const shell = document.querySelector("[data-slot=shell]") as HTMLElement;
-    expect(getComputedStyle(shell).gridTemplateColumns).toMatch(/^316px /);
-    const rows = [...sidebar().querySelectorAll<HTMLElement>("[data-slot=mini-row]")];
-    expect(rows).toHaveLength(4 + 53 + 3);
-    // craft-1 · a silent row that waits: the liveness on the first line, its wait on the second
-    const waiting = rows.filter(
-      (r) => /^молчит · \d+ [чд]$/.test(r.querySelector("[data-slot=mini-state]")?.textContent ?? "") && r.querySelector("[data-slot=mini-wait-line]")?.textContent === "красный гейт · 2 юнита заблокированы",
-    );
-    expect(waiting).toHaveLength(4);
-    const closed = rows.filter((r) => r.querySelector("[data-slot=mini-state]")?.textContent === "цель не достигнута");
-    expect(closed).toHaveLength(53);
-    for (const row of [...waiting, ...closed, ...rows]) {
-      const line = row.querySelector("[data-slot=mini-line]") as HTMLElement;
-      const sizes = flexRow(line, innerWidth(line, sidebar(), 316));
-      const project = line.querySelector("[data-slot=mini-project]") as HTMLElement;
-      expect(project).toHaveTextContent(widest);
-      expect(sizes.get(project), `${row.title}: the project is cut`).toBeGreaterThanOrEqual(contentWidth(project));
-      // The state keeps its words; what does not fit is the cause, cut at its end with the whole in the row's title.
-      const state = line.querySelector("[data-slot=mini-state]") as HTMLElement;
-      const text = state.querySelector("[data-slot=mini-text]") as HTMLElement;
-      const fact = text.querySelector("[data-slot=mini-fact]") as HTMLElement;
-      // The words' box clips what overflows it: the fact must fit in the box the state leaves it, not only keep its width.
-      expect(flexRow(state, sizes.get(state) as number).get(text), `${row.title}: the state is cut`).toBeGreaterThanOrEqual(contentWidth(fact));
-    }
-  });
-
-  test("p2-verdict-critic-craft-verdict-4#craft-1 · a waiting mini row: the liveness on its own dot, as the run header's «Активность» reads it, the wait on its amber dot where it begins; the row stays one 32 px line", async () => {
-    renderShell(fx.transport, { path: "/r/admin/a5b5ec85", wide: false });
-    await ready();
-    const row = sidebar().querySelector('[data-slot=mini-row][href="/r/admin/a5b5ec85"]') as HTMLElement;
-    const state = row.querySelector("[data-slot=mini-state]") as HTMLElement;
-    expect(state).toHaveTextContent(/^работает · красный гейт · заблокирован u23$/);
-    // Each dot is the tone of the word beside it: the liveness's, then the wait's.
-    const dots = [...state.querySelectorAll("[data-slot=dot]")];
-    expect(dots.map((d) => d.getAttribute("data-tone"))).toEqual(["neutral", "warning"]);
-    expect(dots[0].nextElementSibling?.firstElementChild).toHaveTextContent(/^работает$/);
-    expect(dots[1].nextElementSibling).toHaveTextContent(/^красный гейт · заблокирован u23$/);
-    // The run header on the same page reads the same liveness on the same tone.
-    const activity = () => [...document.querySelectorAll("dt")].find((dt) => dt.textContent === "Активность");
-    await waitFor(() => expect(activity()).toBeDefined());
-    const value = activity()?.nextElementSibling as HTMLElement;
-    expect(value.querySelector("[data-slot=status-dot]")?.textContent).toMatch(/^работает · /);
-    expect(value.querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", dots[0].getAttribute("data-tone"));
-    // The second dot takes its place in the row's one line: the band's row is still 32 px, its line never wraps.
-    await applyStylesheet();
-    expect(usedBlockSize(row)).toBe(32);
-    expect(getComputedStyle(row.querySelector("[data-slot=mini-line]") as HTMLElement).flexWrap).toBe("nowrap");
-  });
-
-  test("p2-verdict-critic-craft-verdict-4#craft-1, #craft-2, p3-review-critic-craft#craft-1 · at the 316 px sidebar a waiting silent row holds its wait on its second line, its amber dot whole where the wait begins, the cut only on the cause's tail; an unpushed closed row keeps at least its goal's first word whole on its second line", async () => {
-    const user = userEvent.setup();
-    const goals = new Map<string, string | null>();
-    answerWidest("db.ren.net", goals);
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await ready();
-    await user.click(within(sidebar()).getByRole("button", { name: "Закрытые · 53" }));
-    await applyStylesheet();
-    const rows = [...sidebar().querySelectorAll<HTMLElement>("[data-slot=mini-row]")];
-    const waiting = rows.filter((r) => r.querySelector("[data-slot=mini-wait-line]"));
-    expect(waiting).toHaveLength(4);
-    for (const row of waiting) {
-      // the first line holds no wait at the sidebar's width: the liveness alone
-      expect(row.querySelector("[data-slot=mini-line] [data-slot=mini-waits]"), row.title).toBeNull();
-      const wait = row.querySelector("[data-slot=mini-wait-line]") as HTMLElement;
-      const [dot, cause] = [...wait.children] as HTMLElement[];
-      expect(dot).toHaveAttribute("data-tone", "warning");
-      expect(getComputedStyle(dot).width).toBe("8px");
-      const parts = flexRow(wait, innerWidth(wait, sidebar(), 316));
-      expect(parts.get(dot), `${row.title}: the wait's dot is cut`).toBe(8);
-      expect(getComputedStyle(dot).flexShrink).toBe("0");
-      // Only the cause's words give way, at their end.
-      expect(cause).toHaveAttribute("data-slot", "mini-cause");
-      expect(getComputedStyle(cause).textOverflow).toBe("ellipsis");
-    }
-    // the closed fold's rows (a long-silent row's second line is its goal alone — improve-6 (2))
-    const closed = rows.filter((r) => r.closest("[data-group=closed]") && r.querySelector("[data-slot=mini-goal]"));
-    expect(closed).toHaveLength(53);
-    for (const row of closed) {
-      const second = row.querySelector("[data-slot=mini-goal]") as HTMLElement;
-      const goal = goals.get(row.getAttribute("href") ?? "");
-      expect(goal, `${row.title}: no goal`).toBeTruthy();
-      const face = second.textContent ?? "";
-      expect(face).toMatch(/^коммиты не отправлены · /);
-      const at = face.indexOf(goal as string);
-      expect(at, `${row.title}: the goal is not on the line`).toBeGreaterThan(0);
-      const first = (goal as string).trim().split(/\s+/)[0];
-      const size = Number.parseFloat(getComputedStyle(second).fontSize);
-      expect(size).toBe(12);
-      expect(textWidth(face.slice(0, at) + first, { size }), `${row.title}: the goal's first word «${first}» is cut`).toBeLessThanOrEqual(innerWidth(second, sidebar(), 316));
-    }
-  });
-
-  test("p1-review cand-3 · the search narrows every group to the runs whose project, id or goal hold its words; none — the filtered empty state and its reset", async () => {
-    const user = userEvent.setup();
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
+    renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
     await ready();
     const search = within(sidebar()).getByRole("searchbox", { name: "Поиск: Проект, id, цель" });
-    expect(search.closest("[data-slot=sidebar-head]")).not.toBeNull();
-    await user.type(search, "admin");
-    const shown = () => [...sidebar().querySelectorAll<HTMLAnchorElement>("[data-slot=run-card], [data-slot=mini-row]")].map((a) => a.getAttribute("href"));
-    expect(cards().map((c) => c.getAttribute("href"))).toEqual(["/r/admin/a5b5ec85"]);
-    for (const href of shown()) expect(href).toMatch(/^\/r\/admin\//);
+    await user.type(search, keyOf(0).split("/")[1]);
+    expect(rows().map((r) => r.getAttribute("href"))).toEqual([`/r/${keyOf(0)}`]);
+    expect(headings()).toEqual(["Закрытые1 из 53"]);
     await user.type(search, " zzzz");
-    expect(shown()).toEqual([]);
-    expect(within(sidebar()).getByText("Нет прогонов, подходящих под фильтры")).toBeInTheDocument();
-    expect(within(sidebar()).getByText("Фильтры: поиск «admin zzzz»")).toBeInTheDocument();
-    expect(within(sidebar()).queryByText("Сейчас ни один прогон не идёт — новый появится здесь сам")).toBeNull();
-    await user.click(within(sidebar()).getByRole("button", { name: "Сбросить фильтры" }));
+    expect(rows()).toEqual([]);
+    expect(within(sidebar()).getByText("Нет прогонов, подходящих под поиск")).toBeInTheDocument();
+    expect(within(sidebar()).getByText("Поиск «" + keyOf(0).split("/")[1] + " zzzz»")).toBeInTheDocument();
+    await user.click(within(sidebar()).getByRole("button", { name: "Сбросить поиск" }));
     expect(search).toHaveValue("");
-    expect(cards()).toHaveLength(3);
+    expect(rows()).toHaveLength(63);
   });
 
-  test("the folds: long-silent 4, closed all 53 scrolling inside, without a record 3 — open state kept in browser storage", async () => {
+  test("one Tab stop, ↑/↓ move, Enter opens; the open run's row is the stop", async () => {
     const user = userEvent.setup();
-    const first = renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await ready();
-    const silent = within(sidebar()).getByRole("button", { name: foldTitle("Не закрыты и давно молчат", 4) });
-    expect(silent).toHaveAttribute("aria-expanded", "true");
-    const closed = within(sidebar()).getByRole("button", { name: "Закрытые · 53" });
-    expect(closed).toHaveAttribute("aria-expanded", "false");
-    const unrecorded = within(sidebar()).getByRole("button", { name: "Без записи о прогоне · 3" });
-    await user.click(closed);
-    expect(sidebar().querySelectorAll("[data-slot=mini-row]")).toHaveLength(4 + 53);
-    // p1-review cand-3 · a closed run's row is two reserved lines: the state, then when it closed and its goal.
-    const row = sidebar().querySelector(`[data-slot=mini-row][href="/r/${keyOf(0)}"]`) as HTMLElement;
-    expect(row).toHaveClass("h-12");
-    // p2-verdict craft-2 · the first line the goal's outcome alone, the push on the second, before when and the goal.
-    expect(row.querySelector("[data-slot=mini-state]")).toHaveTextContent(/^цель не достигнута$/);
-    expect(row).toHaveAccessibleName(`${keyOf(0).replace("/", " · ")} · цель не достигнута · коммиты не отправлены`);
-    expect(row.querySelector("[data-slot=mini-goal]")?.textContent).toMatch(/^коммиты не отправлены · 9 ч назад · Run 0: bring the /);
-    expect(row.querySelector("[data-slot=mini-goal]")).toHaveClass("truncate");
-    await user.click(unrecorded);
-    const bare = sidebar().querySelector(`[data-slot=mini-row][href="/r/${keyOf(7)}"]`) as HTMLElement;
-    expect(bare).toHaveTextContent(/не записано: в папке нет run\.json$/);
-    expect(bare).toHaveAttribute("title", expect.stringContaining("последняя запись 13.11 19:41 МСК"));
-    expect(bare).toHaveClass("h-8");
-    expect(sidebar().querySelector("[data-slot=sidebar-list]")).toHaveClass("overflow-y-auto", "[scrollbar-gutter:stable]");
-    first.unmount();
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await ready();
-    expect(within(sidebar()).getByRole("button", { name: "Закрытые · 53" })).toHaveAttribute("aria-expanded", "true");
-    expect(within(sidebar()).getByRole("button", { name: "Без записи о прогоне · 3" })).toHaveAttribute("aria-expanded", "true");
-  });
-
-  test("one Tab stop, ↑/↓ move, Enter opens; a card is one link with nothing focusable inside", async () => {
-    const user = userEvent.setup();
-    const { probe } = renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
+    const { probe } = renderShell(fx.transport, { path: `/r/${keyOf(40)}` });
     await ready();
     const items = [...sidebar().querySelectorAll<HTMLElement>("[data-flat-item]")];
-    expect(items.filter((el) => el.tabIndex === 0)).toHaveLength(1);
-    for (const card of cards()) {
-      expect(card.tagName).toBe("A");
-      expect(card.querySelectorAll("a, button, input, select, textarea, [tabindex]")).toHaveLength(0);
-    }
-    act(() => cards()[0].focus());
+    expect(items.filter((el) => el.tabIndex === 0)).toEqual([rows()[0]]);
+    act(() => rows()[0].focus());
     await user.keyboard("{ArrowDown}");
-    expect(document.activeElement).toBe(cards()[1]);
+    expect(document.activeElement).toBe(rows()[1]);
     await user.keyboard("{Enter}");
-    expect(probe.location?.pathname).toBe("/r/bots/42d34077");
-    expect(cards()[1]).toHaveAttribute("aria-current", "page");
+    expect(probe.location?.pathname).toBe(`/r/${keyOf(50)}`);
+    expect(rows()[1]).toHaveAttribute("aria-current", "page");
   });
 
   test("the held-order strip keeps its line reserved while nothing waits", async () => {
@@ -775,5 +353,25 @@ describe("the sidebar over the fixture root of 63", () => {
     fx.answer(null);
     await user.click(within(sidebar()).getByRole("button", { name: "Повторить" }));
     await ready();
+  });
+
+  test("design-17 · below 980 px the sidebar is a 40 px band: the product and «Прогоны · 2 ждут вас»; its popover holds the same groups; choosing a run closes it and puts focus on the page's h1", async () => {
+    const user = userEvent.setup();
+    const { probe } = renderShell(fx.transport, { path: `/r/${keyOf(24)}`, wide: false });
+    const button = await within(sidebar()).findByRole("button", { name: "Прогоны · 2 ждут вас" });
+    expect(within(sidebar()).getByText("fsloopUI")).toBeInTheDocument();
+    expect(sidebar().querySelector("[data-slot=sidebar-list]")).toBeNull();
+    await applyStylesheet();
+    expect(usedBlockSize(sidebar().querySelector("[data-slot=band]") as HTMLElement)).toBe(40);
+    await user.click(button);
+    await act(settle);
+    const popover = screen.getByRole("dialog", { name: "Прогоны" });
+    expect(headings(popover)).toEqual(["Ждут вас2", "Открытые5", "Закрытые53", "Без записи прогона3"]);
+    expect(popover.querySelector("[data-slot=sidebar-list]")).toHaveClass("overflow-y-auto");
+    await user.click(rows(popover).find((r) => r.getAttribute("href") === `/r/${keyOf(40)}`) as HTMLElement);
+    await act(settle);
+    expect(probe.location?.pathname).toBe(`/r/${keyOf(40)}`);
+    expect(screen.queryByRole("dialog", { name: "Прогоны" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
   });
 });

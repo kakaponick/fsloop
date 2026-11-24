@@ -67,6 +67,97 @@ export function usedBlockSize(el: Element): number | "content" {
   return basis === null ? "content" : clamp(basis);
 }
 
+/** A length the stylesheet gives: px, or lines of the box's own line height (`2lh`, a clamp's cut). */
+const length = (value: string, line: number): number | null => {
+  const p = px(value);
+  if (p !== null) return p;
+  const lh = /^(-?[\d.]+)lh$/.exec(value);
+  return lh ? Number(lh[1]) * line : null;
+};
+
+/** An element's children as boxes: `display: contents` read through, nothing that is out of flow (absolute, none). */
+function boxes(el: Element): Element[] {
+  return [...el.children].flatMap((k) => {
+    const s = getComputedStyle(k);
+    if (s.display === "none" || s.position === "absolute" || s.position === "fixed") return [];
+    return s.display === "contents" ? boxes(k) : [k];
+  });
+}
+
+/** How many tracks a grid template sets: its top-level parts («auto minmax(0,1fr)» is two). */
+function tracks(template: string): number {
+  let depth = 0;
+  let n = 0;
+  let inPart = false;
+  for (const ch of template.trim()) {
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    if (ch === " " && depth === 0) inPart = false;
+    else if (!inPart) {
+      inPart = true;
+      n++;
+    }
+  }
+  return Math.max(1, n);
+}
+
+const isInline = (el: Element) => getComputedStyle(el).display.startsWith("inline");
+
+/** The block size a box takes in normal flow, as the product's stylesheet sizes it: a fixed `height`; else its padding
+ * and border round its content, within its min- and max-height. Its content: a line at its line height for its text
+ * and inline boxes, then its block children stacked with their margins; a flex row's tallest item, line by line when
+ * it wraps (an item of `flex-basis: 100%` on a line of its own); a grid's cells row by row, its template's tracks to a
+ * row and a `span` cell taking as many; a flex column or a grid adds its row gap. jsdom lays nothing out and
+ * evaluates no container query, so a caller composes what a container decides — two columns or one — from its parts. */
+export function flowHeight(el: Element): number {
+  const s = getComputedStyle(el);
+  if (s.display === "none") return 0;
+  const line = px(s.lineHeight) ?? (px(s.fontSize) ?? 16) * 1.5;
+  const fixed = length(s.height, line);
+  if (fixed !== null) return fixed;
+  const edge = (["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"] as const).reduce((n, k) => n + (px(s[k]) ?? 0), 0);
+  const kids = boxes(el);
+  const outer = (k: Element) => flowHeight(k) + (px(getComputedStyle(k).marginTop) ?? 0) + (px(getComputedStyle(k).marginBottom) ?? 0);
+  const rowGap = px(s.rowGap) ?? 0;
+  let content: number;
+  if (s.display.endsWith("grid")) {
+    const n = tracks(s.gridTemplateColumns === "none" ? "x" : s.gridTemplateColumns);
+    const rows: number[] = [];
+    let col = 0;
+    for (const k of kids) {
+      const span = Math.min(n, Number(/span (\d+)/.exec(getComputedStyle(k).gridColumnStart || getComputedStyle(k).gridColumn)?.[1] ?? 1));
+      if (col + span > n || !rows.length) {
+        rows.push(0);
+        col = 0;
+      }
+      rows[rows.length - 1] = Math.max(rows[rows.length - 1], outer(k));
+      col += span;
+    }
+    content = rows.reduce((a, b) => a + b, 0) + rowGap * Math.max(0, rows.length - 1);
+  } else if (s.display.endsWith("flex") && !s.flexDirection.startsWith("column")) {
+    if (s.flexWrap === "wrap") {
+      const lines: number[][] = [[]];
+      for (const k of kids) {
+        const whole = getComputedStyle(k).flexBasis === "100%";
+        if (whole && lines[lines.length - 1].length) lines.push([]);
+        lines[lines.length - 1].push(outer(k));
+        if (whole) lines.push([]);
+      }
+      const used = lines.filter((l) => l.length);
+      content = used.reduce((a, l) => a + Math.max(...l), 0) + rowGap * Math.max(0, used.length - 1);
+    } else content = Math.max(0, ...kids.map(outer));
+  } else if (s.display.endsWith("flex")) {
+    content = kids.reduce((a, k) => a + outer(k), 0) + rowGap * Math.max(0, kids.length - 1);
+  } else {
+    const text = [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim() !== "");
+    const blocks = kids.filter((k) => !isInline(k));
+    content = (text || kids.some(isInline) ? line : 0) + blocks.reduce((a, k) => a + outer(k), 0);
+  }
+  const min = length(s.minHeight, line) ?? 0;
+  const max = length(s.maxHeight, line) ?? Infinity;
+  return Math.min(Math.max(content + edge, min), max);
+}
+
 /** The 15 px a classic Windows scrollbar takes — what `scrollbar-gutter: stable` reserves beside a list. */
 export const SCROLLBAR = 15;
 

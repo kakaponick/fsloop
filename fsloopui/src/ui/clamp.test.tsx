@@ -38,7 +38,8 @@ describe("clamp", () => {
     render(<Clamp what="цель прогона">Короткая цель</Clamp>);
     expect(screen.queryByRole("button")).toBeNull();
     // cut at two lines' height; nothing laid over the text
-    expect(screen.getByText("Короткая цель")).toHaveClass("max-h-[2lh]", "overflow-hidden");
+    expect(screen.getByText("Короткая цель")).toHaveClass("max-h-[calc(var(--clamp-lines)*1lh)]", "overflow-hidden");
+    expect(document.querySelector("[data-slot=clamp]")).toHaveClass("[--clamp-lines:2]");
     expect(document.querySelector("[data-slot=clamp-end]")).toBeNull();
   });
 
@@ -53,25 +54,44 @@ describe("clamp", () => {
     expect(end).toHaveTextContent("… развернуть");
     expect(end).toHaveClass("float-right", "clear-both");
     expect(end).not.toHaveClass("absolute");
-    // the spacer pushes it down to the last visible line: one line shorter than the box, which is two lines tall
+    // the spacer pushes it down to the last visible line: one line shorter than the box, which is its lines tall
     const spacer = box.firstElementChild as HTMLElement;
     expect(spacer).toHaveAttribute("data-slot", "clamp-spacer");
-    expect(spacer).toHaveClass("float-right", "h-[1lh]");
+    expect(spacer).toHaveClass("float-right", "h-[calc((var(--clamp-lines)-1)*1lh)]");
     expect(spacer.nextElementSibling).toBe(end);
-    expect(box).toHaveClass("max-h-[2lh]", "overflow-hidden");
+    expect(box).toHaveClass("max-h-[calc(var(--clamp-lines)*1lh)]", "overflow-hidden");
     expect(box).toHaveTextContent(goal.slice(0, 120));
   });
 
-  test("a clamp of four lines is cut at four", () => {
+  test("shell#craft-7 · «… развернуть» sits on the cut line: it takes the clamped text's own size and line height, so its line box is the text's", () => {
+    heights = { scroll: 900, client: 38 };
+    render(
+      <Clamp what="цель прогона" className="text-base">
+        {goal}
+      </Clamp>,
+    );
+    const trigger = screen.getByRole("button", { name: "Развернуть цель прогона" });
+    expect(trigger).toHaveClass("text-[length:inherit]", "leading-[inherit]");
+    expect(trigger).not.toHaveClass("text-xs");
+    expect(trigger.closest("[data-slot=clamp-end]")).toHaveClass("h-[1lh]");
+  });
+
+  test("a clamp of four lines is cut at four; a caller may set its lines by its container (the run header's goal: one line, two from 60 rem)", () => {
     heights = { scroll: 900, client: 76 };
     render(
       <Clamp what="наблюдение" lines={4}>
         {goal}
       </Clamp>,
     );
-    const box = screen.getByRole("button", { name: "Развернуть наблюдение" }).closest("[data-slot=clamp-end]")?.parentElement as HTMLElement;
-    expect(box).toHaveClass("max-h-[4lh]");
-    expect(box.firstElementChild).toHaveClass("h-[3lh]");
+    expect(document.querySelector("[data-slot=clamp]")).toHaveClass("[--clamp-lines:4]");
+    render(
+      <Clamp what="цель" className="[--clamp-lines:1] @min-[60rem]/header:[--clamp-lines:2]">
+        {goal}
+      </Clamp>,
+    );
+    const clamps = document.querySelectorAll("[data-slot=clamp]");
+    expect(clamps[1]).toHaveClass("[--clamp-lines:1]", "@min-[60rem]/header:[--clamp-lines:2]");
+    expect(clamps[1]).not.toHaveClass("[--clamp-lines:2]");
   });
 
   test("expanded, the text scrolls inside a capped region; collapsing returns focus to the trigger", async () => {

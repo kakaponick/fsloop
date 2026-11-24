@@ -7,8 +7,9 @@
 import { useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { Clamp, CountTabs, FactList, Loading, NotRecorded, PartFailed, RunningText, useFold } from "../ui/index.ts";
+import { cn } from "@/lib/utils";
+import { Clamp, CONTROL_FOCUS, CountTabs, FactList, Loading, NotRecorded, PartFailed, RunningText, useFold } from "../ui/index.ts";
+import { Message } from "../ui/message.tsx";
 import { VIEWS, type LoadedRun, type ViewId } from "../views/index.ts";
 import { runFacts } from "./facts.tsx";
 import { resolverFor, routerLink } from "./links.tsx";
@@ -16,7 +17,7 @@ import { useLiveStore, useRun, useRuns } from "./live.tsx";
 import { useShellClock } from "./lost-connection.tsx";
 import { runPath, splitKey, viewOf } from "./routes.ts";
 import { useRunTitle } from "./title.ts";
-import { goalLines, RUN_NOT_FOUND_NEXT, runNotFoundText, stageWord } from "./words.ts";
+import { goalLines, runNotFound, stageWord } from "./words.ts";
 
 /** The run page's «Подробнее»: one open state for every run (FactList keeps it by `useFold`). */
 const FACTS_FOLD = "run";
@@ -35,13 +36,17 @@ export function RunPage({ runKey }: { runKey: string }) {
 
   useRunTitle(card ? { project, id, stage: stageWord(card) } : null, run?.version ?? null);
 
-  if (state.status === "not-found")
+  if (state.status === "not-found") {
+    const missing = runNotFound(id, list.status === "ready" ? list.roots : []);
     return (
       <>
         <Identity project={project} id={id} />
-        <Message next={RUN_NOT_FOUND_NEXT}>{runNotFoundText(id, list.status === "ready" ? list.roots : [])}</Message>
+        <Message title={missing.title} className={GUTTER}>
+          {missing.text}
+        </Message>
       </>
     );
+  }
 
   // Before the list holds the run's card there is nothing to draw the frame from: the page's whole region loads.
   // A list that failed leaves the identity alone above the run.
@@ -64,13 +69,13 @@ export function RunPage({ runKey }: { runKey: string }) {
             above — then the view's own headings, so no level is skipped on any view. */}
         <h2 className="sr-only">{viewLabel(view)}</h2>
         {state.status === "error" ? (
-          <div className="px-5 py-4">
+          <div className={GUTTER}>
             <PartFailed what={`Прогон ${id}`} cause={state.cause} onRetry={() => store.retryRun(runKey)} />
           </div>
         ) : run ? (
           <View view={view} run={run} />
         ) : (
-          <div className="size-full px-5 py-4">
+          <div className={cn("size-full", GUTTER)}>
             <Loading framed />
           </div>
         )}
@@ -87,41 +92,50 @@ function View({ view, run }: { view: ViewId; run: LoadedRun }) {
   return <Component run={run} />;
 }
 
-/** The page header's role: identity only — «project · id» (shell → BLOCKS). */
+/** The sheet's gutter: 16 px, 24 px from a 60 rem page. */
+export const GUTTER = "px-4 @min-[60rem]/page:px-6";
+
+/** The header's frame: the gutter, 12 px above and 8 px below, the `rule` line under it. */
+const HEADER = cn("shrink-0 border-b border-rule pt-3 pb-2", GUTTER);
+
+/** The page header's role when no card is read: identity only — «project · id» (shell → BLOCKS). */
 function Identity({ project, id }: { project: string; id: string }) {
   return (
-    <div data-slot="run-header" className="shrink-0 border-b px-5 py-4">
+    <div data-slot="run-header" className={HEADER}>
       <Title project={project} id={id} />
     </div>
   );
 }
 
+/** The h1 «tga · a098a7d4»: the project at base 600, the id in mono ink-3. Focus lands here when a run is chosen in
+ * the band's popover. */
 function Title({ project, id }: { project: string; id: string }) {
   return (
-    <h1 className="flex min-w-0 items-baseline gap-2 text-lg font-semibold">
+    <h1 data-slot="run-title" tabIndex={-1} className={cn("m-0 flex min-w-0 items-baseline gap-2 rounded-sm text-base font-semibold", CONTROL_FOCUS)}>
       <span className="min-w-0 truncate">{project}</span>
       <span aria-hidden="true" className="font-normal text-muted-foreground">
         ·
       </span>
-      <span className="shrink-0 font-mono text-base font-normal">{id}</span>
+      <span className="shrink-0 font-mono text-sm font-normal text-muted-foreground">{id}</span>
     </h1>
   );
 }
 
-/** The page header: identity, the goal and the outcome-first fact list. Its rows are what the operator decides by —
- * the outcome and what waits on him — and the settings and the counts fold behind «Подробнее», so the view keeps the
- * page (`ux 9`: state, next action and product in the first viewport; improve-15). From 64 rem the goal and the facts
- * stand side by side: the facts' column is sized content-out to the widest real value — a «Ждёт вас» cause on one line
- * beside the widest label (`--facts-w`, 40 rem) — and the goal takes the rest, within its reading measure. */
+/** The page header (surfaces/shell.md → BLOCKS): the identity and the goal, the fact list beside them from a 60 rem
+ * header in its fixed `w-facts` column, stacked below that. The fact list opens on its lead row at the display step,
+ * so the state and what to do lead the first viewport; what is decided by least folds behind «Подробнее», so the
+ * view keeps the page — the header with its tabs about 230 px at 1440, about 320 px at 900 (`ux 9`; findings#craft-3). */
 function RunHeader({ card, run, now, lost }: { card: RunCard; run: LoadedRun | null; now: number; lost: boolean }) {
-  const { facts, more } = runFacts(card, now, { run, lost });
+  const { lead, facts, more } = runFacts(card, now, { run, lost });
   const ref = useHeldOnClose(card.closed === true);
   return (
-    <header ref={ref} data-slot="run-header" className="@container/header shrink-0 border-b px-5 pt-4 pb-4 [--facts-w:40rem]">
-      <Title project={card.project} id={card.id} />
-      <div className="mt-3 grid items-start gap-x-10 gap-y-3 @min-[64rem]/header:grid-cols-[minmax(0,1fr)_minmax(0,var(--facts-w))]">
-        <Goal goal={run ? run.goal : card.goal} run={run} />
-        <FactList facts={facts} more={more} foldKey={FACTS_FOLD} label="Прогон" />
+    <header ref={ref} data-slot="run-header" className={cn("@container/header", HEADER)}>
+      <div className="grid items-start gap-3 @min-[60rem]/header:grid-cols-[minmax(0,1fr)_var(--spacing-facts)] @min-[60rem]/header:gap-x-8">
+        <div data-slot="run-identity" className="min-w-0">
+          <Title project={card.project} id={card.id} />
+          <Goal goal={run ? run.goal : card.goal} run={run} />
+        </div>
+        <FactList lead={lead} facts={facts} more={more} foldKey={FACTS_FOLD} label="Прогон" />
       </div>
     </header>
   );
@@ -170,9 +184,14 @@ function useHeldOnClose(closed: boolean) {
  * the same lines after; «развернуть» once the whole goal is here and the clamp hides some of it; expanded, the goal
  * is running text with its line breaks and lists, in a capped region that scrolls inside. */
 function Goal({ goal, run }: { goal: string | null; run: LoadedRun | null }) {
-  if (!goal) return <NotRecorded cause="цели нет в common.md" />;
+  if (!goal)
+    return (
+      <p className="m-0 mt-1 text-sm">
+        <NotRecorded cause="цели нет в common.md" />
+      </p>
+    );
   return (
-    <Clamp what="цель прогона" expandable={run !== null} className="max-w-measure text-muted-foreground">
+    <Clamp what="цель прогона" expandable={run !== null} className="mt-1 max-w-measure text-base text-ink-2 [--clamp-lines:1] @min-[60rem]/header:[--clamp-lines:2]">
       {/* The clamp shows the lines, its open region the running text: one class each, read off the clamp's state. */}
       <span data-slot="goal-line" className="whitespace-pre-line in-[[data-slot=clamp][data-state=open]]:hidden">
         {goalLines(goal)}
@@ -190,19 +209,5 @@ function ViewTabs({ run, view, onView }: { run: LoadedRun | null; view: ViewId; 
   const tabs = VIEWS.map((v) => ({ value: v.id, label: v.label, count: run ? v.count(run) : null }));
   // Sticky: where the shell scrolls the page as one, the strip stays at the top once the header has scrolled away —
   // the tabs' own sticky form, 40 px high (the shell's page height under it counts on it).
-  return <CountTabs sticky value={view} onValueChange={onView} tabs={tabs} label="Разделы прогона" className="px-5" />;
+  return <CountTabs sticky value={view} onValueChange={onView} tabs={tabs} label="Разделы прогона" className={GUTTER} />;
 }
-
-/** A frame's message in the page's place: what happened, then what is left to do. */
-function Message({ children, next }: { children: string; next?: string }) {
-  return (
-    <Empty className="flex-1 border-0">
-      <EmptyHeader className="max-w-measure">
-        <EmptyTitle className="font-normal text-muted-foreground">{children}</EmptyTitle>
-        {next && <EmptyDescription className="text-sm">{next}</EmptyDescription>}
-      </EmptyHeader>
-    </Empty>
-  );
-}
-
-export { Message };

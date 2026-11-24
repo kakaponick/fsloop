@@ -1,146 +1,147 @@
-// The sidebar (shell → BLOCKS): the product with the lost connection beside it, «Прогоны» with how many go and how
-// many are silent, the search over the runs, then the runs as one flat list — the running ones as full cards (as mini
-// rows in the narrow band), the long-silent, closed and unrecorded ones in folds of mini rows, their open state kept
-// in the browser — and the held-order strip at its end. The list holds its order under live updates, and while the
-// connection is lost the groups stay as last read (the shell's clock stops at the data's time).
-import { ChevronRightIcon } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+// The sidebar (surfaces/shell.md → BLOCKS): the product with the lost connection beside it, the search over the runs,
+// then the runs as one ruled list in four groups under sticky headings — «Ждут вас», «Открытые», «Закрытые», «Без
+// записи прогона» — with no fold, so the open run is never hidden; its row is brought into view in the list's own
+// scroller. The held-order strip stands at the list's foot. Below 980 px the sidebar is a 40 px band: the product, a
+// button that says what waits, and the same list in a popover. The list holds its order under live updates, and while
+// the connection is lost the rows stay as last read (the shell's clock stops at the data's time).
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover";
+import { ChevronDownIcon } from "lucide-react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { RunCard } from "../../shared/model.ts";
 import { NOUNS } from "../../shared/text.ts";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { pushHistory, SearchBox } from "@/table";
-import { livenessOf } from "../../shared/liveness.ts";
-import { CountLink, EmptyState, FlatList, GlossaryTooltip, HeldStrip, Loading, PartFailed, readPref, useFold, usePref, writePref } from "../ui/index.ts";
-import { arrange, GROUPS, heldView, nextWaiting, place, type Group, type PlacedCard, type Placement } from "./held.ts";
+import { Button, EmptyState, FlatList, GlossaryTooltip, GROUP_HEADING, GroupHeading, HeldStrip, Loading, OVERLAY, OVERLAY_MOTION, PartFailed, readPref, revealIn, SCROLLER, usePref, writePref } from "../ui/index.ts";
+import { GROUPS, groupOf, heldView, place, type Group, type PlacedCard, type Placement } from "./held.ts";
 import { useLiveStore, useRuns } from "./live.tsx";
 import { LostConnection, useShellClock } from "./lost-connection.tsx";
-import { runPath } from "./routes.ts";
-import { MiniRow, RunCardItem, type RunItemProps } from "./run-card.tsx";
-import { foldTitle, NOTHING_RUNS, PRODUCT, runMatches, RUNS_GLOSSARY, SEARCH_PLACEHOLDER, sidebarHead, waitsShort } from "./words.ts";
+import { RunRow } from "./run-card.tsx";
+import { BAND, bandLabel, GROUP_LABEL, NO_RUNS, OPEN_GLOSSARY, PRODUCT, runMatches, SEARCH_PLACEHOLDER, WAITS_GLOSSARY } from "./words.ts";
 
 const RUN_NOUN = { forms: NOUNS.run, gender: "m" } as const;
-/** The updatedAt of each run when the operator last had it open: a later one reads «новое». */
+/** The updatedAt of each run when the operator last had it open: a later one wears the edge mark. */
 const SEEN = "runs:seen";
 /** The sidebar search's committed terms. */
 const HISTORY = "runs:search-history";
 
-const FOLDS: { group: Exclude<Group, "running">; label: string; open: boolean }[] = [
-  { group: "silent", label: "Не закрыты и давно молчат", open: true },
-  { group: "closed", label: "Закрытые", open: false },
-  { group: "unrecorded", label: "Без записи о прогоне", open: false },
-];
+/** The list's own scroller: it takes what the column leaves; a keyboard step and a reveal land a row at the sticky
+ * heading's foot. */
+const LIST = cn(SCROLLER, "flex-1", GROUP_HEADING.scrollPad.plain);
 
-/** The list's region. Above the breakpoint it takes what the column leaves. In the narrow band the column's height
- * comes from its content, so the list's own size must win: `flex-none` makes its flex basis its 128 px height (a
- * `flex-1` basis of 0% falls back to the content there, and the band grew to the whole list — p2-verdict craft-1),
- * from the first paint, so the list lands in it without moving the page (Strict 1). That is four whole 32 px rows —
- * every row of the band is one, a fold's header too, with no padding under the last — and its scroll stops on a row's
- * top, so no stop slices a row in two (cand-10). */
-const listClass = (band: boolean) =>
-  cn("overflow-y-auto px-2 [scrollbar-gutter:stable]", band ? "h-32 flex-none snap-y snap-mandatory" : "min-h-0 flex-1 pb-2");
+/** A heading's label: «Ждут вас» explains each wait, «Открытые» the liveness words and the edge mark. */
+const LABEL: Record<Group, ReactNode> = {
+  waiting: <GlossaryTooltip term={GROUP_LABEL.waiting} entries={WAITS_GLOSSARY} />,
+  open: <GlossaryTooltip term={GROUP_LABEL.open} entries={OPEN_GLOSSARY} />,
+  closed: GROUP_LABEL.closed,
+  unrecorded: GROUP_LABEL.unrecorded,
+};
 
-/** How many of the running group go and how many are silent: «молчит» is not «идёт» (rules/ui → Conventions 4). */
-function runningCounts(cards: readonly RunCard[], now: number): { going: number; silent: number } {
-  const byKey = new Map(cards.map((c) => [c.key, c]));
-  let silent = 0;
-  const keys = arrange(cards, now).running;
-  for (const key of keys) if (livenessOf(byKey.get(key)?.lastWriteAt, now).state === "silent") silent++;
-  return { going: keys.length - silent, silent };
-}
+/** The page's h1, where focus lands once a run is chosen in the band's popover. */
+const pageTitle = () => document.querySelector<HTMLElement>("[data-slot=run-title]");
 
-/** The open runs that wait on the operator — a red gate, a blocked unit — wherever they stand in the list, and the
- * one the head's link opens: the next of them after the open run, in the list's order (improve-6 (1)). */
-function waitingRuns(cards: readonly RunCard[], now: number, openKey: string | null): { count: number; next: string | null } {
-  const order = arrange(cards, now);
-  const waiting = new Set(cards.filter((c) => c.recorded && c.closed !== true && waitsShort(c) !== null).map((c) => c.key));
-  return { count: waiting.size, next: nextWaiting(GROUPS.flatMap((g) => order[g]), waiting, openKey) };
-}
-
-/** `band`: below the shell's breakpoint the sidebar is a band above the page — its list capped low, every run a mini
- * row. */
+/** `band`: below the shell's breakpoint the sidebar is a 40 px band above the page, its list in a popover. */
 export function Sidebar({ openKey, band = false }: { openKey: string | null; band?: boolean }) {
   const list = useRuns();
   const store = useLiveStore();
-  const navigate = useNavigate();
-  const { now, lost } = useShellClock();
-  const counts = list.status === "ready" ? runningCounts(list.cards, now) : { going: 0, silent: 0 };
-  const waiting = list.status === "ready" ? waitingRuns(list.cards, now, openKey) : { count: 0, next: null };
-  const head = sidebarHead(counts.going, counts.silent, waiting.count);
   // The search is the operator's own narrowing for this visit: kept while the page lives, its terms in the history.
   const [query, setQuery] = useState("");
   const [history, setHistory] = usePref<string[]>(HISTORY, []);
-  return (
-    <aside aria-label="Прогоны" data-slot="sidebar" className="@container/sidebar flex min-h-0 min-w-0 flex-col border-b min-[980px]:border-r min-[980px]:border-b-0">
-      {/* The head's top padding is the run header's, so the product and the run's title share a line (improve-6 (4)). */}
-      <div data-slot="sidebar-head" className="flex shrink-0 flex-col gap-1 px-4 pt-4 pb-2">
-        {/* The product's row holds the lost connection: shell level, in every frame, in a row that is always there. */}
-        <div className="flex h-lh min-w-0 items-center justify-between gap-3 text-base">
-          <p className="shrink-0 font-semibold">{PRODUCT}</p>
-          <LostConnection />
-        </div>
-        <div className="flex h-lh items-baseline justify-between gap-2 text-xs">
-          {/* The list's header carries the glossary of what its cards say: no term inside a card, a link as a whole. */}
-          <p className="shrink-0 text-muted-foreground">
-            <GlossaryTooltip term="Прогоны" entries={RUNS_GLOSSARY} />
-          </p>
-          {/* improve-6 (1) · how many go, then how many wait on the operator: that part links, in a count's look, to the
-              next waiting run after the open one — plain text when the open run is the only one (design-16). One line:
-              the waiting part keeps its words, the count before it gives way. */}
-          {(head.lead || head.waiting) && (
-            <span data-slot="running-count" className="flex min-w-0 items-baseline text-muted-foreground tabular-nums">
-              {head.lead && <span className="min-w-0 truncate">{head.lead}</span>}
-              {head.lead && head.waiting && <span className="shrink-0 whitespace-pre">{" · "}</span>}
-              {head.waiting && (
-                <CountLink
-                  count={head.waiting.count}
-                  noun={head.waiting.noun}
-                  suffix={head.waiting.suffix}
-                  tone="warning"
-                  href={waiting.next ? runPath(waiting.next) : undefined}
-                  onOpen={waiting.next ? () => navigate(runPath(waiting.next as string)) : undefined}
-                  linkable={waiting.next !== null}
-                  className="shrink-0"
-                />
-              )}
-            </span>
-          )}
-        </div>
-        {/* p1-review cand-3 · the search's line stands from the first paint, before the list arrives. `/` stays the
-            view's own search (rules/ui → Conventions 11). Its left edge is the cards' (improve-6 (4)). */}
-        <SearchBox value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} history={history} onCommit={(term) => setHistory(pushHistory(history, term))} shortcut={false} className="mt-1 -ml-2" />
+  const search = (
+    <div className="shrink-0 px-3 pb-2">
+      <SearchBox value={query} onChange={setQuery} placeholder={SEARCH_PLACEHOLDER} history={history} onCommit={(term) => setHistory(pushHistory(history, term))} shortcut={false} />
+    </div>
+  );
+  const waiting = (
+    <>
+      <div data-slot="sidebar-list" className={LIST}>
+        {list.status === "loading" ? <Loading /> : list.status === "error" ? <PartFailed className="mx-3" what="Список прогонов" cause={list.cause} onRetry={store.retryList} /> : null}
       </div>
+      <HeldStrip counts={{ fresh: 0, moved: 0, left: 0 }} noun={RUN_NOUN} leftKind="gone" onApply={() => {}} />
+    </>
+  );
+  return (
+    <aside aria-label="Прогоны" data-slot="sidebar" className="@container/sidebar flex min-h-0 min-w-0 flex-col bg-shell">
       {list.status === "ready" ? (
-        <RunList cards={list.cards} now={now} lost={lost} openKey={openKey} band={band} query={query} onReset={() => setQuery("")} />
+        <Runs cards={list.cards} openKey={openKey} band={band} search={search} query={query} onReset={() => setQuery("")} />
+      ) : band ? (
+        <Band label={BAND}>
+          {() => (
+            <>
+              {search}
+              {waiting}
+            </>
+          )}
+        </Band>
       ) : (
         <>
-          <div data-slot="sidebar-list" className={listClass(band)}>
-            {list.status === "loading" ? <Loading /> : <PartFailed className="mx-2" what="Список прогонов" cause={list.cause} onRetry={store.retryList} />}
-          </div>
-          <HeldStrip counts={{ fresh: 0, moved: 0, left: 0 }} noun={RUN_NOUN} leftKind="gone" onApply={() => {}} />
+          <Head />
+          {search}
+          {waiting}
         </>
       )}
     </aside>
   );
 }
 
-interface RunListProps {
+/** The product's line, 44 px, holding the lost connection: shell level, in every frame, in a line that is always there. */
+function Head() {
+  return (
+    <div data-slot="sidebar-head" className="flex h-11 shrink-0 items-center justify-between gap-3 px-3">
+      <p className="m-0 shrink-0 text-sm font-semibold">{PRODUCT}</p>
+      <LostConnection />
+    </div>
+  );
+}
+
+/** The band below 980 px: the product, the list's button — what waits, else how many runs — and the lost connection.
+ * The list opens in a popover anchored to the band, capped at 70 vh and scrolling inside; an overlay moves nothing
+ * (Strict 1). Choosing a run closes it and puts focus on the page's h1. */
+function Band({ label, children }: { label: string; children: (pick: () => void) => ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState(false);
+  const pick = () => {
+    setPicked(true);
+    setOpen(false);
+  };
+  return (
+    <div data-slot="band" className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
+      <p className="m-0 shrink-0 text-sm font-semibold">{PRODUCT}</p>
+      <Popover
+        open={open}
+        onOpenChange={(next) => {
+          if (next) setPicked(false);
+          setOpen(next);
+        }}
+      >
+        <PopoverTrigger render={<Button variant="ghost" size="sm" className="tabular-nums" />}>
+          {label}
+          <ChevronDownIcon aria-hidden="true" />
+        </PopoverTrigger>
+        <PopoverContent align="start" sideOffset={4} finalFocus={picked ? pageTitle : "trigger"} className={cn(OVERLAY, OVERLAY_MOTION, "flex max-h-[70vh] w-sidebar flex-col overflow-hidden bg-shell pt-2")}>
+          <PopoverTitle className="sr-only">Прогоны</PopoverTitle>
+          {children(pick)}
+        </PopoverContent>
+      </Popover>
+      <LostConnection className="ml-auto" />
+    </div>
+  );
+}
+
+interface RunsProps {
   cards: RunCard[];
-  now: number;
-  lost: boolean;
   openKey: string | null;
   band: boolean;
+  search: ReactNode;
   query: string;
   onReset: () => void;
 }
 
-function RunList({ cards, now, lost, openKey, band, query, onReset }: RunListProps) {
-  const [placement, setPlacement] = useState<Placement>(() => place(cards, now));
-  const [seen] = usePref<Record<string, string>>(SEEN, {});
-  const { groups: held, counts } = heldView(placement, cards, now);
-  const openCard = openKey ? cards.find((c) => c.key === openKey) : undefined;
-  const openUpdated = openCard?.updatedAt ?? null;
+/** The runs once read: their held placement lives here, above the band's popover, so closing it loses no order. */
+function Runs({ cards, openKey, band, search, query, onReset }: RunsProps) {
+  const { now, lost } = useShellClock();
+  const [placement, setPlacement] = useState<Placement>(() => place(cards));
+  const { groups, counts } = heldView(placement, cards);
+  const openUpdated = openKey ? (cards.find((c) => c.key === openKey)?.updatedAt ?? null) : null;
 
   // The open run is seen as it is now.
   useEffect(() => {
@@ -149,76 +150,85 @@ function RunList({ cards, now, lost, openKey, band, query, onReset }: RunListPro
     if (all[openKey] !== openUpdated) writePref(SEEN, { ...all, [openKey]: openUpdated });
   }, [openKey, openUpdated]);
 
-  const searching = query.trim() !== "";
-  const groups = Object.fromEntries(Object.entries(held).map(([g, items]) => [g, items.filter((p) => runMatches(p.card, query))])) as Record<Group, PlacedCard[]>;
-  const none = searching && Object.values(groups).every((items) => items.length === 0);
-
-  const arrived = new Set(placement.arrived);
-  const propsOf = ({ key, card, gone }: PlacedCard): RunItemProps => ({
-    card,
-    now,
-    lost,
-    gone,
-    current: key === openKey,
-    fresh: key !== openKey && (arrived.has(key) || (seen[key] !== undefined && card.updatedAt !== null && card.updatedAt > seen[key])),
-  });
-
+  const panel = (pick?: () => void) => (
+    <>
+      {search}
+      <RunList groups={groups} arrived={placement.arrived} now={now} lost={lost} openKey={openKey} query={query} onReset={onReset} onPick={pick} />
+      {/* The sidebar has no filter: a run whose folder is gone reads «пропал» (craft-23). */}
+      <HeldStrip counts={counts} noun={RUN_NOUN} leftKind="gone" onApply={() => setPlacement(place(cards, placement))} />
+    </>
+  );
+  if (band) {
+    const waiting = cards.filter((c) => groupOf(c) === "waiting").length;
+    return <Band label={bandLabel(cards.length, waiting)}>{panel}</Band>;
+  }
   return (
     <>
-      <div data-slot="sidebar-list" className={listClass(band)}>
-        {none ? (
-          <EmptyState form="filtered" noun={NOUNS.run} filters={[`поиск «${query.trim()}»`]} onReset={onReset} className="py-6" />
-        ) : (
-          <FlatList label="Прогоны" className={band ? "gap-0" : "gap-2"}>
-            {groups.running.length
-              ? groups.running.map((p) => (band ? <MiniRow key={p.key} {...propsOf(p)} oneLine /> : <RunCardItem key={p.key} {...propsOf(p)} />))
-              : // Searching, an empty running group says nothing: «ни один не идёт» would be false. In the band the line
-                // is one of its 32 px rows.
-                !searching && <p className={cn("px-2 text-muted-foreground", band ? "h-8 snap-start truncate leading-8" : "py-3")}>{NOTHING_RUNS}</p>}
-            {FOLDS.map((fold) =>
-              groups[fold.group].length ? (
-                <Fold key={fold.group} group={fold.group} label={fold.label} open={fold.open} items={groups[fold.group]} propsOf={propsOf} oneLine={band} />
-              ) : null,
-            )}
-          </FlatList>
-        )}
-      </div>
-      {/* The sidebar has no filter: a run whose folder is gone reads «пропал» (craft-23). */}
-      <HeldStrip counts={counts} noun={RUN_NOUN} leftKind="gone" onApply={() => setPlacement(place(cards, now, placement))} />
+      <Head />
+      {panel()}
     </>
   );
 }
 
-/** A fold: its header one 32 px row, the hairline above it inside that row, so the band's rows stay whole; `oneLine`
- * — in the band, every row of it one line too. Its rows know their group: a long-silent run's row, as a closed one's,
- * takes a second line above the band (improve-6 (2)). */
-function Fold({
-  group,
-  label,
-  open: initial,
-  items,
-  propsOf,
-  oneLine,
-}: {
-  group: Group;
-  label: string;
-  open: boolean;
-  items: PlacedCard[];
-  propsOf: (p: PlacedCard) => RunItemProps;
-  oneLine: boolean;
-}) {
-  const [open, setOpen] = useFold(`sidebar-${group}`, initial);
+interface RunListProps {
+  groups: Record<Group, PlacedCard[]>;
+  arrived: readonly string[];
+  now: number;
+  lost: boolean;
+  openKey: string | null;
+  query: string;
+  onReset: () => void;
+  onPick?: () => void;
+}
+
+function RunList({ groups, arrived, now, lost, openKey, query, onReset, onPick }: RunListProps) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [seen] = usePref<Record<string, string>>(SEEN, {});
+  const searching = query.trim() !== "";
+  const shown = Object.fromEntries(GROUPS.map((g) => [g, groups[g].filter((p) => runMatches(p.card, query))])) as Record<Group, PlacedCard[]>;
+  const total = GROUPS.reduce((n, g) => n + groups[g].length, 0);
+  const none = searching && GROUPS.every((g) => shown[g].length === 0);
+  const fresh = new Set(arrived);
+
+  // craft-1 · the open run's row comes into view in this scroller alone, at the sticky heading's foot when it stands
+  // above the view — never `scrollIntoView`, which would scroll the page too; focus stays where it is.
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!box || !openKey) return;
+    const row = [...box.querySelectorAll<HTMLElement>("[data-flat-item]")].find((el) => el.getAttribute("data-flat-item") === openKey);
+    if (row) revealIn(box, row, { head: GROUP_HEADING.height, focus: false });
+  }, [openKey]);
+
   return (
-    <Collapsible open={open} onOpenChange={setOpen} data-slot="sidebar-fold" data-group={group}>
-      <CollapsibleTrigger className="group/fold flex h-8 w-full snap-start items-center gap-1.5 border-t px-2 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset">
-        <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 transition-transform group-data-[state=open]/fold:rotate-90 motion-reduce:transition-none" />
-        <span className="tabular-nums">{foldTitle(label, items.length)}</span>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col">
-        {items.map((p) => (
-          <MiniRow key={p.key} {...propsOf(p)} group={group} oneLine={oneLine} />
-        ))}
-      </CollapsibleContent>
-    </Collapsible>
+    <div ref={scroller} data-slot="sidebar-list" className={LIST}>
+      {none ? (
+        <EmptyState form="filtered" noun={NOUNS.run} filters={[`поиск «${query.trim()}»`]} onReset={onReset} onlySearch />
+      ) : total === 0 ? (
+        <p className="m-0 px-3 py-2 text-xs text-muted-foreground">{NO_RUNS}</p>
+      ) : (
+        <FlatList label="Прогоны">
+          {GROUPS.map((g) =>
+            shown[g].length ? (
+              <Fragment key={g}>
+                <GroupHeading ground="shell" level={2} label={LABEL[g]} count={groups[g].length} shown={shown[g].length} noun={NOUNS.run} />
+                {shown[g].map(({ key, card, gone }) => (
+                  <RunRow
+                    key={key}
+                    card={card}
+                    group={g}
+                    now={now}
+                    lost={lost}
+                    gone={gone}
+                    current={key === openKey}
+                    fresh={key !== openKey && (fresh.has(key) || (seen[key] !== undefined && card.updatedAt !== null && card.updatedAt > seen[key]))}
+                    onPick={onPick}
+                  />
+                ))}
+              </Fragment>
+            ) : null,
+          )}
+        </FlatList>
+      )}
+    </div>
   );
 }

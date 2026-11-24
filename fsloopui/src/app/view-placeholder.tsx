@@ -18,8 +18,8 @@ export interface ViewPlaceholderProps extends ViewProps {
 
 export function ViewPlaceholder({ run, noun, n, step, lead, subject }: ViewPlaceholderProps) {
   if (n === 0) {
-    if (run.closed) return <EmptyState form="never" noun={noun} className="py-16" />;
-    return <EmptyState form="not-yet" noun={noun} step={step} lead={lead} subject={subject} className="py-16" />;
+    if (run.closed) return <EmptyState form="never" noun={noun} />;
+    return <EmptyState form="not-yet" noun={noun} step={step} lead={lead} subject={subject} />;
   }
   return <p className="px-5 py-4 text-muted-foreground tabular-nums">{count(n, noun)}</p>;
 }
