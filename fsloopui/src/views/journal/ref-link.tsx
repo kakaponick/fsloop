@@ -10,6 +10,7 @@ import type { JournalRef, Run } from "../../../shared/model.ts";
 import { reportWord, SEVERITY, UNIT_STATE } from "../../../shared/states.ts";
 import { Dot, NotFound, stateWord, type DotState } from "@/ui";
 import { ObjectLink, type ObjectKind } from "../../app/links.tsx";
+import { writtenLang } from "./words.ts";
 
 type RunLike = Pick<Run, "findings" | "units" | "launches" | "journal"> & { key: string };
 
@@ -88,7 +89,9 @@ export function RefLink({ run, refItem, highlight = plain }: { run: RunLike; ref
         {fact && (
           <span data-slot="ref-fact" title={text ?? undefined} className="line-clamp-2 min-w-0 text-muted-foreground">
             {fact.state && <Dot tone={fact.state.tone} className="mr-1.5 align-middle" />}
-            {text}
+            {text?.slice(0, text.length - fact.text.length)}
+            {/* the object's own words, as the run wrote them (craft-9) */}
+            <span lang={writtenLang(fact.text)}>{fact.text}</span>
           </span>
         )}
       </span>
