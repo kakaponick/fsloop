@@ -15,6 +15,8 @@ import {
   parityCoverage,
   parityParts,
   goalMeasure,
+  LOCK_REASONS,
+  NEVER_REASONS,
   parseBlock,
   parseBrief,
   parseCommon,
@@ -28,8 +30,25 @@ import {
   save,
   trailersVisible,
   usageLimitStop,
+  writeAtomic,
   writeParityParts,
 } from "./fsl.mjs";
+
+describe("writeAtomic", () => {
+  test("a rename that still fails leaves no temp file beside the target, and the error reaches the caller", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fsl-atomic-"));
+    try {
+      // a non-empty folder at the target's path: no rename of a file over it succeeds, on any platform
+      const target = join(dir, "run.json");
+      mkdirSync(target);
+      writeFileSync(join(target, "keep"), "");
+      assert.throws(() => writeAtomic(target, "{}\n"));
+      assert.deepEqual(readdirSync(dir), ["run.json"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe("trailersVisible", () => {
   const body = "fix(x): do y\n\nWhy.\n\n";
@@ -1398,27 +1417,47 @@ describe("the critics' locks in run.json (surfaces/critics.md → LAW, CONTRACT 
     assert.ok(!has(gate(run, "p1-review"), "LENS: parity"));
   });
 
-  test("pass 1 that carries findings to pass 2 leaves the search free, as its gate neither asks for it nor refuses; nothing carried, the lock stays and the gate asks", () => {
-    const PASS1 = ["p1-map", "p1-spike", "p1-decompose", "p1-units", "p1-review", "p1-fix", "p1-verdict"];
-    const CODE = "- code-1 [standards] minor high local src/a.ts:3 — code.md Names — rename it";
-    const atAssess = (rows) => {
-      const codeCritic = { ...critic("p1-review", "critic code"), report: criticReport("code").replace("FINDINGS (ranked):\n- —", `FINDINGS (ranked):\n${CODE}`) };
-      const { dir } = runFolder({ source: false, N: 4, head: [BAR], journal: [], gates: PASS1, launches: [codeCritic] });
-      mkdirSync(join(dir, "findings"), { recursive: true });
-      writeFileSync(join(dir, "findings", "p1-review.md"), ["| finding | decision | ref | repeat | why | severity | evidence |", "|---|---|---|---|---|---|---|", ...rows, ""].join("\n"));
-      return reload(dir);
-    };
-    const carries = atAssess(["| p1-review-critic-code#code-1 | fix | p2 | — | pass 2 takes it | | |"]);
-    const free = build(carries).critics;
-    assert.equal(free.locked["assess.improve"], undefined);
-    assert.equal(free.never["assess.improve"], undefined);
+  // a run of N 4 at p1-assess whose code critic raised one finding, decided by `rows` of findings/p1-review.md
+  const PASS1 = ["p1-map", "p1-spike", "p1-decompose", "p1-units", "p1-review", "p1-fix", "p1-verdict"];
+  const CODE = "- code-1 [standards] minor high local src/a.ts:3 — code.md Names — rename it";
+  const atAssess = (rows) => {
+    const codeCritic = { ...critic("p1-review", "critic code"), report: criticReport("code").replace("FINDINGS (ranked):\n- —", `FINDINGS (ranked):\n${CODE}`) };
+    const { dir } = runFolder({ source: false, N: 4, head: [BAR], journal: [], gates: PASS1, launches: [codeCritic] });
+    mkdirSync(join(dir, "findings"), { recursive: true });
+    writeFileSync(join(dir, "findings", "p1-review.md"), ["| finding | decision | ref | repeat | why | severity | evidence |", "|---|---|---|---|---|---|---|", ...rows, ""].join("\n"));
+    return reload(dir);
+  };
+  const CARRIED = "| p1-review-critic-code#code-1 | fix | p2 | — | pass 2 takes it | | |";
+  const DROPPED = "| p1-review-critic-code#code-1 | dropped | — | — | a rename nobody reads | | |";
+
+  test("pass 1 that carries findings to pass 2 locks the search as carried — pass 2's Assess runs it — while its own gate neither asks for it nor takes one; nothing carried, the lock is the next pass's and the gate asks", () => {
+    const carries = atAssess([CARRIED]);
+    // an «off» saved at pass 1 would be void at pass 2's Assess, which launches the search over it: refused here
+    const carried = build(carries).critics;
+    assert.equal(carried.locked["assess.improve"], "carried");
+    assert.equal(carried.never["assess.improve"], undefined);
     const asked = gate(carries, "p1-assess");
     assert.ok(!has(asked, 'no "critic improve" report'), asked.join("\n"));
     assert.ok(!has(asked, "the improvement search runs from pass 2's Assess"), asked.join("\n"));
 
-    const none = atAssess(["| p1-review-critic-code#code-1 | dropped | — | — | a rename nobody reads | | |"]);
+    const none = atAssess([DROPPED]);
     assert.equal(build(none).critics.locked["assess.improve"], "next-pass");
     assert.ok(has(gate(none, "p1-assess"), 'no "critic improve" report'));
+  });
+
+  test("every reason build writes is one fsloopUI reads: record.ts keeps only the lists' members, so a reason outside them would vanish and the page offer to turn off what a gate requires", () => {
+    const PASS = ["p1-map", "p1-spike", "p1-decompose", "p1-units"];
+    const shapes = [
+      atAssess([CARRIED]),
+      atAssess([DROPPED]),
+      runFolder({ source: false, N: 4, head: [BAR], journal: [] }).run,
+      runFolder({ ...committed(), gates: PASS }).run,
+      runFolder({ source: false, N: 1, journal: [], gates: ["p1-map"] }).run,
+    ];
+    for (const { locked, never } of shapes.map((r) => build(r).critics)) {
+      for (const [key, why] of Object.entries(locked)) assert.ok(LOCK_REASONS.includes(why), `${key}: lock reason "${why}" is not in LOCK_REASONS`);
+      for (const [key, why] of Object.entries(never)) assert.ok(NEVER_REASONS.includes(why), `${key}: never reason "${why}" is not in NEVER_REASONS`);
+    }
   });
 });
 

@@ -5,7 +5,7 @@
 // the only state fsl.mjs adds is decisions.jsonl, the history the editable findings files lose.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2451,7 +2451,7 @@ function outcomeOf(run, findings, closed) {
 export const CRITIC_KEYS = ["map.craft-assess", "decompose.shape", "decompose.design", "review.code", "review.runtime", "review.craft", "review.parity", "verdict.craft-verdict", "verdict.code-verdict", "assess.craft-assess", "assess.parity-assess", "assess.improve", "integrate.craft-verdict"];
 /** Why `criticLocks` locks a critic launch on, and why one never runs in this run — the reasons run.json → `critics`
  * carries; fsloopUI reads them through these lists (fsloopui/server/record.ts). */
-export const LOCK_REASONS = /** @type {const} */ (["review-gate", "verdict-gate", "source", "next-pass", "bar"]);
+export const LOCK_REASONS = /** @type {const} */ (["review-gate", "verdict-gate", "source", "next-pass", "carried", "bar"]);
 export const NEVER_REASONS = /** @type {const} */ (["no-source", "no-passes", "no-next-pass", "stage-passed"]);
 
 /** run.json → `critics`: the critic launches a setting in `critics.json` may not turn off, and those that no longer run
@@ -2469,14 +2469,25 @@ export function criticLocks(run, stage, closed) {
   };
   const locked = {};
   const never = {};
+  // A reason outside the lists would vanish in fsloopUI (record.ts keeps their members only): refused here instead.
+  const member = (list, name, why) => {
+    if (!list.includes(why)) throw new Error(`criticLocks: "${why}" is not in ${name}`);
+    return why;
+  };
+  /** @param {string} key @param {typeof NEVER_REASONS[number]} why */
+  const shut = (key, why) => {
+    never[key] ??= member(NEVER_REASONS, "NEVER_REASONS", why);
+  };
   for (const key of CRITIC_KEYS) {
     const step = key.split(".")[0];
-    if (/\.parity/.test(key) && !parityDue(run)) never[key] ??= "no-source";
-    if (step === "assess" && !passesDue(run)) never[key] ??= "no-passes";
-    if (key === "assess.improve" && !improveDue(run, pass)) never[key] ??= "no-next-pass";
-    if (past(step)) never[key] ??= "stage-passed";
+    if (/\.parity/.test(key) && !parityDue(run)) shut(key, "no-source");
+    if (step === "assess" && !passesDue(run)) shut(key, "no-passes");
+    if (key === "assess.improve" && !improveDue(run, pass)) shut(key, "no-next-pass");
+    if (past(step)) shut(key, "stage-passed");
   }
+  /** @param {string} key @param {typeof LOCK_REASONS[number]} why */
   const lock = (key, why) => {
+    member(LOCK_REASONS, "LOCK_REASONS", why);
     if (!never[key]) locked[key] = why;
   };
   // gate p<p>-review: a critic report, `critic code` by name beside a parity critic
@@ -2488,8 +2499,10 @@ export function criticLocks(run, stage, closed) {
     lock("review.parity", "source");
     lock("assess.parity-assess", "source");
   }
-  // gate p<p>-assess asks for the search the next pass is built from; pass 1's that carries findings neither asks nor allows it
+  // gate p<p>-assess asks for the search the next pass is built from; pass 1's that carries findings neither asks nor
+  // allows it, and pass 2's Assess launches it over any «off» saved before — so that «off» is refused at pass 1 too
   if (searchDue(run, pass)) lock("assess.improve", "next-pass");
+  else if (pass === 1 && firstPassCarries(run) && searchDue(run, 2)) lock("assess.improve", "carried");
   // the Assess that ends the passes judges the goal's bar (assess.md → Passes), read from common.md's `Bar:` line
   if (run.common.bar) lock("assess.craft-assess", "bar");
   return { locked, never };
@@ -2694,8 +2707,12 @@ export function writeAtomic(path, text) {
       renameSync(tmp, path);
       return;
     } catch (e) {
-      // Windows refuses the rename while a reader holds the file open; it lets go within moments.
-      if (i >= 20 || !["EPERM", "EBUSY", "EACCES"].includes(e.code)) throw e;
+      // Windows refuses the rename while a reader holds the file open; it lets go within moments. A rename that still
+      // fails takes its temp file with it: the run folder keeps no `<file>.<pid>.tmp`.
+      if (i >= 20 || !["EPERM", "EBUSY", "EACCES"].includes(e.code)) {
+        rmSync(tmp, { force: true });
+        throw e;
+      }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
     }
 }

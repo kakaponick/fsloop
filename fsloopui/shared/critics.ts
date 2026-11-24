@@ -71,7 +71,7 @@ export interface CriticChoices {
 }
 
 /** Why a lens cannot be turned off (surfaces/critics.md → LAW), and why one never runs in this run. */
-export const LOCK_REASONS = ["review-gate", "verdict-gate", "source", "next-pass", "bar"] as const;
+export const LOCK_REASONS = ["review-gate", "verdict-gate", "source", "next-pass", "carried", "bar"] as const;
 export type LockReason = (typeof LOCK_REASONS)[number];
 export const NEVER_REASONS = ["no-source", "no-passes", "no-next-pass", "stage-passed"] as const;
 export type NeverReason = (typeof NEVER_REASONS)[number];
@@ -86,6 +86,7 @@ const LOCK_TEXT: Record<LockReason, string> = {
   "verdict-gate": "гейт проверки ждёт оценку каждой исправленной находки",
   source: "прогон переносит старую систему — гейты ждут критика паритета",
   "next-pass": "следующий проход строится из найденных улучшений",
+  carried: "проход 2 доделывает находки прохода 1 — поиск улучшений запустится на приёмке прохода 2",
   bar: "цель прогона меряется слепой оценкой дизайна",
 };
 export const lockText = (reason: LockReason): string => LOCK_TEXT[reason];

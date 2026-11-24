@@ -63,6 +63,7 @@ describe("the lens keys", () => {
 
   test("the locks' reasons in the operator's words", () => {
     expect(lockText("review-gate")).toBe("гейт ревью ждёт отчёт критика кода — без него прогон встанет");
+    expect(lockText("carried")).toBe("проход 2 доделывает находки прохода 1 — поиск улучшений запустится на приёмке прохода 2");
     expect(neverText("no-source", "review")).toBe("прогон ничего не переносит из старой системы");
     expect(neverText("stage-passed", "map")).toBe("этап «карта» в этом прогоне пройден");
   });
