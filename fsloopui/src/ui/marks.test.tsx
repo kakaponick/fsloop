@@ -4,7 +4,7 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { THRESHOLDS } from "../../shared/liveness.ts";
 import { applyStylesheet } from "../app/layout-testing.ts";
-import { EDGE_MS, OPEN_FRAME, useEdgeMarks } from "./marks.tsx";
+import { EDGE_MARK, EDGE_MS, FOCUS_ROW, markProps, OPEN_FRAME, TARGET_MARK, useEdgeMarks } from "./marks.tsx";
 
 interface Row {
   key: string;
@@ -44,10 +44,30 @@ describe("the edge mark (rules/ui → Conventions 9): one hook for every live li
   });
 });
 
+// The world «Поля» (surfaces/shell.md → WORLD table idiom): the operator's own place is one pencil mark on the margin.
+describe("p1-decompose-design-check#design-1: the current-row pencil bar — one mark for the current row and a link's target", () => {
+  test("the current row and a link's target are one mark: the muted ground and the pencil bar on the margin's left edge", () => {
+    expect(TARGET_MARK).toBe("bg-muted shadow-current");
+    expect(markProps({ target: true }).className).toBe("bg-muted shadow-current");
+  });
+
+  test("the edge mark is its own bar in the same place, and the current mark wins over it", () => {
+    expect(EDGE_MARK).toBe("shadow-edge");
+    expect(markProps({ edge: true }).className).toBe("shadow-edge");
+    const both = markProps({ edge: true, target: true });
+    expect(both.className).toBe("bg-muted shadow-current");
+    expect(both["data-target"]).toBe("");
+  });
+
+  test("a focused row of a table or a list draws no outline: the pencil focus ring inside its box", () => {
+    expect(FOCUS_ROW).toBe("outline-none focus-visible:shadow-focus-row");
+  });
+});
+
 describe("p3-decompose-design-check#design-4: the open row's frame — one export for the table and ExpandingFindings", () => {
-  test("a 1 px inset frame in muted ink (ink on a link's target): the row draws its top and sides, the detail its sides and bottom", () => {
-    expect(OPEN_FRAME.muted).toBe("[--frame:var(--muted-foreground)]");
-    expect(OPEN_FRAME.target).toBe("[--frame:var(--foreground)]");
+  test("design-1: a 1 px inset frame in the rule's ink (pencil on a link's target): the row draws its top and sides, the detail its sides and bottom", () => {
+    expect(OPEN_FRAME.muted).toBe("[--frame:var(--rule)]");
+    expect(OPEN_FRAME.target).toBe("[--frame:var(--pencil)]");
     // theme shadows, as the edge and target marks are (src/ui/tokens.test.ts: no arbitrary size in a component)
     expect(OPEN_FRAME.row).toBe("shadow-open-row");
     expect(OPEN_FRAME.detail).toBe("shadow-open-detail");
@@ -59,7 +79,7 @@ describe("p3-decompose-design-check#design-4: the open row's frame — one expor
     const css = document.head.querySelector("style[data-product-stylesheet]")?.textContent ?? "";
     expect(css).toContain("inset 0 1px 0 0 var(--tw-shadow-color, var(--frame))");
     expect(css).toContain("inset 0 -1px 0 0 var(--tw-shadow-color, var(--frame))");
-    expect(css).toMatch(/--frame:\s*var\(--muted-foreground\)/);
+    expect(css).toMatch(/--frame:\s*var\(--rule\)/);
     for (const id of ["row", "detail"]) {
       const s = getComputedStyle(document.getElementById(id) as HTMLElement);
       for (const side of ["Top", "Right", "Bottom", "Left"] as const) expect(s[`border${side}Width`] === "" || s[`border${side}Width`] === "0px").toBe(true);

@@ -1,6 +1,7 @@
 // The running-text renderer (rules/ui → Layout 5): a finding's rule, observation and fix, a report's sections, a
 // journal entry and a goal keep their form — paragraphs, line breaks, bullet and numbered lists, headings, inline
-// code and bold — at a capped reading measure. A markdown table or a code block scrolls sideways in its own
+// code and bold — at the base step (15/24) with code in mono at the sm step (13/20), within the 75ch measure, so no
+// call site sets its size. A markdown table or a code block scrolls sideways in its own
 // bounded container. Ids become links only through the resolver the caller gives. The text is parsed into React
 // elements, never into HTML: a tag in the text is shown as text. A view that searches the text passes the search's
 // hit painter (`highlight`), so its hits wear the table's one mark; punctuation right after inline code keeps to it.
@@ -156,7 +157,7 @@ function Inline({ text, resolve, renderLink, paint, renderCode }: { text: string
       // punctuation that closes on the code keeps to it: no right padding, no line break between them (cand-15)
       const closing = CLOSING.exec(text.slice(at))?.[0] ?? "";
       const code = (
-        <code data-slot="inline-code" className={cn("rounded-sm bg-code font-mono text-xs", closing ? "pr-0 pl-1" : "px-1")}>
+        <code data-slot="inline-code" className={cn("rounded-sm bg-code font-mono text-sm", closing ? "pr-0 pl-1" : "px-1")}>
           {paint(body)}
         </code>
       );
@@ -239,7 +240,7 @@ export function RunningText({ text, resolve, renderLink = defaultLink, measure =
   const blocks = parseBlocks(text ?? "");
   const inline: InlineOpts = { resolve, renderLink, paint: highlight, renderCode };
   return (
-    <div data-slot="running-text" className={cn("flex min-w-0 flex-col gap-2 text-sm break-words", measure && "max-w-measure", className)}>
+    <div data-slot="running-text" className={cn("flex min-w-0 flex-col gap-2 text-base break-words", measure && "max-w-measure", className)}>
       {blocks.map((block, n) => {
         switch (block.kind) {
           case "p":
@@ -254,7 +255,7 @@ export function RunningText({ text, resolve, renderLink = defaultLink, measure =
                 <Inline text={block.text} {...inline} />
               </h3>
             ) : (
-              <h4 key={n} className="m-0 mt-1 text-sm font-semibold first:mt-0">
+              <h4 key={n} className="m-0 mt-1 text-base font-semibold text-ink-2 first:mt-0">
                 <Inline text={block.text} {...inline} />
               </h4>
             );
@@ -275,7 +276,7 @@ export function RunningText({ text, resolve, renderLink = defaultLink, measure =
             return <TableBlock key={n} head={block.head} rows={block.rows} inline={inline} />;
           case "code":
             return (
-              <pre key={n} tabIndex={0} className="m-0 max-w-full overflow-x-auto rounded-md bg-code px-3 py-2 font-mono text-xs [scrollbar-gutter:stable]">
+              <pre key={n} tabIndex={0} className="m-0 max-w-full overflow-x-auto rounded-md bg-code px-3 py-2 font-mono text-sm [scrollbar-gutter:stable]">
                 <code>{block.text}</code>
               </pre>
             );

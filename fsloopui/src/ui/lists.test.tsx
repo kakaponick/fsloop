@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "./test-setup.ts";
-import { render, screen, within } from "@testing-library/react";
+import { settle } from "@ui-sdk/core/testing";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, test, vi } from "vitest";
@@ -11,6 +12,7 @@ import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
 import { FactList, Fold, useFold } from "./fact-list.tsx";
 import { flatItem, FlatList } from "./flat-list.tsx";
 import { HeldStrip, heldStripText } from "./held-strip.tsx";
+import { ExpandRow, GroupHeading, ListRow } from "./list.tsx";
 import { resetPrefsMemory } from "./storage.ts";
 import { renderUi } from "./test-utils.tsx";
 
@@ -327,6 +329,45 @@ describe("flat list", () => {
     (document.querySelector("article") as HTMLElement).focus();
     await user.keyboard("{Enter}");
     expect(onOpen).toHaveBeenCalledWith("12");
+  });
+
+  test("p1-decompose-design-check#design-1: it composes ListRow and ExpandRow — one Tab stop, ↑/↓ between the rows, Enter toggles the expand row it is on", async () => {
+    const onOpen = vi.fn();
+    const user = userEvent.setup();
+    // the journal's shape: decisions grouped under a sticky heading, each a question that expands into its why
+    const decisions = Array.from({ length: 12 }, (_, i) => ({ id: String(i + 1), question: `Решение #${i + 1}: какой мир выбрать?`, why: `Потому что ${i + 1}.` }));
+    render(
+      <>
+        <button type="button">до списка</button>
+        <FlatList label="Журнал решений" onOpen={onOpen}>
+          <GroupHeading label="проход 1 · декомпозиция" count={decisions.length} />
+          {decisions.map((d) => (
+            <ExpandRow key={d.id} {...flatItem(d.id)} name={d.question} second="ответ в одну строку" detail={d.why} />
+          ))}
+          <ListRow name="Отчёт карты" {...flatItem("map")} render={<a href="#map" />} />
+        </FlatList>
+        <button type="button">после списка</button>
+      </>,
+    );
+    const rows = screen.getAllByRole("button", { name: /^Решение #/ });
+    expect([...rows, screen.getByRole("link")].filter((el) => el.tabIndex === 0)).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "до списка" }));
+    await user.tab();
+    expect(rows[0]).toHaveFocus();
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await act(settle);
+    expect(rows[2]).toHaveAttribute("aria-expanded", "true");
+    expect(onOpen).not.toHaveBeenCalled();
+    // ↓ from an open row goes to the next row, not into its detail
+    await user.keyboard("{ArrowDown}");
+    expect(rows[3]).toHaveFocus();
+    await user.keyboard("{ArrowUp}{Enter}");
+    await act(settle);
+    expect(rows[2]).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{End}");
+    expect(screen.getByRole("link")).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "после списка" })).toHaveFocus();
   });
 });
 

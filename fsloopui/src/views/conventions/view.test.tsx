@@ -11,7 +11,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import type { Convention } from "../../../shared/model.ts";
-import { writePref } from "@/ui";
+import { TARGET_MARK, writePref } from "@/ui";
 import { applyStylesheet, leftEdge, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
@@ -220,7 +220,7 @@ describe("f15: the list's shape, the address and search", () => {
     const user = userEvent.setup({ delay: null });
     const view = renderOver(fx, run, at("12"), ConventionsView);
     expect(article(12)).toHaveAttribute("data-target");
-    expect(article(12)).toHaveClass("shadow-target");
+    expect(article(12)).toHaveClass(...TARGET_MARK.split(" "));
     await waitFor(() => expect(document.activeElement).toBe(article(12)));
     // focused, it holds the list's one Tab stop (craft-3)
     expect(article(12)).toHaveAttribute("tabindex", "0");

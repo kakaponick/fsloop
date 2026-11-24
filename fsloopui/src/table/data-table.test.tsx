@@ -8,7 +8,7 @@ import { createRef, Profiler, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NOUNS } from "../../shared/text.ts";
 import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
-import { OPEN_FRAME } from "../ui/marks.tsx";
+import { OPEN_FRAME, TARGET_MARK } from "../ui/marks.tsx";
 import { UiProvider } from "../ui/provider.tsx";
 import { COLLAPSE_BLOCKED, collapseAllLabel } from "./collapse-all.tsx";
 import { arrivedText, DataTable, revealRow, type DataTableProps, type TableColumn, type TableHandle } from "./data-table.tsx";
@@ -459,14 +459,14 @@ describe("rows expand in place (rules/ui → Tables 3, Live data 3)", () => {
     expect(cell.className).not.toMatch(/bg-muted\//);
   });
 
-  test("p1 cand-11 (partial in p2): an open row and its detail are one block, told from the table in dark — a 1 px muted-ink frame around both; a link's target framed in ink", () => {
+  test("p1 cand-11 (partial in p2): an open row and its detail are one block, told from the table in dark — a 1 px frame around both in the rule's ink; a link's target framed in pencil", () => {
     renderUi(view({ open: ["f-001", "f-003"], target: "f-003" }));
     const cell = (id: string) => document.querySelector(`tr[data-detail-for="${id}"] > td`) as HTMLElement;
     // design-4: the open row's frame is the one export of `@/ui` that `ExpandingFindings` draws too — the row its top
     // and sides, its detail the sides and the bottom
     expect(row("f-001")).toHaveClass(OPEN_FRAME.muted, OPEN_FRAME.row);
     expect(cell("f-001")).toHaveClass("bg-muted", OPEN_FRAME.muted, OPEN_FRAME.detail);
-    expect(OPEN_FRAME).toEqual({ muted: "[--frame:var(--muted-foreground)]", target: "[--frame:var(--foreground)]", row: "shadow-open-row", detail: "shadow-open-detail" });
+    expect(OPEN_FRAME).toEqual({ muted: "[--frame:var(--rule)]", target: "[--frame:var(--pencil)]", row: "shadow-open-row", detail: "shadow-open-detail" });
     // a closed row has none
     expect(row("f-002").className).not.toContain("--frame");
     expect(row("f-002")).not.toHaveClass(OPEN_FRAME.row);
@@ -1071,7 +1071,7 @@ describe("live data (rules/ui → Live data 2–3; Conventions 12)", () => {
     // minor rows: 36 of 60, the target after them in the data's order → page 1 of 50
     expect(row("f-061")).toHaveAttribute("data-target");
     expect(within(row("f-061")).getByText("вне фильтра")).toBeInTheDocument();
-    expect(row("f-061")).toHaveClass("shadow-target");
+    expect(row("f-061")).toHaveClass(...TARGET_MARK.split(" "));
   });
 
   test("a target on a later page opens that page and reports it", () => {
@@ -1355,7 +1355,7 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     }
   });
 
-  test("p3-verdict-critic-craft-verdict#craft-3: a view that takes the current row marks it while focus is in the table's part outside its rows — the muted ground and 1 px of ink, inside the row's box; on a row, in a text field or outside the table, no mark", async () => {
+  test("p3-verdict-critic-craft-verdict#craft-3: a view that takes the current row marks it while focus is in the table's part outside its rows — the current mark (the muted ground and the pencil bar), inside the row's box; on a row, in a text field or outside the table, no mark", async () => {
     renderUi(view({ onCurrentChange: () => {} }));
     const columns = screen.getByRole("button", { name: "Столбцы" });
     act(() => row("f-005").focus());
@@ -1366,10 +1366,10 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     expect([...document.querySelectorAll<HTMLElement>("tr[data-current]")].map((tr) => tr.dataset.rowId)).toEqual(["f-005"]);
     await applyStylesheet();
     const s = getComputedStyle(row("f-005"));
-    // the current item's form (the design check of pass 3): the muted ground (light #ecebf2) and an inset 1 px of
-    // pencil (light #3552d4) — drawn inside, so the row keeps its 32 px and nothing moves (Strict 1)
+    // the current item's form (p1-decompose-design-check#design-1): `TARGET_MARK`, the muted ground (light #ecebf2)
+    // and the pencil bar on the margin — drawn inside, so the row keeps its 32 px and nothing moves (Strict 1)
+    expect(row("f-005")).toHaveClass(...TARGET_MARK.split(" "));
     expect(s.backgroundColor).toBe("rgb(236, 235, 242)");
-    expect(s.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px, /g, "")).toBe("rgb(53, 82, 212) 0px 0px 0px 1px inset");
     expect(usedBlockSize(row("f-005"))).toBe(32);
     // the status bar is the table's part too
     act(() => within(screen.getByRole("navigation", { name: "Страницы" })).getAllByRole("button")[0].focus());

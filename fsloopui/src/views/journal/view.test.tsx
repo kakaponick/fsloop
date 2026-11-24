@@ -10,7 +10,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import type { JournalEntry } from "../../../shared/model.ts";
-import { writePref } from "@/ui";
+import { TARGET_MARK, writePref } from "@/ui";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { applyStylesheet, contentWidth, innerWidth, leftEdge, textWidth } from "../../app/layout-testing.ts";
@@ -202,7 +202,7 @@ describe("search, «Этап», and a link to an entry", () => {
     const view = renderView(fx, KEY, path({ entry: "120" }), JournalView);
     await loaded(60);
     expect(article(120)).toHaveAttribute("data-target");
-    expect(article(120)).toHaveClass("shadow-target");
+    expect(article(120)).toHaveClass(...TARGET_MARK.split(" "));
     expect(within(article(120)).getByText("вне фильтра")).toBeInTheDocument();
     // focused, it holds the list's one Tab stop (cand-19)
     await waitFor(() => expect(document.activeElement).toBe(article(120)));

@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 import { LIVENESS, livenessOf } from "../../shared/liveness.ts";
 import { SEVERITY, UNIT_STATE, type UnitState } from "../../shared/states.ts";
 import { Dash, NotFound, NotRecorded, notFoundText } from "./absent.tsx";
-import { markProps, OutOfFilter } from "./marks.tsx";
+import { EDGE_MARK, markProps, OutOfFilter, TARGET_MARK } from "./marks.tsx";
 import { StatusDot } from "./status-dot.tsx";
 
 describe("status dot", () => {
@@ -102,8 +102,8 @@ describe("change marks", () => {
   test("the edge mark and the target mark differ, neither in a signal tone, both inside the row's box", () => {
     const edge = markProps({ edge: true }).className;
     const target = markProps({ target: true }).className;
-    expect(edge).toBe("shadow-edge");
-    expect(target).toBe("bg-muted shadow-target");
+    expect(edge).toBe(EDGE_MARK);
+    expect(target).toBe(TARGET_MARK);
     expect(edge).not.toBe(target);
     for (const cls of [edge, target]) expect(cls).not.toMatch(/warning|success|destructive|info|border-l/);
     expect(markProps({}).className).toBe("");

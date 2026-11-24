@@ -1,6 +1,7 @@
-// The change marks of a list (rules/ui → Conventions 9, 12; the design check): the edge mark — a row changed in the
-// last minutes, a neutral bar on its leading edge; the target mark — the object a link opened, framed in ink on the
-// muted ground, visibly not the edge mark. Neither carries a signal tone, and both are drawn inside the row's box
+// The change marks of a list (rules/ui → Conventions 9, 12; the world «Поля», surfaces/shell.md → WORLD table idiom):
+// the edge mark — a row changed in the last minutes, a 2 px muted bar on the margin's left edge; the target mark — the
+// current row and the object a link opened, the operator's own place, one mark: the muted ground and a 2 px pencil bar
+// in the same place, winning over the edge mark. Neither carries a signal tone, and both are drawn inside the row's box
 // (an inset shadow), so marking moves nothing. A linked object the filters hide shows anyway, «вне фильтра».
 //
 // Which rows carry the edge mark is one hook for every live list: a view passes its rows, their id and its own sign —
@@ -49,7 +50,9 @@ export interface MarkState {
 }
 
 export const EDGE_MARK = "shadow-edge";
-export const TARGET_MARK = "bg-muted shadow-target";
+export const TARGET_MARK = "bg-muted shadow-current";
+/** A focused row of a table or a list: the pencil ring inside its box, in place of the browser's outline. */
+export const FOCUS_ROW = "outline-none focus-visible:shadow-focus-row";
 
 /** The attributes of a marked row: data hooks for tests and styling, the mark classes. */
 export function markProps({ edge = false, target = false }: MarkState, className?: string) {
@@ -60,14 +63,13 @@ export function markProps({ edge = false, target = false }: MarkState, className
   };
 }
 
-/** The open row's frame (DESIGN.md → Data Table; the design check's one export for the table and ExpandingFindings):
- * an open row and its detail read as one block — the muted ground alone is about 1.1:1 on the dark paper, so a 1 px
- * inset frame runs round them, in muted ink (over 3:1 on both themes), ink on a link's target. The row draws its top
- * and sides, the detail its sides and bottom; inset, so opening moves nothing. A host sets the ink (`muted` or
- * `target`) on both parts. */
+/** The open row's frame (the one export for the table, `ExpandRow` and ExpandingFindings): an open row and its
+ * detail read as one block — a 1 px inset frame runs round them in the rule's ink, pencil on a link's target. The row
+ * draws its top and sides, the detail its sides and bottom; inset, so opening moves nothing. A host sets the ink
+ * (`muted` or `target`) on both parts. */
 export const OPEN_FRAME = {
-  muted: "[--frame:var(--muted-foreground)]",
-  target: "[--frame:var(--foreground)]",
+  muted: "[--frame:var(--rule)]",
+  target: "[--frame:var(--pencil)]",
   /** The theme's `--shadow-open-row` and `--shadow-open-detail` (src/styles/index.css), beside the other two marks. */
   row: "shadow-open-row",
   detail: "shadow-open-detail",

@@ -71,6 +71,29 @@ describe("running text: inline code and the search's hits", () => {
   });
 });
 
+// The world's type scale (common.md → Token contract, type row): running text is the base step, 15/24, and code inside
+// it the mono at the sm step, 13/20 — named by the tokens u1 gives those values, so no call site overrides a size.
+describe("p1-decompose-design-check#design-1: running text at base 15/24, mono 13/20 inside, within the 75ch measure", () => {
+  test("the text is the base step at the measure; inline code and a code block are mono at the sm step; a table's cells stay the UI body", () => {
+    const { container } = render(<RunningText text={[SAMPLE, "", "| a | b |", "|---|---|", "| 1 | 2 |", "", "```", "npm test", "```"].join("\n")} />);
+    const root = container.querySelector("[data-slot=running-text]") as HTMLElement;
+    expect(root).toHaveClass("text-base", "max-w-measure");
+    expect(root).not.toHaveClass("text-sm");
+    for (const code of [container.querySelector("[data-slot=inline-code]"), container.querySelector("pre")]) {
+      expect(code).toHaveClass("font-mono", "text-sm");
+      expect(code).not.toHaveClass("text-xs");
+    }
+    expect(container.querySelector("table")).toHaveClass("text-sm");
+  });
+
+  test("a container that caps the measure itself turns it off; the size stays the base step", () => {
+    const { container } = render(<RunningText text="Решение." measure={false} />);
+    const root = container.querySelector("[data-slot=running-text]") as HTMLElement;
+    expect(root).toHaveClass("text-base");
+    expect(root).not.toHaveClass("max-w-measure");
+  });
+});
+
 describe("running text", () => {
   test("paragraphs keep their line breaks; inline code and bold are marked", () => {
     const { container } = render(<RunningText text={SAMPLE} />);

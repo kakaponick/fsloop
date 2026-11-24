@@ -77,8 +77,9 @@ export function FlatList({ label, children, onOpen, gate = false, className }: F
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = all.length - 1;
     else if (event.key === "Enter") {
-      // a link item opens by itself; a link or a button inside an item that is not one is theirs (gap 10)
-      if (all[at] instanceof HTMLAnchorElement || document.activeElement !== all[at]) return;
+      // a link item opens by itself, a button item (an `ExpandRow`'s row) toggles by itself; a link or a button inside
+      // an item that is neither is theirs (gap 10)
+      if (all[at] instanceof HTMLAnchorElement || all[at] instanceof HTMLButtonElement || document.activeElement !== all[at]) return;
       event.preventDefault();
       onOpen?.(all[at].getAttribute(ITEM) ?? "");
       return;

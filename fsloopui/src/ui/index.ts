@@ -21,7 +21,8 @@ export { HeldStrip, heldStripText, heldVerb, type HeldCounts, type HeldLeftKind,
 export { keyLabel, Keys } from "./kbd.tsx";
 export { LINK_LOOK, LinkButton } from "./link-button.tsx";
 export { Loading, LOADING_WORD } from "./loading.tsx";
-export { EDGE_MARK, EDGE_MS, markProps, OUT_OF_FILTER, OutOfFilter, TARGET_MARK, useEdgeMarks, type MarkState } from "./marks.tsx";
+export { ExpandRow, GROUP_HEADING, GroupHeading, ListCaption, ListRow, type ExpandRowProps, type GroupHeadingProps, type ListLine, type ListRowProps } from "./list.tsx";
+export { EDGE_MARK, EDGE_MS, FOCUS_ROW, markProps, OUT_OF_FILTER, OutOfFilter, TARGET_MARK, useEdgeMarks, type MarkState } from "./marks.tsx";
 export { OPEN_FRAME } from "./marks.tsx";
 export { copyItem, copyLabel, Menu, PLACE_WHAT, type MenuAction, type MenuChoice, type MenuGroups, type MenuHeader, type MenuItem } from "./menu.tsx";
 export { PartFailed, partFailedText, RETRY, type Gender } from "./part-failed.tsx";
