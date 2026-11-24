@@ -294,17 +294,35 @@ describe("the open row: «Пример» as written, each place copied in place;
     expect(block(1, LABELS.rule)).toHaveTextContent(/^не записано$/);
   });
 
-  test("craft-14: a line with no split leads with its first clause and opens into its text whole, as running text", async () => {
+  // craft-3, code-49: the three lines tga/a098a7d4's design check wrote with no split, as its run.json holds them
+  // (rows 5, 9 and 11 of p1-final-conventions.png), and the first of them with the list its report wrote under it.
+  const unsplit = (n: number, text: string): Convention => ({ n, text, pattern: null, solution: null, example: null, rule: null, launch: "p1-decompose-design-check", stage: "p1-decompose" });
+  const REAL = [unsplit(5, "Подтверждение — решает `confirmMode`:"), unsplit(9, "Тулбар:"), unsplit(11, "Пустое состояние таблицы:")];
+  const LISTED = unsplit(1, "Подтверждение — решает `confirmMode`:\n  - Разрушающее действие вне модального окна → `ConfirmDialog`.\n  - Внутри модального окна → взвод на месте.");
+
+  test("craft-3: a line with no split leads with its first clause, no «:» dangling after it; the text after the lead is the second line", () => {
+    for (const c of [...REAL, LISTED]) expect(partsOf(c)).toBeNull();
+    renderOver(fx, { ...run, conventions: [LISTED, ...REAL] }, PATH, ConventionsView);
+    const read = (n: number) => lines(row(n)).map((l, k) => (k === 0 ? l.firstElementChild?.textContent : l.textContent));
+    expect(read(5)).toEqual(["Подтверждение", "решает confirmMode"]);
+    expect(read(9)).toEqual(["Тулбар"]);
+    expect(read(11)).toEqual(["Пустое состояние таблицы"]);
+    expect(read(1)).toEqual(["Подтверждение", "решает confirmMode: Разрушающее действие вне модального окна → ConfirmDialog. Внутри модального окна → взвод на месте."]);
+    expect(row(9)).toHaveAccessibleName("Соглашение 9: Тулбар");
+  });
+
+  test("code-49: open, a line with no split reads on from after its lead — no clause twice; nothing after the lead reads «не записано»", async () => {
     const user = userEvent.setup({ delay: null });
-    const whole: Convention = { n: 1, text: "Stage words — one map in `shared/`", pattern: null, solution: null, example: null, rule: null, launch: "p1-decompose-design-check", stage: "p1-decompose" };
-    expect(partsOf(whole)).toBeNull();
-    renderOver(fx, { ...run, conventions: [whole] }, PATH, ConventionsView);
-    expect(lines(row(1))).toHaveLength(1);
-    expect(lines(row(1))[0].firstElementChild).toHaveTextContent(/^Stage words$/);
-    expect(row(1)).toHaveAccessibleName("Соглашение 1: Stage words");
-    await open(user, 1);
-    expect(panel(1)?.querySelector("[data-slot=convention-text] > [data-slot=running-text]")).toHaveTextContent(/^Stage words — one map in shared\/$/);
-    expect(panel(1)?.querySelector("dl")).toBeNull();
+    renderOver(fx, { ...run, conventions: [LISTED, ...REAL] }, PATH, ConventionsView);
+    const text = (n: number) => panel(n)?.querySelector("[data-slot=convention-text]") as HTMLElement;
+    for (const n of [1, 5, 9]) await open(user, n);
+    expect(text(1).querySelector("[data-slot=running-text]")).toHaveTextContent(/^решает confirmMode:\s*Разрушающее действие вне модального окна → ConfirmDialog\.\s*Внутри модального окна → взвод на месте\.$/);
+    expect(text(1).querySelectorAll("li")).toHaveLength(2);
+    expect(text(5)).toHaveTextContent(/^решает confirmMode$/);
+    expect(text(9)).toHaveTextContent(/^не записано$/);
+    // the open row drops its second line: the detail says it whole
+    expect(lines(row(5))).toHaveLength(1);
+    expect(panel(5)?.querySelector("dl")).toBeNull();
   });
 });
 
@@ -372,6 +390,14 @@ describe("the address, the search and the states", () => {
     expect(new URLSearchParams(view.probe.location?.search).get("convention")).toBeNull();
     expect(new URLSearchParams(view.probe.location?.search).get("view")).toBe("conventions");
     expect(document.activeElement).toBe(row(1));
+  });
+
+  test("distill, ux 2: a run with one design check gives its heading no count — the tab says the total, the status bar what a search keeps", () => {
+    writePref(`table:conventions:run:${KEY}`, { filters: {}, search: "part-12" });
+    renderOver(fx, { ...run, launches: run.launches.filter((l) => l.id !== "p2-decompose-design-check") }, PATH, ConventionsView);
+    expect(groups()).toHaveLength(1);
+    expect(heading("p1-decompose-design-check").querySelector("[data-slot=group-count]")).toHaveTextContent(/^$/);
+    expect(bar()).toHaveTextContent("1 из 26 соглашений");
   });
 
   test("the search keeps the conventions it names and marks the hits; the heading reads «1 из 26», the bar «1 из 26 соглашений»; a group with none left is hidden", async () => {

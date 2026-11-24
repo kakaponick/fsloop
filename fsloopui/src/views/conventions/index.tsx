@@ -3,7 +3,7 @@
 // heading a link to the check's report with its count; each convention is one 44 px row of the list idiom: its pattern
 // leads, the solution's first line under it, its number at the right. The row opens in place into the solution whole,
 // then «Где в коде» — running text as written, each place a copy button in place — and «Правило», «не записано» where the
-// check wrote none; a line the parser could not split leads with its first clause and opens into its text whole. The
+// check wrote none; a line the parser could not split leads with its first clause and reads on from after it. The
 // search narrows the list, the hits marked; the status bar names the conventions in view. A report or a run folder
 // that cannot be read fails in its own place (rules/ui → Conventions 14). Read-only.
 //
@@ -104,8 +104,27 @@ export const rowLine = (text: string): string =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** A line with no split leads its row with its first clause, up to « — » or its first break. */
-const leadOf = (text: string): string => rowLine(text.split(/\s(?:—|--)\s|\n/)[0]);
+/** Where a line with no split ends its first clause: « — », a colon before its list or its first break. */
+const LEAD_END = /\s(?:—|--)\s|:?[ \t]*\r?\n|:;\s*/;
+/** A colon that ends the text introduces a list the record does not hold. */
+const DANGLING = /\s*:\s*$/;
+
+/** A line with no split: its first clause leads the row, no «:» after it; the text after it, its list kept, is the
+ * row's second line and the open row's detail, so no clause reads twice (ux 2); null — nothing follows the lead. */
+export function unsplitOf(text: string): { lead: string; rest: string | null } {
+  const end = LEAD_END.exec(text);
+  const lead = rowLine(end ? text.slice(0, end.index) : text).replace(DANGLING, "");
+  const rest = end
+    ? text
+        .slice(end.index + end[0].length)
+        .split("\n")
+        .map((line) => line.trimStart())
+        .join("\n")
+        .replace(DANGLING, "")
+        .trim()
+    : "";
+  return { lead, rest: rest || null };
+}
 
 /** The address of a convention: `?view=conventions&convention=<n>`, a query key as every object's. */
 export const conventionPath = (key: string, n: number): string => runPath(key, { view: CONVENTIONS_VIEW, convention: String(n) });
@@ -259,9 +278,10 @@ function Conventions({ run }: { run: LoadedRun }) {
                             title
                           )
                         }
-                        // a report that cannot be read gives no count: the heading's unknown form, no false «0» (Conventions 4)
-                        count={failure ? undefined : g.conventions.length}
-                        shown={failure ? undefined : rows.length}
+                        // a report that cannot be read gives no count: the heading's unknown form, no false «0» (Conventions 4);
+                        // one design check's count is the tab's, or the status bar's under a search, said again (ux 2)
+                        count={failure || groups.length === 1 ? undefined : g.conventions.length}
+                        shown={failure || groups.length === 1 ? undefined : rows.length}
                         noun={NOUNS.convention}
                       />
                       {failure ? (
@@ -308,8 +328,10 @@ const Row = memo(function Row({ convention: c, runKey, resolve, toks, open, targ
   const parts = partsOf(c);
   const hl = (text: string) => <Highlight text={text} tokens={toks} />;
   const id = String(c.n);
-  const lead = parts ? rowLine(parts.pattern) : leadOf(c.text);
-  const second = parts && !open ? rowLine(parts.solution) : null;
+  const whole = parts ? null : unsplitOf(c.text);
+  const lead = parts ? rowLine(parts.pattern) : (whole?.lead ?? "");
+  const after = parts ? parts.solution : (whole?.rest ?? null);
+  const second = after !== null && !open ? rowLine(after) : null;
   const href = conventionPath(runKey, c.n);
   return (
     <ExpandRow
@@ -338,16 +360,16 @@ const Row = memo(function Row({ convention: c, runKey, resolve, toks, open, targ
           {row}
         </AddressMenu>
       )}
-      detail={<Detail convention={c} parts={parts} resolve={resolve} highlight={hl} />}
+      detail={<Detail parts={parts} rest={whole?.rest ?? null} resolve={resolve} highlight={hl} />}
     />
   );
 });
 
 /** The open row: the solution whole, then «Где в коде» and «Правило» — every block running text; a line with no split,
- * its text whole. */
-function Detail({ convention: c, parts, resolve, highlight }: { convention: Convention; parts: ConventionParts | null; resolve: Resolve; highlight: (text: string) => ReactNode }) {
+ * its text after the lead, «не записано» when none follows it. */
+function Detail({ parts, rest, resolve, highlight }: { parts: ConventionParts | null; rest: string | null; resolve: Resolve; highlight: (text: string) => ReactNode }) {
   const running = (text: string) => <RunningText text={text} resolve={resolve} renderLink={routerLink} highlight={highlight} />;
-  if (!parts) return <div data-slot="convention-text">{running(c.text)}</div>;
+  if (!parts) return <div data-slot="convention-text">{rest ? running(rest) : <NotRecorded />}</div>;
   return (
     <div className="flex flex-col gap-3">
       <div data-slot="convention-solution">{running(parts.solution)}</div>
