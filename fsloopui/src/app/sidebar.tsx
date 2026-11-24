@@ -18,7 +18,7 @@ import { GROUPS, groupOf, heldView, place, type Group, type PlacedCard, type Pla
 import { useLiveStore, useRuns } from "./live.tsx";
 import { LostConnection, useShellClock } from "./lost-connection.tsx";
 import { RunRow } from "./run-card.tsx";
-import { BAND, bandLabel, GROUP_LABEL, NO_RUNS, OPEN_GLOSSARY, PRODUCT, runMatches, SEARCH_PLACEHOLDER, WAITS_GLOSSARY } from "./words.ts";
+import { bandLabel, GROUP_LABEL, NO_RUNS, OPEN_GLOSSARY, PRODUCT, RUN_LIST, runMatches, RUNS, SEARCH_PLACEHOLDER, WAITS_GLOSSARY } from "./words.ts";
 import { attention } from "../../shared/env.ts";
 import { useEnv } from "../env/state.tsx";
 import { ENV_TITLE } from "../env/words.ts";
@@ -33,6 +33,11 @@ const HISTORY = "runs:search-history";
 /** The list's own scroller: it takes what the column leaves; a keyboard step and a reveal land a row at the sticky
  * heading's foot. */
 const LIST = cn(SCROLLER, "flex-1", GROUP_HEADING.scrollPad.plain);
+
+/** craft-1 · While runs wait, «Ждут вас» stays at the list's top at every scroll and the later headings stick under
+ * it: what waits on the operator is never scrolled out of view by a reveal. Two headings stand at the top, so a step
+ * and a reveal land a row under both. */
+const PINNED = { heading: "top-7", scrollPad: "scroll-pt-14", head: 2 * GROUP_HEADING.height } as const;
 
 /** A heading's label: «Ждут вас» explains each wait, «Открытые» the liveness words and the edge mark. */
 const LABEL: Record<Group, ReactNode> = {
@@ -81,17 +86,17 @@ export function Sidebar({ openKey, band = false, envOpen = false }: { openKey: s
   const waiting = (
     <>
       <div data-slot="sidebar-list" className={LIST}>
-        {list.status === "loading" ? <Loading /> : list.status === "error" ? <PartFailed className="mx-3" what="Список прогонов" cause={list.cause} onRetry={store.retryList} /> : null}
+        {list.status === "loading" ? <Loading /> : list.status === "error" ? <PartFailed className="mx-3" what={RUN_LIST} cause={list.cause} onRetry={store.retryList} /> : null}
       </div>
       <HeldStrip counts={{ fresh: 0, moved: 0, left: 0 }} noun={RUN_NOUN} leftKind="gone" onApply={() => {}} />
     </>
   );
   return (
-    <aside aria-label="Прогоны" data-slot="sidebar" className="@container/sidebar flex min-h-0 min-w-0 flex-col bg-shell">
+    <aside aria-label={RUNS} data-slot="sidebar" className="@container/sidebar flex min-h-0 min-w-0 flex-col bg-shell">
       {list.status === "ready" ? (
         <Runs cards={list.cards} openKey={openKey} band={band} envOpen={envOpen} search={search} query={query} onReset={() => setQuery("")} />
       ) : band ? (
-        <Band label={BAND}>
+        <Band label={RUNS}>
           {(pick) => (
             <>
               {search}
@@ -146,8 +151,8 @@ function Band({ label, children }: { label: string; children: (pick: () => void)
           {label}
           <ChevronDownIcon aria-hidden="true" />
         </PopoverTrigger>
-        <PopoverContent align="start" sideOffset={4} finalFocus={picked ? pageTitle : "trigger"} className={cn(OVERLAY, OVERLAY_MOTION, "flex max-h-[70vh] w-sidebar flex-col overflow-hidden bg-shell pt-2")}>
-          <PopoverTitle className="sr-only">Прогоны</PopoverTitle>
+        <PopoverContent align="start" sideOffset={4} finalFocus={picked ? pageTitle : "trigger"} className={cn(OVERLAY, OVERLAY_MOTION, "flex max-h-[70vh] w-sidebar flex-col overflow-hidden pt-2")}>
+          <PopoverTitle className="sr-only">{RUNS}</PopoverTitle>
           {children(pick)}
         </PopoverContent>
       </Popover>
@@ -183,7 +188,7 @@ function Runs({ cards, openKey, band, envOpen, search, query, onReset }: RunsPro
   const panel = (pick?: () => void) => (
     <>
       {search}
-      <RunList groups={groups} arrived={placement.arrived} now={now} lost={lost} openKey={openKey} query={query} onReset={onReset} onPick={pick} />
+      <RunList groups={groups} arrived={placement.arrived} now={now} lost={lost} openKey={openKey} query={query} onReset={onReset} onPick={pick} ground={band ? "raised" : "shell"} />
       {/* The sidebar has no filter: a run whose folder is gone reads «пропал» (craft-23). */}
       <HeldStrip counts={counts} noun={RUN_NOUN} leftKind="gone" onApply={() => setPlacement(place(cards, placement))} />
       <EnvLink current={envOpen} onPick={pick} />
@@ -210,9 +215,11 @@ interface RunListProps {
   query: string;
   onReset: () => void;
   onPick?: () => void;
+  /** The ground under the sticky headings: the sidebar's shell, or the band popover's raised overlay. */
+  ground: "shell" | "raised";
 }
 
-function RunList({ groups, arrived, now, lost, openKey, query, onReset, onPick }: RunListProps) {
+function RunList({ groups, arrived, now, lost, openKey, query, onReset, onPick, ground }: RunListProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [seen] = usePref<Record<string, string>>(SEEN, {});
   const searching = query.trim() !== "";
@@ -220,28 +227,31 @@ function RunList({ groups, arrived, now, lost, openKey, query, onReset, onPick }
   const total = GROUPS.reduce((n, g) => n + groups[g].length, 0);
   const none = searching && GROUPS.every((g) => shown[g].length === 0);
   const fresh = new Set(arrived);
+  const pinned = shown.waiting.length > 0;
+  const head = pinned && !shown.waiting.some((p) => p.key === openKey) ? PINNED.head : GROUP_HEADING.height;
 
-  // craft-1 · the open run's row comes into view in this scroller alone, at the sticky heading's foot when it stands
-  // above the view — never `scrollIntoView`, which would scroll the page too; focus stays where it is.
+  // craft-1 · the open run's row comes into view in this scroller alone, at the foot of the headings that stand at
+  // its top when it is above the view — never `scrollIntoView`, which would scroll the page too; focus stays where it is.
   useLayoutEffect(() => {
     const box = scroller.current;
     if (!box || !openKey) return;
     const row = [...box.querySelectorAll<HTMLElement>("[data-flat-item]")].find((el) => el.getAttribute("data-flat-item") === openKey);
-    if (row) revealIn(box, row, { head: GROUP_HEADING.height, focus: false });
+    // the headings' height is read off the list as drawn: the reveal follows the open run alone, never a live change
+    if (row) revealIn(box, row, { head: Number(box.dataset.head), focus: false });
   }, [openKey]);
 
   return (
-    <div ref={scroller} data-slot="sidebar-list" className={LIST}>
+    <div ref={scroller} data-slot="sidebar-list" data-head={head} className={cn(LIST, pinned && PINNED.scrollPad)}>
       {none ? (
         <EmptyState form="filtered" noun={NOUNS.run} filters={[`поиск «${query.trim()}»`]} onReset={onReset} onlySearch />
       ) : total === 0 ? (
         <p className="m-0 px-3 py-2 text-xs text-muted-foreground">{NO_RUNS}</p>
       ) : (
-        <FlatList label="Прогоны">
+        <FlatList label={RUNS}>
           {GROUPS.map((g) =>
             shown[g].length ? (
               <Fragment key={g}>
-                <GroupHeading ground="shell" level={2} label={LABEL[g]} count={groups[g].length} shown={shown[g].length} noun={NOUNS.run} />
+                <GroupHeading ground={ground} level={2} label={LABEL[g]} count={groups[g].length} shown={shown[g].length} noun={NOUNS.run} className={cn(pinned && g !== "waiting" && PINNED.heading)} />
                 {shown[g].map(({ key, card, gone }) => (
                   <RunRow
                     key={key}

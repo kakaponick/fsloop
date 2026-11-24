@@ -14,6 +14,7 @@ import { createApp } from "../../server/http.ts";
 import type { RunCard } from "../../shared/model.ts";
 import { UiProvider } from "../ui/provider.tsx";
 import { ClockProvider } from "./clock.tsx";
+import { waits } from "./held.ts";
 import type { StreamHandlers, Transport } from "@/api";
 import { createLiveStore, LiveProvider } from "./live.tsx";
 import { Shell, SHELL_WIDE } from "./shell.tsx";
@@ -212,10 +213,10 @@ export const makeCard = (over: Partial<RunCard>): RunCard => ({
   key: over.key ?? `${over.project ?? "tga"}/${over.id ?? "a1"}`,
 });
 
-/** The real root of this machine on 24.11.2026 (surfaces/shell.md → RANGES): 70 recorded runs in 6 projects — 6 open,
- * 2 of them waiting on the operator, 64 closed — and 3 folders without run.json. `key` is a closed run, the oldest to
- * close, whose record still names a failed stage check. */
-export const REAL = { key: "tga/a098a7d4", open: 6, waiting: 2, closed: 64, unrecorded: 3 } as const;
+/** The real root of this machine at its largest on 24.11.2026 (surfaces/shell.md → RANGES; the final frames' «Закрытые
+ * 66»): 72 recorded runs in 6 projects — 6 open, 2 of them waiting on the operator, 66 closed — and 3 folders without
+ * run.json. `key` is a closed run, the oldest to close, whose record still names a failed stage check. */
+export const REAL = { key: "tga/a098a7d4", open: 6, waiting: 2, closed: 66, unrecorded: 3 } as const;
 
 const REAL_PROJECTS: Record<string, string> = { shop: "tga", fsloop: "fsloop", bots: "max-auto", admin: "db.ren.net", trigger: "tgtrigger" };
 const CLONES = "ads.ren.net";
@@ -225,7 +226,6 @@ const at = (iso: string | null) => (iso ? Date.parse(iso) || 0 : 0);
  * its closed ones cloned up to 64 under a sixth project, every project renamed to one of the machine's. `source`
  * names the fixture run each card is read from. */
 export function realShape(cards: readonly RunCard[]): { cards: RunCard[]; source: Map<string, string> } {
-  const waits = (c: RunCard) => c.redGate !== null || c.blocked.length > 0;
   const open = cards.filter((c) => c.recorded && c.closed === false).sort((a, b) => Number(waits(b)) - Number(waits(a)) || a.key.localeCompare(b.key));
   const kept = new Set(open.slice(0, REAL.open).map((c) => c.key));
   const shut = (c: RunCard): RunCard => ({ ...c, closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: true, held: [] }, redGate: null, blocked: [] });

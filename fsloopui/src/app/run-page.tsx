@@ -16,7 +16,7 @@ import { useLiveStore, useRun, useRuns } from "./live.tsx";
 import { useShellClock } from "./lost-connection.tsx";
 import { runPath, splitKey, viewOf } from "./routes.ts";
 import { useRunTitle } from "./title.ts";
-import { goalLines, runNotFound, stageWord } from "./words.ts";
+import { goalLines, RUN_FACTS, RUN_VIEW, RUN_VIEWS, runNotFound, stageWord } from "./words.ts";
 
 /** The run page's «Подробнее»: one open state for every run (FactList keeps it by `useFold`). */
 const FACTS_FOLD = "run";
@@ -60,9 +60,9 @@ export function RunPage({ runKey }: { runKey: string }) {
       {/* The view takes what the header leaves (`1 1 0%`), or — where the shell scrolls the page as one — the page's
           height under the tab strip (`--view-flex`, set by the shell below its breakpoint). */}
       <section
-        aria-label="Раздел прогона"
+        aria-label={RUN_VIEW}
         data-slot="view-body"
-        className="@container/view relative min-h-0 overflow-y-auto [flex:var(--view-flex,1_1_0%)] [scrollbar-gutter:stable]"
+        className="@container/view relative min-h-0 overflow-y-auto [flex:var(--view-flex,1_1_0%)] [scrollbar-gutter:var(--view-gutter,stable)]"
       >
         {/* improve-5 (3) · the outline: h1 the run, this h2 the view — read by a screen reader, drawn by the tab strip
             above — then the view's own headings, so no level is skipped on any view. */}
@@ -134,7 +134,7 @@ function RunHeader({ card, run, now, lost }: { card: RunCard; run: LoadedRun | n
           <Title project={card.project} id={card.id} />
           <Goal goal={run ? run.goal : card.goal} run={run} />
         </div>
-        <FactList lead={lead} facts={facts} more={more} foldKey={FACTS_FOLD} label="Прогон" />
+        <FactList lead={lead} facts={facts} more={more} foldKey={FACTS_FOLD} label={RUN_FACTS} />
       </div>
     </header>
   );
@@ -208,5 +208,5 @@ function ViewTabs({ run, view, onView }: { run: LoadedRun | null; view: ViewId; 
   const tabs = VIEWS.map((v) => ({ value: v.id, label: v.label, count: run ? v.count(run) : null }));
   // Sticky: where the shell scrolls the page as one, the strip stays at the top once the header has scrolled away —
   // the tabs' own sticky form, 40 px high (the shell's page height under it counts on it).
-  return <CountTabs sticky value={view} onValueChange={onView} tabs={tabs} label="Разделы прогона" className={GUTTER} />;
+  return <CountTabs sticky value={view} onValueChange={onView} tabs={tabs} label={RUN_VIEWS} className={GUTTER} />;
 }

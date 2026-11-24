@@ -3,7 +3,7 @@
 import "../ui/test-setup.ts";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { writeRun } from "../../fixtures/make.ts";
@@ -45,9 +45,9 @@ describe("the shell's walk", () => {
     renderShell(app.transport, { path: `/r/${keyOf(24)}` });
     await waitFor(() => expect(header()).not.toBeNull());
     expect(within(header()).getByRole("heading", { level: 1 })).toHaveTextContent("fsloop·077e72d5");
-    // the lead row: the stage, since when on its second line
+    // the lead row: the stage, since when on its second line — after the settings that did not take (craft-5)
     expect(fact("Этап")).toBe("ревью · проход 1 из 2");
-    expect(leadDetail()).toBe("с 15:38 МСК");
+    expect(leadDetail()).toBe("Модели агентов: 1 роль не на выбранной модели · Критики: 1 настройка не сработала · с 15:38 МСК");
     expect(fact("Юниты")).toBe("0 из 1 юнита закоммичено · 1 в работе");
     expect(within(body()).getByRole("status")).toHaveTextContent("Загрузка…");
     await act(async () => release());
@@ -185,8 +185,19 @@ describe("the shell's walk", () => {
     const main = screen.getByRole("main");
     expect(main).toHaveClass("overflow-y-auto", "max-[979px]:[scrollbar-gutter:stable]", "max-[979px]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)]");
     expect(body()).toHaveClass("[flex:var(--view-flex,1_1_0%)]");
+    // craft-17 · one gutter below the breakpoint: the page's; the view keeps its own above it, where it scrolls alone
+    expect(main).toHaveClass("max-[979px]:[--view-gutter:auto]");
+    expect(body()).toHaveClass("[scrollbar-gutter:var(--view-gutter,stable)]");
+    expect(body()).not.toHaveClass("[scrollbar-gutter:stable]");
     expect(header().className).not.toMatch(/max-h|overflow/);
     expect(screen.getByRole("tablist", { name: "Разделы прогона" })).toHaveClass("sticky", "top-0", "h-10", "bg-background");
+  });
+
+  test("code-37 · the shell's own words live in words.ts: no list, region or tab-strip name is written inline", () => {
+    for (const file of ["sidebar.tsx", "shell.tsx", "run-page.tsx"]) {
+      const source = readFileSync(join(process.cwd(), "src", "app", file), "utf8").replace(/\r\n/g, "\n");
+      expect(source.match(/["'`](Список прогонов|Прогоны|Раздел прогона|Разделы прогона|Прогон)["'`]/g), file).toBeNull();
+    }
   });
 
   test("12 · surfaces/env.md · `/env` is the shell's second page: the sidebar keeps the runs, the page region holds the environment, the tab names it", async () => {

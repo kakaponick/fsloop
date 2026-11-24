@@ -146,10 +146,11 @@ describe("a run's row, in words built once (words.ts)", () => {
       "проверка этапа не пройдена — следующий этап не начнётся без вашего решения",
       "заблокирован — Юнит остановлен: прогон ждёт решения или другого юнита.",
     ]);
+    // code-8 · the liveness words in the liveness map's own meanings — the ones «Активность» explains — then the edge mark
     expect(glossaryLines(OPEN_GLOSSARY)).toEqual([
-      "работает — прогон писал файлы меньше 5 мин назад",
-      "тихо — прогон не писал файлы 5–30 мин",
-      "молчит — прогон не писал файлы больше 30 мин",
+      "работает — Прогон или его агенты писали файлы меньше 5 минут назад.",
+      "тихо — Прогон не писал файлы 5–30 минут: агент думает или ждёт долгую команду.",
+      "молчит — Нет записей больше 30 минут: прогон мог встать — проверьте его сессию.",
       "серая полоса слева — прогон изменился с тех пор, как вы его открывали",
     ]);
     for (const g of [WAITS_GLOSSARY, OPEN_GLOSSARY]) {
@@ -176,7 +177,8 @@ describe("a run's row, in words built once (words.ts)", () => {
 });
 
 /** jsdom lays nothing out: the sidebar's list is laid as the stylesheet sizes it — a 28 px heading, a 60 px or a 44 px
- * row by its height class — in a scroller `view` px tall at y = 100. */
+ * row by its height class — in a scroller `view` px tall at y = 100. A sticky heading stands at the scroller's top plus
+ * its own `top`, as the stylesheet computes it once applied, when its place in the flow has scrolled past that. */
 function layOutList(view: number) {
   const original = Element.prototype.getBoundingClientRect;
   const height = (el: Element) => (el.matches("[data-slot=group-heading]") ? 28 : el.classList.contains("h-15") ? 60 : el.classList.contains("h-11") ? 44 : 32);
@@ -191,6 +193,8 @@ function layOutList(view: number) {
       if (el === this) break;
       y += height(el);
     }
+    const style = getComputedStyle(this);
+    if (style.position === "sticky") y = Math.max(y, 100 + (Number.parseFloat(style.top) || 0));
     return rect(y, height(this));
   };
   return () => {
@@ -277,9 +281,10 @@ describe("the sidebar over the fixture root of 63", () => {
     }
   });
 
-  test("craft-1 · at the real root's shape — 6 open, 2 waiting, 64 closed, 3 without a record — a closed run opened by URL is brought into view in the sidebar's own scroller under its sticky heading, and wears the pencil bar", async () => {
+  test("craft-1 · at the real root's shape at 1440×900 — 6 open, 2 waiting, 66 closed, 3 without a record — a closed run opened by URL is brought into view in the sidebar's own scroller under its sticky heading, and wears the pencil bar; «Ждут вас 2» stays in the first viewport above it, uncovered", async () => {
     serveRealShape(fx);
-    const restore = layOutList(700);
+    // 900 less the head (44), the search (44), the held strip and the foot row
+    const restore = layOutList(740);
     try {
       renderShell(fx.transport, { path: `/r/${REAL.key}` });
       await ready();
@@ -301,6 +306,19 @@ describe("the sidebar over the fixture root of 63", () => {
       expect(r.bottom, "inside the scroller's view").toBeLessThanOrEqual(box.bottom);
       // revealing moves nothing but the list: focus stays where it was
       expect(document.activeElement).not.toBe(row);
+      // what waits on the operator stays in view at every scroll: its heading and count, no later heading laid over it,
+      // and the revealed row under every heading that stands at the top
+      await applyStylesheet();
+      const [waiting, ...rest] = [...list().querySelectorAll<HTMLElement>("[data-slot=group-heading]")];
+      expect(waiting).toHaveTextContent(`Ждут вас${REAL.waiting}`);
+      const w = waiting.getBoundingClientRect();
+      expect(w.top, "«Ждут вас» in the scroller's view").toBeGreaterThanOrEqual(box.top);
+      expect(w.bottom, "«Ждут вас» in the scroller's view").toBeLessThanOrEqual(box.bottom);
+      for (const h of rest) {
+        const hr = h.getBoundingClientRect();
+        expect(hr.top >= w.bottom || hr.bottom <= w.top, `«${h.textContent}» laid over «Ждут вас»`).toBe(true);
+        if (hr.top < r.top) expect(r.top, `the row under «${h.textContent}»`).toBeGreaterThanOrEqual(hr.bottom);
+      }
     } finally {
       restore();
     }
@@ -367,6 +385,10 @@ describe("the sidebar over the fixture root of 63", () => {
     await act(settle);
     const popover = screen.getByRole("dialog", { name: "Прогоны" });
     expect(headings(popover)).toEqual(["Ждут вас2", "Открытые5", "Закрытые53", "Без записи прогона3"]);
+    // code-47 · the overlay keeps OVERLAY's raised ground, and its headings sit on that ground
+    expect(popover).not.toHaveClass("bg-shell");
+    expect(popover).toHaveClass("bg-popover");
+    for (const h of popover.querySelectorAll("[data-slot=group-heading]")) expect(h).toHaveClass("bg-popover");
     expect(popover.querySelector("[data-slot=sidebar-list]")).toHaveClass("overflow-y-auto");
     await user.click(rows(popover).find((r) => r.getAttribute("href") === `/r/${keyOf(40)}`) as HTMLElement);
     await act(settle);

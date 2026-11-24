@@ -4,7 +4,8 @@
 // the text's own size and line height, so it sits on that line (shell#craft-7). The box is cut at its lines' height
 // before the trigger arrives, so its arrival never changes the box (Strict 1). Its lines are one custom property,
 // `--clamp-lines`, so a caller may set them by its container — the run's goal: one line, two from a 60 rem header.
-// Expanded, the text lives in a region with a height cap that scrolls inside.
+// Expanded, the text lives in a region with a height cap that scrolls inside. Its one-line form with the caller's
+// trigger words holds «Ждёт вас»'s causes: the first on the line, then «ещё N · показать».
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { LinkButton } from "./link-button.tsx";
@@ -19,12 +20,17 @@ const BOX = "max-h-[calc(var(--clamp-lines)*1lh)]";
 const SPACER = "h-[calc((var(--clamp-lines)-1)*1lh)]";
 
 export interface ClampProps {
-  children: ReactNode;
+  /** The text, or — when its open form differs (links once the run is read) — a function of the clamp's state. */
+  children: ReactNode | ((open: boolean) => ReactNode);
   lines?: keyof typeof LINES;
   /** Off for a card: the clamp stays and the full text is on the page the card opens. */
   expandable?: boolean;
   /** What the text is, for the trigger's name: «цель прогона». */
   what: string;
+  /** The trigger's own words in place of «… развернуть» («ещё 2 · показать»): they name the button. */
+  trigger?: string;
+  /** The caller knows the box holds more than its lines (more items than lines): the trigger stands unmeasured. */
+  hides?: boolean;
   className?: string;
 }
 
@@ -34,12 +40,14 @@ export const COLLAPSE = "свернуть";
 /** The trigger in the text's own type: its size and its line height. */
 const IN_TEXT = "text-[length:inherit] leading-[inherit] text-muted-foreground";
 
-export function Clamp({ children, lines = 2, expandable = true, what, className }: ClampProps) {
+export function Clamp({ children: content, lines = 2, expandable = true, what, trigger, hides: known = false, className }: ClampProps) {
   const box = useRef<HTMLDivElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null);
   const collapseButton = useRef<HTMLButtonElement>(null);
-  const [hides, setHides] = useState(false);
+  const [measured, setHides] = useState(false);
   const [open, setOpen] = useState(false);
+  const hides = known || measured;
+  const children = typeof content === "function" ? content(open) : content;
   const toggled = useRef(false);
 
   useEffect(() => {
@@ -49,7 +57,7 @@ export function Clamp({ children, lines = 2, expandable = true, what, className 
     const observer = new ResizeObserver(() => setHides(el.scrollHeight > el.clientHeight + 1));
     observer.observe(el);
     return () => observer.disconnect();
-  }, [open, expandable, children]);
+  }, [open, expandable, content]);
 
   useEffect(() => {
     if (!toggled.current) return;
@@ -89,9 +97,9 @@ export function Clamp({ children, lines = 2, expandable = true, what, className 
           <>
             <span aria-hidden="true" data-slot="clamp-spacer" className={cn("float-right", SPACER)} />
             <span data-slot="clamp-end" className="float-right clear-both flex h-[1lh] items-baseline pl-1">
-              <span aria-hidden="true">…&nbsp;</span>
-              <LinkButton ref={expandButton} className={IN_TEXT} aria-expanded="false" aria-label={`Развернуть ${what}`} onClick={() => toggle(true)}>
-                {EXPAND}
+              {trigger === undefined && <span aria-hidden="true">…&nbsp;</span>}
+              <LinkButton ref={expandButton} className={IN_TEXT} aria-expanded="false" aria-label={trigger === undefined ? `Развернуть ${what}` : undefined} onClick={() => toggle(true)}>
+                {trigger ?? EXPAND}
               </LinkButton>
             </span>
           </>

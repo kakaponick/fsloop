@@ -7,12 +7,12 @@
 // «ещё N · показать» — and opens on the operator's click into every cause whole, with links to its finding or unit.
 // The words a new reader may not know are explained on the label that names them (ux 0; `ui` → Glossary): the
 // liveness words on «Активность», the mode, «проход» and the mirror on «Настройки», the pass outcomes on «Проходы».
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { LIVENESS, type LivenessValue } from "../../shared/liveness.ts";
+import type { ComponentType, ReactElement, ReactNode } from "react";
+import type { LivenessValue } from "../../shared/liveness.ts";
 import type { RunCard } from "../../shared/model.ts";
-import { NOT_RECORDED } from "../../shared/states.ts";
+import { NOT_RECORDED, type Tone } from "../../shared/states.ts";
 import { duration, mskDateTime, mskTime } from "../../shared/text.ts";
-import { COLLAPSE, CONTROL_FOCUS, Dash, Dot, glossaryFrom, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
+import { Clamp, Dash, Dot, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
 import type { LoadedRun } from "../views/index.ts";
 import { cn } from "@/lib/utils";
 import { resolverFor, routerLink } from "./links.tsx";
@@ -24,13 +24,15 @@ import {
   commitsLine,
   dataFromText,
   CRITICS_LABEL,
+  CRITICS_OBJECT,
   criticsRow,
+  EDIT,
   launchesLine,
-  LIVENESS_TERMS,
+  LIVENESS_GLOSSARY,
   livenessShown,
-  MODELS_EDIT,
+  MIRROR_GLOSSARY,
   MODELS_LABEL,
-  MODELS_SHOW,
+  MODELS_OBJECT,
   modelsRow,
   NO_COMMITS,
   PASSES_GLOSSARY,
@@ -38,9 +40,11 @@ import {
   runLead,
   settingsGlossary,
   settingsParts,
+  SHOW,
   spendLine,
   stageLine,
   unitsLine,
+  WAITS_LABEL,
   waitsMoreText,
   type WaitCause,
 } from "./words.ts";
@@ -92,8 +96,6 @@ const dash = (
   </One>
 );
 
-const LIVENESS_GLOSSARY = glossaryFrom(LIVENESS, LIVENESS_TERMS);
-
 /** «работает · последняя запись 19:40 МСК»; while the connection is lost, «данные от 19:41 МСК» on a neutral dot —
  * nothing past the data's time is claimed. */
 function Liveness({ live, lastWriteAt, now }: { live: LivenessValue & { lost: boolean }; lastWriteAt: string | null; now: number }) {
@@ -106,75 +108,35 @@ function Liveness({ live, lastWriteAt, now }: { live: LivenessValue & { lost: bo
   );
 }
 
-/** What waits under the lead: one fixed 20 px line — the first cause, cut at its end and whole in its title, then
- * «ещё N · показать» (or «показать» when that one cause is cut) — so a cause that arrives live moves nothing (rules/ui
+/** What waits under the lead, in Clamp's one-line form: the first cause on the line, whole in its title, then «ещё N ·
+ * показать» (or «показать» when that one cause runs past the line), so a cause that arrives live moves nothing (rules/ui
  * → Strict 1). The operator's click opens every cause whole, as fsloop wrote it, its ids linked once the run is read,
- * in a box of at most six lines that scrolls inside, focus on it; «свернуть» folds it back, focus on the count. */
+ * in Clamp's capped region. */
 function Waits({ causes, run }: { causes: WaitCause[]; run: LoadedRun | null }) {
-  const [open, setOpen] = useState(false);
-  const [cut, setCut] = useState(false);
-  const first = useRef<HTMLSpanElement>(null);
-  const more = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLUListElement>(null);
-  const toggled = useRef(false);
-
-  useLayoutEffect(() => {
-    const el = first.current;
-    if (!el || open) return;
-    const measure = () => setCut(el.scrollWidth > el.clientWidth + 1);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [open, causes]);
-
-  useEffect(() => {
-    if (!toggled.current) return;
-    (open ? list : more).current?.focus({ preventScroll: true });
-  }, [open]);
-
-  const toggle = (next: boolean) => {
-    toggled.current = true;
-    setOpen(next);
-  };
   const resolve = run ? resolverFor(run) : undefined;
   const hidden = causes.length - 1;
-
-  if (!open)
-    return (
-      <div data-slot="waits-box" className="flex h-5 min-w-0 items-baseline gap-2">
-        <span ref={first} data-slot="wait" title={causes[0].text} className="min-w-0 truncate">
-          {causes[0].text}
-        </span>
-        {(hidden > 0 || cut) && (
-          <LinkButton ref={more} className="shrink-0 text-sm text-ink-2" aria-expanded="false" onClick={() => toggle(true)}>
-            {hidden > 0 ? waitsMoreText(hidden) : SHOW}
-          </LinkButton>
-        )}
-      </div>
-    );
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1">
-      <ul ref={list} data-slot="waits" role="list" tabIndex={-1} className={cn("m-0 flex max-h-[6lh] w-full list-none flex-col gap-1 overflow-y-auto rounded-sm p-0 [scrollbar-gutter:stable]", CONTROL_FOCUS)}>
-        {causes.map((cause, i) => (
-          <li key={`${cause.kind}-${i}`} data-slot="wait" data-kind={cause.kind}>
-            <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} className="text-sm" />
-          </li>
-        ))}
-      </ul>
-      <LinkButton className="text-sm text-ink-2" aria-expanded="true" aria-label="Свернуть «Ждёт вас»" onClick={() => toggle(false)}>
-        {COLLAPSE}
-      </LinkButton>
-    </div>
+    <Clamp lines={1} what={`«${WAITS_LABEL}»`} trigger={hidden > 0 ? waitsMoreText(hidden) : SHOW} hides={hidden > 0}>
+      {(open) => (
+        <ul data-slot="waits" role="list" className={cn("m-0 list-none p-0", open && "flex flex-col gap-1")}>
+          {causes.map((cause, i) => (
+            <li key={`${cause.kind}-${i}`} data-slot="wait" data-kind={cause.kind} title={open ? undefined : cause.text} className="break-words">
+              {open ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} className="text-sm" /> : cause.text}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Clamp>
   );
 }
 
-const SHOW = "показать";
+/** The settings the run page's «Настройки» row shows: the models the run's launches went on are the row «Модели
+ * агентов»'s, the mirror the row «Зеркало .spike»'s (`ux 2`); the sidebar's row keeps both. */
+const settingsOf = (card: RunCard): RunCard => ({ ...card, models: [], mirror: null });
 
-/** The settings in one muted row: «worktree · до 2 проходов · до 3 юнитов сразу». The models the run's launches went on
- * are the next row's, «Модели агентов» (`ux 2`); the sidebar's row keeps them. */
+/** The settings in one muted row: «worktree · до 2 проходов · до 3 юнитов сразу». */
 function Settings({ card }: { card: RunCard }) {
-  const own = { ...card, models: [] };
+  const own = settingsOf(card);
   if (!settingsParts(own).length) return dash;
   return (
     <span data-slot="settings" className="block text-muted-foreground">
@@ -183,28 +145,38 @@ function Settings({ card }: { card: RunCard }) {
   );
 }
 
-/** «Модели агентов» (surfaces/models.md → BLOCKS «Header row»): what the run's roles are on — «все по умолчанию», the
- * roles chosen off their default, or the amber roles not on their choice; a models.json that cannot be read fails in
- * its place — then « · » and the dialog's own control: «изменить» on an open run, «показать» where nothing changes.
- * One line from the card, so it stands before the run is read; the control keeps its place at the line's end. */
-function Models({ card, run, now }: { card: RunCard; run: LoadedRun | null; now: number }) {
-  const fact = card.agentModels;
-  const writable = !card.closed && !fact.error;
-  return <SettingsFact slot="models-fact" file="models.json" error={fact.error} summary={modelsRow(fact)} dialog={<ModelsDialog run={run} now={now} trigger={<LinkButton className="shrink-0 text-sm">{writable ? MODELS_EDIT : MODELS_SHOW}</LinkButton>} />} />;
+interface RunSettingFactProps {
+  card: RunCard;
+  run: LoadedRun | null;
+  now: number;
+  slot: string;
+  /** The run folder's file the setting lives in, named when it cannot be read. */
+  file: string;
+  error: string | null;
+  summary: { text: string; tone: Tone | null; title: string };
+  /** What the dialog holds, for the control's name: «модели агентов». */
+  object: string;
+  Dialog: ComponentType<{ run: LoadedRun | null; now: number; trigger: ReactElement }>;
 }
 
-/** «Критики» (surfaces/critics.md → ENTRY, LEADS): the sibling row of «Модели агентов» — «все по умолчанию», the
- * settings off their default, or the amber ones a launch contradicted; a critics.json that cannot be read fails in its
- * place — then the dialog's own control. */
-function Critics({ card, run, now }: { card: RunCard; run: LoadedRun | null; now: number }) {
-  const fact = card.critics;
-  const writable = !card.closed && !fact.error;
-  return <SettingsFact slot="critics-fact" file="critics.json" error={fact.error} summary={criticsRow(fact)} dialog={<CriticsDialog run={run} now={now} trigger={<LinkButton className="shrink-0 text-sm">{writable ? MODELS_EDIT : MODELS_SHOW}</LinkButton>} />} />;
+/** «Модели агентов» and «Критики» (surfaces/models.md → BLOCKS «Header row»; surfaces/critics.md → ENTRY): what the
+ * setting is at — «все по умолчанию», what is off its default, or, amber, what a launch contradicted; a file that cannot
+ * be read fails in its place — then « · » and the dialog's own control: «изменить» on an open run, «показать» where
+ * nothing changes, named by what it opens (craft-18). One line from the card, so it stands before the run is read; the
+ * control keeps its place at the line's end. */
+function RunSettingFact({ card, run, now, slot, file, error, summary, object, Dialog }: RunSettingFactProps) {
+  const word = !card.closed && !error ? EDIT : SHOW;
+  const trigger = (
+    <LinkButton className="shrink-0 text-sm" aria-label={`${word} ${object}`}>
+      {word}
+    </LinkButton>
+  );
+  return <SettingsFact slot={slot} file={file} error={error} summary={summary} dialog={<Dialog run={run} now={now} trigger={trigger} />} />;
 }
 
 /** The settings' fact, its label explaining the words its row shows. */
 function settingsFact(card: RunCard): Fact {
-  const glossary = settingsGlossary({ ...card, models: [] });
+  const glossary = settingsGlossary(settingsOf(card));
   return { label: "Настройки", value: <Settings card={card} />, glossary: glossary.length ? glossary : undefined };
 }
 
@@ -232,7 +204,16 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
     ) : (
       l.value
     ),
-    detail: l.causes ? <Waits causes={l.causes} run={run} /> : l.detail && <One title={l.detail}>{l.detail}</One>,
+    detail: l.causes ? (
+      <Waits causes={l.causes} run={run} />
+    ) : l.detail && l.detailTone ? (
+      <span className="flex min-w-0 items-center gap-2">
+        <Dot tone={l.detailTone} />
+        <One title={l.detail}>{l.detail}</One>
+      </span>
+    ) : (
+      l.detail && <One title={l.detail}>{l.detail}</One>
+    ),
   };
 
   if (!card.recorded) return { lead, facts: [activity], more: [...(card.mode ? [settingsFact(card)] : []), folder] };
@@ -246,8 +227,14 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
   const commits = commitsLine(card);
   const more: Fact[] = [
     settingsFact(card),
-    { label: MODELS_LABEL, value: <Models card={card} run={run} now={now} /> },
-    { label: CRITICS_LABEL, value: <Critics card={card} run={run} now={now} /> },
+    {
+      label: MODELS_LABEL,
+      value: <RunSettingFact card={card} run={run} now={now} slot="models-fact" file="models.json" error={card.agentModels.error} summary={modelsRow(card.agentModels)} object={MODELS_OBJECT} Dialog={ModelsDialog} />,
+    },
+    {
+      label: CRITICS_LABEL,
+      value: <RunSettingFact card={card} run={run} now={now} slot="critics-fact" file="critics.json" error={card.critics.error} summary={criticsRow(card.critics)} object={CRITICS_OBJECT} Dialog={CriticsDialog} />,
+    },
     {
       label: "Начат",
       value: card.startedAt ? (
@@ -275,7 +262,7 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
         </One>
       ),
     },
-    { label: "Зеркало .spike", value: card.mirror === null ? notRecorded : text(card.mirror ? "да" : "нет") },
+    { label: "Зеркало .spike", glossary: MIRROR_GLOSSARY, value: card.mirror === null ? notRecorded : text(card.mirror ? "да" : "нет") },
     { label: "Рабочая копия", value: card.worktree ? text(card.worktree, true) : dash },
     { label: "Сессии", value: card.sessions.length ? text(card.sessions.join(", "), true) : dash },
     folder,

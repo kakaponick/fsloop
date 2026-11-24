@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { glossaryLines } from "../ui/index.ts";
 import { PASS_OUTCOME } from "../../shared/states.ts";
 import { readPref } from "../ui/storage.ts";
-import { pathEnds } from "./facts.tsx";
+import { pathEnds, runFacts } from "./facts.tsx";
 import { ObjectLink, objectHref, resolverFor } from "./links.tsx";
 import { commitsLine, dataAgeText, emptyRootText, lostText, outcomeLine, passesLine, PASSES_GLOSSARY, runLead, runNotFound, settingsGlossary, spendLine, tabTitle, waitsMoreText } from "./words.ts";
 import { fixtureApp, keyOf, makeCard, MIN, NOW, renderShell, type FixtureApp } from "./testing.tsx";
@@ -34,6 +34,7 @@ describe("the run page's words, built once", () => {
       value: "проверка этапа не пройдена",
       tone: "warning",
       detail: null,
+      detailTone: null,
       causes: [
         { kind: "gate", text: "p2-assess-critic-code#code-2 has no decision row" },
         { kind: "blocked", text: "юнит u23 заблокирован: waits for the user" },
@@ -42,16 +43,51 @@ describe("the run page's words, built once", () => {
     expect(runLead(makeCard({ blocked: [{ id: "u7", why: null }] }), NOW)).toMatchObject({ value: "юнит u7 заблокирован" });
     expect(runLead(makeCard({ blocked: [{ id: "u7", why: null }, { id: "u9", why: null }] }), NOW)).toMatchObject({ value: "2 юнита заблокированы" });
     const stage = runLead(makeCard({ stage: "p2-assess", N: 3, since: "2026-11-15T18:41:00Z", step: "u23 ждёт решения" }), NOW);
-    expect(stage).toEqual({ label: "Этап", value: "приёмка · проход 2 из 3", tone: null, detail: "с 15.11 21:41 МСК · u23 ждёт решения", causes: null });
+    expect(stage).toEqual({ label: "Этап", value: "приёмка · проход 2 из 3", tone: null, detail: "с 15.11 21:41 МСК · u23 ждёт решения", detailTone: null, causes: null });
     expect(words(stage.value)).toBe(6);
     expect(runLead(makeCard({ stage: "p1-review", N: 2 }), NOW)).toMatchObject({ label: "Этап", value: "ревью · проход 1 из 2", detail: null });
-    expect(runLead(makeCard({ recorded: false, closed: null }), NOW)).toEqual({ label: "Этап", value: "не записано", tone: "neutral", detail: "в папке нет run.json", causes: null });
+    expect(runLead(makeCard({ recorded: false, closed: null }), NOW)).toEqual({ label: "Этап", value: "не записано", tone: "neutral", detail: "в папке нет run.json", detailTone: null, causes: null });
+  });
+
+  test("craft-5 · a setting not taking effect leads with the outcome: on a run that waits, a «Ждёт вас» cause after fsloop's own; else first on «Этап»'s second line, amber; a closed run asks nothing", () => {
+    const models = { chosen: [{ role: "fsloop-critic" as const, model: "haiku" as const }], missed: 1, error: null };
+    const critics = { changed: 4, missed: 1, error: null };
+    expect(runLead(makeCard({ redGate: GATE, agentModels: models, critics }), NOW)).toMatchObject({
+      label: "Ждёт вас",
+      value: "проверка этапа не пройдена",
+      detail: null,
+      detailTone: null,
+      causes: [
+        { kind: "gate", text: "p2-assess-critic-code#code-2 has no decision row" },
+        { kind: "setting", text: "Модели агентов: 1 роль не на выбранной модели" },
+        { kind: "setting", text: "Критики: 1 настройка не сработала" },
+      ],
+    });
+    expect(runLead(makeCard({ stage: "p1-review", N: 2, since: "2026-11-15T18:41:00Z", agentModels: { ...models, missed: 2 } }), NOW)).toEqual({
+      label: "Этап",
+      value: "ревью · проход 1 из 2",
+      tone: null,
+      detail: "Модели агентов: 2 роли не на выбранной модели · с 15.11 21:41 МСК",
+      detailTone: "warning",
+      causes: null,
+    });
+    // an unread file is its row's own failure, not a setting that did not take
+    expect(runLead(makeCard({ agentModels: { chosen: [], missed: 0, error: "bad json" } }), NOW)).toMatchObject({ detail: null, detailTone: null });
+    expect(runLead(makeCard({ closed: true, outcome: { pushed: true, goalMet: true, held: [] }, agentModels: models }), NOW)).toMatchObject({ label: "Итог", detailTone: null, causes: null });
+  });
+
+  test("code-21 · one predicate: `waits` from held.ts, read by the lead and by the real shape — no copy of «a failed stage check or a blocked unit»", () => {
+    const source = (file: string) => readFileSync(join(process.cwd(), "src", "app", file), "utf8").replace(/\r\n/g, "\n");
+    for (const file of ["words.ts", "testing.tsx"]) {
+      expect(source(file), file).toMatch(/import \{[^}]*\bwaits\b[^}]*\} from "\.\/held\.ts"/);
+      expect(source(file), file).not.toMatch(/redGate (!== null )?\|\| \w+\.blocked\.length/);
+    }
   });
 
   test("craft-4 · a closed run's lead is «Итог», its second line when it closed in МСК and how long ago", () => {
     const closed = makeCard({ closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: true, held: [] }, updatedAt: "2026-11-14T16:41:00Z", redGate: GATE });
     const lead = runLead(closed, NOW);
-    expect(lead).toEqual({ label: "Итог", value: "цель достигнута", tone: "success", detail: "коммиты отправлены · закрыт 14.11 19:41 МСК, 2 д назад", causes: null });
+    expect(lead).toEqual({ label: "Итог", value: "цель достигнута", tone: "success", detail: "коммиты отправлены · закрыт 14.11 19:41 МСК, 2 д назад", detailTone: null, causes: null });
     expect(words(lead.detail as string)).toBe(10);
     // today it reads the time alone
     expect(runLead({ ...closed, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: new Date(NOW - 3 * HOUR).toISOString() }, NOW)).toMatchObject({
@@ -93,6 +129,17 @@ describe("the run page's words, built once", () => {
     const passLine = product.split("\n").find((l) => l.startsWith("- **Проход** — "));
     for (const k of Object.keys(PASS_OUTCOME) as (keyof typeof PASS_OUTCOME)[]) expect(passLine).toContain(`${PASS_OUTCOME[k].compact} (`);
     expect(product.split("\n").find((l) => l.startsWith("| оценка |"))).toContain("«с возражением» — every verdict but «согласен»");
+  });
+
+  test("distill, ux 2 · the mirror once: its own row «Зеркало .spike» says it, explained on its label; «Настройки» no longer repeats it", () => {
+    const { more } = runFacts(makeCard({ mirror: true }), NOW);
+    const settings = more.find((f) => f.label === "Настройки");
+    render(<>{settings?.value}</>);
+    expect(document.querySelector("[data-slot=settings]")).toHaveTextContent(/^worktree · до 2 проходов · до 3 юнитов сразу$/);
+    expect(glossaryLines(settings?.glossary ?? [])).not.toContain(expect.stringMatching(/^зеркало/));
+    const mirror = more.find((f) => f.label === "Зеркало .spike");
+    expect(glossaryLines(mirror?.glossary ?? [])).toEqual(["зеркало .spike — общая папка исследований видна в копии каждого юнита"]);
+    cleanup();
   });
 
   test("p1-decompose-u3-shape cand-2 · the run's tokens: agents and the orchestrator in one compact total, the split in the title", () => {
@@ -153,7 +200,8 @@ describe("the run page's frame", () => {
     for (const part of lead().querySelectorAll(":scope > dt, :scope > dd:not([data-slot=fact-lead-detail])")) expect(part).toHaveClass("title-xl");
     expect(lead().querySelector("dd [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
     const detail = lead().querySelector("[data-slot=fact-lead-detail]") as HTMLElement;
-    expect(detail).toHaveTextContent("p2-assess-critic-code#code-2 has no decision rowещё 1 · показать");
+    expect(detail.querySelector("[data-slot=wait]")).toHaveTextContent(/^p2-assess-critic-code#code-2 has no decision row$/);
+    expect(within(detail).getByRole("button", { name: "ещё 1 · показать" })).toBeInTheDocument();
     expect(facts().map(([label]) => label)).toEqual(["Этап", "Активность", "Юниты"]);
     expect(facts()[0][1]).toBe("приёмка · проход 2 из 2 · с 15.11 21:41 МСК");
     expect(facts()[1][1]).toBe("работает · последняя запись 19:40 МСК");
@@ -168,22 +216,29 @@ describe("the run page's frame", () => {
     await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
   });
 
-  test("craft-3 · «Ждёт вас»: «ещё 1 · показать» opens every cause whole, its unit linked, focus on the list; «свернуть» folds it back to its one line, focus on the count", async () => {
+  test("craft-3, code-20 · «Ждёт вас» through Clamp's one-line form: «ещё 1 · показать» opens every cause whole, its unit linked, in the capped region; «свернуть» folds it back to its one line, focus on the count", async () => {
     const user = userEvent.setup();
     renderShell(fx.transport, { path: `/r/${keyOf(40)}` });
     await loaded();
-    const box = () => lead().querySelector("[data-slot=waits-box]") as HTMLElement;
-    expect(box()).toHaveClass("h-5");
+    const box = () => lead().querySelector("[data-slot=fact-lead-detail] [data-slot=clamp]") as HTMLElement;
+    expect(box()).toHaveAttribute("data-state", "closed");
+    expect(box()).toHaveClass("[--clamp-lines:1]");
     await user.click(within(lead()).getByRole("button", { name: "ещё 1 · показать" }));
-    const list = lead().querySelector("[data-slot=waits]") as HTMLElement;
+    const region = within(lead()).getByRole("region", { name: "«Ждёт вас»" });
+    expect(region).toHaveClass("max-h-text-cap", "overflow-y-auto");
+    const list = region.querySelector("[data-slot=waits]") as HTMLElement;
     expect(list).toHaveAttribute("role", "list");
     expect([...list.querySelectorAll("[data-slot=wait]")].map((r) => r.textContent)).toEqual(["p2-assess-critic-code#code-2 has no decision row", "юнит u23 заблокирован: waits for the user — the empty state's wording (j140)"]);
     expect(within(list).getByRole("link", { name: "u23" })).toHaveAttribute("href", "/r/admin/a5b5ec85?view=units&unit=u23");
-    expect(list).toHaveFocus();
-    expect(list).toHaveClass("max-h-[6lh]", "overflow-y-auto");
+    expect(within(lead()).getByRole("button", { name: "Свернуть «Ждёт вас»" })).toHaveFocus();
     await user.click(within(lead()).getByRole("button", { name: "Свернуть «Ждёт вас»" }));
-    expect(box()).toHaveClass("h-5");
+    expect(box()).toHaveAttribute("data-state", "closed");
     expect(within(lead()).getByRole("button", { name: "ещё 1 · показать" })).toHaveFocus();
+  });
+
+  test("code-20 · the causes' one line is Clamp's: no measuring of its own is left in facts.tsx", () => {
+    const facts = readFileSync(join(process.cwd(), "src", "app", "facts.tsx"), "utf8").replace(/\r\n/g, "\n");
+    expect(facts).not.toMatch(/ResizeObserver|toggled/);
   });
 
   test("craft-4 · a closed run: «Итог: цель не достигнута», its second line the push and when it closed in МСК with its age; nothing else outside «Подробнее»", async () => {
@@ -196,12 +251,15 @@ describe("the run page's frame", () => {
     expect(within(header()).getByRole("button", { name: "Подробнее" })).toBeInTheDocument();
   });
 
-  test("an open run that waits on nothing leads with «Этап», since when on its second line; then Активность and Юниты", async () => {
+  test("an open run that waits on nothing leads with «Этап», since when on its second line; then Активность and Юниты — craft-5 · with «Подробнее» closed, the settings that did not take stand first on that line, amber", async () => {
     renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
     await loaded();
+    expect(readPref("fold:run", false)).toBe(false);
     expect(lead().querySelector("dt")).toHaveTextContent("Этап");
     expect(lead().querySelector("dd")).toHaveTextContent(/^ревью · проход 1 из 2$/);
-    expect(lead().querySelector("[data-slot=fact-lead-detail]")).toHaveTextContent(/^с 15:38 МСК$/);
+    const detail = lead().querySelector("[data-slot=fact-lead-detail]") as HTMLElement;
+    expect(detail).toHaveTextContent(/^Модели агентов: 1 роль не на выбранной модели · Критики: 1 настройка не сработала · с 15:38 МСК$/);
+    expect(detail.querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
     expect(facts().map(([label]) => label)).toEqual(["Активность", "Юниты"]);
   });
 
@@ -356,7 +414,7 @@ describe("the run page's frame", () => {
     expect(tabs.map((t) => t.textContent)).toEqual(["Находки", "Юниты", "Отчёты", "Соглашения", "Журнал"]);
     for (const t of tabs) expect(t.querySelector("[data-slot=tab-count]")).toHaveClass("min-w-count", "tabular-nums");
     const body = screen.getByRole("region", { name: "Раздел прогона" });
-    expect(body).toHaveClass("[flex:var(--view-flex,1_1_0%)]", "min-h-0", "overflow-y-auto", "[scrollbar-gutter:stable]");
+    expect(body).toHaveClass("[flex:var(--view-flex,1_1_0%)]", "min-h-0", "overflow-y-auto", "[scrollbar-gutter:var(--view-gutter,stable)]");
     expect(within(body).getByRole("status")).toHaveClass("size-full");
     await act(async () => release());
     await waitFor(() => expect(screen.getByRole("tab", { name: /Находки/ }).querySelector("[data-slot=tab-count]")?.textContent).not.toBe(""));
@@ -397,6 +455,8 @@ describe("u13 · «Модели агентов» in «Подробнее» (surf
     await openFold(3);
     expect(value()).toHaveTextContent(/^все по умолчанию · изменить$/);
     expect(value().querySelector("[data-slot=models-fact]")).toHaveAttribute("title", "все роли — по умолчанию");
+    // craft-18 · the control's name says what it opens; the visible word stays
+    expect(within(value()).getByRole("button", { name: "изменить модели агентов" })).toHaveTextContent(/^изменить$/);
     cleanup();
     await openFold(24);
     expect(value()).toHaveTextContent(/^1 роль не на выбранной модели · изменить$/);
@@ -406,11 +466,18 @@ describe("u13 · «Модели агентов» in «Подробнее» (surf
     await openFold(0);
     expect(value()).toHaveTextContent(/^1 роль не по умолчанию · показать$/);
     expect(value().querySelector("[data-slot=dot]")).toBeNull();
+    expect(within(value()).getByRole("button", { name: "показать модели агентов" })).toHaveTextContent(/^показать$/);
+  });
+
+  test("code-26 · one fact component serves both settings rows, in neutral words", () => {
+    const source = (file: string) => readFileSync(join(process.cwd(), "src", "app", file), "utf8").replace(/\r\n/g, "\n");
+    expect(source("facts.tsx").match(/function \w+\(\{ card, run, now/g)).toEqual(["function RunSettingFact({ card, run, now"]);
+    expect(source("words.ts")).not.toMatch(/MODELS_EDIT|MODELS_SHOW/);
   });
 
   test("a choice saved from the dialog: models.json holds it, the header row reads it after the re-read; Escape returns focus to «изменить»", async () => {
     const user = await openFold(3);
-    await user.click(within(value()).getByRole("button", { name: "изменить" }));
+    await user.click(within(value()).getByRole("button", { name: "изменить модели агентов" }));
     const dialog = await screen.findByRole("dialog", { name: "Модели агентов" });
     await user.click(within(dialog).getByRole("combobox", { name: /^исполнитель/ }));
     await user.click(screen.getByRole("option", { name: /^sonnet/ }));
@@ -418,7 +485,7 @@ describe("u13 · «Модели агентов» in «Подробнее» (surf
     expect(JSON.parse(readFileSync(join(fx.dirOf(3), "models.json"), "utf8")).roles["fsloop-implement"]).toMatchObject({ model: "sonnet" });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(within(value()).getByRole("button", { name: "изменить" })).toHaveFocus();
+    expect(within(value()).getByRole("button", { name: "изменить модели агентов" })).toHaveFocus();
   });
 });
 
@@ -453,11 +520,13 @@ describe("u14 · «Критики» in «Подробнее» (surfaces/critics.
     await openFold(0);
     expect(value()).toHaveTextContent(/^1 настройка не по умолчанию · показать$/);
     expect(value().querySelector("[data-slot=dot]")).toBeNull();
+    // craft-18 · the control's name says what it opens; the visible word stays
+    expect(within(value()).getByRole("button", { name: "показать критиков прогона" })).toHaveTextContent(/^показать$/);
   });
 
   test("a lens turned off from the dialog: critics.json holds it, the row reads it after the re-read; Escape returns focus to «изменить»", async () => {
     const user = await openFold(3);
-    await user.click(within(value()).getByRole("button", { name: "изменить" }));
+    await user.click(within(value()).getByRole("button", { name: "изменить критиков прогона" }));
     const dialog = await screen.findByRole("dialog", { name: "Критики прогона" });
     await user.click(within(dialog).getByRole("combobox", { name: /^Критик работы системы/ }));
     await user.click(screen.getByRole("option", { name: /^не запускать/ }));
@@ -465,7 +534,7 @@ describe("u14 · «Критики» in «Подробнее» (surfaces/critics.
     expect(JSON.parse(readFileSync(join(fx.dirOf(3), "critics.json"), "utf8")).lenses["review.runtime"]).toMatchObject({ run: false });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(within(value()).getByRole("button", { name: "изменить" })).toHaveFocus();
+    expect(within(value()).getByRole("button", { name: "изменить критиков прогона" })).toHaveFocus();
   });
 });
 

@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { GUTTER, RunPage } from "./run-page.tsx";
 import { Sidebar } from "./sidebar.tsx";
 import { useRunTitle } from "./title.ts";
-import { emptyRootText, NO_RUNS } from "./words.ts";
+import { emptyRootText, NO_RUNS, RUN_LIST } from "./words.ts";
 
 /** The shell's one breakpoint (rules/ui → Layout 1): the classes below repeat it as `min-[980px]` / `max-[979px]`. */
 export const SHELL_WIDE = "(min-width: 980px)";
@@ -45,10 +45,11 @@ export function Shell() {
       <div data-slot="shell" className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] min-[980px]:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)] min-[980px]:grid-rows-1">
         <Sidebar openKey={openKey} band={!wide} envOpen={pathname === ENV_PATH} />
         {/* Below the breakpoint the page is one scroller and its view's flex basis is the page's height less the tab
-            strip (`--view-flex`, read by the run page's view region); above it the view takes the rest. */}
+            strip (`--view-flex`, read by the run page's view region); above it the view takes the rest. The page's
+            gutter is then the one reserved: the view drops its own (`--view-gutter`, craft-17). */}
         <main
           data-slot="page"
-          className="@container/page flex min-h-0 min-w-0 flex-col overflow-y-auto bg-background max-[979px]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)] max-[979px]:[scrollbar-gutter:stable]"
+          className="@container/page flex min-h-0 min-w-0 flex-col overflow-y-auto bg-background max-[979px]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)] max-[979px]:[--view-gutter:auto] max-[979px]:[scrollbar-gutter:stable]"
         >
           <Routes>
             <Route path="/" element={<Home />} />
@@ -81,7 +82,7 @@ function Home() {
   if (list.status === "error")
     return (
       <div className={cn("py-4", GUTTER)}>
-        <PartFailed what="Список прогонов" cause={list.cause} onRetry={store.retryList} />
+        <PartFailed what={RUN_LIST} cause={list.cause} onRetry={store.retryList} />
       </div>
     );
   const target = defaultRun(list.cards);

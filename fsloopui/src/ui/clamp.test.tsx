@@ -109,6 +109,34 @@ describe("clamp", () => {
     expect(screen.getByRole("button", { name: "Развернуть цель прогона" })).toHaveFocus();
   });
 
+  test("code-20 · the one-line form with the caller's trigger: «ещё 1 · показать», named by its own words, shown when the caller knows the line holds more; open, the children's open form scrolls in the capped region; «свернуть» names what it folds", async () => {
+    const user = userEvent.setup();
+    const causes = ["первая причина", "вторая причина"];
+    render(
+      <Clamp lines={1} what="«Ждёт вас»" trigger="ещё 1 · показать" hides>
+        {(open) => (
+          <ul>
+            {causes.map((c) => (
+              <li key={c}>{open ? `${c} целиком` : c}</li>
+            ))}
+          </ul>
+        )}
+      </Clamp>,
+    );
+    expect(document.querySelector("[data-slot=clamp]")).toHaveClass("[--clamp-lines:1]");
+    const trigger = screen.getByRole("button", { name: "ещё 1 · показать" });
+    expect(trigger.closest("[data-slot=clamp-end]")).toHaveTextContent(/^ещё 1 · показать$/);
+    expect(screen.getByText("первая причина")).toBeInTheDocument();
+    await user.click(trigger);
+    const region = screen.getByRole("region", { name: "«Ждёт вас»" });
+    expect(region).toHaveClass("max-h-text-cap", "overflow-y-auto");
+    expect(region).toHaveTextContent("первая причина целиком");
+    expect(screen.getByRole("button", { name: "Свернуть «Ждёт вас»" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "ещё 1 · показать" })).toHaveFocus();
+  });
+
   test("a card's clamp never offers the trigger: the full text is on the page it opens", () => {
     heights = { scroll: 900, client: 38 };
     render(
