@@ -13,12 +13,14 @@ import { afterAll, describe, expect, test } from "vitest";
 import type { Unit, UnitCheck } from "../../../shared/model.ts";
 import { glossaryLines, UiProvider } from "@/ui";
 import { runId, writeRunningLaunch } from "../../../fixtures/make.ts";
-import { applyStylesheet, usedBlockSize } from "../../app/layout-testing.ts";
+import { applyStylesheet, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
+import { ClockProvider } from "../../app/clock.tsx";
+import { createLiveStore, LiveProvider, useRun } from "../../app/live.tsx";
 import { runPath } from "../../app/routes.ts";
 import { projectOf } from "../../app/testing.tsx";
 import { UnitDetail, unitFacts, type UnitDetailProps } from "./detail.tsx";
 import { checkGroups, checksOf, launchRows, unitRows, waitsOf } from "./query.ts";
-import { fixtureApp, keyOf, loadedRun, MIN, NOW, renderUnits } from "./testing.tsx";
+import { fixtureApp, keyOf, loadedRun, MIN, NOW } from "./testing.tsx";
 import { CHECK_HEAD, checkOutcome, closesTitle, LAUNCH_HEAD, LAUNCH_STATE_GLOSSARY, LOG_LINE_GLOSSARY, LOG_WORD, logName } from "./words.ts";
 
 const N = 40;
@@ -124,7 +126,7 @@ describe("a unit's detail at the production limits", () => {
   test("ux 9: the head, then the outcome and the facts, then the findings it closes, the launches, the checks; no scroll of its own", () => {
     mount();
     const article = document.querySelector("[data-slot=unit-detail]") as HTMLElement;
-    expect([...article.children].map((c) => (c as HTMLElement).querySelector("h4")?.textContent ?? (c as HTMLElement).dataset.slot)).toEqual(["unit-title", "fact-list", "Закрывает 28 находок", "Запуски агентов", "Проверки юнита"]);
+    expect([...article.children].map((c) => (c as HTMLElement).querySelector("h4")?.textContent ?? (c as HTMLElement).dataset.slot)).toEqual(["unit-head","Закрывает находки", "Запуски агентов", "Проверки юнита"]);
     expect(article.className).not.toMatch(/max-h|overflow/);
   });
 
@@ -132,7 +134,7 @@ describe("a unit's detail at the production limits", () => {
     const stuck: Unit = { ...unit, state: "blocked", blockedBy: ["u23"], blockedWhy: "tests stay red after three debug rounds" };
     for (const u of [stuck, unit]) {
       const view = mount(u);
-      const closesHead = screen.getByRole("heading", { name: "Закрывает 28 находок" });
+      const closesHead = screen.getByRole("heading", { name: "Закрывает находки" });
       const outcome = [...document.querySelectorAll<HTMLElement>("[data-slot=fact][data-outcome]")];
       expect(outcome.map((f) => f.querySelector("dt")?.textContent), u.state).toEqual(u === stuck ? ["Ждёт юнитов", "Причина блокировки"] : ["Ждёт юнитов"]);
       for (const f of outcome) expect(f.compareDocumentPosition(closesHead) & Node.DOCUMENT_POSITION_FOLLOWING, u.state).toBeTruthy();
@@ -158,9 +160,9 @@ describe("a unit's detail at the production limits", () => {
     expect(within(section("Проверки юнита")).getAllByRole("rowheader").map((h) => h.textContent)).toEqual(["лог verify", "лог land"]);
   });
 
-  test("«Закрывает 28 находок»: u4's read-only rows, each linking to its address; the unknown id «не найдена»; no verdict", () => {
+  test("«Закрывает находки»: u4's read-only rows, each linking to its address; the unknown id «не найдена»; no verdict", () => {
     mount();
-    const closesSection = section("Закрывает 28 находок");
+    const closesSection = section("Закрывает находки");
     const items = closesSection.querySelectorAll("li");
     expect(items).toHaveLength(28);
     for (const li of [...items].slice(0, 27)) expect(li.querySelector("[data-slot=finding-row]")).toHaveClass("h-8");
@@ -244,7 +246,7 @@ describe("a unit's detail at the production limits", () => {
   test("verdict cand-10: a finding it closes expands in place into the shared article, as in «Отчёты»; the chevron controls a panel only while it exists", async () => {
     const user = userEvent.setup({ delay: null });
     mount();
-    const items = section("Закрывает 28 находок").querySelectorAll("li");
+    const items = section("Закрывает находки").querySelectorAll("li");
     const first = base.findings[0];
     const toggle = within(items[0]).getByRole("button", { name: `Развернуть находку ${first.local}` });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -273,7 +275,7 @@ describe("a unit's detail at the production limits", () => {
     expect(naming).toHaveLength(1);
     mount(u22, null, base);
     expect(screen.queryByRole("heading", { name: "Не закрывает ни одной находки" })).toBeNull();
-    const items = section("Закрывает 1 находку").querySelectorAll("li");
+    const items = section("Закрывает находку").querySelectorAll("li");
     expect(items).toHaveLength(1);
     // craft-7: the run's compact id, ending in the finding's own «#local»
     const link = within(items[0]).getByRole("link");
@@ -283,7 +285,7 @@ describe("a unit's detail at the production limits", () => {
 
   test("verdict cand-12: a section's heading is the page's title type — 14 px, 600, ink — above its list's 12 px muted header row", () => {
     mount();
-    for (const t of ["Закрывает 28 находок", "Запуски агентов", "Проверки юнита"]) {
+    for (const t of ["Закрывает находки", "Запуски агентов", "Проверки юнита"]) {
       const h = screen.getByRole("heading", { name: t });
       expect(h).toHaveClass("text-sm", "font-semibold", "text-foreground");
       expect(h).not.toHaveClass("text-xs", "text-muted-foreground");
@@ -338,7 +340,7 @@ describe("a unit's detail at the production limits", () => {
     const u22 = base.units.find((u) => u.id === "u22") as Unit;
     const runFixed = { ...base, findings: base.findings.map((f) => (f.units.includes("u22") ? { ...f, effectiveStatus: "fixed" as const, unit: "u22" } : f)) };
     mount(u22, null, runFixed);
-    const state = section("Закрывает 1 находку").querySelector("[data-slot=finding-row] > span:last-child") as HTMLElement;
+    const state = section("Закрывает находку").querySelector("[data-slot=finding-row] > span:last-child") as HTMLElement;
     expect(state.textContent).toBe("исправлена");
     expect(state).toHaveAttribute("title", "исправлена");
   });
@@ -400,6 +402,12 @@ describe("a unit's detail at the production limits", () => {
     expect(push[2]).toHaveTextContent(/^1$/);
     expect(push[2].querySelector("[data-slot=dash]")).toBeNull();
     for (const r of rows) expect(r[2]).not.toHaveTextContent(/попыт/);
+    // verdict-3 craft-6 (table #9): a bare count, right-aligned and tabular in a column at its header's width
+    expect(within(section("Проверки юнита")).getByRole("columnheader", { name: "Попытки" })).toHaveClass("text-right");
+    for (const r of rows) expect(r[2]).toHaveClass("text-right", "tabular-nums");
+    const line = section("Проверки юнита").querySelector("[data-slot=unit-check]") as HTMLElement;
+    expect([...line.classList].find((c) => c.startsWith("grid-cols-"))).toBe("grid-cols-[minmax(0,12rem)_9rem_4rem_7.5rem_minmax(0,1fr)]");
+    expect(textWidth("Попытки", { size: 12 })).toBeLessThanOrEqual(64);
   });
 
   test("p3-review-critic-code#code-20: «Строка лога» is one word held once — the glossary's value is the header's own", () => {
@@ -415,9 +423,11 @@ describe("a unit's detail at the production limits", () => {
   });
 
   test("the words the detail builds, against literals", () => {
-    expect(closesTitle(28)).toBe("Закрывает 28 находок");
-    expect(closesTitle(1)).toBe("Закрывает 1 находку");
-    expect(closesTitle(3)).toBe("Закрывает 3 находки");
+    expect(closesTitle(28)).toBe("Закрывает находки");
+    expect(closesTitle(1)).toBe("Закрывает находку");
+    // craft-6 (ux 2): the count is the row's, in «major+» and «minor» right above, and the list's own length
+    expect(closesTitle(3)).toBe("Закрывает находки");
+    for (const n of [1, 3, 28]) expect(closesTitle(n)).not.toMatch(/\d/);
     expect(closesTitle(0)).toBe("Не закрывает ни одной находки");
     expect(checkOutcome(0)).toBe("прошла");
     expect(checkOutcome(127)).toBe("упала · exit 127");
@@ -434,7 +444,7 @@ describe("p2-assess-critic-improve#improve-8 (6): a committed unit's provenance 
   test("committed: «Запуски агентов» and «Проверки юнита» behind one «Подробнее» after the facts; a click opens both under it and moves nothing above", async () => {
     expect(u22.state).toBe("committed");
     mount(u22, checks, base);
-    expect(order()).toEqual(["unit-title", "fact-list", "Закрывает 1 находку", "fold"]);
+    expect(order()).toEqual(["unit-head","Закрывает находку", "fold"]);
     const triggers = screen.getAllByRole("button", { name: "Подробнее" });
     expect(triggers).toHaveLength(1);
     expect(screen.queryByRole("heading", { name: "Запуски агентов" })).toBeNull();
@@ -446,7 +456,7 @@ describe("p2-assess-critic-improve#improve-8 (6): a committed unit's provenance 
     await userEvent.setup({ delay: null }).click(triggers[0]);
     // the trigger keeps its line, first in the fold; what opened follows it
     expect(fold.firstElementChild).toBe(line);
-    expect(order()).toEqual(["unit-title", "fact-list", "Закрывает 1 находку", "fold"]);
+    expect(order()).toEqual(["unit-head","Закрывает находку", "fold"]);
     expect(fold).toContainElement(section("Запуски агентов"));
     expect(fold).toContainElement(section("Проверки юнита"));
     expect(triggers[0]).toHaveAttribute("aria-expanded", "true");
@@ -455,7 +465,7 @@ describe("p2-assess-critic-improve#improve-8 (6): a committed unit's provenance 
   test("in work, not started or blocked: both stay open, no «Подробнее»", () => {
     for (const state of ["implement", "ready", "blocked"] as const) {
       const view = mount({ ...unit, state }, checks);
-      expect(order(), state).toEqual(["unit-title", "fact-list", "Закрывает 28 находок", "Запуски агентов", "Проверки юнита"]);
+      expect(order(), state).toEqual(["unit-head","Закрывает находки", "Запуски агентов", "Проверки юнита"]);
       expect(screen.queryByRole("button", { name: "Подробнее" })).toBeNull();
       view.unmount();
     }
@@ -471,10 +481,10 @@ describe("p2-assess-critic-improve#improve-8 (6): a committed unit's provenance 
     );
     const view = render(tree({ ...unit, state: "verify" }));
     view.rerender(tree({ ...unit, state: "committed", sha: "c0ffee24", commits: ["c0ffee24"] }));
-    expect(order()).toEqual(["unit-title", "fact-list", "Закрывает 28 находок", "Запуски агентов", "Проверки юнита"]);
+    expect(order()).toEqual(["unit-head","Закрывает находки", "Запуски агентов", "Проверки юнита"]);
     view.unmount();
     render(tree({ ...unit, state: "committed", sha: "c0ffee24", commits: ["c0ffee24"] }));
-    expect(order()).toEqual(["unit-title", "fact-list", "Закрывает 28 находок", "fold"]);
+    expect(order()).toEqual(["unit-head","Закрывает находки", "fold"]);
   });
 });
 
@@ -512,7 +522,7 @@ describe("an open detail under a live run (rules/ui → Strict 1: a live update 
     const launches = () => section("Запуски агентов").querySelectorAll("[data-slot=unit-launch]");
     const checkLines = () => section("Проверки юнита").querySelectorAll("[data-slot=unit-check]");
     const closesItems = () => section(/^Закрывает/).querySelectorAll("li");
-    for (const t of ["Закрывает 28 находок", "Запуски агентов", "Проверки юнита"]) expect(strip(t)).toBeEmptyDOMElement();
+    for (const t of ["Закрывает находки", "Запуски агентов", "Проверки юнита"]) expect(strip(t)).toBeEmptyDOMElement();
     expect([launches().length, checkLines().length, closesItems().length]).toEqual([6, 4, 28]);
 
     const verifyStart = new Date(NOW - 2 * MIN).toISOString();
@@ -527,7 +537,7 @@ describe("an open detail under a live run (rules/ui → Strict 1: a live update 
     expect([launches().length, checkLines().length, closesItems().length]).toEqual([6, 4, 28]);
     expect(strip("Запуски агентов")).toHaveTextContent("1 новый запуск агента · показать");
     expect(strip("Проверки юнита")).toHaveTextContent("1 новая проверка · показать");
-    expect(strip("Закрывает 29 находок")).toHaveTextContent("1 новая находка · показать");
+    expect(strip("Закрывает находки")).toHaveTextContent("1 новая находка · показать");
     // a value of a held line still changes in place: the running launch's age ticks, a retried check counts again
     await user.click(within(strip("Запуски агентов")).getByRole("button", { name: /показать/ }));
     expect(launches()).toHaveLength(7);
@@ -535,11 +545,34 @@ describe("an open detail under a live run (rules/ui → Strict 1: a live update 
     expect(strip("Запуски агентов")).toBeEmptyDOMElement();
     await user.click(within(strip("Проверки юнита")).getByRole("button", { name: /показать/ }));
     expect([...checkLines()].map((l) => l.querySelector("[role=cell]")?.textContent)).toEqual(["type-check", "lint", "tests", "e2e", "push"]);
-    await user.click(within(strip("Закрывает 29 находок")).getByRole("button", { name: /показать/ }));
+    await user.click(within(strip("Закрывает находки")).getByRole("button", { name: /показать/ }));
     expect(closesItems()).toHaveLength(29);
     expect(closesItems()[28]).toHaveTextContent(`находка ${MISSING} не найдена`);
   });
 });
+
+/** A unit's detail as the view mounts it under an open row — the live run's unit, its checks, the shared clock —
+ * without the table around it. */
+function renderLiveDetail(id: string) {
+  const store = createLiveStore(fx.transport, { now: () => NOW });
+  function Host() {
+    const state = useRun(KEY);
+    if (state.status !== "ready") return null;
+    const u = state.run.units.find((x) => x.id === id) as Unit;
+    return <UnitDetail run={state.run} unit={u} checks={checksOf(u)} now={NOW} />;
+  }
+  return render(
+    <UiProvider>
+      <ClockProvider now={NOW}>
+        <LiveProvider store={store}>
+          <MemoryRouter>
+            <Host />
+          </MemoryRouter>
+        </LiveProvider>
+      </ClockProvider>
+    </UiProvider>,
+  );
+}
 
 // Last in the file: it writes into the fixture's run, which the cases above read as it was.
 describe("improve-17 · a running launch in a unit's detail, live from the server", () => {
@@ -551,7 +584,9 @@ describe("improve-17 · a running launch in a unit's detail, live from the serve
     const reads = (path: string) => fx.requests.filter((p) => p === path || p.startsWith(`${path}?`)).length;
     // u30 ran once before: the running launch is its last «u30 implement» line, the one the record does not hold yet.
     const line = () => [...section("Запуски агентов").querySelectorAll("[data-slot=unit-launch]")].filter((l) => l.textContent?.includes("u30 implement")).at(-1) as HTMLElement;
-    renderUnits(fx, KEY, runPath(KEY, { view: "units", unit: "u30" }));
+    // p1-assess-own#2: the detail alone, live from the store — the 42 rows of the table around it took the case past
+    // 5 s in the whole suite, and nothing here reads them
+    renderLiveDetail("u30");
     await waitFor(() => expect(line()).toHaveTextContent("работает"), { timeout: 4000 });
     const shown = line().textContent;
     const [runs, lists] = [reads("/api/run"), reads("/api/runs")];

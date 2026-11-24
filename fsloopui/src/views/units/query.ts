@@ -157,8 +157,11 @@ export function stripStates(seen: readonly UnitState[], units: readonly Pick<Uni
 /** The counts strip's two forms over the kept units (table #8; p2 craft-1, craft-2): every state of `states` with its
  * count; and the «Вид» groups — «заблокированы», «в работе», «не начаты», «закоммичены» — in the order their first
  * state takes in `states`, each titled by the states it holds; a state no group holds stays its own entry. Every word
- * agrees with the count after it (Copy 3; craft-6). The status bar picks the form its room holds whole. */
+ * agrees with the count after it (Copy 3; craft-6). The status bar picks the form its room holds whole. A run whose
+ * units have held one state only draws no entry: the tab already counts them and every row says the state (ux 2;
+ * craft-3); the strip's slot stays in the bar, and a second state a live change brings fills it. */
 export function unitStrip(states: readonly UnitState[], units: readonly Pick<Unit, "state">[]): StripForms {
+  if (states.length < 2) return { entries: [], groups: [] };
   const by = new Map<UnitState, number>();
   for (const u of units) by.set(u.state, (by.get(u.state) ?? 0) + 1);
   const n = (s: UnitState) => by.get(s) ?? 0;

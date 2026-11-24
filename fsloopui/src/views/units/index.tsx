@@ -1,7 +1,7 @@
 // «Юниты» (PRODUCT.md → Surfaces; surfaces/shell.md → VIEWS «Юниты»): every unit of the run in one table of the
 // «Поля» idiom under the full table contract — the ruled margin with the selection, then the state that leads, then
 // what the unit does, taking the slack; the state and pass filters, search, sort, selection, the row menu — each row
-// expanding in place into the unit's title, its outcome and facts, the findings it closes, its agent launches and its
+// expanding in place into the unit's outcome and facts — its whole title first where the row's cell cuts it —, the findings it closes, its agent launches and its
 // checks. What waits leads the default order: blocked and waiting units, then those in work, then the rest. The
 // distribution by state is the status bar's counts strip. The findings no unit takes are «Находки»' own (its «Вид»
 // counts the candidates), never a fact of this view (craft-2).
@@ -21,7 +21,7 @@ import { useNow } from "../../app/clock.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
 import { isoOf } from "../../app/time.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
-import { columnsFor } from "./columns.tsx";
+import { columnsFor, createTitleCuts, TitleCutsProvider } from "./columns.tsx";
 import { UnitDetail } from "./detail.tsx";
 import { useUnitMarks } from "./marks.ts";
 import { checksOf, DEFAULT_SORT, emptyFor, filtersFor, PRESETS, SEARCH, statesOf, stripStates, unitRows, unitsFailure, UNITS_TABLE, unitStrip, type UnitRow } from "./query.ts";
@@ -52,6 +52,8 @@ function Units({ run }: { run: LoadedRun }) {
   // the column set of the first read, «Проход» and its filter with it: a pass a live change brings inserts nothing
   // under the reader (Strict 1; code-15); the next open of the view reads the run again
   const [columns] = useState(() => columnsFor(run));
+  // the titles the rows' cells cut, measured by the cells, read by each opened unit's head (craft-4)
+  const [cuts] = useState(createTitleCuts);
   const withPass = columns.some((c) => c.id === "pass");
   const filters = useMemo(() => filtersFor(run, withPass), [run, withPass]);
   const empty = useMemo(() => emptyFor(run), [run]);
@@ -143,41 +145,44 @@ function Units({ run }: { run: LoadedRun }) {
 
   return (
     <div data-slot="units-view" className={VIEW_FRAME}>
-      <DataTable<UnitRow>
-        id={UNITS_TABLE}
-        runKey={run.key}
-        label={tableLabel(run.id)}
-        rows={rows}
-        failed={failure ? { what: UNITS_PART, cause: failure.cause } : null}
-        rowId={rowId}
-        rowTitle={rowTitle}
-        noun={NOUN}
-        columns={columns}
-        filters={filters}
-        presets={PRESETS}
-        search={SEARCH}
-        actions={actions}
-        detail={(u) => <UnitDetail run={run} unit={u} checks={checksOf(u)} now={now} />}
-        defaultSort={DEFAULT_SORT}
-        defaultPaged={false}
-        empty={empty}
-        // the counts strip (table #8): every state the run's units have been in since the view opened, a state the
-        // filters or a live change empty a muted 0 in its place; where the bar's room cannot hold them whole, the «Вид»
-        // groups, then the groups that fit and «ещё N юнитов» — each entry worded, each count whole (p2 craft-1, craft-2)
-        counts={(kept) => unitStrip(states, kept)}
-        barOrder={BAR_ORDER}
-        // the kit's «Свернуть все юниты», blocked with the same reason as in «Находки» (improve-4; design-11)
-        collapseAll="юниты"
-        notice={notice}
-        open={open}
-        onOpenChange={onOpenChange}
-        target={link.target}
-        marks={(u) => ({ edge: edge(u.id) })}
-        updatedAt={isoOf(updated)}
-        now={now}
-        closed={run.closed === true}
-        className="min-h-0 flex-1"
-      />
+      <TitleCutsProvider value={cuts}>
+        <DataTable<UnitRow>
+          id={UNITS_TABLE}
+          runKey={run.key}
+          label={tableLabel(run.id)}
+          rows={rows}
+          failed={failure ? { what: UNITS_PART, cause: failure.cause } : null}
+          rowId={rowId}
+          rowTitle={rowTitle}
+          noun={NOUN}
+          columns={columns}
+          filters={filters}
+          presets={PRESETS}
+          search={SEARCH}
+          actions={actions}
+          detail={(u) => <UnitDetail run={run} unit={u} checks={checksOf(u)} now={now} />}
+          defaultSort={DEFAULT_SORT}
+          defaultPaged={false}
+          empty={empty}
+          // the counts strip (table #8): every state the run's units have been in since the view opened, a state the
+          // filters or a live change empty a muted 0 in its place; where the bar's room cannot hold them whole, the «Вид»
+          // groups, then the groups that fit and «ещё N юнитов» — each entry worded, each count whole (p2 craft-1, craft-2);
+          // none while the units have held one state only (craft-3)
+          counts={(kept) => unitStrip(states, kept)}
+          barOrder={BAR_ORDER}
+          // the kit's «Свернуть все юниты», blocked with the same reason as in «Находки» (improve-4; design-11)
+          collapseAll="юниты"
+          notice={notice}
+          open={open}
+          onOpenChange={onOpenChange}
+          target={link.target}
+          marks={(u) => ({ edge: edge(u.id) })}
+          updatedAt={isoOf(updated)}
+          now={now}
+          closed={run.closed === true}
+          className="min-h-0 flex-1"
+        />
+      </TitleCutsProvider>
     </div>
   );
 }

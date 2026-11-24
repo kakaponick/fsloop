@@ -89,6 +89,20 @@ export const UNIT_STATE = {
 
 export type UnitState = keyof typeof UNIT_STATE;
 
+/** A unit state's word beside a count the plural takes — «закоммичены 39», «пишутся 2» (Copy 3); the compact word
+ * stays the singular. A state that names a process or an unknown value reads the same at every count. */
+export const UNIT_STATE_PLURAL: Record<UnitState, string> = {
+  drafted: "черновики",
+  ready: "готовы к работе",
+  implement: "пишутся",
+  verify: "проверяются",
+  debug: UNIT_STATE.debug.compact,
+  land: "вливаются",
+  committed: "закоммичены",
+  blocked: "заблокированы",
+  unknown: UNIT_STATE.unknown.compact,
+};
+
 export const unitStateOf = (state: string | null | undefined): UnitState => (state && state in UNIT_STATE ? (state as UnitState) : "unknown");
 
 /** A unit check's outcome: a line of its verify, land or debug log, by its exit code. */

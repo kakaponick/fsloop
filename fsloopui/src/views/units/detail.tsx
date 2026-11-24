@@ -1,5 +1,6 @@
 // What a unit's row expands into (ux 9; rules/ui → Tables 3, Layout 5; DESIGN.md → Fact List): the unit's whole
-// title at the document step (`title-lg`) — the cell cuts it —, then one fact list opening on its outcome — what it
+// title at the document step (`title-lg`) only while the row's cell cuts it, measured (craft-4, map craft-10) — a title
+// the row reads whole is not said twice —, then one fact list opening on its outcome — what it
 // still waits for and why it is blocked — and the facts the row does not show, then the findings it closes, each
 // expanding in place into the shared article as a report's do in «Отчёты», then its agent launches and its checks,
 // each list under its section's heading and one muted header row. The detail grows in the table's own scroll box; it
@@ -9,7 +10,7 @@
 // An open detail never moves under a live run (rules/ui → Strict 1): its fact rows are the ones it opened with — a
 // value that empties reads «—» in place — and each list keeps its lines, a line that arrives waiting in the held-order
 // strip of its section's heading line until the user places it. The next open derives everything again.
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import type { Finding, Run, Unit, UnitCheck } from "../../../shared/model.ts";
 import { agentKind, launchState, UNIT_STATE } from "../../../shared/states.ts";
 import { mskDateTime, mskTime, tokens } from "../../../shared/text.ts";
@@ -19,6 +20,7 @@ import { Dash, FactList, Fold, GlossaryTooltip, HeldStrip, NotRecorded, PartFail
 import { ExpandingFindings } from "@/finding/expanding.tsx";
 import { ShortIds, shortIds } from "@/finding/cells.tsx";
 import { ObjectLink } from "../../app/links.tsx";
+import { useTitleCut } from "./columns.tsx";
 import { useHeld } from "./held.ts";
 import { briefFailure, checkGroups, closingIds, launchRows, waitsOf, type CheckLine } from "./query.ts";
 import { briefPart, CHECK_HEAD, closesTitle, FACT, HELD_NOUN, LAUNCH_HEAD, LAUNCH_STATE_GLOSSARY, LOG_LINE_GLOSSARY, LOG_WORD, PROVENANCE_FOLD, PROVENANCE_LABEL, SECTION, SECTION_NONE } from "./words.ts";
@@ -36,20 +38,33 @@ export interface UnitDetailProps {
 
 /** The lists' columns: one template per list, shared by its header row and its lines so they align. */
 const LAUNCH_GRID = "grid grid-cols-[minmax(0,1fr)_9rem_7.5rem_9rem_8rem] items-center gap-x-3";
-const CHECK_GRID = "grid grid-cols-[minmax(0,12rem)_9rem_6rem_7.5rem_minmax(0,1fr)] items-center gap-x-3";
+const CHECK_GRID = "grid grid-cols-[minmax(0,12rem)_9rem_4rem_7.5rem_minmax(0,1fr)] items-center gap-x-3";
 
 /** A section: its heading in the page's title type on a 28 px line, which also holds the strip of the lines a live
  * change brought — reserved, so the strip's arrival moves nothing — then its list. A `quiet` section holds nothing to
- * head: its title is one muted line of body type in the same 28 px line, no heading (craft-7). The unit's title is the
- * detail's h3, so a section heads under it. */
+ * head: its title is one muted line of body type in the same 28 px line, no heading (craft-7). A section heads at h4
+ * under the unit's title h3, at h3 where the detail draws no title, so the page's outline skips no level. */
+const SectionLevel = createContext<3 | 4>(4);
+
 function Section({ title, id, strip, quiet = false, children }: { title: string; id: string; strip?: ReactNode; quiet?: boolean; children?: ReactNode }) {
-  const Title = quiet ? "p" : "h4";
+  const level = useContext(SectionLevel);
+  const look = cn("m-0 shrink-0 text-sm", quiet ? "text-muted-foreground" : "font-semibold text-foreground");
   return (
     <section aria-labelledby={id} className="flex min-w-0 flex-col gap-1">
       <div data-slot="section-head" className="flex h-7 min-w-0 items-center gap-3">
-        <Title id={id} className={cn("m-0 shrink-0 text-sm", quiet ? "text-muted-foreground" : "font-semibold text-foreground")}>
-          {title}
-        </Title>
+        {quiet ? (
+          <p id={id} className={look}>
+            {title}
+          </p>
+        ) : level === 3 ? (
+          <h3 id={id} className={look}>
+            {title}
+          </h3>
+        ) : (
+          <h4 id={id} className={look}>
+            {title}
+          </h4>
+        )}
         {strip}
       </div>
       {children}
@@ -64,11 +79,11 @@ function SectionStrip({ fresh, noun, onApply }: { fresh: number; noun: HeldNoun;
 
 /** A list's header row: what each column holds, in small muted type on the lines' grid; a header that names a set a new
  * user cannot read alone carries its glossary, once, for every line under it (ui → Glossary). */
-function HeadRow({ grid, labels, end, glossary = {} }: { grid: string; labels: readonly string[]; end?: number; glossary?: Readonly<Record<string, readonly GlossaryEntry[]>> }) {
+function HeadRow({ grid, labels, right = [], glossary = {} }: { grid: string; labels: readonly string[]; right?: readonly number[]; glossary?: Readonly<Record<string, readonly GlossaryEntry[]>> }) {
   return (
     <div role="row" data-slot="list-head" className={cn(grid, "h-7 border-b text-xs text-muted-foreground")}>
       {labels.map((l, i) => (
-        <span key={l} role="columnheader" className={cn("truncate", i === end && "text-right")}>
+        <span key={l} role="columnheader" className={cn("truncate", right.includes(i) && "text-right")}>
           {glossary[l] ? <GlossaryTooltip term={l} entries={glossary[l]} className="text-left" /> : l}
         </span>
       ))}
@@ -206,7 +221,7 @@ function Launches({ run, unit, now, id }: { run: DetailRun; unit: Unit; now: num
     <Section title={none ? SECTION_NONE.launches : SECTION.launches} id={id} quiet={none} strip={<SectionStrip fresh={held.fresh} noun={HELD_NOUN.launch} onApply={held.apply} />}>
       {!none && (
         <div role="table" aria-labelledby={id} data-slot="unit-launches" className="flex flex-col">
-          <HeadRow grid={LAUNCH_GRID} labels={LAUNCH_HEAD} end={LAUNCH_HEAD.length - 1} glossary={LAUNCH_GLOSSARY} />
+          <HeadRow grid={LAUNCH_GRID} labels={LAUNCH_HEAD} right={[LAUNCH_HEAD.length - 1]} glossary={LAUNCH_GLOSSARY} />
           {held.shown.map((row) => (
             <LaunchLine key={row.key} run={run} row={row} now={now} />
           ))}
@@ -243,7 +258,7 @@ function Checks({ unit, checks, now, id }: { unit: Unit; checks: readonly UnitCh
         <NotRecorded />
       ) : none ? null : (
         <div role="table" aria-labelledby={id} data-slot="unit-checks" className="flex flex-col">
-          <HeadRow grid={CHECK_GRID} labels={CHECK_HEAD} glossary={CHECK_GLOSSARY} />
+          <HeadRow grid={CHECK_GRID} labels={CHECK_HEAD} right={[2]} glossary={CHECK_GLOSSARY} />
           {groups.map((g) => (
             <div key={g.log} role="rowgroup" className="flex min-w-0 flex-col">
               <div role="row" data-slot="check-log" className="flex h-7 items-end">
@@ -261,7 +276,7 @@ function Checks({ unit, checks, now, id }: { unit: Unit; checks: readonly UnitCh
                     <span role="cell" className="min-w-0">
                       <StatusDot state={{ tone, label: c.outcome }} truncate />
                     </span>
-                    <span role="cell" className="text-muted-foreground tabular-nums">
+                    <span role="cell" className="text-right text-muted-foreground tabular-nums">
                       {c.attempts > 0 ? c.attempts : <Dash />}
                     </span>
                     <span role="cell" className="truncate tabular-nums" title={c.endedAt ? mskDateTime(c.endedAt) : undefined}>
@@ -283,6 +298,7 @@ function Checks({ unit, checks, now, id }: { unit: Unit; checks: readonly UnitCh
 
 export function UnitDetail({ run, unit, checks, now }: UnitDetailProps) {
   const base = `unit-${unit.id}`;
+  const headed = useTitleCut(unit.id) || !unit.title;
   // the fact rows this open shows, whatever a live change makes of them (Strict 1)
   const [kept] = useState<ReadonlySet<string>>(() => new Set(factRows(run, unit).flatMap((r) => (r.holds ? [r.key] : []))));
   // how the unit was produced (ux 9 → Provenance): open while it is in work, waits or is blocked; once committed,
@@ -295,19 +311,25 @@ export function UnitDetail({ run, unit, checks, now }: UnitDetailProps) {
     </>
   );
   return (
-    <article data-slot="unit-detail" aria-label={`Юнит ${unit.id}`} className="flex flex-col gap-4">
-      <h3 data-slot="unit-title" className="m-0 max-w-measure title-lg break-words text-foreground">
-        {unit.title || <NotRecorded />}
-      </h3>
-      <FactList facts={unitFacts(run, unit, kept)} foldKey="unit" label={`Юнит ${unit.id}: факты`} className="-mt-2 max-w-measure" />
-      <Closes run={run} unit={unit} id={`${base}-closes`} now={now} />
-      {folded ? (
-        <Fold foldKey={PROVENANCE_FOLD} label={PROVENANCE_LABEL}>
-          {provenance}
-        </Fold>
-      ) : (
-        provenance
-      )}
-    </article>
+    <SectionLevel.Provider value={headed ? 4 : 3}>
+      <article data-slot="unit-detail" aria-label={`Юнит ${unit.id}`} className="flex flex-col gap-4">
+        <div data-slot="unit-head" className="flex max-w-measure flex-col gap-2">
+          {headed && (
+            <h3 data-slot="unit-title" className="m-0 title-lg break-words text-foreground">
+              {unit.title || <NotRecorded />}
+            </h3>
+          )}
+          <FactList facts={unitFacts(run, unit, kept)} foldKey="unit" label={`Юнит ${unit.id}: факты`} />
+        </div>
+        <Closes run={run} unit={unit} id={`${base}-closes`} now={now} />
+        {folded ? (
+          <Fold foldKey={PROVENANCE_FOLD} label={PROVENANCE_LABEL}>
+            {provenance}
+          </Fold>
+        ) : (
+          provenance
+        )}
+      </article>
+    </SectionLevel.Provider>
   );
 }
