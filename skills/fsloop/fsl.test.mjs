@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -843,7 +843,7 @@ describe("probes of the fifth audit — each red on df6adf8", () => {
     assert.equal(source.includes("lost until a pass ports them"), false);
     assert.equal(source.includes("port it in a later pass"), false);
     assert.ok(source.includes("fsl.mjs rekey"));
-    assert.ok(/Block\.\*\*[^\n]*defer j<n>/.test(text("SKILL.md")));
+    assert.ok(/Block\.\*\*[^\n]*defer j<n>/.test(text("loop.md")));
     assert.ok(text("../../agents/fsloop-critic.md").includes("ROWS:"));
   });
 });
@@ -1287,5 +1287,25 @@ describe("passes after the first", () => {
     const problems = gate(run, "integrate");
     assert.ok(has(problems, "p2-assess-own#1: critical, open"));
     assert.ok(!has(problems, "p2-assess-critic-improve#improve-1"));
+  });
+});
+
+describe("the skill's own files", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const skill = readFileSync(join(here, "SKILL.md"), "utf8");
+
+  test("SKILL.md fits what Claude Code returns of a skill after a compaction", () => {
+    // 5,000 tokens come back; three bytes a token is the measure /evolve counts by.
+    assert.ok(Buffer.byteLength(skill) / 3 < 5000, `SKILL.md is ${Math.round(Buffer.byteLength(skill) / 3)} tokens`);
+  });
+
+  test("the Files table names every file the orchestrator reads, and each exists", () => {
+    const table = skill.slice(skill.indexOf("## Files"), skill.indexOf("## Your role"));
+    const rows = [...table.matchAll(/^[|] `([a-z-]+[.]md)` [|]/gm)].map((m) => m[1]);
+    assert.ok(rows.length > 0);
+    for (const file of rows) assert.ok(existsSync(join(here, file)), `${file} is in the table and not in the folder`);
+    // debug.md is fsloop-debug's own, the orchestrator never reads it.
+    const beside = readdirSync(here).filter((f) => f.endsWith(".md") && f !== "SKILL.md" && f !== "debug.md");
+    for (const file of beside) assert.ok(rows.includes(file), `${file} is in the folder and not in the table`);
   });
 });

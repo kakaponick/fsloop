@@ -1,6 +1,6 @@
 # fsloop — rebuilding a source system
 
-Read at bootstrap when `.claude/fsloop/config.md` has `## Source`: the project rebuilds an older system — the **source** — on its own stack, and a unit is judged by its brief and by what the source did. A behaviour a source test pins or a source document states is **ported** — with a test of this project — or **dropped** or **deferred** by a journal row with its why; one that is none of these is **lost**, a finding (SKILL.md → Bar). `fsloop-implement` reads § Implement and `fsloop-critic` § The parity lens; the rest is the orchestrator's.
+Read at bootstrap when `.claude/fsloop/config.md` has `## Source`: the project rebuilds an older system — the **source** — on its own stack, and a unit is judged by its brief and by what the source did. A behaviour a source test pins or a source document states is **ported** — with a test of this project — or **dropped** or **deferred** by a journal row with its why; one that is none of these is **lost**, a finding (`bar.md` → Bar). `fsloop-implement` reads § Implement and `fsloop-critic` § The parity lens; the rest is the orchestrator's.
 
 ## Config
 

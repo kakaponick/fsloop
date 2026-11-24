@@ -24,5 +24,5 @@ The test sits beside its module, built with factory helpers. A pure function is 
 ## Budget and health
 
 10. **Budget.** One test — up to 5 s. A file longer than 3 s — on average up to 1 s per test. Longer only with an entry in the project's allow list with its reason, and that entry is committed by a human.
-11. **A flake is a defect, not a reason to rerun.** A failed file is rerun alone where the tooling can: `broken` — it fails alone too; `flaky` — it fails only in the shared run. Both are red; a flake is fixed where it lives, not rerun — inside an fsloop run, one in a file the run did not touch is a candidate (SKILL.md step 7).
+11. **A flake is a defect, not a reason to rerun.** A failed file is rerun alone where the tooling can: `broken` — it fails alone too; `flaky` — it fails only in the shared run. Both are red; a flake is fixed where it lives, not rerun — inside an fsloop run, one in a file the run did not touch is a candidate (`integrate.md` step 7).
 12. **Baseline.** Where the project keeps a timing baseline, it is written only after a clean full run: the suite honestly grew in the task — the baseline file goes into the same commit. A red run never writes the baseline, and neither does a loaded machine.

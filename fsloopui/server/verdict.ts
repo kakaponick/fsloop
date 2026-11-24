@@ -1,5 +1,5 @@
 // fsloopUI's one write (rules/ui → Scope, Conventions 6): the user's verdict on a finding, one JSON line appended
-// to the run's human.jsonl in the form fsl.mjs reads (SKILL.md → Run folder).
+// to the run's human.jsonl in the form fsl.mjs reads (run.md → Run folder).
 import { appendFileSync, closeSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { HUMAN_VERDICTS } from "../../skills/fsloop/fsl.mjs";

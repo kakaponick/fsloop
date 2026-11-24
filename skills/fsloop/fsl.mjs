@@ -709,7 +709,7 @@ export function collect(runDir, { git: runGit = git } = {}) {
     block.CANDIDATES?.items.forEach((line, k) => {
       if (!NONE.test(line.trim())) take(`cand-${k + 1}`, { parsed: "loose", severity: "minor", cand: true, raw: line });
     });
-    // An implementer's or debugger's OPEN line is above the bar (SKILL.md → Bar): a finding, decided like the critics'.
+    // An implementer's or debugger's OPEN line is above the bar (bar.md → Bar): a finding, decided like the critics'.
     const openLines = opensFindings(l);
     if (openLines) block.OPEN?.items.forEach((line, k) => take(`open-${k + 1}`, { parsed: "loose", severity: null, raw: line }));
     block.VERDICT?.items.forEach((line, k) => {
@@ -2012,14 +2012,14 @@ export function checkTrees(run, runGit = git) {
   const listed = (runGit(start, ["worktree", "list", "--porcelain"]) ?? "").split(/\r?\n/).filter((l) => l.startsWith("worktree ")).map((l) => nativePath(l.slice(9))).filter(ofRun);
   const problems = [];
   for (const p of new Set([...folders, ...listed].map((p) => resolve(p))))
-    if (!(kept && same(p))) problems.push(`${p} is still ${listed.some((l) => resolve(l) === p) ? "a worktree" : "a folder on disk"} — remove it (SKILL.md → Removal)`);
-  for (const b of branches) if (!(kept && b === branch)) problems.push(`branch ${b} still exists — git branch -D it (SKILL.md → Removal)`);
+    if (!(kept && same(p))) problems.push(`${p} is still ${listed.some((l) => resolve(l) === p) ? "a worktree" : "a folder on disk"} — remove it (worktree.md → Removal)`);
+  for (const b of branches) if (!(kept && b === branch)) problems.push(`branch ${b} still exists — git branch -D it (worktree.md → Removal)`);
   return problems;
 }
 
 const HOLDS_PUSH = ["open", "queued", "in-progress", "undecided", "fixed"];
 
-/** The roles of SKILL.md → Project facts: the config's Commands table has a row for each. */
+/** The roles of run.md → Project facts: the config's Commands table has a row for each. */
 export const COMMAND_ROLES = ["default", "install", "type-check", "lint", "test, one file", "unit tests", "guards", "suite", "build", "migrate", "worker", "machine lock", "production shape", "shots", "find-polluter", "impeccable"];
 
 /** The roles init runs (init.md step 3); the rest are named, not run. */
