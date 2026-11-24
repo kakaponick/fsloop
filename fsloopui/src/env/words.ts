@@ -1,6 +1,6 @@
 // «Окружение агента»'s own words (common.md → Design conventions «Where a view keeps its words»). The states' words
 // are the shared map's (`shared/env.ts`); everything else the page says is here, built once and tested.
-import type { EnvSource, SourceKind } from "../../shared/env.ts";
+import { DIR_MAX, type EnvSource, type SourceKind } from "../../shared/env.ts";
 import { count, type Forms } from "../../shared/text.ts";
 
 export const ENV_TITLE = "Окружение агента";
@@ -30,8 +30,8 @@ export const PICK_NODE = "Выберите папку или файл в дер�
 /** A branch that did not load: «Папка не прочитана: <причина>»; expanding it again retries. */
 export const folderFailed = (cause: string): string => `Папка не прочитана: ${cause}`;
 const ENTRY: Forms = ["запись", "записи", "записей"];
-/** Entries past the folder's cap: «и ещё 1 322 записи — показаны первые 500». */
-export const moreEntries = (n: number): string => `и ещё ${count(n, ENTRY)} — показаны первые 500`;
+/** Entries past the folder's cap, the server's own: «и ещё 1322 записи — показаны первые 500». */
+export const moreEntries = (n: number): string => `и ещё ${count(n, ENTRY)} — показаны первые ${DIR_MAX}`;
 /** A folder's dot entries: «3 записи — имя начинается с точки». */
 export const hiddenText = (n: number): string => `${count(n, ENTRY)} — имя начинается с точки`;
 /** Values the server masked: «2 — похожи на ключи и токены», on a folder «… в SKILL.md». */

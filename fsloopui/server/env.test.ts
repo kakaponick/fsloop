@@ -2,9 +2,10 @@
 // folder written by the fixture builder as this machine measures them — junctions two hops deep, an older project copy
 // of impeccable, a hook script that does not exist, a disabled plugin — plus the containment cases this file adds.
 // Every read goes through the reader's io, so a spy proves what is never opened.
-import { mkdirSync, mkdtempSync, readdirSync, lstatSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, lstatSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deflateSync } from "node:zlib";
 import * as childProcess from "node:child_process";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { ENV_ACCOUNT, ENV_PLANTED, linkDir, writeEnv } from "../fixtures/make.ts";
@@ -17,13 +18,50 @@ vi.mock("node:child_process", async (original) => {
   return { ...real, spawn: vi.fn(), spawnSync: vi.fn(), exec: vi.fn(), execSync: vi.fn(), execFile: vi.fn(), execFileSync: vi.fn(), fork: vi.fn() };
 });
 
+// Every folder listing, watched: one made outside the reader's io is recorded in `direct`, so the spy's `lists` can
+// vouch for every listing the reader makes.
+const fsWatch = vi.hoisted(() => ({ inIo: false, direct: [] as string[] }));
+vi.mock("node:fs", async (original) => {
+  const real = await original<typeof import("node:fs")>();
+  const readdirSync = ((path: Parameters<typeof real.readdirSync>[0], options?: unknown) => {
+    if (!fsWatch.inIo) fsWatch.direct.push(String(path));
+    return (real.readdirSync as (p: unknown, o?: unknown) => unknown)(path, options);
+  }) as typeof real.readdirSync;
+  return { ...real, readdirSync, default: { ...real, readdirSync } };
+});
+
+/** A file symlink, where this machine grants the privilege; false where it does not. */
+function linkFile(target: string, path: string): boolean {
+  try {
+    symlinkSync(target, path, "file");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A commit as git stores it loose: `objects/<2>/<38>`, deflated «commit <size>\0<body>» (git's object format). */
+function looseCommit(repo: string, sha: string, parents: string[]) {
+  const body = `tree ${"4b825dc642cb6eb9a060e54bf8d69288fbee4904"}\n${parents.map((p) => `parent ${p}\n`).join("")}author Fixture <fixture@example.invalid> 1795000000 +0000\ncommitter Fixture <fixture@example.invalid> 1795000000 +0000\n\nfixture commit\n`;
+  const dir = join(repo, ".git", "objects", sha.slice(0, 2));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, sha.slice(2)), deflateSync(Buffer.from(`commit ${Buffer.byteLength(body)}\0${body}`)));
+}
+/** The repo's branch and origin's, as the fixture wrote them. */
+const branchShas = (repo: string) => ["heads/main", "remotes/origin/main"].map((r) => readFileSync(join(repo, ".git", "refs", ...r.split("/")), "utf8").trim()) as [string, string];
+
 const NOW = Date.parse("2026-11-24T10:30:00Z");
 const temp = mkdtempSync(join(tmpdir(), "fsloopui-env-"));
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
 const home = join(temp, "home");
 const projects = join(temp, "dev");
-writeEnv({ home, projects, now: NOW });
+const made = writeEnv({ home, projects, now: NOW });
 const claude = join(home, ".claude");
+// the repo's branch is a commit ahead of origin's, as this machine's is (loose objects, as git writes a new commit)
+{
+  const [local, origin] = branchShas(made.repo);
+  looseCommit(made.repo, local, [origin]);
+}
 
 // containment: a link out of the roots, a cycle, a link into the denied set, a link to nothing
 mkdirSync(join(temp, "elsewhere"));
@@ -47,6 +85,17 @@ writeFileSync(join(hooks, "pic.png"), "not really a png, never read");
 // refused by name, each holding a planted value
 const REFUSED = ["settings.json", "app.log", "key.pem", "id_ed25519", "known_hosts", "events.jsonl"];
 for (const name of REFUSED) writeFileSync(join(hooks, name), `TOKEN=${ENV_PLANTED.settingsEnv}\n`);
+// links to what is never read (code-1): a config root's .credentials.json, a project's .env, a dot folder and a file in it
+const PLANTED_AWS = `planted-aws-${"w".repeat(12)}`;
+mkdirSync(join(home, ".aws"));
+writeFileSync(join(home, ".aws", "credentials"), `[default]\naws_secret_access_key = ${PLANTED_AWS}\n`);
+linkDir(join(home, ".aws"), join(claude, "skills", "aws"));
+const notes = join(claude, "skills", "notes");
+const fileLinks = [
+  linkFile(join(claude, ".credentials.json"), join(notes, "creds.md")),
+  linkFile(join(projects, "shop", ".claude", "skills", "impeccable", ".env"), join(notes, "shop-env.md")),
+  linkFile(join(home, ".aws", "credentials"), join(notes, "aws.md")),
+].every(Boolean);
 
 const reads: string[] = [];
 const lists: string[] = [];
@@ -57,7 +106,12 @@ const io: EnvIo = {
   },
   list: (path) => {
     lists.push(path);
-    return nodeIo.list(path);
+    fsWatch.inIo = true;
+    try {
+      return nodeIo.list(path);
+    } finally {
+      fsWatch.inIo = false;
+    }
   },
 };
 const env = createEnv({ home, configDir: join(home, ENV_ACCOUNT), roots: [projects], io });
@@ -107,6 +161,49 @@ describe("containment — a request names a source by id and a path inside it, n
     expect(env.dir("user:skills/sessions-link").status).toBe(403);
     expect(env.file("user:skills/sessions-link/-dev-fsloop/session.jsonl").status).toBe(403);
     expect(touched().some((p) => p.includes("/projects"))).toBe(false);
+  });
+});
+
+describe("containment — a link never reaches a name the viewer does not read", () => {
+  test.skipIf(!fileLinks).each([
+    ["a config root's .credentials.json", "user:skills/notes/creds.md"],
+    ["a project's .env", "user:skills/notes/shop-env.md"],
+    ["a file in a dot folder", "user:skills/notes/aws.md"],
+  ])("a file link to %s is refused with 403 and never opened", (_, at) => {
+    expect(env.file(at).status).toBe(403);
+    expect(reads).toEqual([]);
+  });
+
+  test("a link to a dot folder is refused, and so is a file under it: neither listed nor read", () => {
+    expect(env.dir("user:skills/aws").status).toBe(403);
+    expect(env.file("user:skills/aws/credentials").status).toBe(403);
+    expect(touched()).toEqual([]);
+  });
+
+  test("a listing shows each such link unfollowed, with why", () => {
+    const skills = env.dir("user:skills");
+    if (skills.status !== 200) throw new Error(`dir: ${skills.status}`);
+    expect(skills.body.entries.find((e) => e.name === "aws")).toMatchObject({ kind: "link", followed: false, refused: expect.any(String) });
+    if (fileLinks) {
+      const res = env.dir("user:skills/notes");
+      if (res.status !== 200) throw new Error(`dir: ${res.status}`);
+      for (const name of ["creds.md", "shop-env.md", "aws.md"]) expect(res.body.entries.find((e) => e.name === name)).toMatchObject({ kind: "link", followed: false, refused: expect.any(String) });
+    }
+    expect(reads).toEqual([]);
+  });
+
+  test("a junction into ~/.agents, where skills are installed, is still followed", () => {
+    expect(env.dir("user:skills/impeccable").status).toBe(200);
+    expect(env.file("user:skills/impeccable/SKILL.md").status).toBe(200);
+  });
+
+  test("every folder listing goes through io.list", () => {
+    fsWatch.direct.length = 0;
+    env.snapshot();
+    const norm = (p: string) => p.replace(/\\/g, "/").toLowerCase();
+    // the config folders and the denied set are found by listing the home folder; ui-sdk's version by listing a project
+    expect(lists.map(norm)).toEqual(expect.arrayContaining([norm(home), norm(join(projects, "fsloop"))]));
+    expect(fsWatch.direct.map(norm).filter((p) => p.startsWith(norm(home)) || p === norm(join(projects, "fsloop")))).toEqual([]);
   });
 });
 
@@ -233,7 +330,7 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
       ["mattpocock-skills", "installed"],
       ["ui-sdk", "installed"],
       ["ai-socket", "installed"],
-      ["hooks", "outdated"],
+      ["hooks", "scriptMissing"],
     ]);
   });
 
@@ -247,11 +344,11 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
     expect(d?.checks.every((c) => c.ok)).toBe(true);
   });
 
-  test("impeccable: behind its release, and four projects load an older copy of their own", () => {
+  test("impeccable: behind its release, and four projects load an older copy of their own, each at its own path", () => {
     const d = dep("impeccable");
-    expect(d).toMatchObject({ at: "user:skills/impeccable", version: "4.7.0, вышла 4.10.0", cause: "в 4 проектах своя копия, движок 0.1.14", recordedIn: "~/.agents/.skill-lock.json" });
+    expect(d).toMatchObject({ at: "user:skills/impeccable", version: "скил 4.7.0, вышла 4.10.0", cause: "в 4 проектах своя копия, движок 0.1.14", recordedIn: "~/.agents/.skill-lock.json" });
     expect(d?.places).toEqual([
-      { who: "admin, bots, shop, trigger", path: `${P}/admin/.claude/skills/impeccable`, chain: [], version: "движок 0.1.14", state: "outdated" },
+      ...["admin", "bots", "shop", "trigger"].map((p) => ({ who: p, path: `${P}/${p}/.claude/skills/impeccable`, chain: [], version: "движок 0.1.14", state: "outdated" })),
       { who: "fsloop", path: "~/.claude/skills/impeccable", chain: ["~/.agents/skills/impeccable"], version: "движок 0.1.16", state: "installed" },
     ]);
     expect(d?.checks).toContainEqual({ name: "движок 0.1.16 скачан", ok: true, cause: null });
@@ -264,7 +361,7 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
   });
 
   test("the settings' hooks: one script that does not exist, on two events", () => {
-    expect(dep("hooks")).toMatchObject({ state: "outdated", cause: "1 скрипт не найден", at: "hooks" });
+    expect(dep("hooks")).toMatchObject({ state: "scriptMissing", cause: "1 скрипт не найден", at: "hooks" });
     const missing = snap.hooks.filter((h) => !h.exists);
     expect(missing).toEqual([
       { settings: "~/.claude/settings.local.json", event: "PostToolUse", matcher: "Edit|Write", script: "~/.claude/skills/impeccable/scripts/hook.mjs", exists: false, at: null },
@@ -282,19 +379,42 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
     const text = JSON.stringify(env.snapshot());
     for (const value of Object.values(ENV_PLANTED)) expect(text).not.toContain(value);
     const opened = touched();
-    for (const never of ["/.credentials.json", "/.claude.json", "/.secrets", "/.ssh", "/projects/", "/history.jsonl", "/plugins/data", "/.env"]) expect(opened.filter((p) => p.includes(never))).toEqual([]);
+    for (const never of ["/.credentials.json", "/.claude.json", "/.secrets", "/.ssh", "/projects/", "/history.jsonl", "/plugins/data", "/.env", "/.aws"]) expect(opened.filter((p) => p.includes(never))).toEqual([]);
+    expect(text).not.toContain(PLANTED_AWS);
   });
 });
 
 describe("snapshot — the other states", () => {
-  /** A fresh environment, changed by `change` before it is read. */
+  /** A fresh environment, changed by `change` before it is read; `.snap` is the whole snapshot. */
   function variant(change: (paths: ReturnType<typeof writeEnv>) => void) {
     const dir = mkdtempSync(join(temp, "variant-"));
     const made = writeEnv({ home: join(dir, "home"), projects: join(dir, "dev"), now: NOW });
     change(made);
     const snap = createEnv({ home: made.home, configDir: null, roots: [made.projects] }).snapshot();
-    return (id: string) => snap.deps.find((d) => d.id === id);
+    return Object.assign((id: string) => snap.deps.find((d) => d.id === id), { snap });
   }
+
+  test("an unparsable settings.json: the hooks and mattpocock rows name the file and why it was not read, and nothing of it leaves", () => {
+    const planted = `planted-broken-settings-${"b".repeat(12)}`;
+    const dep = variant(({ claude }) => writeFileSync(join(claude, "settings.json"), `{"env": {"API_TOKEN": "${planted}"`));
+    const cause = "~/.claude/settings.json не прочитан: в нём ошибка синтаксиса JSON";
+    expect(dep("hooks")).toMatchObject({ state: "broken", cause });
+    expect(dep("mattpocock-skills")).toMatchObject({ state: "broken", cause });
+    expect(JSON.stringify(dep.snap)).not.toContain(planted);
+  });
+
+  test("a branch only behind origin does not read «есть неотправленные коммиты»", () => {
+    const dep = variant(({ repo }) => {
+      const [local, origin] = branchShas(repo);
+      looseCommit(repo, origin, [local]);
+    });
+    expect(dep("fsloop")?.version).toBe("коммит a606d6d · отстаёт от origin");
+  });
+
+  test("a branch whose history does not reach origin's commit: «расходится с origin»", () => {
+    const dep = variant(() => {});
+    expect(dep("fsloop")?.version).toBe("коммит a606d6d · расходится с origin");
+  });
 
   test("a repo without SKILL.md: fsloop «сломан», naming where", () => {
     const dep = variant(({ repo }) => rmSync(join(repo, "skills", "fsloop", "SKILL.md")));

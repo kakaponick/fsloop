@@ -68,6 +68,37 @@ describe("maskSecrets — SECRET_<NAME>", () => {
   });
 });
 
+describe("maskSecrets — a value never borrowed from the next line", () => {
+  test.each([
+    ["a YAML key that opens a map", "mcp:\n  api_key: abcd1234efgh5678", "mcp:\n  api_key: ••••••"],
+    ["an env key with an empty value", "EMPTY=\nAPI_TOKEN=abcd1234efgh5678", "EMPTY=\nAPI_TOKEN=••••••"],
+    ["a YAML oauth token under its host", "github.com:\n    user: someone\n    oauth_token: fakefake9876abcd", "github.com:\n    user: someone\n    oauth_token: ••••••"],
+  ])("%s", (_, text, masked) => {
+    expect(maskSecrets(text)).toEqual({ text: masked, masked: 1 });
+  });
+});
+
+describe("maskSecrets — names that only look like secrets", () => {
+  test("a package's author is no auth: not masked, not counted", () => {
+    const text = '{ "name": "impeccable", "author": "pbakaus/impeccable" }';
+    expect(maskSecrets(text)).toEqual({ text, masked: 0 });
+  });
+  test("an Authorization value still is", () => {
+    expect(maskSecrets('"Authorization": "Basic Zm9vYmFyYmF6cXV4"')).toEqual({ text: '"Authorization": "••••••"', masked: 1 });
+  });
+});
+
+describe("maskSecrets — a long run of word characters", () => {
+  test("256 KB of them is answered well within 200 ms", () => {
+    // no separator after the run: an unanchored name pattern tries every start in it (32 KB took 4.8 s, runtime-4)
+    const text = `${x(256 * 1024, "a")} end`;
+    const start = performance.now();
+    const out = maskSecrets(text);
+    expect(performance.now() - start).toBeLessThan(200);
+    expect(out.masked).toBe(0);
+  });
+});
+
 describe("maskSecrets — the count and the fixed width", () => {
   test("every match counts once and reads the same six dots, whatever its length", () => {
     const out = maskSecrets(`a: ghp_${x(36)}\nb: ghp_${x(80)}\nTOKEN=${x(200)}`);

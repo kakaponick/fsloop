@@ -8,7 +8,7 @@
 import { CopyIcon } from "lucide-react";
 import { Fragment, useEffect, useState, type Ref } from "react";
 import { Link } from "react-router-dom";
-import { ENV_STATE, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvSnapshot } from "../../shared/env.ts";
+import { ENV_STATE, TEXT_MAX, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvSnapshot } from "../../shared/env.ts";
 import { mskDateTime, mskTime } from "../../shared/text.ts";
 import { useApi, type EnvRead } from "@/api";
 import { cn } from "@/lib/utils";
@@ -49,7 +49,6 @@ export interface EnvReaderProps {
   titleRef?: Ref<HTMLHeadingElement>;
 }
 
-const TEXT_SHOWN = 256 * 1024;
 const MAIN_DOCS = ["SKILL.md", "README.md"];
 
 type Read =
@@ -243,7 +242,7 @@ function FileText({ name, file }: { name: string; file: EnvFile }) {
   if (file.binary) return <p className="m-0 text-sm text-ink-2">{binaryText(file.size)}</p>;
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      {file.truncated && <p className="m-0 text-xs text-muted-foreground">{truncatedText(TEXT_SHOWN, file.size)}</p>}
+      {file.truncated && <p className="m-0 text-xs text-muted-foreground">{truncatedText(TEXT_MAX, file.size)}</p>}
       {/\.md$/i.test(name) ? (
         <RunningText text={markdown(file.text ?? "")} />
       ) : (

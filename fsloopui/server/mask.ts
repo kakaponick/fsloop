@@ -22,11 +22,13 @@ const SHAPES: readonly RegExp[] = [
 /** «Bearer <token>»: the word stays, the token goes. */
 const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{20,}/g;
 
-/** A name that holds a secret. */
-const SECRET_NAME = /secret|token|passw|pwd|api[-_]?key|auth|bearer|cookie|credential|private[-_]?key|session[-_]?id/i;
+/** A name that holds a secret. `auth` is any auth but an author's: `authorization` still is one. */
+const SECRET_NAME = /secret|token|passw|pwd|api[-_]?key|auth(?!or(?!i[sz]ation))|bearer|cookie|credential|private[-_]?key|session[-_]?id/i;
 
-/** `NAME=value`, `"name": "value"`, `name: value`: the name, the separator, then a quoted or a bare value. */
-const ASSIGNMENT = /(["']?)([A-Za-z_][\w.-]*)\1(\s*[:=]\s*)(?:"([^"\n]*)"|'([^'\n]*)'|([^\s,;'"]+))/g;
+/** `NAME=value`, `"name": "value"`, `name: value`: the name, the separator, then a quoted or a bare value — all on one
+ * line, so a key with an empty value never takes the next line as its value. The name starts where no name character
+ * stands before it, so a long run of them is tried once, not from each of its characters. */
+const ASSIGNMENT = /(?<![\w.-])(["']?)([A-Za-z_][\w.-]*)\1([ \t]*[:=][ \t]*)(?:"([^"\n]*)"|'([^'\n]*)'|([^\s,;'"]+))/g;
 
 /** A value that names another value and holds none: `$X`, `${X}`, `process.env.X`, `<…>`. */
 const isReference = (value: string) => /^\$\{?\w+\}?$/.test(value) || /^process\.env\.\w+$/.test(value) || /^<[^>]*>$/.test(value);

@@ -399,7 +399,7 @@ describe("GET /api/env, /api/env/dir, /api/env/file — the agent's environment,
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     const body = await res.json();
-    expect(body.deps.map((d: { id: string; state: string }) => `${d.id}=${d.state}`)).toEqual(["fsloop=installed", "impeccable=outdated", "mattpocock-skills=installed", "ui-sdk=installed", "ai-socket=installed", "hooks=outdated"]);
+    expect(body.deps.map((d: { id: string; state: string }) => `${d.id}=${d.state}`)).toEqual(["fsloop=installed", "impeccable=outdated", "mattpocock-skills=installed", "ui-sdk=installed", "ai-socket=installed", "hooks=scriptMissing"]);
     expect(body.sources[0]).toMatchObject({ id: "user", label: "~/.claude" });
   });
 

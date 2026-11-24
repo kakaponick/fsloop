@@ -5,18 +5,25 @@
 import { plural } from "./text.ts";
 import type { StateEntry, Tone } from "./states.ts";
 
-export type EnvState = "broken" | "missing" | "outdated" | "optional" | "installed";
+export type EnvState = "broken" | "missing" | "scriptMissing" | "outdated" | "optional" | "installed";
 
-/** Worst first: `rank` orders the states, and the worst over places is the lowest. */
+/** Worst first: `rank` orders the states, and the worst over places is the lowest. The two amber states share a rank:
+ * a row holds one or the other, never both. */
 export const ENV_STATE: Record<EnvState, StateEntry> = {
   broken: { compact: "сломан", full: "сломан — запуск находит его, но не может использовать", tone: "danger", rank: 0, meaning: "Найден, но запуск не может его использовать: ссылка никуда не ведёт, нет SKILL.md или нужного файла." },
   missing: { compact: "не установлен", full: "не установлен — fsloop без него не работает", tone: "danger", rank: 1, meaning: "Запуск fsloop его не находит, а он нужен." },
+  scriptMissing: { compact: "устарел", full: "устарел — скрипта нет на месте, и на своих событиях хук завершается ошибкой", tone: "warning", rank: 2, meaning: "Файл настроек записывает хук, а его скрипта нет на месте: на своих событиях хук завершается ошибкой." },
   outdated: { compact: "устарел", full: "устарел — работает, но есть версия новее", tone: "warning", rank: 2, meaning: "Работает, но вышла версия новее или где-то лежит копия старше остальных." },
   optional: { compact: "не установлен", full: "не установлен — необязателен: fsloop обходится без него", tone: "neutral", rank: 3, meaning: "Не установлен; fsloop обходится без него." },
   installed: { compact: "установлен", full: "установлен — запуск находит его в каждом месте", tone: "success", rank: 4, meaning: "Каждый запуск находит его, проверки проходят, новее версии нет." },
 };
 
-export type DepId = "fsloop" | "impeccable" | "mattpocock-skills" | "ui-sdk" | "ai-socket" | "hooks";
+/** A file's text is read up to this many bytes; a longer one is cut (CONTRACT → Limits). */
+export const TEXT_MAX = 256 * 1024;
+/** A folder shows at most this many entries, then counts the rest. */
+export const DIR_MAX = 500;
+
+export type DepId ="fsloop" | "impeccable" | "mattpocock-skills" | "ui-sdk" | "ai-socket" | "hooks";
 
 /** The status rows in a fixed order that a refresh never changes (Strict 1). */
 export const DEPS: readonly { id: DepId; label: string }[] = [
@@ -66,7 +73,7 @@ export interface EnvPlace {
 export interface EnvDep {
   id: DepId;
   state: EnvState;
-  /** «0.1.16», «движок 4.7.0, вышла 4.10.0», «a606d6d · 12 коммитов не отправлены». */
+  /** «0.1.16», «скил 4.7.0, вышла 4.10.0», «коммит a606d6d · есть неотправленные коммиты». */
   version: string | null;
   /** Why the state is not «установлен», naming where. */
   cause: string | null;

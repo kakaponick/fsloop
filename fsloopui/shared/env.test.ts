@@ -2,7 +2,7 @@
 // it reads: the worst state over places, the foot row's attention fact, a dependency's compact line and where `/env`
 // with no address leads. Expected words are written out here, from the surface's own text.
 import { describe, expect, test } from "vitest";
-import { attention, depLine, DEPS, ENV_STATE, envHome, worstState, type EnvDep } from "./env.ts";
+import { attention, depLine, DEPS, DIR_MAX, ENV_STATE, envHome, TEXT_MAX, worstState, type EnvDep } from "./env.ts";
 
 const dep = (id: EnvDep["id"], state: EnvDep["state"], over: Partial<EnvDep> = {}): EnvDep => ({ id, state, version: null, cause: null, recordedIn: null, at: `user:skills/${id}`, places: [], checks: [], ...over });
 
@@ -14,6 +14,13 @@ describe("ENV_STATE", () => {
     expect(ENV_STATE.optional).toMatchObject({ compact: "не установлен", tone: "neutral", rank: 3 });
     expect(ENV_STATE.installed).toMatchObject({ compact: "установлен", tone: "success", rank: 4 });
     expect(ENV_STATE.optional.full).toBe("не установлен — необязателен: fsloop обходится без него");
+  });
+  test("a hook whose script is gone: amber «устарел», and its full form says what fails — not that it works", () => {
+    expect(ENV_STATE.scriptMissing).toMatchObject({ compact: "устарел", tone: "warning", rank: 2 });
+    expect(ENV_STATE.scriptMissing.full).toBe("устарел — скрипта нет на месте, и на своих событиях хук завершается ошибкой");
+  });
+  test("the limits the server reads under and the page states: 256 KB of a file, 500 entries of a folder", () => {
+    expect([TEXT_MAX, DIR_MAX]).toEqual([262_144, 500]);
   });
   test("the six rows in their fixed order, with their names", () => {
     expect(DEPS.map((d) => [d.id, d.label])).toEqual([
@@ -60,9 +67,9 @@ describe("attention — the sidebar foot row's dot and fact", () => {
 
 describe("depLine — the compact «state · version · cause»", () => {
   test("the widest real row", () => {
-    const line = depLine(dep("impeccable", "outdated", { version: "движок 4.7.0, вышла 4.10.0", cause: "в 4 проектах своя копия 0.1.14" }));
-    expect(line).toBe("устарел · движок 4.7.0, вышла 4.10.0 · в 4 проектах своя копия 0.1.14");
-    expect(line.split(/\s+/)).toHaveLength(13);
+    const line = depLine(dep("impeccable", "outdated", { version: "скил 4.7.0, вышла 4.10.0", cause: "в 4 проектах своя копия, движок 0.1.14" }));
+    expect(line).toBe("устарел · скил 4.7.0, вышла 4.10.0 · в 4 проектах своя копия, движок 0.1.14");
+    expect(line.split(/\s+/)).toHaveLength(14);
   });
   test("a row with neither version nor cause is its word", () => {
     expect(depLine(dep("fsloop", "installed"))).toBe("установлен");

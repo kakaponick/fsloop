@@ -6,7 +6,8 @@
 // and every text that leaves is masked (mask.ts).
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
-import { DEPS, worstState, type DepId, type EnvCheck, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvPlace, type EnvSnapshot, type EnvSource, type EnvState, type SourceKind } from "../shared/env.ts";
+import { inflateSync } from "node:zlib";
+import { DEPS, DIR_MAX, TEXT_MAX, worstState, type DepId, type EnvCheck, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvPlace, type EnvSnapshot, type EnvSource, type EnvState, type SourceKind } from "../shared/env.ts";
 import { plural } from "../shared/text.ts";
 import { discover } from "./discover.ts";
 import { maskSecrets } from "./mask.ts";
@@ -34,6 +35,7 @@ export const nodeIo: EnvIo = {
       closeSync(fd);
     }
   },
+  // the one folder listing of the reader: every other goes through `io.list`
   list: (path) => readdirSync(path, { withFileTypes: true }),
 };
 
@@ -50,11 +52,11 @@ export interface EnvOptions {
 
 export type EnvAnswer<T> = { status: 200; body: T } | { status: 400 | 403 | 404; body: { error: string; cause?: string } };
 
-export const TEXT_MAX = 256 * 1024;
 const SNIFF = 8 * 1024;
-export const DIR_MAX = 500;
 const DEPTH_MAX = 12;
 const HOPS_MAX = 4;
+/** How many loose commits the walk from one branch tip to the other reads at most. */
+const WALK_MAX = 200;
 const BINARY_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".exe", ".dll", ".wasm", ".zip", ".woff2", ".pdf"]);
 
 export const CAUSE = {
@@ -63,15 +65,19 @@ export const CAUSE = {
   key: "это файл ключа",
   knownHosts: "это список доверенных хостов SSH",
   denied: "здесь хранятся переписка сессий агента или ключи",
+  env: "в .env-файлах хранятся ключи и токены",
+  dot: "ссылка ведёт к имени, начинающемуся с точки: под такими именами хранятся ключи, токены и переписка сессий агента",
   outside: "ссылка ведёт за пределы просматриваемых папок",
   cycle: "ссылка ведёт в папку, которая её содержит",
   hops: `цепочка ссылок длиннее ${HOPS_MAX} шагов`,
 } as const;
 
-/** Why a file of this name is never read; null when it may be. A name starting with «.» never gets here. */
+/** Why a file of this name is never read; null when it may be. A request's own segment never starts with «.», but a
+ * link's target may be named so. */
 export function refusedName(name: string): string | null {
   const n = name.toLowerCase();
   if (n === "settings.json" || n === "settings.local.json") return CAUSE.settings;
+  if (n.startsWith(".env")) return CAUSE.env;
   if (n.endsWith(".jsonl") || n.endsWith(".log")) return CAUSE.journal;
   if (n.endsWith(".pem") || n.endsWith(".key") || n.endsWith(".p12") || n.startsWith("id_")) return CAUSE.key;
   if (n === "known_hosts") return CAUSE.knownHosts;
@@ -131,6 +137,15 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     return abs.replace(/\\/g, "/");
   };
 
+  /** The names in the home folder, through the reader's io; none when it cannot be listed. */
+  const homeNames = (): string[] => {
+    try {
+      return io.list(home).map((d) => d.name);
+    } catch {
+      return [];
+    }
+  };
+
   /** ~/.claude, every ~/.claude_* folder, and the server's own config folder. */
   const configFolders = (): string[] => {
     const out: string[] = [];
@@ -139,29 +154,27 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       if (real && isDir(real) && !out.some((o) => fold(realOf(o) ?? o) === fold(real))) out.push(resolve(p));
     };
     add(join(home, ".claude"));
-    let names: string[] = [];
-    try {
-      names = readdirSync(home).filter((n) => n.startsWith(".claude_")).sort();
-    } catch {}
+    const names = homeNames()
+      .filter((n) => n.startsWith(".claude_"))
+      .sort();
     for (const n of names) if (existsSync(join(home, n, "settings.json"))) add(join(home, n));
     if (configDir) add(configDir);
     return out;
   };
 
-  /** The denied set, by realpath: the secret store, SSH, and each config folder's own root and session folders. */
+  /** The denied set, by realpath: the secret store, SSH, and each config folder's own root, credentials and session
+   * folders. */
   const deniedSet = () => {
     const exact: string[] = [];
     const prefix: string[] = [];
     for (const p of [join(home, ".secrets"), join(home, ".ssh")]) prefix.push(realOf(p) ?? resolve(p));
-    let names: string[] = [];
-    try {
-      names = readdirSync(home).filter((n) => n === ".claude" || n.startsWith(".claude_"));
-    } catch {}
-    const configs = names.map((n) => join(home, n));
+    const configs = homeNames()
+      .filter((n) => n === ".claude" || n.startsWith(".claude_"))
+      .map((n) => join(home, n));
     if (configDir) configs.push(configDir);
     for (const c of configs) {
       const real = realOf(c) ?? resolve(c);
-      exact.push(real, join(real, "history.jsonl"));
+      exact.push(real, join(real, "history.jsonl"), join(real, ".credentials.json"));
       for (const d of CONFIG_DENIED) prefix.push(join(real, d));
     }
     return { exact, prefix };
@@ -174,14 +187,24 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
   let rootsReal = projectRoots();
   const inReach = (real: string) => under(real, homeReal) || rootsReal.some((r) => under(real, r));
 
-  /** The JSON of a small file the reader parses, or null. Only for the files CONTRACT names. */
-  const readJson = (path: string): unknown => {
+  /** A small file the reader parses — only the files CONTRACT names: its JSON, null when it is absent, and why it was
+   * not read when it exists and fails. The cause never quotes the file: a parse error's message carries a piece of it. */
+  const readJsonOf = (path: string): { value: unknown; failed: string | null } => {
+    let text: string;
     try {
-      return JSON.parse(io.read(path, TEXT_MAX).toString("utf8"));
+      text = io.read(path, TEXT_MAX).toString("utf8");
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException | null)?.code;
+      if (code === "ENOENT" || code === "ENOTDIR") return { value: null, failed: null };
+      return { value: null, failed: code === "EACCES" || code === "EPERM" ? "нет прав на чтение" : `не открывается${code ? ` (${code})` : ""}` };
+    }
+    try {
+      return { value: JSON.parse(text), failed: null };
     } catch {
-      return null;
+      return { value: null, failed: "в нём ошибка синтаксиса JSON" };
     }
   };
+  const readJson = (path: string): unknown => readJsonOf(path).value;
 
   function readSources(): Source[] {
     const out: Source[] = [];
@@ -267,6 +290,22 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
 
   let sources: Source[] = readSources();
 
+  /** The dot folders a source lives in, by realpath: each config folder, each project's .claude, and ~/.agents, where
+   * skills are installed. Below them, and anywhere else, a name starting with «.» is never reached. */
+  const dotRootsOf = (): string[] =>
+    [join(home, ".agents"), ...sources.flatMap((s) => (s.kind === "user" || s.kind === "account" ? [s.root] : s.kind === "project" ? [join(s.root, ".claude")] : []))].map((p) => realOf(p) ?? resolve(p));
+  let dotRoots = dotRootsOf();
+  /** No segment of `real` below the root it lies in starts with «.». */
+  const dotFree = (real: string): boolean => {
+    const bases = [...dotRoots, homeReal, ...rootsReal].filter((b) => under(real, b));
+    if (!bases.length) return true;
+    const base = bases.reduce((a, b) => (b.length > a.length ? b : a));
+    return !real
+      .slice(base.length)
+      .split(/[\\/]/)
+      .some((s) => s.startsWith("."));
+  };
+
   /** The hops of a link and where it leads; `visited` holds the realpaths the walk passed, so a cycle stops there. */
   function follow(path: string, visited: readonly string[]): Link {
     const chain: string[] = [];
@@ -289,6 +328,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     if (chain.length > HOPS_MAX) return { chain: shown, real, followed: false, broken: false, cause: CAUSE.hops };
     if (visited.some((v) => under(v, real))) return { chain: shown, real, followed: false, broken: false, cause: CAUSE.cycle };
     if (!inReach(real)) return { chain: shown, real, followed: false, broken: false, cause: CAUSE.outside };
+    if (!dotFree(real)) return { chain: shown, real, followed: false, broken: false, cause: CAUSE.dot };
     if (isDenied(real)) return { chain: shown, real, followed: false, broken: false, cause: CAUSE.denied };
     return { chain: shown, real, followed: true, broken: false, cause: null };
   }
@@ -318,6 +358,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     const start = realOf(folder.path);
     if (!start) return refuse(404, `Папка ${segs[0]} не найдена`);
     if (isDenied(start)) return refuse(403, "Папка не показывается", CAUSE.denied);
+    if (!dotFree(start)) return refuse(403, "Папка не показывается", CAUSE.dot);
     let cur = start;
     const visited = [cur];
     for (let i = 1; i < segs.length; i++) {
@@ -460,8 +501,36 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     return false;
   }
 
-  /** The repo's HEAD and whether origin's branch is elsewhere, from .git's own files — no git process. */
-  function gitHead(root: string): { sha: string; unpushed: boolean } | null {
+  /** A commit's parents, read from its loose object; null when the object is not loose (packed, or absent). */
+  function parentsOf(common: string, sha: string): string[] | null {
+    try {
+      const text = inflateSync(io.read(join(common, "objects", sha.slice(0, 2), sha.slice(2)), 64 * 1024)).toString("utf8");
+      if (!text.startsWith("commit ")) return null;
+      const head = text.slice(text.indexOf("\0") + 1).split("\n\n")[0];
+      return [...head.matchAll(/^parent ([0-9a-f]{40})$/gm)].map((m) => m[1]);
+    } catch {
+      return null;
+    }
+  }
+
+  /** `from`'s history holds `to`, walked through loose commits only, at most WALK_MAX of them. */
+  function reaches(common: string, from: string, to: string): boolean {
+    const seen = new Set<string>();
+    const queue = [from];
+    while (queue.length && seen.size < WALK_MAX) {
+      const sha = queue.shift() as string;
+      if (seen.has(sha)) continue;
+      seen.add(sha);
+      const parents = parentsOf(common, sha);
+      if (!parents) continue;
+      if (parents.includes(to)) return true;
+      queue.push(...parents);
+    }
+    return false;
+  }
+
+  /** The repo's HEAD and where origin's branch stands from it, from .git's own files — no git process. */
+  function gitHead(root: string): { sha: string; origin: "same" | "ahead" | "behind" | "apart" | null } | null {
     let gitDir = join(root, ".git");
     if (isFile(gitDir)) {
       const to = /^gitdir:\s*(.+)$/m.exec(readText(gitDir) ?? "")?.[1]?.trim();
@@ -480,8 +549,11 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     const sha = ref ? refOf(ref) : /^[0-9a-f]{40}$/.test(head) ? head : null;
     if (!sha) return null;
     const origin = ref?.startsWith("refs/heads/") ? refOf(`refs/remotes/origin/${ref.slice("refs/heads/".length)}`) : null;
-    return { sha, unpushed: origin !== null && origin !== sha };
+    return { sha, origin: origin === null ? null : origin === sha ? "same" : reaches(common, sha, origin) ? "ahead" : reaches(common, origin, sha) ? "behind" : "apart" };
   }
+
+  /** Where the branch stands against origin's, as the fsloop row says it; nothing when they are one commit. */
+  const ORIGIN_WORD = { ahead: "есть неотправленные коммиты", behind: "отстаёт от origin", apart: "расходится с origin" } as const;
 
   interface Hook extends EnvHook {
     onFailure: string | null;
@@ -492,8 +564,10 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
   const SCRIPT = /(?:"[^"]*?\.(?:mjs|cjs|js|ts|ps1|exe|sh)"|'[^']*?\.(?:mjs|cjs|js|ts|ps1|exe|sh)'|[^\s"']+\.(?:mjs|cjs|js|ts|ps1|exe|sh))(?=[\s"']|$)/g;
   const PROJECT_DIR = /^(?:\$\{?CLAUDE_PROJECT_DIR\}?|%CLAUDE_PROJECT_DIR%)/;
 
-  /** The hooks each settings file registers: event, matcher and the script path a command runs — nothing else. */
-  function readHooks(): Hook[] {
+  /** The hooks each settings file registers: event, matcher and the script path a command runs — nothing else; and the
+   * settings files that exist but could not be read, with why. */
+  function readHooks(): { hooks: Hook[]; unread: { settings: string; cause: string }[] } {
+    const unread: { settings: string; cause: string }[] = [];
     const files: { path: string; owner: string; project: string | null }[] = [];
     for (const s of sources)
       if (s.kind === "user" || s.kind === "account") for (const n of ["settings.json", "settings.local.json"]) files.push({ path: join(s.root, n), owner: s.root, project: null });
@@ -505,7 +579,9 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       const real = realOf(f.path);
       if (!real || done.has(fold(real))) continue;
       done.add(fold(real));
-      const settings = readJson(f.path) as { hooks?: Record<string, unknown> } | null;
+      const read = readJsonOf(f.path);
+      if (read.failed) unread.push({ settings: display(f.path), cause: read.failed });
+      const settings = read.value as { hooks?: Record<string, unknown> } | null;
       for (const [event, groups] of Object.entries(settings?.hooks ?? {})) {
         if (!Array.isArray(groups)) continue;
         for (const g of groups as { matcher?: unknown; hooks?: unknown }[]) {
@@ -527,7 +603,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         }
       }
     }
-    return out;
+    return { hooks: out, unread };
   }
 
   /** A file's tree address, when it lies in a source's folder and its path has no dot segment. */
@@ -604,7 +680,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     return {
       id: "fsloop",
       state,
-      version: head ? `коммит ${head.sha.slice(0, 7)}${head.unpushed ? " · есть неотправленные коммиты" : ""}` : null,
+      version: head ? [`коммит ${head.sha.slice(0, 7)}`, head.origin && head.origin !== "same" ? ORIGIN_WORD[head.origin] : null].filter(Boolean).join(" · ") : null,
       cause: state === "installed" ? null : (cause ?? (own.length ? `${inProjects(own.length)} своя копия` : null)),
       recordedIn: head && repo ? display(join(repo.root, ".git")) : null,
       at,
@@ -647,7 +723,8 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         const behind = own.version !== null && userCopy?.copy?.version != null && newer(userCopy.copy.version, own.version);
         if (behind) old.push({ label: p.label, version: own.version ?? "" });
         if (own.broken) broken ??= `${p.label}: ${own.broken}`;
-        places.push({ key: own.version ?? own.real, who: p.label, path: display(join(p.root, ".claude", "skills", "impeccable")), chain: [], version: engineWord(own.version), state: own.broken ? "broken" : behind ? "outdated" : "installed" });
+        // a copy is keyed by where it lies: projects that hold the same version each hold their own copy
+        places.push({ key: own.real, who: p.label, path: display(join(p.root, ".claude", "skills", "impeccable")), chain: [], version: engineWord(own.version), state: own.broken ? "broken" : behind ? "outdated" : "installed" });
         continue;
       }
       for (const c of configs()) {
@@ -674,7 +751,8 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     return {
       id: "impeccable",
       state,
-      version: skill ? `${skill}${behindRelease ? `, вышла ${latest}` : ""}` : engineVersion,
+      // the skill's version and the engine's are two scales: each says which it is
+      version: skill ? `скил ${skill}${behindRelease ? `, вышла ${latest}` : ""}` : engineWord(engineVersion),
       cause: broken ?? (old.length ? `${inProjects(old.length)} своя копия, движок ${olds.join(", ")}` : state === "missing" ? "ни один запуск его не находит" : null),
       recordedIn: lock?.skills && "impeccable" in lock.skills ? display(join(home, ".agents", ".skill-lock.json")) : null,
       at: userAt ? `${userAt}:skills/impeccable` : null,
@@ -704,7 +782,14 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         cause ??= `${c.label}: не установлен`;
         continue;
       }
-      const enabled = (readJson(join(c.root, "settings.json")) as { enabledPlugins?: Record<string, unknown> } | null)?.enabledPlugins?.[p.key] === true;
+      const settingsPath = join(c.root, "settings.json");
+      const settings = readJsonOf(settingsPath);
+      if (settings.failed) {
+        places.push({ key: `unread:${c.root}`, who: c.label, path: display(p.installPath), chain: [], version: p.version, state: "broken" });
+        cause ??= `${display(settingsPath)} не прочитан: ${settings.failed}`;
+        continue;
+      }
+      const enabled = (settings.value as { enabledPlugins?: Record<string, unknown> } | null)?.enabledPlugins?.[p.key] === true;
       if (!enabled) {
         places.push({ key: `off:${c.root}`, who: c.label, path: display(p.installPath), chain: [], version: p.version, state: "missing" });
         cause ??= `выключен в ${display(join(c.root, "settings.json"))}`;
@@ -734,7 +819,8 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     if (direct) return direct;
     let subs: string[] = [];
     try {
-      subs = readdirSync(root, { withFileTypes: true })
+      subs = io
+        .list(root)
         .filter((d) => d.isDirectory() && !d.name.startsWith(".") && d.name !== "node_modules")
         .map((d) => d.name)
         .sort();
@@ -805,25 +891,34 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     };
   }
 
-  function hooksDep(hooks: Hook[]): EnvDep {
+  /** «Хуки настроек»: a settings file that cannot be read hides its hooks, so it is «сломан» and named first; a
+   * registered script that is gone is «устарел» in the state that says the hook fails on its events. */
+  function hooksDep(hooks: Hook[], unread: { settings: string; cause: string }[]): EnvDep {
     const missing = [...new Set(hooks.filter((h) => !h.exists).map((h) => h.script))];
     const bySettings = [...new Set(hooks.map((h) => h.settings))];
     const n = missing.length;
+    const unreadCause = unread.length ? `${unread[0].settings} не прочитан: ${unread[0].cause}` : null;
     return {
       id: "hooks",
-      state: n ? "outdated" : "installed",
+      state: unread.length ? "broken" : n ? "scriptMissing" : "installed",
       version: null,
-      cause: n ? `${n} ${plural(n, ["скрипт не найден", "скрипта не найдены", "скриптов не найдены"])}` : null,
+      cause: unreadCause ?? (n ? `${n} ${plural(n, ["скрипт не найден", "скрипта не найдены", "скриптов не найдены"])}` : null),
       recordedIn: null,
       at: "hooks",
-      places: bySettings.map((s) => {
-        const lost = hooks.filter((h) => h.settings === s && !h.exists);
-        return { who: s, path: s, chain: [], version: null, state: lost.length ? "outdated" : "installed" };
-      }),
-      checks: bySettings.map((s) => {
-        const lost = [...new Set(hooks.filter((h) => h.settings === s && !h.exists).map((h) => h.script))];
-        return check(`${s}: каждый скрипт на месте`, lost.length === 0, `не найден ${lost.join(", ")}`);
-      }),
+      places: [
+        ...unread.map((u): EnvPlace => ({ who: u.settings, path: u.settings, chain: [], version: null, state: "broken" })),
+        ...bySettings.map((s): EnvPlace => {
+          const lost = hooks.filter((h) => h.settings === s && !h.exists);
+          return { who: s, path: s, chain: [], version: null, state: lost.length ? "scriptMissing" : "installed" };
+        }),
+      ],
+      checks: [
+        ...unread.map((u) => check(`${u.settings}: прочитан`, false, u.cause)),
+        ...bySettings.map((s) => {
+          const lost = [...new Set(hooks.filter((h) => h.settings === s && !h.exists).map((h) => h.script))];
+          return check(`${s}: каждый скрипт на месте`, lost.length === 0, `не найден ${lost.join(", ")}`);
+        }),
+      ],
     };
   }
 
@@ -831,8 +926,9 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     denied = deniedSet();
     rootsReal = projectRoots();
     sources = readSources();
-    const hooks = readHooks();
-    const byId: Record<DepId, () => EnvDep> = { fsloop: () => fsloopDep(hooks), impeccable: impeccableDep, "mattpocock-skills": mattpocockDep, "ui-sdk": uiSdkDep, "ai-socket": aiSocketDep, hooks: () => hooksDep(hooks) };
+    dotRoots = dotRootsOf();
+    const { hooks, unread } = readHooks();
+    const byId: Record<DepId, () => EnvDep> = { fsloop: () => fsloopDep(hooks), impeccable: impeccableDep, "mattpocock-skills": mattpocockDep, "ui-sdk": uiSdkDep, "ai-socket": aiSocketDep, hooks: () => hooksDep(hooks, unread) };
     return {
       readAt: new Date(now()).toISOString(),
       sources: sources.map(({ id, kind, label, path, configEnv, folders }) => ({ id, kind: kind as SourceKind, label, path, configEnv, folders: [...folders].map(([key, f]) => ({ key, label: f.label })) })),
