@@ -106,7 +106,7 @@ components:
 
 # Design System: fsloopUI
 
-Visual system only: tokens, colour, type, depth and the look of the shared components. Who the product is for, its voice and its glossary live in `PRODUCT.md`; how to build UI — `.claude/rules/ui.md` (the project's rules) over fsloop's `skills/fsloop/law/ui.md`, `ux.md`, `table.md`. The theme is `fsloopui/src/styles/index.css`; the shared components are `fsloopui/src/ui/`, built on the shadcn/ui library in `fsloopui/src/components/ui/` (style `radix-nova`, base `neutral`); every part in its states is on the kit page, `/kit` in dev.
+Visual system only: tokens, colour, type, depth and the look of the shared components. Who the product is for, its voice and its glossary live in `PRODUCT.md`; how to build UI — `.claude/rules/ui.md` (the project's rules) over fsloop's `skills/fsloop/law/ui.md`, `ux.md`, `table.md`. The theme is `fsloopui/src/styles/index.css`; the shared components are `fsloopui/src/ui/`, built on ui-sdk (`@ui-sdk/react`, `.claude/rules/ui.md` → Components 1), the shadcn/ui sources in `fsloopui/src/components/ui/` (style `radix-nova`, base `neutral`) staying only until each part has moved; every part in its states is on the kit page, `/kit` in dev.
 
 ## Overview
 
@@ -307,7 +307,7 @@ The roles of `law/ui.md` → Roles, as fsloopUI fills them:
 
 | role | component |
 |---|---|
-| primitives | the shadcn/ui library, `fsloopui/src/components/ui/` |
+| primitives | ui-sdk, `@ui-sdk/react` (the shadcn/ui sources in `fsloopui/src/components/ui/` until the move ends — `.claude/rules/ui.md` → Components 1) |
 | status dot | `StatusDot` (`src/ui/status-dot.tsx`) |
 | glossary tooltip | `GlossaryTooltip` (`src/ui/tooltip.tsx`) |
 | blocked action | `Hint` holding the reason, on a control that stays focusable |
@@ -331,7 +331,7 @@ The roles of `law/ui.md` → Roles, as fsloopUI fills them:
 - **Do** set ids, paths and commands in mono, and what a critic wrote as written.
 
 ### Don't:
-- **Don't** use a skeleton, anywhere; the library's `skeleton` is never imported.
+- **Don't** use a skeleton, anywhere; no skeleton component is imported or written.
 - **Don't** colour a state as a badge, a fill, a border or a word; never a pulse on «работает».
 - **Don't** write a raw colour, radius or size in a component; the theme's token is the answer.
 - **Don't** bold the active tab or anything that toggles: a weight change shifts its neighbours.

@@ -44,7 +44,7 @@
   /plugin marketplace add mattpocock/skills
   /plugin install mattpocock-skills@mattpocock
   ```
-- Для UI-юнитов — скилл [impeccable](https://github.com/pbakaus/impeccable) в `.claude/skills/` проекта или в `~/.claude/skills/`. Если в проекте есть `components.json` (shadcn/ui), пригодится и скилл `shadcn`.
+- Для UI-юнитов — скилл [impeccable](https://github.com/pbakaus/impeccable) в `.claude/skills/` проекта или в `~/.claude/skills/`. Если в проекте есть `components.json` (shadcn/ui), пригодится и скилл `shadcn`, если стоит `@ui-sdk/*` — скилл `ui-sdk`. fsloopUI переезжает с shadcn/ui на ui-sdk (`.claude/rules/ui.md` → Components).
 - fsloop ссылается на внутренние файлы и разделы этих скиллов: у impeccable — `reference/craft-floor.md`, `reference/new-work.md` (§3), фазы `shape`, оценки A и B в `critique`; у `mattpocock-skills` — список шага 3 в `code-review` и `DEEPENING.md` в `codebase-design`. Проверено с impeccable 0.1.16 (`scripts/VERSION`). После обновления любого из них убедитесь, что эти файлы и разделы на месте.
 - Тесты `skills/fsloop-audit` идут под [bun](https://bun.sh) (`bun:test`); остальные — под `node --test`.
 - Необязательно:
