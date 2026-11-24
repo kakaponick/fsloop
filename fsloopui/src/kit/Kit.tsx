@@ -59,10 +59,9 @@ import {
   useReveal,
   type HeldCounts,
 } from "@/ui";
-import { Highlight } from "@/table";
+import { Highlight, pushHistory, SearchBox } from "@/table";
 import { LIVENESS_GLOSSARY } from "../app/words.ts";
 import { PlaceButton } from "../views/conventions/index.tsx";
-import { JumpField } from "../views/journal/index.tsx";
 import { FINDING_TEXT, frames, GOAL, REPORT_TEXT, RUNS, type KitRun } from "./fixtures.ts";
 import { TableSection } from "./table.tsx";
 
@@ -616,14 +615,14 @@ function OverlaysSection() {
   );
 }
 
-/** The in-field cap of a key that focuses a field (`FieldCap`), on the journal's own jump field: G focuses the field;
+/** The in-field cap of a key that focuses a field (`FieldCap`), on the product's own search: «/» focuses the field;
  * the cap steps aside while the field is focused or filled, its box kept. Focused, the field's border turns pencil. */
 function FieldCapCase() {
-  const field = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
+  const [history, setHistory] = useState<readonly string[]>([]);
   return (
-    <div className="w-56">
-      <JumpField field={field} value={value} onValueChange={setValue} onJump={() => notify.success(`К решению #${value}`)} range={["1", "143"]} />
+    <div className="w-80">
+      <SearchBox value={value} onChange={setValue} placeholder="Вопрос, решение, почему, этап, id" history={history} onCommit={(term) => setHistory((h) => pushHistory(h, term))} />
     </div>
   );
 }

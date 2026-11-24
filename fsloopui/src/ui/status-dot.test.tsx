@@ -115,7 +115,7 @@ describe("change marks", () => {
 
   test("p1-review-critic-code-2#code-22: every list row that wears the current or the edge mark takes it from `markProps`, never by hand", () => {
     const read = (rel: string) => readFileSync(join(import.meta.dirname, "..", rel), "utf8").replace(/\r\n/g, "\n");
-    for (const rel of ["app/run-card.tsx", "app/sidebar.tsx", "views/reports/rail.tsx", "views/journal/index.tsx"]) {
+    for (const rel of ["app/run-card.tsx", "app/sidebar.tsx", "views/reports/rail.tsx"]) {
       expect(read(rel), rel).toMatch(/\bmarkProps\(/);
       expect(read(rel), rel).not.toMatch(/\b(TARGET_MARK|EDGE_MARK)\b/);
     }

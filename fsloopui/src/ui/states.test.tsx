@@ -187,9 +187,9 @@ describe("code-6: one field look (DESIGN.md → Controls, The Focus Rule)", () =
     }
   });
 
-  test("the search, the verdict's note, the journal's jump field and the kit read it; no field is left on `border-input` or `border-ring`", () => {
-    for (const rel of ["table/search.tsx", "views/findings/verdict.tsx", "views/journal/index.tsx", "kit/Kit.tsx"]) expect(read(rel), rel).not.toMatch(/border-input|:border-ring\b/);
-    for (const rel of ["table/search.tsx", "views/findings/verdict.tsx", "views/journal/index.tsx"]) expect(read(rel), rel).toMatch(/\bFIELD\.(input|textarea)\b/);
+  test("the search, the verdict's note and the kit read it; no field is left on `border-input` or `border-ring`", () => {
+    for (const rel of ["table/search.tsx", "views/findings/verdict.tsx", "kit/Kit.tsx"]) expect(read(rel), rel).not.toMatch(/border-input|:border-ring\b/);
+    for (const rel of ["table/search.tsx", "views/findings/verdict.tsx"]) expect(read(rel), rel).toMatch(/\bFIELD\.(input|textarea)\b/);
   });
 });
 
