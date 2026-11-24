@@ -6,8 +6,7 @@
 // so a held row keeps its height (rules/ui → Strict 1); the open run wears the pencil bar, a changed one the edge mark.
 import { Link } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
-import { cn } from "@/lib/utils";
-import { EDGE_MARK, flatItem, ListRow, TARGET_MARK } from "../ui/index.ts";
+import { flatItem, ListRow, markProps } from "../ui/index.ts";
 import type { Group } from "./held.ts";
 import { runPath } from "./routes.ts";
 import { NEW_MARK, runRow } from "./words.ts";
@@ -40,7 +39,7 @@ export function RunRow({ card, group, now, lost, current, fresh, gone, onPick }:
       aria-current={current ? "page" : undefined}
       aria-label={mark ? `${face.label} · ${NEW_MARK}` : face.label}
       data-group={group}
-      data-edge={mark ? "" : undefined}
+      {...markProps({ edge: mark, target: current })}
       tone={face.tone}
       name={{
         text: (
@@ -53,7 +52,6 @@ export function RunRow({ card, group, now, lost, current, fresh, gone, onPick }:
       fact={face.fact && <span title={face.factTitle ?? undefined}>{face.fact}</span>}
       second={face.loud ? { text: <span className="text-foreground">{face.second.text}</span>, title: face.second.title } : face.second}
       third={face.third ?? undefined}
-      className={cn(current ? TARGET_MARK : mark && EDGE_MARK)}
     />
   );
 }

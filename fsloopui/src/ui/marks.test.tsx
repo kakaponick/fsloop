@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import "./test-setup.ts";
-import { renderHook } from "@testing-library/react";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { act, render, renderHook } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 import { THRESHOLDS } from "../../shared/liveness.ts";
 import { applyStylesheet } from "../app/layout-testing.ts";
-import { EDGE_MARK, EDGE_MS, FOCUS_ROW, markProps, OPEN_FRAME, TARGET_MARK, useEdgeMarks } from "./marks.tsx";
+import { EDGE_MS, FOCUS_ROW, markProps, OPEN_FRAME, OwnMark, useEdgeMarks } from "./marks.tsx";
+import { drawnShadows, LIGHT } from "./test-marks.ts";
 
 interface Row {
   key: string;
@@ -15,6 +18,14 @@ interface Row {
 const id = (r: Row) => r.key;
 /** The view's own sign: what a change of the run moves. Here the note is the user's, not the run's. */
 const sign = (r: Row) => r.state;
+
+/** Every product source but the tests and their helpers, by its path under src/. */
+const src = join(__dirname, "..");
+const sources = (readdirSync(src, { recursive: true }) as string[])
+  .map((f) => f.replace(/\\/g, "/"))
+  .filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) && !/(?:^|\/)test-[^/]*$/.test(f))
+  .map((file) => ({ file, text: readFileSync(join(src, file), "utf8").replace(/\r\n/g, "\n") }));
+const others = sources.filter(({ file }) => file !== "ui/marks.tsx");
 
 describe("the edge mark (rules/ui → Conventions 9): one hook for every live list", () => {
   test("the first read marks nothing; a change the view's sign sees marks its row until «the last minutes» pass", () => {
@@ -45,44 +56,95 @@ describe("the edge mark (rules/ui → Conventions 9): one hook for every live li
 });
 
 // The world «Поля» (surfaces/shell.md → WORLD table idiom): the operator's own place is one pencil mark on the margin.
-describe("p1-decompose-design-check#design-1: the current-row pencil bar — one mark for the current row and a link's target", () => {
-  test("the current row and a link's target are one mark: the muted ground and the pencil bar on the margin's left edge", () => {
-    expect(TARGET_MARK).toBe("bg-muted shadow-current");
-    expect(markProps({ target: true }).className).toBe("bg-muted shadow-current");
+// Each look is read as the browser paints it, from the product's stylesheet (light: pencil #3552d4, ink-3 #625f78,
+// muted #ecebf2, rule #c6c3d4).
+describe("p1-decompose-design-check#design-1, p1-review-critic-code-2#code-30: the current-row pencil bar — one mark for the current row and a link's target", () => {
+  test("the current row and a link's target: the muted ground and a 2 px pencil bar on the margin's left edge, inside the box; the edge mark a 2 px ink-3 bar in the same place, and the current mark wins over it", async () => {
+    const { container } = render(
+      <>
+        <div data-row="target" {...markProps({ target: true })} />
+        <div data-row="edge" {...markProps({ edge: true })} />
+        <div data-row="both" {...markProps({ edge: true, target: true })} />
+        <div data-row="none" {...markProps({})} />
+      </>,
+    );
+    await applyStylesheet();
+    const row = (name: string) => container.querySelector(`[data-row=${name}]`) as HTMLElement;
+    expect(drawnShadows(row("target"))).toEqual([`${LIGHT.pencil} 2px 0px inset`]);
+    expect(getComputedStyle(row("target")).backgroundColor).toBe(LIGHT.muted);
+    expect(drawnShadows(row("edge"))).toEqual([`${LIGHT.ink3} 2px 0px inset`]);
+    expect(getComputedStyle(row("edge")).backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(drawnShadows(row("both"))).toEqual([`${LIGHT.pencil} 2px 0px inset`]);
+    expect(row("both")).toHaveAttribute("data-target", "");
+    expect(row("both")).toHaveAttribute("data-edge", "");
+    expect(drawnShadows(row("none"))).toEqual([]);
+    for (const name of ["target", "edge", "both"]) expect(getComputedStyle(row(name)).borderLeftWidth).toMatch(/^(?:0px)?$/);
   });
 
-  test("the edge mark is its own bar in the same place, and the current mark wins over it", () => {
-    expect(EDGE_MARK).toBe("shadow-edge");
-    expect(markProps({ edge: true }).className).toBe("shadow-edge");
-    const both = markProps({ edge: true, target: true });
-    expect(both.className).toBe("bg-muted shadow-current");
-    expect(both["data-target"]).toBe("");
-  });
-
-  test("a focused row of a table or a list draws no outline: the pencil focus ring inside its box", () => {
-    expect(FOCUS_ROW).toBe("outline-none focus-visible:shadow-focus-row");
+  test("p1-review-critic-code-2#code-22: no row picks between the current and the edge mark by hand — markProps decides, the current mark winning", () => {
+    expect(others.filter(({ text }) => /\bEDGE_MARK\b|\?\s*TARGET_MARK\s*:/.test(text)).map(({ file }) => file)).toEqual([]);
+    for (const file of ["app/run-card.tsx", "views/reports/rail.tsx"]) expect(sources.find((s) => s.file === file)?.text, file).toMatch(/\.\.\.markProps\(\{\s*edge\b[^}]*\btarget\b/);
   });
 });
 
-describe("p3-decompose-design-check#design-4: the open row's frame — one export for the table and ExpandingFindings", () => {
-  test("design-1: a 1 px inset frame in the rule's ink (pencil on a link's target): the row draws its top and sides, the detail its sides and bottom", () => {
-    expect(OPEN_FRAME.muted).toBe("[--frame:var(--rule)]");
-    expect(OPEN_FRAME.target).toBe("[--frame:var(--pencil)]");
-    // theme shadows, as the edge and target marks are (src/ui/tokens.test.ts: no arbitrary size in a component)
-    expect(OPEN_FRAME.row).toBe("shadow-open-row");
-    expect(OPEN_FRAME.detail).toBe("shadow-open-detail");
+describe("p1-review-critic-code-2#code-24: a focused row — one constant, one behaviour", () => {
+  test("a row the keys brought focus to draws the 2 px pencil frame inside its box, no outline; a mouse click's focus draws none", async () => {
+    const { container } = render(<div tabIndex={0} className={FOCUS_ROW} />);
+    const row = container.firstElementChild as HTMLElement;
+    act(() => row.focus());
+    // jsdom matches :focus-visible on every focus, as a browser does on the keys' focus
+    await applyStylesheet();
+    expect(drawnShadows(row)).toEqual([`${LIGHT.pencil} 0px 0px 0px 2px inset`]);
+    expect(getComputedStyle(row).outlineStyle).toMatch(/^(?:none)?$/);
+    // a browser never matches it on a focus the mouse gave: the stylesheet read as the mouse user's browser applies it
+    const style = document.head.querySelector("style[data-product-stylesheet]") as HTMLStyleElement;
+    style.textContent = (style.textContent ?? "").replaceAll(":focus-visible", ":not(*)");
+    expect(drawnShadows(row)).toEqual([]);
   });
 
-  test("drawn inside the box (an inset shadow), so opening a row moves nothing: the product's stylesheet builds both parts", async () => {
-    document.body.innerHTML = `<div id="row" class="${OPEN_FRAME.muted} ${OPEN_FRAME.row}"></div><div id="detail" class="${OPEN_FRAME.muted} ${OPEN_FRAME.detail}"></div>`;
+  test("no source but marks.tsx writes a row's focus frame: every table and list row reads FOCUS_ROW", () => {
+    expect(others.filter(({ text }) => /(?:^|[\s"'`])(?:[\w-]+:)*focus(?:-visible)?:shadow-focus-row\b/m.test(text)).map(({ file }) => file)).toEqual([]);
+  });
+});
+
+describe("p3-decompose-design-check#design-4, p1-review-critic-code-2#code-30: the open row's frame — one export for the table and ExpandingFindings", () => {
+  test("design-1: a 1 px inset frame in the rule's ink, pencil on a link's target — the row draws its top and sides, the detail its sides and bottom", async () => {
+    const { container } = render(
+      <>
+        <div data-part="row" className={`${OPEN_FRAME.muted} ${OPEN_FRAME.row}`} />
+        <div data-part="detail" className={`${OPEN_FRAME.muted} ${OPEN_FRAME.detail}`} />
+        <div data-part="target-row" className={`${OPEN_FRAME.target} ${OPEN_FRAME.row}`} />
+        <div data-part="target-detail" className={`${OPEN_FRAME.target} ${OPEN_FRAME.detail}`} />
+      </>,
+    );
     await applyStylesheet();
-    const css = document.head.querySelector("style[data-product-stylesheet]")?.textContent ?? "";
-    expect(css).toContain("inset 0 1px 0 0 var(--tw-shadow-color, var(--frame))");
-    expect(css).toContain("inset 0 -1px 0 0 var(--tw-shadow-color, var(--frame))");
-    expect(css).toMatch(/--frame:\s*var\(--rule\)/);
-    for (const id of ["row", "detail"]) {
-      const s = getComputedStyle(document.getElementById(id) as HTMLElement);
-      for (const side of ["Top", "Right", "Bottom", "Left"] as const) expect(s[`border${side}Width`] === "" || s[`border${side}Width`] === "0px").toBe(true);
+    const part = (name: string) => container.querySelector(`[data-part=${name}]`) as HTMLElement;
+    expect(drawnShadows(part("row"))).toEqual([`${LIGHT.rule} 0px 1px inset`, `${LIGHT.rule} 1px 0px inset`, `${LIGHT.rule} -1px 0px inset`]);
+    expect(drawnShadows(part("detail"))).toEqual([`${LIGHT.rule} 0px -1px inset`, `${LIGHT.rule} 1px 0px inset`, `${LIGHT.rule} -1px 0px inset`]);
+    expect(drawnShadows(part("target-row"))).toEqual([`${LIGHT.pencil} 0px 1px inset`, `${LIGHT.pencil} 1px 0px inset`, `${LIGHT.pencil} -1px 0px inset`]);
+    expect(drawnShadows(part("target-detail"))).toEqual([`${LIGHT.pencil} 0px -1px inset`, `${LIGHT.pencil} 1px 0px inset`, `${LIGHT.pencil} -1px 0px inset`]);
+    // drawn inside the box, so opening a row moves nothing
+    for (const name of ["row", "detail"]) {
+      const s = getComputedStyle(part(name));
+      for (const side of ["Top", "Right", "Bottom", "Left"] as const) expect(s[`border${side}Width`]).toMatch(/^(?:0px)?$/);
     }
+  });
+});
+
+describe("p1-review-critic-code-2#code-2: the operator's own square — one OwnMark", () => {
+  test("a 6 px square of pencil with no radius, unread by a screen reader", async () => {
+    const { container } = render(<OwnMark />);
+    await applyStylesheet();
+    const mark = container.querySelector("[data-slot=own-mark]") as HTMLElement;
+    expect(mark).toHaveAttribute("aria-hidden", "true");
+    const s = getComputedStyle(mark);
+    expect([s.width, s.height, s.backgroundColor]).toEqual(["6px", "6px", LIGHT.pencil]);
+    expect([s.borderTopLeftRadius, s.borderTopRightRadius, s.borderBottomRightRadius, s.borderBottomLeftRadius]).toEqual(["0px", "0px", "0px", "0px"]);
+  });
+
+  test("the verdict's cell and the settings dialogs draw that one mark; no other source draws a pencil square of its own", () => {
+    for (const file of ["finding/cells.tsx", "app/agent-settings.tsx"]) expect(sources.find((s) => s.file === file)?.text, file).toMatch(/<OwnMark\s*\/>/);
+    const square = /["'`][^"'`\n]*(?:\bsize-1\.5\b[^"'`\n]*\bbg-pencil\b|\bbg-pencil\b[^"'`\n]*\bsize-1\.5\b)/;
+    expect(others.filter(({ text }) => square.test(text) || /\bconst OwnMark\b|function OwnMark\b/.test(text)).map(({ file }) => file)).toEqual([]);
   });
 });

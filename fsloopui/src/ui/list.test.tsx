@@ -8,9 +8,9 @@ import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
 import { NOUNS } from "../../shared/text.ts";
 import { flatItem, FlatList } from "./flat-list.tsx";
 import { ExpandRow, GROUP_HEADING, GroupHeading, ListCaption, ListRow } from "./list.tsx";
-import { OPEN_FRAME } from "./marks.tsx";
 import { copyItem, Menu } from "./menu.tsx";
 import { useReveal } from "./reveal.ts";
+import { drawnShadows, LIGHT } from "./test-marks.ts";
 
 // The production shape (surfaces/shell.md → RANGES, BLOCKS): an open run's row — the project, its id and liveness on
 // L1, what waits on L2, the settings on L3; a closed run's row on two lines; a convention's row with no state.
@@ -300,24 +300,36 @@ describe("p1-decompose-design-check#design-1: ExpandRow — the row expanded in 
       </>,
     );
     await act(settle);
+    // p1-review-critic-code-2#code-30: each look read as the browser paints it, from the product's stylesheet (light:
+    // pencil #3552d4, rule #c6c3d4, muted #ecebf2), with no focus on a row
+    const look = async () => {
+      act(() => (document.activeElement as HTMLElement | null)?.blur());
+      await applyStylesheet();
+    };
+    const panel = (row: HTMLElement) => row.closest("[data-slot=collapsible]")?.querySelector("[data-slot=collapsible-panel]") as HTMLElement;
+    const frame = (ink: string, edge: "top" | "bottom") => [`${ink} 0px ${edge === "top" ? "1px" : "-1px"} inset`, `${ink} 1px 0px inset`, `${ink} -1px 0px inset`];
     const open = trigger(b.name);
-    expect(open).toHaveClass(OPEN_FRAME.target, OPEN_FRAME.row, "bg-muted");
-    expect(open.closest("[data-slot=collapsible]")?.querySelector("[data-slot=collapsible-panel]")).toHaveClass(OPEN_FRAME.target, OPEN_FRAME.detail);
+    await look();
+    expect(drawnShadows(open)).toEqual(frame(LIGHT.pencil, "top"));
+    expect(getComputedStyle(open).backgroundColor).toBe(LIGHT.muted);
+    expect(drawnShadows(panel(open))).toEqual(frame(LIGHT.pencil, "bottom"));
     expect(open.querySelectorAll("[title]")).toHaveLength(0);
     expect(open).toHaveAttribute("data-target");
 
     const closed = trigger(a.name);
-    expect(closed).not.toHaveClass(OPEN_FRAME.row);
+    expect(drawnShadows(closed)).toEqual([]);
     expect(closed.querySelectorAll("[title]")).toHaveLength(2);
     await user.click(closed);
     await act(settle);
-    expect(closed).toHaveClass(OPEN_FRAME.muted, OPEN_FRAME.row);
-    expect(closed.closest("[data-slot=collapsible]")?.querySelector("[data-slot=collapsible-panel]")).toHaveClass(OPEN_FRAME.muted, OPEN_FRAME.detail);
-    // a target row that is closed wears the current mark
+    await look();
+    expect(drawnShadows(closed)).toEqual(frame(LIGHT.rule, "top"));
+    expect(drawnShadows(panel(closed))).toEqual(frame(LIGHT.rule, "bottom"));
+    // a target row that is closed wears the current mark: the muted ground and the 2 px pencil bar, no frame
     await user.click(open);
     await act(settle);
-    expect(open).toHaveClass("bg-muted", "shadow-current");
-    expect(open).not.toHaveClass(OPEN_FRAME.row);
+    await look();
+    expect(drawnShadows(open)).toEqual([`${LIGHT.pencil} 2px 0px inset`]);
+    expect(getComputedStyle(open).backgroundColor).toBe(LIGHT.muted);
   });
 
   test("several rows may be open; opening one moves nothing above it — the detail follows the clicked row, which keeps its place and focus (Strict 1)", async () => {

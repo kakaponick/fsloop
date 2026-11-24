@@ -5,9 +5,9 @@
   "extensions": {
     "colorMeta": {
       "shell": { "role": "neutral", "displayName": "Shell", "canonical": "#0d0c12", "light": "#e9e8ef", "token": "--shell", "tonalRamp": ["#0d0c12", "#15141c", "#1e1d28", "#22212e", "#2e2c3c", "#3d3a52", "#908da6", "#eceaf3"] },
-      "sheet": { "role": "neutral", "displayName": "Sheet", "canonical": "#15141c", "light": "#f6f5f9", "token": "--background, --card" },
+      "sheet": { "role": "neutral", "displayName": "Sheet", "canonical": "#15141c", "light": "#f6f5f9", "token": "--background" },
       "raised": { "role": "neutral", "displayName": "Raised", "canonical": "#1e1d28", "light": "#ffffff", "token": "--popover" },
-      "muted": { "role": "neutral", "displayName": "Muted", "canonical": "#22212e", "light": "#ecebf2", "token": "--muted, --secondary, --accent, --code" },
+      "muted": { "role": "neutral", "displayName": "Muted", "canonical": "#22212e", "light": "#ecebf2", "token": "--muted, --code" },
       "hairline": { "role": "neutral", "displayName": "Hairline", "canonical": "#2e2c3c", "light": "#dddbe6", "token": "--border, --input" },
       "rule": { "role": "neutral", "displayName": "Rule", "canonical": "#3d3a52", "light": "#c6c3d4", "token": "--rule" },
       "ink-1": { "role": "neutral", "displayName": "Ink 1", "canonical": "#eceaf3", "light": "#18171f", "token": "--foreground", "tonalRamp": ["#18171f", "#2e2c3c", "#47445a", "#625f78", "#908da6", "#bcb9cc", "#dddbe6", "#eceaf3"] },
@@ -18,7 +18,6 @@
       "signal-danger": { "role": "signal", "displayName": "Signal Danger", "canonical": "#f0675e", "light": "#c4372c", "token": "--destructive", "tonalRamp": ["#3d110d", "#6b1e18", "#9a2b22", "#c4372c", "#f0675e", "#f39a93", "#f8c9c5", "#fdeceb"] },
       "signal-warning": { "role": "signal", "displayName": "Signal Warning", "canonical": "#e0a640", "light": "#a36a0d", "token": "--warning", "tonalRamp": ["#33220a", "#5c3d10", "#a36a0d", "#c88a1f", "#e0a640", "#ebc27a", "#f4dcb0", "#fbf2e1"] },
       "signal-success": { "role": "signal", "displayName": "Signal Success", "canonical": "#4fa874", "light": "#2a8547", "token": "--success", "tonalRamp": ["#0d2a17", "#154627", "#1f6637", "#2a8547", "#4fa874", "#83c59d", "#bbe0c9", "#e8f5ed"] },
-      "signal-info": { "role": "chart", "displayName": "Signal Info", "canonical": "#6db3d6", "light": "#2b7fa8", "token": "--info", "tonalRamp": ["#0c2533", "#144460", "#1f6388", "#2b7fa8", "#6db3d6", "#9ccce4", "#cbe5f1", "#ecf6fb"] },
       "overlay": { "role": "neutral", "displayName": "Overlay", "canonical": "#08070cb8", "light": "#18171f99", "token": "--overlay" }
     },
     "typographyMeta": {
@@ -32,9 +31,8 @@
     "shadows": [
       { "name": "shadow-overlay", "value": "0 12px 32px -12px rgb(0 0 0 / 0.7)", "purpose": "Every overlay — popover, menu, select, combobox, dialog, toast, tooltip — on the raised ground with a 1 px rule border; flat otherwise." },
       { "name": "shadow-current", "value": "inset 2px 0 0 var(--pencil)", "purpose": "The current mark: the operator's place in a list — the current run, the current or target row, a link's object — a 2 px pencil bar on the margin's left edge, on the muted ground (TARGET_MARK = bg-muted shadow-current)." },
-      { "name": "shadow-target", "value": "inset 0 0 0 1px var(--pencil)", "purpose": "The older 1 px frame of a link's target, in pencil: no part's mark any more, kept as a name of the run's token contract only." },
       { "name": "shadow-edge", "value": "inset 2px 0 0 var(--muted-foreground)", "purpose": "The edge mark: a row changed in the last minutes, a 2 px ink-3 bar in the current mark's place; the current mark wins over it." },
-      { "name": "shadow-focus-row", "value": "inset 0 0 0 2px var(--pencil)", "purpose": "A focused row of a table or a list: outline-none focus-visible:shadow-focus-row." },
+      { "name": "shadow-focus-row", "value": "inset 0 0 0 2px var(--pencil)", "purpose": "A focused row of a table or a list, one constant for both (FOCUS_ROW = outline-none focus-visible:shadow-focus-row): drawn when the keys brought focus there, not on a mouse click." },
       { "name": "shadow-open-row", "value": "inset 0 1px 0 0 var(--frame), inset 1px 0 0 0 var(--frame), inset -1px 0 0 0 var(--frame)", "purpose": "The open row's frame (OPEN_FRAME.row): the row's top and sides in its host's --frame — rule (OPEN_FRAME.muted), or pencil on a link's target (OPEN_FRAME.target)." },
       { "name": "shadow-open-detail", "value": "inset 0 -1px 0 0 var(--frame), inset 1px 0 0 0 var(--frame), inset -1px 0 0 0 var(--frame)", "purpose": "The open row's frame (OPEN_FRAME.detail): its detail's sides and bottom, so row and detail read as one block." },
       { "name": "shadow-overflow", "value": "inset 0 -1px 0 0 var(--muted-foreground)", "purpose": "The overflow cue (OverflowCue): a hairline of ink-3 at a box's bottom edge while its content runs past it, hidden at the scroll's end; never a border or padding." },

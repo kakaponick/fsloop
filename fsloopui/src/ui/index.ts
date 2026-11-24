@@ -1,7 +1,7 @@
 // fsloopUI's shared components (DESIGN.md → Components): every presentational part a view builds from, over ui-sdk's
 // components. A view imports from here, never a second copy of a part.
 export { CLOSE, Dash, MissingLine, missingText, NotFound, NotRecorded, notFoundText, NUMBERED, numberRange, numberText, OBJECT_WORDS, type NumberedKind, type ObjectKind } from "./absent.tsx";
-export { AddressLink, addressLabel, AddressMenu, addressWhat, itemName, type AddressLinkProps } from "./address.tsx";
+export { AddressMenu, addressWhat, itemName } from "./address.tsx";
 export { Clamp, COLLAPSE, EXPAND, type ClampProps } from "./clamp.tsx";
 export { ChoiceToggles, type Choice, type ChoiceTogglesProps } from "./choice-toggles.tsx";
 export { CountLink, type CountLinkProps } from "./count-link.tsx";
@@ -25,7 +25,8 @@ export { keyLabel, Keys } from "./kbd.tsx";
 export { LINK_LOOK, LinkButton } from "./link-button.tsx";
 export { Loading, LOADING_WORD } from "./loading.tsx";
 export { ExpandRow, GROUP_HEADING, GroupHeading, ListCaption, ListRow, type ExpandRowProps, type GroupHeadingProps, type ListLine, type ListRowProps } from "./list.tsx";
-export { EDGE_MARK, EDGE_MS, FOCUS_ROW, markProps, OUT_OF_FILTER, OutOfFilter, TARGET_MARK, useEdgeMarks, type MarkState } from "./marks.tsx";
+export { EDGE_MS, FOCUS_ROW, markProps, OUT_OF_FILTER, OutOfFilter, OwnMark, TARGET_MARK, useEdgeMarks, type MarkState } from "./marks.tsx";
+export { Message, type MessageProps } from "./message.tsx";
 export { OPEN_FRAME } from "./marks.tsx";
 export { copyItem, copyLabel, Menu, PLACE_WHAT, type MenuAction, type MenuChoice, type MenuGroups, type MenuHeader, type MenuItem } from "./menu.tsx";
 export { PartFailed, partFailedText, RETRY, type Gender } from "./part-failed.tsx";

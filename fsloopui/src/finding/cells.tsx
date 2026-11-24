@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { Finding } from "../../shared/model.ts";
 import { FINDING_STATUS, NOT_RECORDED, SEVERITY, VERDICT } from "../../shared/states.ts";
 import { count, NOUNS } from "../../shared/text.ts";
-import { Dash, StatusDot, type DotState } from "@/ui";
+import { Dash, OwnMark, StatusDot, type DotState } from "@/ui";
 
 type Severe = Pick<Finding, "severity">;
 
@@ -68,7 +68,7 @@ export function FindingId({ id, hl = (t) => t }: { id: string; hl?: (text: strin
 export function VerdictCell({ finding }: { finding: Pick<Finding, "verdict"> }) {
   return finding.verdict ? (
     <span className="flex min-w-0 items-center gap-1.5">
-      <span aria-hidden="true" data-slot="verdict-mark" className="size-1.5 shrink-0 rounded-sm bg-pencil" />
+      <OwnMark />
       <span className="min-w-0 truncate">{VERDICT[finding.verdict.verdict].compact}</span>
     </span>
   ) : (

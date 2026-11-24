@@ -128,19 +128,17 @@ export function Rail({ items, findings, current, outside, arrived, hrefOf, overv
                   const state = itemState(item, findings, now, { ended: ended.has(item.id), usual: result });
                   const path = pathOf(item.id);
                   const open = item.id === current;
-                  const marks = markProps({ edge: arrived.has(item.id) && !open });
                   const kind = item.kind !== usual && item.kind !== title.word ? item.kind : null;
                   const row = (
                     <ListRow
                       {...flatItem(item.id)}
                       aria-current={open ? "page" : undefined}
-                      data-edge={marks["data-edge"]}
                       name={item.description}
                       fact={outside.has(item.id) ? <OutOfFilter /> : kind && <span data-slot="rail-kind">{kind}</span>}
                       second={state.text}
                       tone={railTone(item, findings)}
                       /* under a result line the stop is the 48 px head's foot: the scroller's 28 px padding and this 20 px margin */
-                      className={cn("snap-start border-b border-border", withResult && "scroll-mt-5", open ? TARGET_MARK : marks.className)}
+                      {...markProps({ edge: arrived.has(item.id), target: open }, cn("snap-start border-b border-border", withResult && "scroll-mt-5"))}
                       render={<Link to={hrefOf(item.id)} title={`${item.description} — ${item.kind}`} />}
                     />
                   );

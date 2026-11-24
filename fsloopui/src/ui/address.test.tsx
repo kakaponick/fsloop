@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // f22: an object on a list that is not a table — a journal's decision, a run's convention — has one address form on
 // every view (the design check: an object's address is a query key): the reveal that brings it into view moves the
-// list's own scroller and nothing above it, its number links to its address, its menu copies the whole address,
+// list's own scroller and nothing above it, its menu copies the whole address,
 // and an address the list does not hold reads one «не найдено» line that names what the run holds and closes.
 import "./test-setup.ts";
 import { fireEvent, render, screen, within } from "@testing-library/react";
@@ -9,7 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { MissingLine, missingText, NotFound, notFoundText, numberRange } from "./absent.tsx";
-import { AddressLink, AddressMenu, addressWhat, itemName } from "./address.tsx";
+import { AddressMenu, addressWhat, itemName } from "./address.tsx";
 import { revealIn, SCROLLER, useReveal } from "./reveal.ts";
 import { renderUi } from "./test-utils.tsx";
 
@@ -241,25 +241,18 @@ describe("p2-verdict-critic-craft-verdict-3#craft-1: the shared reveal moves the
 });
 
 describe("p2-verdict-critic-craft-verdict-3#craft-4: an object's own address, one form on both views", () => {
-  test("its number links to its address and opens it in place; a right click on the item copies the whole address", async () => {
+  test("a right click on the item copies the whole address", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-    const onOpen = vi.fn();
     const href = "/r/admin/a5b5ec85?view=journal&entry=40";
     renderUi(
       <AddressMenu kind="entry" href={href} header={{ text: "#40 · Question 40: which way?" }}>
         <article data-testid="item" tabIndex={-1}>
-          <AddressLink kind="entry" id="40" href={href} onOpen={onOpen} /> · проход 1 · карта
+          #40 · проход 1 · карта
         </article>
       </AddressMenu>,
     );
-    const link = screen.getByRole("link", { name: "Ссылка на решение #40" });
-    expect(link).toHaveTextContent(/^#40$/);
-    expect(link).toHaveAttribute("href", href);
-    expect(link).toHaveClass("tabular-nums");
-    await user.click(link);
-    expect(onOpen).toHaveBeenCalledOnce();
     fireEvent.contextMenu(screen.getByTestId("item"));
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByText("#40 · Question 40: which way?")).toBeInTheDocument();
@@ -268,15 +261,9 @@ describe("p2-verdict-critic-craft-verdict-3#craft-4: an object's own address, on
     expect(await screen.findByText("Скопировано: адрес решения")).toBeInTheDocument();
   });
 
-  test("a convention's number is bare, its address copied as «адрес соглашения»; a click with a modifier keeps the browser's own meaning", () => {
+  test("a decision's address is copied as «адрес решения», a convention's as «адрес соглашения»", () => {
     expect(addressWhat("entry")).toBe("адрес решения");
     expect(addressWhat("convention")).toBe("адрес соглашения");
-    const onOpen = vi.fn();
-    renderUi(<AddressLink kind="convention" id="12" href="/r/p/x?view=conventions&convention=12" onOpen={onOpen} />);
-    const link = screen.getByRole("link", { name: "Ссылка на соглашение 12" });
-    expect(link).toHaveTextContent(/^12$/);
-    fireEvent.click(link, { ctrlKey: true });
-    expect(onOpen).not.toHaveBeenCalled();
   });
 
   test("p3-review-critic-craft-3#craft-5: an item a list numbers has one name on both lists — its number, then its lead", () => {

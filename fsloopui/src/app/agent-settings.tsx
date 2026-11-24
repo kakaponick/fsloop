@@ -7,11 +7,8 @@
 import { useState, type ReactElement, type ReactNode } from "react";
 import type { Tone } from "../../shared/states.ts";
 import { cn } from "@/lib/utils";
-import { AppDialog, Button, Dot, Hint, notify, PartFailed, partFailedText, RETRY } from "../ui/index.ts";
+import { AppDialog, Button, Dot, Hint, notify, OwnMark, PartFailed, partFailedText, RETRY } from "../ui/index.ts";
 import { RESET_ALL } from "./words.ts";
-
-/** The operator's own mark before his choice: the pencil square. */
-export const OwnMark = () => <span data-slot="own-mark" aria-hidden="true" className="inline-block size-1.5 shrink-0 bg-pencil" />;
 
 /** A chosen value after the pencil square. */
 export const Own = ({ children }: { children: ReactNode }) => (

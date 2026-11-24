@@ -8,8 +8,9 @@ import { createRef, Profiler, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NOUNS } from "../../shared/text.ts";
 import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
-import { OPEN_FRAME, TARGET_MARK } from "../ui/marks.tsx";
+import { OPEN_FRAME } from "../ui/marks.tsx";
 import { UiProvider } from "../ui/provider.tsx";
+import { drawnShadows, LIGHT } from "../ui/test-marks.ts";
 import { COLLAPSE_BLOCKED, collapseAllLabel } from "./collapse-all.tsx";
 import { arrivedText, DataTable, revealRow, SELECT_ALL, type DataTableProps, type TableColumn, type TableHandle } from "./data-table.tsx";
 import { filterSummary, presetFills } from "./filters.tsx";
@@ -1066,14 +1067,17 @@ describe("live data (rules/ui → Live data 2–3; Conventions 12)", () => {
     expect(strip).toBeEmptyDOMElement();
   });
 
-  test("a row asked for by id shows even when filtered out, marked, on its page", () => {
+  test("a row asked for by id shows even when filtered out, marked, on its page", async () => {
     window.localStorage.setItem("fsloopui:table:findings:run:tga/a098a7d4", JSON.stringify({ filters: { severity: ["minor"] }, search: "" }));
     const onPageChange = vi.fn();
     renderUi(view({ target: "f-061", rows: [...ROWS, { ...make(1, 60)[0], severity: "critical" as const }], onPageChange }));
     // minor rows: 36 of 60, the target after them in the data's order → page 1 of 50
     expect(row("f-061")).toHaveAttribute("data-target");
     expect(within(row("f-061")).getByText("вне фильтра")).toBeInTheDocument();
-    expect(row("f-061")).toHaveClass(...TARGET_MARK.split(" "));
+    // code-30: the target's mark as the browser paints it — the muted ground and the 2 px pencil bar (light #3552d4)
+    await applyStylesheet();
+    expect(drawnShadows(row("f-061"))).toEqual([`${LIGHT.pencil} 2px 0px inset`]);
+    expect(getComputedStyle(row("f-061")).backgroundColor).toBe(LIGHT.muted);
   });
 
   test("a target on a later page opens that page and reports it", () => {
@@ -1094,7 +1098,7 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     expect(getComputedStyle(header("Отчёт")).color).toBe("rgb(98, 95, 120)");
   });
 
-  test("improve-3 (2): a row clicked with the mouse shows its focus ring — the row keys 1–4 will rate; it leaves with the focus", async () => {
+  test("code-24: a row's focus frame is every list's (FOCUS_ROW) — drawn when the keys brought focus there, not on a mouse click; it leaves with the focus", async () => {
     const user = userEvent.setup();
     renderUi(view());
     await user.click(within(row("f-002")).getByText("f-002"));
@@ -1106,12 +1110,18 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
       const style = document.head.querySelector("style[data-product-stylesheet]") as HTMLStyleElement;
       style.textContent = (style.textContent ?? "").replaceAll(":focus-visible", ":not(*)");
     };
-    // design-15: the focused row is `shadow-focus-row` — 2 px of pencil inside the row's box
+    // the focus frame: 2 px of pencil inside the row's box (light #3552d4)
+    const FOCUS_FRAME = `${LIGHT.pencil} 0px 0px 0px 2px inset`;
     await asAfterClick();
-    expect(getComputedStyle(row("f-002")).getPropertyValue("--tw-shadow")).toMatch(/inset 0 0 0 2px/);
-    act(() => row("f-002").blur());
-    await asAfterClick();
-    expect(getComputedStyle(row("f-002")).getPropertyValue("--tw-shadow")).not.toMatch(/2px/);
+    expect(drawnShadows(row("f-002"))).not.toContain(FOCUS_FRAME);
+    // ↓ moves the focus by the keys: the row it lands on draws the frame
+    await user.keyboard("{ArrowDown}");
+    expect(row("f-003")).toHaveFocus();
+    await applyStylesheet();
+    expect(drawnShadows(row("f-003"))).toEqual([FOCUS_FRAME]);
+    act(() => row("f-003").blur());
+    await applyStylesheet();
+    expect(drawnShadows(row("f-003"))).toEqual([]);
   });
 
   test("improve-3 (3), code-29: a hairline cue at the box's bottom edge while its rows or a detail run past it (scrollHeight > clientHeight), hidden once the box is scrolled to its end; drawn over the box, it takes no room", async () => {
@@ -1369,10 +1379,10 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     expect([...document.querySelectorAll<HTMLElement>("tr[data-current]")].map((tr) => tr.dataset.rowId)).toEqual(["f-005"]);
     await applyStylesheet();
     const s = getComputedStyle(row("f-005"));
-    // the current item's form (p1-decompose-design-check#design-1): `TARGET_MARK`, the muted ground (light #ecebf2)
-    // and the pencil bar on the margin — drawn inside, so the row keeps its 32 px and nothing moves (Strict 1)
-    expect(row("f-005")).toHaveClass(...TARGET_MARK.split(" "));
-    expect(s.backgroundColor).toBe("rgb(236, 235, 242)");
+    // the current item's form (p1-decompose-design-check#design-1, code-30): the muted ground (light #ecebf2) and the
+    // 2 px pencil bar on the margin (light #3552d4) — drawn inside, so the row keeps its 32 px and nothing moves (Strict 1)
+    expect(drawnShadows(row("f-005"))).toEqual([`${LIGHT.pencil} 2px 0px inset`]);
+    expect(s.backgroundColor).toBe(LIGHT.muted);
     expect(usedBlockSize(row("f-005"))).toBe(32);
     // the status bar is the table's part too
     act(() => within(screen.getByRole("navigation", { name: "Страницы" })).getAllByRole("button")[0].focus());

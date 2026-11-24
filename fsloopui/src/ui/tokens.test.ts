@@ -81,7 +81,7 @@ describe("theme tokens", () => {
       expect(light.has(variable!), `${variable} in light`).toBe(true);
       expect(dark.has(variable!), `${variable} in dark`).toBe(true);
     }
-    for (const name of ["background", "foreground", "muted", "muted-foreground", "border", "primary", "primary-foreground", "destructive", "warning", "success", "info", "code"]) expect(colours.has(name), name).toBe(true);
+    for (const name of ["background", "foreground", "muted", "muted-foreground", "border", "primary", "primary-foreground", "destructive", "warning", "success", "code"]) expect(colours.has(name), name).toBe(true);
   });
 
   test("no component writes a raw colour, a palette colour or an arbitrary size", () => {
@@ -116,11 +116,8 @@ describe("theme tokens", () => {
 const WORLD_COLOURS: Record<string, [string, string]> = {
   "--shell": ["#0d0c12", "#e9e8ef"],
   "--background": ["#15141c", "#f6f5f9"],
-  "--card": ["#15141c", "#f6f5f9"],
   "--popover": ["#1e1d28", "#ffffff"],
   "--muted": ["#22212e", "#ecebf2"],
-  "--secondary": ["#22212e", "#ecebf2"],
-  "--accent": ["#22212e", "#ecebf2"],
   "--code": ["#22212e", "#ecebf2"],
   "--border": ["#2e2c3c", "#dddbe6"],
   "--input": ["#2e2c3c", "#dddbe6"],
@@ -135,7 +132,6 @@ const WORLD_COLOURS: Record<string, [string, string]> = {
   "--destructive": ["#f0675e", "#c4372c"],
   "--warning": ["#e0a640", "#a36a0d"],
   "--success": ["#4fa874", "#2a8547"],
-  "--info": ["#6db3d6", "#2b7fa8"],
   "--overlay": ["#08070cb8", "#18171f99"],
 };
 
@@ -174,16 +170,16 @@ const WORLD_THEME: Record<string, string> = {
 
 // common.md → Token contract, each name as the utility a unit writes.
 const CONTRACT = [
-  ...["bg-shell", "bg-background", "bg-card", "bg-popover", "bg-muted", "bg-secondary", "bg-accent", "bg-code"],
+  ...["bg-shell", "bg-background", "bg-popover", "bg-muted", "bg-code"],
   ...["border-border", "border-input", "border-rule"],
   ...["text-foreground", "text-ink-2", "text-muted-foreground"],
   ...["text-pencil", "bg-pencil", "bg-primary", "text-primary-foreground", "ring-ring", "outline-ring"],
-  ...["bg-destructive", "bg-warning", "bg-success", "bg-info", "bg-overlay"],
+  ...["bg-destructive", "bg-warning", "bg-success", "bg-overlay"],
   ...["font-sans", "font-display", "font-mono", "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "title-lg", "title-xl"],
   ...["size-dot", "w-margin", "w-sidebar", "w-facts", "w-thumb-w", "h-thumb-h", "min-w-count", "h-strip", "max-w-measure", "max-h-text-cap", "w-stage-w", "h-stage-h", "max-h-dialog-cap"],
   ...["rounded-sm", "rounded-md", "rounded-lg"],
   ...["ease", "duration-fast", "duration-base"],
-  ...["shadow-overlay", "shadow-current", "shadow-edge", "shadow-focus-row", "shadow-open-row", "shadow-open-detail", "shadow-overflow", "shadow-overflow-end", "shadow-target"],
+  ...["shadow-overlay", "shadow-current", "shadow-edge", "shadow-focus-row", "shadow-open-row", "shadow-open-detail", "shadow-overflow", "shadow-overflow-end"],
 ];
 
 /** The stylesheet as Tailwind builds it for `candidates` — the library's imports beside the framework read as empty. */
@@ -308,16 +304,38 @@ const GROUNDS = ["--shell", "--background", "--muted", "--popover", "--code"];
 describe("p3-verdict-critic-craft-verdict#craft-2: the focus ring, computed from the tokens — every focus indicator holds 3:1 on every ground it is drawn on", () => {
   // One element's focus indicator is one class string — a quoted literal, or a stylesheet's `@apply` — and it is as
   // strong as its strongest draw in a ring token: a translucent halo beside a full pencil border (a focused field,
-  // DESIGN.md → The Focus Rule) is the border's, a halo alone is the halo's.
-  const draw = /(?<![\w-])(?:ring|outline|border)-(ring|sidebar-ring|pencil)(?:\/(\d+))?(?![\w-])/g;
+  // DESIGN.md → The Focus Rule) is the border's, a halo alone is the halo's. A ring or an outline is a focus draw as
+  // it stands; a border only under a focus variant — `focus-visible:`, `has-[…:focus-visible]:` —, since a pencil
+  // border on another state (a checked box) is not focus.
+  const draw = /^(.*:)?(ring|outline|border)-(ring|sidebar-ring|pencil)(?:\/(\d+))?$/;
+  const onFocus = /(?:^|:)focus-visible:|has-\[[^\]]*:focus-visible\]:/;
+  /** One class string's focus indicator: its strongest draw in a ring token, or null when it draws none. */
+  const indicatorOf = (classes: string): { token: string; strength: number } | null => {
+    const draws = classes.split(/[\s"'`;{}]+/).flatMap((cls) => {
+      const d = draw.exec(cls);
+      if (!d || (d[2] === "border" && !onFocus.test(d[1] ?? ""))) return [];
+      return [{ token: d[3], strength: Number(d[4] ?? 100) }];
+    });
+    return draws.length ? draws.reduce((a, b) => (b.strength > a.strength ? b : a)) : null;
+  };
+  /** The indicator's contrast on the ground it shows least on, in one theme. */
+  const worst = ({ token, strength }: { token: string; strength: number }, set: Map<string, string>) => Math.min(...GROUNDS.map((ground) => contrast(over(set.get(`--${token}`)!, strength / 100, set.get(ground)!), set.get(ground)!)));
   const indicators = sources.flatMap(({ file, text }) =>
     [...text.matchAll(/"[^"\n]*"|'[^'\n]*'|`[^`]*`|@apply[^;]*;/g)].flatMap((m) => {
-      const draws = [...m[0].matchAll(draw)].map((d) => ({ token: d[1], strength: Number(d[2] ?? 100) }));
-      if (!draws.length) return [];
-      const top = draws.reduce((a, b) => (b.strength > a.strength ? b : a));
-      return [{ file, classes: m[0], ...top }];
+      const top = indicatorOf(m[0]);
+      return top ? [{ file, classes: m[0], ...top }] : [];
     }),
   );
+
+  test("p1-review-critic-code-2#code-54: a border counts only drawn on focus — a pencil border on another state beside a halo alone is the halo's, and the halo fails", () => {
+    const planted = indicatorOf('"data-[checked]:border-pencil focus-visible:ring-2 focus-visible:ring-ring/40"');
+    expect(planted).toEqual({ token: "ring", strength: 40 });
+    for (const [name, set] of THEMES) expect(worst(planted!, set), name).toBeLessThan(3);
+    // a field's border turning pencil on focus is the full-strength indicator beside its halo (DESIGN.md → The Focus Rule)
+    expect(indicatorOf('"has-[input:focus-visible]:border-pencil has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring/40"')).toEqual({ token: "pencil", strength: 100 });
+    expect(indicatorOf('"focus-visible:border-ring focus-visible:ring-ring/40"')).toEqual({ token: "ring", strength: 100 });
+    expect(indicatorOf('"data-[checked]:border-pencil"')).toBeNull();
+  });
 
   test("the scan finds the theme's own outline at full strength, and the shared parts' indicators", () => {
     expect(indicators.some((i) => i.file === "styles/index.css" && i.token === "ring" && i.strength === 100)).toBe(true);
@@ -327,8 +345,8 @@ describe("p3-verdict-critic-craft-verdict#craft-2: the focus ring, computed from
   for (const [name, set] of THEMES) {
     test(`${name}: every element's focus indicator holds 3:1 on the shell, the sheet, a muted row, an overlay and the code ground`, () => {
       const weak = indicators.flatMap(({ file, classes, token, strength }) => {
-        const worst = Math.min(...GROUNDS.map((ground) => contrast(over(set.get(`--${token}`)!, strength / 100, set.get(ground)!), set.get(ground)!)));
-        return worst < 3 ? [`${file}: ${token}/${strength} ${worst.toFixed(2)}:1 — ${classes.slice(0, 90)}`] : [];
+        const least = worst({ token, strength }, set);
+        return least < 3 ? [`${file}: ${token}/${strength} ${least.toFixed(2)}:1 — ${classes.slice(0, 90)}`] : [];
       });
       expect(weak).toEqual([]);
     });
@@ -345,7 +363,7 @@ describe("contrast, computed from the tokens", () => {
     ["--destructive", "--background"],
   ];
   // A mark — a signal dot, the neutral dot, the pencil's bar, square and focus ring — on every ground.
-  const MARKS = ["--destructive", "--warning", "--success", "--info", "--muted-foreground", "--pencil", "--ring"];
+  const MARKS = ["--destructive", "--warning", "--success", "--muted-foreground", "--pencil", "--ring"];
 
   for (const [name, set] of THEMES) {
     test(`${name}: every ink step on every ground holds 4.5:1`, () => {
@@ -357,4 +375,31 @@ describe("contrast, computed from the tokens", () => {
       expect(low).toEqual([]);
     });
   }
+});
+
+describe("p1-review-critic-code-2#code-44: the theme holds no token nothing reads", () => {
+  // What the stylesheet reads itself — its rules and the shadows built on a colour —, the blocks that define the
+  // colours and map them to utilities left out; and what every part writes.
+  const lightBody = blockAt(css, css.indexOf("{", lightAt));
+  const inlineBody = blockAt(css, css.indexOf("{", css.indexOf("@theme inline")));
+  const ownReads = css.replace(inlineBody, "").replace(lightBody, "").replace(darkMedia, "");
+  const parts = sources
+    .filter(({ file }) => file !== "styles/index.css")
+    .map(({ text }) => text)
+    .join("\n");
+
+  test("every colour token is read: by a part's utility, or by the stylesheet's own rules and shadows", () => {
+    const unread = [...colours].filter((name) => {
+      const utility = new RegExp(`(?<![\\w-])(?:bg|text|border(?:-[trblxyse])?|ring|outline|fill|stroke|decoration|accent|caret|divide|from|to|via|shadow|placeholder)-${name}(?:/\\d+)?(?![\\w-])`);
+      const variable = new RegExp(`var\\(--(?:color-)?${name}\\)`);
+      return !utility.test(parts) && !variable.test(parts) && !variable.test(ownReads);
+    });
+    // debt: `--primary` is read by no part either — beside code-44's five, left for a fix of its own (units/f1/notes.md)
+    expect(unread.filter((name) => name !== "primary")).toEqual([]);
+  });
+
+  test("every shadow token is a part's mark", () => {
+    const shadows = [...theme.keys()].filter((k) => k.startsWith("--shadow-")).map((k) => k.slice(2));
+    expect(shadows.filter((name) => !new RegExp(`(?<![\\w-])${name}(?![\\w-])`).test(parts))).toEqual([]);
+  });
 });

@@ -11,7 +11,7 @@ import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon, ChevronRightIcon } from "l
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import { capital } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { CLOSE, CONTROL_FOCUS, EmptyState, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, OverflowCue, PartFailed, TARGET_MARK, useOverflowCue, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
+import { CLOSE, CONTROL_FOCUS, EmptyState, FOCUS_ROW, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, OverflowCue, PartFailed, TARGET_MARK, useOverflowCue, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
 import { clampWidth, mergeWidths, placeColumns, RESIZE_STEP, SELECT_WIDTH, sameColumns, sameWidths, tableMinWidth, type ColumnLayout } from "./columns.ts";
 import { ColumnsMenu } from "./columns-menu.tsx";
 import { CollapseAll } from "./collapse-all.tsx";
@@ -24,7 +24,7 @@ import { StatusBar, type BarOrder, type StripForms } from "./status-bar.tsx";
 import { AdaptiveToolbar, type ToolbarItem } from "./toolbar.tsx";
 import { pushHistory, useRunView, useTableView } from "./view-state.ts";
 
-/** What a cell renderer gets besides its row: the search's tokens and a highlighter for its text. */
+/** What a cell renderer gets besides its row: the search's tokens and the function that marks their hits in its text. */
 export interface CellContext {
   tokens: readonly string[];
   hl: (text: string | null | undefined) => ReactNode;
@@ -166,9 +166,6 @@ const FILL_FALLBACK = 50;
 /** The current item of a list (design-15): the muted ground and the pencil bar on the margin (`shadow-current`), the
  * target mark's own form; it wins over an edge mark, as on the rail. */
 const CURRENT_MARK = TARGET_MARK;
-
-/** A row in focus — on every focus, a mouse click's too (DESIGN.md → Data Table): 2 px of pencil inside its box. */
-const ROW_FOCUS = "outline-none focus:shadow-focus-row";
 
 /** The ruled margin every row and the header open with (design-15): 24 px, its `--rule` line on the right. */
 const MARGIN_CELL = "w-margin border-r border-r-rule p-0 align-middle";
@@ -853,7 +850,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
                       onClick={(e) => onRowClick(e, row)}
                       onFocus={(e) => e.target === e.currentTarget && setFocusId(rid)}
                       onContextMenu={() => onContextMenu(rid)}
-                      className={cn("h-8 hover:bg-muted data-[menu]:bg-muted data-[state=selected]:bg-muted", ROW_FOCUS, pin ? "cursor-pointer" : "cursor-default", isOpen && [OPEN_FRAME.muted, OPEN_FRAME.row], mp.className, current && CURRENT_MARK)}
+                      className={cn("h-8 hover:bg-muted data-[menu]:bg-muted data-[state=selected]:bg-muted", FOCUS_ROW, pin ? "cursor-pointer" : "cursor-default", isOpen && [OPEN_FRAME.muted, OPEN_FRAME.row], mp.className, current && CURRENT_MARK)}
                     >
                       <td
                         className={cn(MARGIN_CELL, "relative border-b")}

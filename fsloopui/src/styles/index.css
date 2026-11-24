@@ -71,10 +71,8 @@
   /* An overlay's one shadow; flat otherwise. */
   --shadow-overlay: 0 12px 32px -12px rgb(0 0 0 / 0.7);
   /* The operator's place in a list — the current or target row — is a 2 px pencil bar on the margin's left edge; a
-     row changed in the last minutes is the same bar in ink-3, unless it is current (rules/ui → Conventions 9). The
-     target's older 1 px frame stays, in pencil, while the code moves to the bar. */
+     row changed in the last minutes is the same bar in ink-3, unless it is current (rules/ui → Conventions 9). */
   --shadow-current: inset 2px 0 0 var(--pencil);
-  --shadow-target: inset 0 0 0 1px var(--pencil);
   --shadow-edge: inset 2px 0 0 var(--muted-foreground);
   /* A focused row in a table or a list. */
   --shadow-focus-row: inset 0 0 0 2px var(--pencil);
@@ -93,15 +91,12 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-ink-2: var(--ink-2);
-  --color-card: var(--card);
   --color-popover: var(--popover);
   --color-pencil: var(--pencil);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
@@ -109,7 +104,6 @@
   --color-ring: var(--ring);
   --color-warning: var(--warning);
   --color-success: var(--success);
-  --color-info: var(--info);
   --color-code: var(--code);
   --color-overlay: var(--overlay);
 }
@@ -118,11 +112,8 @@
 :root {
   --shell: #e9e8ef;
   --background: #f6f5f9;
-  --card: #f6f5f9;
   --popover: #ffffff;
   --muted: #ecebf2;
-  --secondary: #ecebf2;
-  --accent: #ecebf2;
   --code: #ecebf2;
   --border: #dddbe6;
   --input: #dddbe6;
@@ -137,7 +128,6 @@
   --destructive: #c4372c;
   --warning: #a36a0d;
   --success: #2a8547;
-  --info: #2b7fa8;
   --overlay: #18171f99;
 }
 
@@ -146,11 +136,8 @@
   :root {
     --shell: #0d0c12;
     --background: #15141c;
-    --card: #15141c;
     --popover: #1e1d28;
     --muted: #22212e;
-    --secondary: #22212e;
-    --accent: #22212e;
     --code: #22212e;
     --border: #2e2c3c;
     --input: #2e2c3c;
@@ -165,7 +152,6 @@
     --destructive: #f0675e;
     --warning: #e0a640;
     --success: #4fa874;
-    --info: #6db3d6;
     --overlay: #08070cb8;
   }
 }

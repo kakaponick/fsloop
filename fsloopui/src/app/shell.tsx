@@ -7,11 +7,10 @@
 import { useSyncExternalStore } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
-import { Loading, PartFailed } from "../ui/index.ts";
+import { Loading, Message, PartFailed } from "../ui/index.ts";
 import { useLiveStore, useRuns } from "./live.tsx";
 import { ENV_PATH, runKeyOf, runPath } from "./routes.ts";
 import { EnvPage, EnvProvider } from "../env/index.tsx";
-import { Message } from "../ui/message.tsx";
 import { cn } from "@/lib/utils";
 import { GUTTER, RunPage } from "./run-page.tsx";
 import { Sidebar } from "./sidebar.tsx";
