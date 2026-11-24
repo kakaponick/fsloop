@@ -4,7 +4,7 @@
 import { LIVENESS, livenessOf, type LivenessValue } from "../../shared/liveness.ts";
 import type { Outcome, Pass, RunCard, RunSpend } from "../../shared/model.ts";
 import { LAUNCH_STATE, NOT_RECORDED, PASS_OUTCOME, stageOf, UNIT_STATE, type PassOutcome, type Tone } from "../../shared/states.ts";
-import { addSpend, ago, count, duration, mskTime, NOUNS, num, plural, tokens, type Forms } from "../../shared/text.ts";
+import { addSpend, ago, count, duration, genitive, mskTime, NOUNS, num, plural, tokens, type Forms } from "../../shared/text.ts";
 import type { GlossaryEntry } from "../ui/tooltip.tsx";
 
 export const PRODUCT = "fsloopUI";
@@ -23,11 +23,6 @@ export const NOTHING_RUNS = "Сейчас ни один прогон не идё
 
 const MIN = 60_000;
 const iso = (ms: number) => new Date(ms).toISOString();
-
-/** The genitive after «из» and «до»: «из 1 юнита», «из 20 юнитов». */
-function genitive(n: number, forms: Forms): string {
-  return n % 10 === 1 && n % 100 !== 11 ? forms[1] : forms[2];
-}
 
 /** «до 3 проходов», «до 1 юнита». */
 export const upTo = (n: number, forms: Forms): string => `до ${num(n)} ${genitive(n, forms)}`;

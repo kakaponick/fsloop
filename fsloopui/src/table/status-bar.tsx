@@ -9,7 +9,7 @@
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ago, count, mskDateTime, num, plural, type Forms } from "../../shared/text.ts";
+import { ago, count, mskDateTime, num, ofCount, type Forms } from "../../shared/text.ts";
 import { Button } from "@/components/ui/button";
 import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import { cn } from "@/lib/utils";
@@ -38,9 +38,8 @@ function SelectedSizer({ text }: { text: string }) {
   return <span aria-hidden="true" data-slot="selected-sizer" data-text={text} className="invisible after:content-[attr(data-text)]" />;
 }
 
-/** «из 723 находок», «из 61 находки»: after «из» the noun is genitive — the singular after a number ending in 1
- * (not 11), the plural otherwise; a noun's 2–4 form is its genitive singular, so the shared plural picks it. */
-export const ofTotal = (total: number, noun: Forms): string => `из ${num(total)} ${plural(total, [noun[1], noun[2], noun[2]])}`;
+/** «из 723 находок», «из 61 находки»: the shared genitive after «из». */
+export const ofTotal = (total: number, noun: Forms): string => ofCount(total, noun);
 
 /** «128 из 723 находок»: the rows the filters keep of all the rows; «723 находки» when they are all. */
 export const shownText = (shown: number, total: number, noun: Forms): string => (shown === total ? count(total, noun) : `${num(shown)} ${ofTotal(total, noun)}`);

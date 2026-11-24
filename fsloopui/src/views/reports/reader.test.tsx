@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { ReportsView } from "./index.tsx";
 import { reportPath, severityShown, SEVERITY_PREF } from "./reader.tsx";
 import { SCORES_GLOSSARY } from "./scores.tsx";
-import { bySeverity, lensGlossary, reportFindings, reportTabs, severityCounts, unparsedText } from "./sections.ts";
+import { bySeverity, lensGlossary, reportFindings, reportTabs, severityCounts, unparsedText, verdictCounts } from "./sections.ts";
 import { fixtureApp, handlerReport, keyOf, loadedRun, renderOver, type FetchReport } from "./testing.tsx";
 
 const N = 40;
@@ -884,5 +884,16 @@ describe("the production shape", () => {
     expect(audit).toHaveTextContent("аудит 8 → 9 → 10 → 11 → 12 из 20");
     expect(within(audit).getAllByRole("link")).toHaveLength(4);
     expect(within(audit).getAllByRole("link")[0]).toHaveAttribute("href", runPath(KEY, { view: "reports", report: "p1-assess-craft-accounts" }));
+  });
+});
+
+describe("reader-shows-zero-verdicts-for-review-critics (audit 2026-11-24)", () => {
+  const launch = (sections: Launch["sections"], verdicts: Launch["verdicts"] = []) => ({ sections, verdicts }) as Pick<Launch, "sections" | "verdicts">;
+
+  test("an empty VERDICT section in a review critic's report is no verdict; a verdict lens or a held section is", () => {
+    expect(verdictCounts(launch({ LENS: { value: "code", items: [] }, VERDICT: { value: "", items: [] } }))).toBeNull();
+    expect(verdictCounts(launch({ LENS: { value: "craft", items: [] }, VERDICT: { value: "—", items: [] } }))).toBeNull();
+    expect(verdictCounts(launch({ LENS: { value: "code verdict", items: [] }, VERDICT: { value: "", items: [] } }))).toEqual({ resolved: 0, partial: 0, unresolved: 0 });
+    expect(verdictCounts(launch({ LENS: { value: "code", items: [] }, VERDICT: { value: "", items: ["code-3 resolved — the call is wired"] } }))).not.toBeNull();
   });
 });

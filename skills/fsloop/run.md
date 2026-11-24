@@ -72,6 +72,7 @@ A fact the project does not state is a decision, recorded. Then `node <skill>/fs
 | `shots/` | captures, fsloop-shots | `p<p>-baseline-<surface>.png`, `p<p>-final-<surface>.png`; init's `init-<name>.png` |
 | `logs/` | command lists | every log that is not a unit's, `start-status.txt` |
 | `gates.jsonl`, `marks.jsonl`, `run.json`, `summary.json` | `fsl.mjs` | each gate's outcome; each init step's start (`mark`); the run as one document, its timeline in it; its row in a list of runs |
+| `goal.md` | you, at the last Assess | the goal's own measure against `## Reading`, one line: `met — <the numbers>` or `not met — <what is short, with its numbers>`; no file when `## Reading` sets no measurable bar. `fsl.mjs` reads it into the verdict: `not met` makes the goal not met, whatever the delivery |
 | `report.md` | you, at Finish | the report file |
 | `human.jsonl` | a UI | the user's verdict on a finding, a launch or a journal row, a JSON line each: `finding`, `launch` or `journal` (its `#`) · `verdict` `agree`, `disagree`, `wrong-severity` or `false-positive` · `note` · `at` |
 

@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
+import { discover } from "./discover.ts";
 import { createApp, type App } from "./http.ts";
 
 export const HOST = "127.0.0.1";
@@ -53,7 +54,8 @@ export async function startServer({ roots, port = DEFAULT_PORT, intervalMs }: { 
   return {
     server,
     url,
-    runs: app.store.list().list.length,
+    // The folders on disk, not the store: its first tick has not filled it yet when the server starts listening.
+    runs: discover(roots).length,
     close: () =>
       new Promise<void>((done) => {
         app.close();

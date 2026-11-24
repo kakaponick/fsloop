@@ -47,6 +47,16 @@ export function num(n: number): string {
 /** «3 находки» — the number first, the noun agreed with it. */
 export const count = (n: number, forms: Forms): string => `${num(n)} ${plural(n, forms)}`;
 
+/** The noun after «из» and «до», genitive: the singular after a number ending in 1 (not 11) — a noun's 2–4 form is
+ * its genitive singular — the plural otherwise: «из 1 юнита», «из 21 кадра», «из 2 кадров», «из 12 кадров». */
+export function genitive(n: number, forms: Forms): string {
+  const a = Math.abs(Math.trunc(n));
+  return a % 10 === 1 && a % 100 !== 11 ? forms[1] : forms[2];
+}
+
+/** «из 21 кадра» — «из», the number, the noun in the genitive. */
+export const ofCount = (n: number, forms: Forms): string => `из ${num(n)} ${genitive(n, forms)}`;
+
 /** The shortest span a duration counts: under it, «меньше минуты» — the one threshold every reader of a span keeps. */
 export const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

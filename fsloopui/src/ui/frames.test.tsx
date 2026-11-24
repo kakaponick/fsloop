@@ -3,7 +3,7 @@ import "./test-setup.ts";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
-import { FrameStrip, THUMB, WHEEL_GESTURE_GAP, type Frame } from "./frames.tsx";
+import { frameCounter, FrameStrip, THUMB, WHEEL_GESTURE_GAP, type Frame } from "./frames.tsx";
 import { renderUi } from "./test-utils.tsx";
 
 // The production shape: 8 frames of a run, each about 104 kB on disk (common.md → Map).
@@ -32,6 +32,7 @@ describe("frames", () => {
     await user.click(screen.getByRole("button", { name: "Открыть кадр p1-final-0.png" }));
     expect(title()).toBe("p1-final-0.png");
     expect(screen.getByRole("dialog")).toHaveTextContent("1 из 8 кадров");
+    expect([frameCounter(0, 2), frameCounter(2, 21), frameCounter(0, 1)]).toEqual(["1 из 2 кадров", "3 из 21 кадра", "1 из 1 кадра"]);
     expect(screen.getByRole("dialog").querySelector('[data-slot="frame-stage"]')).toHaveFocus();
     expect(screen.getByRole("dialog").querySelector('[data-slot="frame-stage"]')).toHaveClass("h-stage-h", "w-stage-w");
 

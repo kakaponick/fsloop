@@ -391,7 +391,7 @@ describe("the task walk over u1's handler (surfaces/findings.md → WALK)", () =
     expect(thumbs[0]).toHaveClass("h-thumb-h", "w-thumb-w");
     await user.click(thumbs[0]);
     const viewer = await screen.findByRole("dialog", { name: framed.frames[0] });
-    expect(viewer).toHaveTextContent(/1 из 2 кадр/);
+    expect(viewer).toHaveTextContent("1 из 2 кадров");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(thumbs[0]).toHaveFocus());
   });

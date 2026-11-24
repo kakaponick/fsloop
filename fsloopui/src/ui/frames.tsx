@@ -3,7 +3,7 @@
 // wheel — one step per gesture, stopping at the ends; Escape closes it and focus returns to the thumbnail.
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useRef, useState, type WheelEvent } from "react";
-import { count, NOUNS } from "../../shared/text.ts";
+import { count, NOUNS, num, ofCount } from "../../shared/text.ts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -21,6 +21,9 @@ export const WHEEL_GESTURE_GAP = 200;
 
 /** The thumbnail's box is fixed by the theme's tokens before the image loads: 118 × 74 px. */
 export const THUMB = { width: 118, height: 74 } as const;
+
+/** The viewer's place in the set: «1 из 2 кадров», «3 из 21 кадра» — the noun genitive after «из». */
+export const frameCounter = (at: number, total: number): string => `${num(at + 1)} ${ofCount(total, NOUNS.frame)}`;
 
 export interface FrameThumbProps {
   frame: Frame;
@@ -102,7 +105,7 @@ export function FrameViewer({ frames, index, onIndexChange, returnFocus, now = (
           <div className="flex items-center gap-3">
             <DialogTitle className="min-w-0 truncate font-mono text-xs font-normal">{frame.name}</DialogTitle>
             <span className="text-xs text-muted-foreground tabular-nums">
-              {at + 1} из {count(frames.length, NOUNS.frame)}
+              {frameCounter(at, frames.length)}
             </span>
             <DialogDescription className="sr-only">← и → или колесо листают кадры, Esc закрывает просмотр</DialogDescription>
             <Hint label="Закрыть" keys={["Escape"]}>

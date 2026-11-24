@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { addSpend, ago, capital, count, duration, mskDateTime, mskTime, NOUNS, plural, spendBy, tokens } from "./text.ts";
+import { addSpend, ago, capital, count, duration, mskDateTime, mskTime, NOUNS, ofCount, plural, spendBy, tokens } from "./text.ts";
 
 // Words as a reader counts them: a no-break space binds a grouped number into one.
 const words = (s: string) => s.split(/[ \t\n]+/).filter(Boolean).length;
@@ -25,6 +25,21 @@ describe("plural (rules/ui → Copy 3)", () => {
     expect(s).toBe("12 345 находок");
     expect(words(s)).toBe(2);
     expect(count(8617, NOUNS.finding)).toBe("8617 находок");
+  });
+
+  test("after «из» the noun is genitive: singular after a number ending in 1, plural otherwise (frame-counter-genitive)", () => {
+    expect([1, 2, 4, 5, 11, 21, 22, 111].map((n) => ofCount(n, NOUNS.frame))).toEqual([
+      "из 1 кадра",
+      "из 2 кадров",
+      "из 4 кадров",
+      "из 5 кадров",
+      "из 11 кадров",
+      "из 21 кадра",
+      "из 22 кадров",
+      "из 111 кадров",
+    ]);
+    expect(ofCount(61, NOUNS.finding)).toBe("из 61 находки");
+    expect(words(ofCount(723, NOUNS.finding))).toBe(3);
   });
 });
 

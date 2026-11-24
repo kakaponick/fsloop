@@ -258,7 +258,11 @@ export type VerdictWord = (typeof VERDICT_WORDS)[number];
  * left unparsed counts nowhere. Null for another report. */
 export function verdictCounts(l: Pick<Launch, "sections" | "verdicts">): Record<VerdictWord, number> | null {
   const lens = l.sections.LENS?.value ?? "";
-  if (!l.sections.VERDICT && !/verdict/.test(lens)) return null;
+  // The critic's format writes `VERDICT:` in every report, empty outside a verdict launch: only its lens or a
+  // section that holds something makes a report a verdict (rules/ui → Conventions 4: no false state).
+  const verdict = l.sections.VERDICT;
+  const held = Boolean(verdict && (verdict.items.length || (verdict.value.trim() && !/^(—|-|none|нет)\.?$/i.test(verdict.value.trim()))));
+  if (!held && !/verdict/.test(lens)) return null;
   const out: Record<VerdictWord, number> = { resolved: 0, partial: 0, unresolved: 0 };
   for (const v of l.verdicts) out[v.result]++;
   return out;

@@ -14,6 +14,8 @@ Each pass closes what it raises by `loop.md`'s rules: its Review, Fix and Verdic
 
 The outcome, at Assess: `next` — the next pass has work, findings decided `fix` with ref `p<p+1>`; `converged` — it has none; `cap` — this is pass `N`, and what is left stays as Assess decided it: a defect `open`, an improvement `candidate`.
 
+When `## Reading` sets the goal a measurable bar (a score per surface, a time, a count), the Assess that ends the passes — `converged` or `cap` — judges it on the pass's numbers and writes `goal.md` (`run.md` → Run folder): `met — <the numbers>` or `not met — <each miss with its number>`. A bar not met is the goal not met: the verdict, the report's first line and the chat summary say so, whatever was pushed.
+
 ## Assess
 
 After the Verdicts, every lane closed. In order:

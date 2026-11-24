@@ -14,6 +14,8 @@ import {
   PARITY_CAP,
   parityCoverage,
   parityParts,
+  goalMeasure,
+  parseBlock,
   parseBrief,
   parseCommon,
   parseFinding,
@@ -1308,6 +1310,45 @@ describe("the skill's own files", () => {
     // debug.md is fsloop-debug's own, the orchestrator never reads it.
     const beside = readdirSync(here).filter((f) => f.endsWith(".md") && f !== "SKILL.md" && f !== "debug.md");
     for (const file of beside) assert.ok(rows.includes(file), `${file} is in the folder and not in the table`);
+  });
+});
+
+describe("audit 2026-11-24 of run 00558d48", () => {
+  test("the goal's own measure is read from goal.md, and an unknown line is no measure", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fsl-goal-"));
+    try {
+      assert.equal(goalMeasure(dir), null, "no goal.md: the run judged no measure");
+      writeFileSync(join(dir, "goal.md"), "not met — shell 34/40, «Находки» 32/40 and 18/20 under 38/40 and 19/20\n");
+      assert.deepEqual(goalMeasure(dir), { met: false, line: "shell 34/40, «Находки» 32/40 and 18/20 under 38/40 and 19/20" });
+      writeFileSync(join(dir, "goal.md"), "\n**met** — every surface at 38/40 and 19/20 or above\n");
+      assert.deepEqual(goalMeasure(dir), { met: true, line: "every surface at 38/40 and 19/20 or above" });
+      writeFileSync(join(dir, "goal.md"), "mostly there\n");
+      assert.equal(goalMeasure(dir), null);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an item's continuation lines join it — a nested sub-item, wrapped text — until a blank line or the next item", () => {
+    const block = parseBlock(
+      [
+        "CANDIDATES:",
+        "- the rail's group result scrolls away (craft-10)",
+        "  - evidence: rail.tsx:88 keeps it outside the sticky box",
+        "  and the reveal lands under it",
+        "- the open row's frame reads as two blocks",
+        "",
+        "Round check, not an item.",
+        "FINDINGS:",
+        "- code-1 [code] minor high wiring a.ts:3 — rule — fix the call",
+        "wrapped onto a second line",
+      ].join("\n"),
+    );
+    assert.deepEqual(block.CANDIDATES.items, [
+      "the rail's group result scrolls away (craft-10); evidence: rail.tsx:88 keeps it outside the sticky box and the reveal lands under it",
+      "the open row's frame reads as two blocks",
+    ]);
+    assert.deepEqual(block.FINDINGS.items, ["code-1 [code] minor high wiring a.ts:3 — rule — fix the call wrapped onto a second line"]);
   });
 });
 

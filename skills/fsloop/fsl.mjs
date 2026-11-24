@@ -67,23 +67,40 @@ const cell = (row, ...names) => {
 
 const HEAD = /^([A-Z][A-Z ]*[A-Z])(?: \([^)]*\))?:\s*(.*)$/;
 
-/** Each `NAME:` section of an agent's final block: its value and its `- ` items, with their line numbers. */
+/** Each `NAME:` section of an agent's final block: its value and its `- ` items, with their line numbers. An item
+ * runs on over the lines under it until a blank line, the next item or the next section: an indented line — a nested
+ * `- ` sub-item or wrapped text — or an unindented line that is no item joins the item's text, never dropped. */
 function blockSections(text) {
   const sections = {};
   let current = null;
+  let open = false;
   text.split(/\r?\n/).forEach((raw, i) => {
     const line = raw.trimEnd();
     if (/^```/.test(line.trim())) return;
+    if (!line.trim()) {
+      open = false;
+      return;
+    }
     const head = HEAD.exec(line);
     if (head) {
       current = head[1];
       sections[current] = { value: head[2].trim(), items: [], lines: [] };
+      open = false;
       return;
     }
     const item = /^(?:- |\d+\. )(.*)$/.exec(line);
-    if (item && current && !NONE.test(item[1].trim())) {
-      sections[current].items.push(item[1].trim());
-      sections[current].lines.push(i + 1);
+    if (item && current) {
+      open = !NONE.test(item[1].trim());
+      if (open) {
+        sections[current].items.push(item[1].trim());
+        sections[current].lines.push(i + 1);
+      }
+      return;
+    }
+    if (open && current) {
+      const items = sections[current].items;
+      const sub = /^\s+(?:[-*] |\d+\. )(.*)$/.exec(line);
+      items[items.length - 1] += sub ? `; ${sub[1].trim()}` : ` ${line.trim()}`;
     }
   });
   return sections;
@@ -2391,9 +2408,19 @@ function outcomeOf(run, findings, closed) {
   const held = heldPush(g) ? g.problems.map((p) => /^(\S+?):/.exec(p)?.[1]).filter(Boolean) : [];
   const deploy = run.deploys.at(-1) ?? null;
   const left = findings.some((f) => ["critical", "major"].includes(f.severity) && [...GAVE_UP, "repeated"].includes(f.effectiveStatus));
-  // Met in full: pushed, nothing held, the deploy ok when checked, no critical or major finding left standing.
-  const goalMet = !closed ? null : run.common.mode === "init" ? pushed : (pushed || Boolean(skippedBy)) && !held.length && (!deploy || deploy.verdict === "ok") && !left;
-  return { pushed, pushLine, skippedBy, held, deploy, goalMet };
+  const goal = goalMeasure(run.runDir);
+  // Met in full: pushed, nothing held, the deploy ok when checked, no critical or major finding left standing, and the
+  // measure `## Reading` set for the goal reached when the run judged one (`goal.md`).
+  const goalMet = !closed ? null : run.common.mode === "init" ? pushed : (pushed || Boolean(skippedBy)) && !held.length && (!deploy || deploy.verdict === "ok") && !left && goal?.met !== false;
+  return { pushed, pushLine, skippedBy, held, deploy, goal, goalMet };
+}
+
+/** The goal's own measure as the last Assess judged it: `goal.md`'s first line, `met — …` or `not met — …`; null when
+ * the run judged none (its `## Reading` sets no measurable bar) or the line keeps neither form. */
+export function goalMeasure(runDir) {
+  const line = read(join(runDir, "goal.md")).split(/\r?\n/).map((l) => l.trim()).find(Boolean) ?? "";
+  const m = /^(not met|met)\b\s*(?:[—–:-]+\s*)?(.*)$/i.exec(line.replace(/^[*_`]+(not met|met)[*_`]+/i, "$1"));
+  return m ? { met: m[1].toLowerCase() === "met", line: m[2].trim() || null } : null;
 }
 
 export function build(run) {
