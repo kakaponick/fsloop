@@ -432,8 +432,8 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
     ]);
   });
 
-  test("p2-assess-craft-env#craft-3: the step names the command that updates the skill, where the skills store records it", () => {
-    expect(dep("impeccable")?.step).toBe("обновите навык командой `npx skills update` и копии проектов");
+  test("p2-assess-craft-env#craft-3, p3-review-critic-runtime#runtime-2, p3-review-critic-craft#craft-6: the step names the command that updates the skill in the global store it is recorded in, and how the project copies follow — no project lock records them, so they are copied over from it", () => {
+    expect(dep("impeccable")?.step).toBe("обновите навык командой `npx skills update -g impeccable` и скопируйте его поверх копий проектов");
   });
 
   test("p2-verdict-critic-craft-verdict#craft-4: the status line says only that four projects keep a copy of their own — no second version scale; the copy's program stays in its place line", () => {
@@ -449,7 +449,7 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
 
   test("p1-review-critic-craft#craft-5, craft-8: impeccable's failed checks name the row that shows their fact, and the copy carries the step that clears it", () => {
     const d = dep("impeccable");
-    expect(d?.step).toBe("обновите навык командой `npx skills update` и копии проектов");
+    expect(d?.step).toBe("обновите навык командой `npx skills update -g impeccable` и скопируйте его поверх копий проектов");
     expect(d?.checks.map((c) => [c.ok, c.shownIn ?? null])).toEqual([
       [true, null],
       [true, null],
@@ -564,6 +564,18 @@ describe("snapshot — the other states", () => {
   test("no ai-socket: «не установлен», necessary for nothing", () => {
     const dep = variant(({ claude }) => rmSync(join(claude, "skills", "ai-socket"), { recursive: true }));
     expect(dep("ai-socket")).toMatchObject({ state: "optional", at: null });
+  });
+
+  test("p3-review-critic-craft#craft-6: where each older project copy is recorded in its project's skills-lock.json, the step updates them there with the project scope", () => {
+    const dep = variant(({ projects }) => {
+      for (const p of ["admin", "bots", "shop", "trigger"]) writeFileSync(join(projects, p, "skills-lock.json"), JSON.stringify({ version: 1, skills: { impeccable: { source: "example/impeccable", sourceType: "github" } } }));
+    });
+    expect(dep("impeccable")?.step).toBe("обновите навык командой `npx skills update -g impeccable`, а копии проектов — командой `npx skills update -p impeccable` в каждом проекте");
+  });
+
+  test("p3-review-critic-craft#craft-6: the skill at its release and the project copies behind it, recorded in no project lock: the step names the copy they are copied from", () => {
+    const dep = variant(({ home }) => writeFileSync(join(home, ".impeccable", "update-check.json"), JSON.stringify({ latestVersion: "4.7.0" })));
+    expect(dep("impeccable")?.step).toBe("скопируйте навык из `~/.claude/skills/impeccable` поверх копий проектов");
   });
 
   test("every hook script in place: «Хуки настроек» «установлен»", () => {

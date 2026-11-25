@@ -78,14 +78,21 @@ export const STEP = {
   installUiSdk: "установите навык ui-sdk в проект",
 } as const;
 
-/** impeccable behind its release, or project copies behind the user's: «обновите навык и копии проектов». A skill is
- * «навык» in every word the server sends (p1-assess-craft-env#cand-6). Where the skills store records the skill, the
- * step names the command that updates it, as inline code (p2-assess-craft-env#craft-3). */
-const updateStep = (skill: boolean, copies: boolean, command: string | null): string =>
-  `обновите ${[skill ? (command ? `навык командой \`${command}\`` : "навык") : null, copies ? "копии проектов" : null].filter(Boolean).join(" и ")}`;
+/** What updates impeccable in one scope of the skills store: `-g` the global lock (`~/.agents/.skill-lock.json`), `-p`
+ * a project's `skills-lock.json` — per the store's own command reference (vercel-labs/skills `docs/commands.md`). */
+const storeUpdate = (scope: "-g" | "-p"): string => `npx skills update ${scope} impeccable`;
 
-/** What updates a skill the skills store (`~/.agents/.skill-lock.json`) records. */
-const STORE_UPDATE = "npx skills update";
+/** impeccable behind its release, or project copies behind the account's. A skill is «навык» in every word the server
+ * sends (p1-assess-craft-env#cand-6); a command the step names is inline code (p2-assess-craft-env#craft-3). The skill
+ * the global lock records updates with `-g` (p3-review-critic-runtime#runtime-2). The project copies (p3 craft-6) update
+ * with `-p` where every one of them is recorded in its project's lock; otherwise they are copied over from the account's
+ * copy, `from` — «его» when the step has just updated it. */
+function updateStep(skill: boolean, stored: boolean, copies: { locked: boolean; from: string } | null): string {
+  const own = skill ? `обновите навык${stored ? ` командой \`${storeUpdate("-g")}\`` : ""}` : null;
+  if (!copies) return own ?? "";
+  if (copies.locked) return own ? `${own}, а копии проектов — командой \`${storeUpdate("-p")}\` в каждом проекте` : `обновите копии проектов командой \`${storeUpdate("-p")}\` в каждом проекте`;
+  return own ? `${own} и скопируйте его поверх копий проектов` : `скопируйте навык из \`${copies.from}\` поверх копий проектов`;
+}
 
 /** A missing hook script: put it back, or drop its hook — «верните скрипт или уберите его хук из файла настроек». */
 const scriptStep = (n: number): string => (n === 1 ? "верните скрипт или уберите его хук из файла настроек" : "верните скрипты или уберите их хуки из файлов настроек");
@@ -802,7 +809,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       .map((c) => ({ c, copy: impeccableCopy(join(c.root, "skills", "impeccable")) }))
       .find((x) => x.copy);
     const places: (EnvPlace & { key: string; folded?: string })[] = [];
-    const old: { label: string; version: string }[] = [];
+    const old: { label: string; version: string; locked: boolean }[] = [];
     let broken: string | null = null;
     const latest = word(((readJson(join(home, ".impeccable", "update-check.json")) as { latestVersion?: unknown } | null)?.latestVersion as string | undefined) ?? null);
     /** A copy whose skill is behind the release is «устарел» wherever a launch finds it (p2-assess-craft-env#craft-1). */
@@ -812,7 +819,10 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       const own = p ? impeccableCopy(join(p.root, ".claude", "skills", "impeccable")) : null;
       if (own && p) {
         const behind = own.version !== null && userCopy?.copy?.version != null && newer(userCopy.copy.version, own.version);
-        if (behind) old.push({ label: p.label, version: own.version ?? "" });
+        if (behind) {
+          const lock = readJson(join(p.root, "skills-lock.json")) as { skills?: Record<string, unknown> } | null;
+          old.push({ label: p.label, version: own.version ?? "", locked: Boolean(lock?.skills && "impeccable" in lock.skills) });
+        }
         if (own.broken) broken ??= `${p.label}: ${own.broken}`;
         // each project holds its own copy at the same place in it: copies at one version fold into one line, which names
         // that place once, «<проект>/.claude/skills/impeccable» (p1-verdict-critic-craft-verdict-2#craft-3)
@@ -854,7 +864,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       version: skill ? `навык ${skill}${behindRelease ? `, вышла ${latest}` : ""}` : programWord(engineVersion),
       // the copies' program version is their place line's, beside the path that names whose copy it is (p2-verdict-critic-craft-verdict#craft-4)
       cause: broken ?? (old.length ? `${inProjects(old.length)} своя копия` : state === "missing" ? "ни один запуск его не находит" : null),
-      step: state === "installed" ? null : broken ? STEP.reinstall : state === "missing" ? STEP.installImpeccable : behindRelease || old.length ? updateStep(behindRelease, old.length > 0, stored ? STORE_UPDATE : null) : null,
+      step: state === "installed" ? null : broken ? STEP.reinstall : state === "missing" ? STEP.installImpeccable : behindRelease || old.length ? updateStep(behindRelease, stored, old.length && userCopy ? { locked: old.every((o) => o.locked), from: display(join(userCopy.c.root, "skills", "impeccable")) } : null) : null,
       recordedIn: stored ? display(join(home, ".agents", ".skill-lock.json")) : null,
       at: userAt ? `${userAt}:skills/impeccable` : null,
       places: grouped(places).sort((a, b) => Number(b.state !== "installed") - Number(a.state !== "installed")),

@@ -79,7 +79,8 @@ export interface EnvDep {
   version: string | null;
   /** Why the state is not «установлен», naming where. */
   cause: string | null;
-  /** What the operator does to make it «установлен», where the server knows it: «обновите навык и копии проектов». */
+  /** What the operator does to make it «установлен», where the server knows it: «обновите навык командой
+   * `npx skills update -g impeccable` и скопируйте его поверх копий проектов». */
   step: string | null;
   /** Where the version is recorded (a display path). */
   recordedIn: string | null;

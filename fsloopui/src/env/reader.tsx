@@ -121,12 +121,24 @@ function StateValue({ dep }: { dep: EnvDep }) {
     <div className={MARKED}>
       {marked(
         ENV_STATE[dep.state].tone,
-        <RunningText text={[stateMeaning(dep.state), dep.step].filter(Boolean).join(" · ")} measure={false} className="text-sm" renderCode={(body) => <code className="font-mono text-xs">{body}</code>} />,
+        <RunningText text={[stateMeaning(dep.state), dep.step].filter(Boolean).join(" · ")} measure={false} className="text-sm" renderCode={(body) => <code className="font-mono text-xs whitespace-nowrap">{body}</code>} />,
         "div",
       )}
     </div>
   );
 }
+
+/** A place's «навык 4.7.0 · программа 0.1.16»: each scale with its version one run the line never splits, the line
+ * breaking only at « · » between them (p3-review-critic-craft#craft-5). */
+const versionRuns = (version: string) =>
+  version.split(" · ").map((part, i) => (
+    <Fragment key={part}>
+      {i > 0 && " · "}
+      <span data-slot="place-version" className="whitespace-nowrap">
+        {part}
+      </span>
+    </Fragment>
+  ));
 
 /** The outcome rows of a dependency's copy, each fact once (`ux 2`): what its state means with the step that clears
  * it (its cause is the fact of the rows below), where a launch finds it, and the checks whose fact no other row shows
@@ -153,7 +165,15 @@ function outcomeFacts(dep: EnvDep): Fact[] {
                 p.state !== "installed" ? ENV_STATE[p.state].tone : null,
                 <>
                   {p.who} — {p.path ? <SlashPath path={p.path} /> : ENV_STATE[p.state].compact}
-                  {p.version && <span className="text-ink-2"> {p.version}</span>}
+                  {p.version && <span className="text-ink-2"> {versionRuns(p.version)}</span>}
+                  {p.path && p.state !== "installed" && (
+                    <>
+                      <span className="text-ink-2"> · </span>
+                      <span data-slot="place-state" className="whitespace-nowrap">
+                        {ENV_STATE[p.state].compact}
+                      </span>
+                    </>
+                  )}
                   {p.chain.length > 1 && <span className="text-muted-foreground"> · {hops(p.chain.length)}</span>}
                 </>,
               )}

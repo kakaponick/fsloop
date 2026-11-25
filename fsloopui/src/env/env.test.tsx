@@ -104,7 +104,7 @@ describe("the status rows", () => {
   test("p1-assess-craft-env#craft-2, craft-6 (after p1-review-critic-craft#craft-5, craft-8): the reader says nothing the status row above it says — no «Версия», and no «Проверки» count when every failed check stands in another row", async () => {
     await open("user:skills/impeccable");
     await waitFor(() => expect(fact("Состояние")).toBeTruthy());
-    expect(fact("Состояние")?.textContent).toBe("работает, но есть версия новее · обновите навык командой npx skills update и копии проектов");
+    expect(fact("Состояние")?.textContent).toBe("работает, но есть версия новее · обновите навык командой npx skills update -g impeccable и скопируйте его поверх копий проектов");
     expect(fact("Версия")).toBeNull();
     expect(fact("Проверки")).toBeNull();
     const rows = [...document.querySelectorAll("[data-slot=env-reader] [data-slot=fact]")];
@@ -123,19 +123,32 @@ describe("the status rows", () => {
     expect(state.textContent).not.toContain("устарел");
     expect(state.querySelector("[data-slot=dot]")?.getAttribute("data-tone")).toBe("warning");
     const code = state.querySelector("code") as HTMLElement;
-    expect(code.textContent).toBe("npx skills update");
+    expect(code.textContent).toBe("npx skills update -g impeccable");
     expect(code.className).toContain("font-mono");
+    // p3-review-critic-craft#craft-5: the command is one unbreakable run — the line breaks before or after it, never inside
+    await applyStylesheet();
+    expect(getComputedStyle(code).whiteSpace).toBe("nowrap");
   });
 
   test("p2-assess-craft-env#craft-1: each place says both scales, the copy behind the release wears its amber dot, and «Где находит запуск» carries the glossary of «программа»", async () => {
     await open("user:skills/impeccable");
     await waitFor(() => expect(fact("Где находит запуск")).toBeTruthy());
     const places = within(fact("Где находит запуск") as HTMLElement).getAllByRole("listitem");
+    // p3-review-critic-craft#craft-4: a place not «установлен» says its state in words, not by its dot's colour alone
     expect(places.map((li) => li.textContent)).toEqual([
-      "admin, bots, shop, trigger — <проект>/.claude/skills/impeccable навык 4.5.0 · программа 0.1.14",
-      "fsloop — ~/.claude/skills/impeccable навык 4.7.0 · программа 0.1.16",
+      "admin, bots, shop, trigger — <проект>/.claude/skills/impeccable навык 4.5.0 · программа 0.1.14 · устарел",
+      "fsloop — ~/.claude/skills/impeccable навык 4.7.0 · программа 0.1.16 · устарел",
     ]);
+    for (const li of places) expect(li.querySelector("[data-slot=place-state]")?.closest("[aria-hidden]")).toBeNull();
     expect(places.map((li) => li.querySelector("[data-slot=dot]")?.getAttribute("data-tone") ?? null)).toEqual(["warning", "warning"]);
+    // p3-review-critic-craft#craft-5: each scale with its version is one unbreakable run — «программа» never parts from «0.1.16»
+    await applyStylesheet();
+    const parts = places.map((li) => [...li.querySelectorAll<HTMLElement>("[data-slot=place-version]")]);
+    expect(parts.map((ps) => ps.map((p) => p.textContent))).toEqual([
+      ["навык 4.5.0", "программа 0.1.14"],
+      ["навык 4.7.0", "программа 0.1.16"],
+    ]);
+    for (const p of parts.flat()) expect(getComputedStyle(p).whiteSpace).toBe("nowrap");
     const label = [...document.querySelectorAll("[data-slot=env-reader] [data-slot=fact] dt")].find((d) => d.textContent === "Где находит запуск") as HTMLElement;
     expect(label.querySelector("[data-slot=glossary-term]")?.textContent).toBe("Где находит запуск");
     expect(glossaryLines(PROGRAM_GLOSSARY)).toEqual(["программа — команда impeccable, которую запускает навык, со своей версией"]);
