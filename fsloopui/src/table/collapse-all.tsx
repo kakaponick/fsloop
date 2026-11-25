@@ -26,7 +26,7 @@ export function CollapseAll({ what, open, onCollapse }: CollapseAllProps) {
   return (
     <span data-slot="collapse-all" className="inline-flex shrink-0">
       <Hint label={open ? label : COLLAPSE_BLOCKED}>
-        <KitButton size="icon-sm" aria-label={label} aria-disabled={open ? undefined : "true"} onClick={() => open && onCollapse()}>
+        <KitButton size="icon-sm" aria-label={label} disabled={!open} onClick={onCollapse}>
           <ChevronsDownUpIcon aria-hidden="true" />
         </KitButton>
       </Hint>

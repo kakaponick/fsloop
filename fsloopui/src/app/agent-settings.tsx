@@ -207,7 +207,6 @@ export function SettingsDialog({ open, onOpenChange, trigger, title, description
   if (armed && resetReason) setArmed(false);
   const asking = armed && resetAsk !== undefined;
   const reset = () => {
-    if (resetReason) return;
     setArmed(resetAsk !== undefined && !armed);
     if (resetAsk === undefined || armed) onReset();
   };
@@ -235,7 +234,7 @@ export function SettingsDialog({ open, onOpenChange, trigger, title, description
           <span data-slot="settings-footer" className="flex h-8 items-center">
             {footer === "reset" && (
               <Hint label={resetReason ?? ""} disabled={!resetReason}>
-                <Button variant={asking ? "primary" : "outline"} size="md" aria-disabled={resetReason ? "true" : undefined} onClick={reset} onBlur={() => setArmed(false)}>
+                <Button variant={asking ? "primary" : "outline"} size="md" disabled={Boolean(resetReason)} onClick={reset} onBlur={() => setArmed(false)}>
                   {asking ? resetAsk : RESET_ALL}
                 </Button>
               </Hint>

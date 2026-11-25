@@ -11,7 +11,7 @@ import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { DEPS, depLine, ENV_STATE, envHome, statusFold, type EnvSnapshot } from "../../shared/env.ts";
 import { cn } from "@/lib/utils";
 import { StatusBar } from "@/table";
-import { Button, FactList, GUTTER, ListPopover, Loading, NotRecorded, PartFailed, SCROLLER, type Fact } from "@/ui";
+import { Button, FactList, GUTTER, ListPopover, Loading, NotRecorded, PartFailed, SCROLLER, useAnnounce, type Fact } from "@/ui";
 import { useNow } from "../app/clock.tsx";
 import { envPath } from "../app/routes.ts";
 import { usePageTitle } from "../app/title.ts";
@@ -55,11 +55,11 @@ export function EnvPage() {
   );
 }
 
-/** The h1 at base 600 and its one action: «Перечитать», busy while it reads; a failed re-read stands in its place
- * with «Повторить». The line keeps its 44 px whatever it holds (Strict 1). */
+/** The h1 at base 600 and its one action: «Перечитать», pending on its own read's Promise — it keeps focus and ignores
+ * a second press (code-10); a failed re-read stands in its place with «Повторить». The line keeps its 44 px whatever
+ * it holds (Strict 1). */
 function Identity({ store }: { store: EnvStore | null }) {
   const view = store?.view;
-  const refreshing = view?.status === "ready" && view.refreshing;
   const failed = view?.status === "ready" ? view.failed : null;
   return (
     <div className="flex h-11 min-w-0 shrink-0 items-center gap-3">
@@ -71,14 +71,18 @@ function Identity({ store }: { store: EnvStore | null }) {
           <PartFailed what={ENV_WHAT} gender="n" cause={failed} onRetry={() => void store?.reload()} className="min-w-0 [&>span]:min-w-0 [&>span]:truncate" />
         ) : (
           view?.status === "ready" && (
-            <Button variant="ghost" size="sm" disabled={refreshing} aria-busy={refreshing || undefined} onClick={() => void store?.reload()}>
-              {refreshing ? <LoaderCircleIcon aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <RotateCwIcon aria-hidden="true" />}
-              <span className="grid">
-                <span className="col-start-1 row-start-1">{refreshing ? REREADING : REREAD}</span>
-                <span aria-hidden="true" className="invisible col-start-1 row-start-1">
-                  {REREADING}
-                </span>
-              </span>
+            <Button variant="ghost" size="sm" pendingAnnouncement={REREADING} onClick={() => store?.reload()}>
+              {({ pending }) => (
+                <>
+                  {pending ? <LoaderCircleIcon aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <RotateCwIcon aria-hidden="true" />}
+                  <span className="grid">
+                    <span className="col-start-1 row-start-1">{pending ? REREADING : REREAD}</span>
+                    <span aria-hidden="true" className="invisible col-start-1 row-start-1">
+                      {REREADING}
+                    </span>
+                  </span>
+                </>
+              )}
             </Button>
           )
         )}
@@ -113,11 +117,11 @@ function Browser({ snap, version, folders, at }: { snap: EnvSnapshot; version: n
   const title = useRef<HTMLHeadingElement>(null);
   const open = (next: string) => navigate(envPath(next));
   // p1-assess-craft-env#craft-11: an address opened after the first says so — the wide tree keeps its focus while the
-  // reader beside it changes; the region stands from first paint, empty, so a screen reader hears each change
+  // reader beside it changes —, through ui-sdk's announcer (code-11)
   const [first] = useState(at);
   const [moved, setMoved] = useState(false);
   if (!moved && at !== first) setMoved(true);
-  const said = moved && at ? opened(at === "hooks" ? HOOKS_TITLE : (splitAt(at)?.rel.at(-1) ?? at)) : "";
+  useAnnounce(moved && at ? opened(at === "hooks" ? HOOKS_TITLE : (splitAt(at)?.rel.at(-1) ?? at)) : null);
   return (
     <>
       <div className={cn("flex min-h-0 flex-1 border-t border-rule", GUTTER)}>
@@ -136,9 +140,6 @@ function Browser({ snap, version, folders, at }: { snap: EnvSnapshot; version: n
       <div className={GUTTER}>
         <StatusBar shown={snap.sources.length} total={snap.sources.length} noun={NOUN_ROOT} updatedAt={snap.readAt} now={now} />
       </div>
-      <p data-slot="env-announce" aria-live="polite" className="sr-only">
-        {said}
-      </p>
     </>
   );
 }

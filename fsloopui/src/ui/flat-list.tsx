@@ -6,10 +6,11 @@
 // else the open one (aria-current), else the first; headings between items are not stops. An item that holds links or
 // buttons of its own (`gate`) lets them take Tab only while focus is inside it; the controls of an element marked
 // `FLAT_ASIDE` (a row's cells beside its chevron) never take it — one gate, here. Every element marked by `flatItem(key)`
-// is an item: a list knows its items by the mark, so a link, a collapsible's trigger or a chevron joins as it is.
+// is an item: a list knows its items by the mark, so a link, a collapsible's trigger or a chevron joins as it is. A
+// view that must put focus back on a list asks the list for its stop (`focusListStop`), never the DOM for a tabindex.
 import { createRovingFocus, definePrimitive, type PrimitiveContext } from "@ui-sdk/core";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
-import { useLayoutEffect, type ReactNode } from "react";
+import { createContext, useLayoutEffect, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 const ITEM = "data-flat-item";
@@ -32,8 +33,14 @@ export interface FlatListProps {
   /** Items that hold links, buttons or scroll boxes of their own: those take Tab only while focus is inside their item,
    * so the list stays one Tab stop however much its items hold. */
   gate?: boolean;
+  /** The list is one group: the view's tab and status bar say its count, so its heading draws none (DESIGN.md → Group
+   * Heading; f24 open-1). The view decides it on its own count basis; a list nested in an item keeps its own. */
+  oneGroup?: boolean;
   className?: string;
 }
+
+/** Whether the nearest flat list is one group — what `GroupHeading` reads. */
+export const OneGroup = createContext(false);
 
 interface Options {
   onOpen?: (key: string) => void;
@@ -47,6 +54,19 @@ interface State {
 
 interface ItemProps {
   el: HTMLElement;
+}
+
+const ROOT = "[data-slot=flat-list]";
+
+/** Each attached list's root and the call that focuses its stop (code-17). */
+const stops = new WeakMap<Element, () => void>();
+
+/** Puts focus on the Tab stop of the first flat list in `within` (or `within` itself) — the item its roving group holds
+ * the stop on — without scrolling it: where focus lands when the control that held it goes («Закрыть» on a «не
+ * найдено» line). */
+export function focusListStop(within: Element | null): void {
+  const root = within?.matches(ROOT) ? within : within?.querySelector(ROOT);
+  if (root) stops.get(root)?.();
 }
 
 const isCurrent = (el: HTMLElement) => {
@@ -75,7 +95,13 @@ const flatList = definePrimitive({
     const joined = new Map<HTMLElement, { key: string; leave: () => void }>();
     let root: HTMLElement | null = null;
     /** An item of this list, not of a list nested in one of its items. */
-    const ours = (el: Element) => el.closest("[data-slot=flat-list]") === root;
+    const ours = (el: Element) => el.closest(ROOT) === root;
+    const focusStop = () => {
+      const state = context.store.get();
+      const items = roving.items();
+      const stop = items.find((item) => roving.tabIndex(state, item) === "0") ?? items[0];
+      stop?.el.focus({ preventScroll: true });
+    };
     const gate = (active: Element | null) => {
       if (context.options().gate) gateItems(joined.keys(), active);
     };
@@ -113,12 +139,14 @@ const flatList = definePrimitive({
       sync,
       attach(el: HTMLElement) {
         root = el;
+        stops.set(el, focusStop);
         // a live update deep in a memoised row adds or drops items without rendering the list
         const watch = new MutationObserver(sync);
         watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: [ITEM, "aria-current"] });
         sync();
         return () => {
           watch.disconnect();
+          stops.delete(el);
           for (const { leave } of joined.values()) leave();
           joined.clear();
           root = null;
@@ -160,9 +188,9 @@ const flatList = definePrimitive({
   }),
 });
 
-export function FlatList({ label, children, onOpen, gate = false, className }: FlatListProps) {
+export function FlatList({ label, children, onOpen, gate = false, oneGroup = false, className }: FlatListProps) {
   const handle = usePrimitive(flatList, { onOpen, gate });
   // after every render the list holds exactly one Tab stop, whatever the render added or dropped
   useLayoutEffect(() => handle.api.sync());
-  return usePart(handle, "root", {}, { "aria-label": label, className: cn("flex flex-col", className), children }, "div");
+  return usePart(handle, "root", {}, { "aria-label": label, className: cn("flex flex-col", className), children: <OneGroup.Provider value={oneGroup}>{children}</OneGroup.Provider> }, "div");
 }

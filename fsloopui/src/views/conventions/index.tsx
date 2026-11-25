@@ -32,6 +32,7 @@ import {
   fileFailure,
   flatItem,
   FlatList,
+  focusListStop,
   folderFailure,
   GROUP_HEADING,
   GroupHeading,
@@ -302,7 +303,7 @@ function Conventions({ run }: { run: LoadedRun }) {
                 onClose={() => {
                   dropAddress();
                   // the button goes with the line: focus lands on the list's Tab stop
-                  scroller.current?.querySelector<HTMLElement>('[data-convention][tabindex="0"]')?.focus({ preventScroll: true });
+                  focusListStop(scroller.current);
                 }}
               />
             )}

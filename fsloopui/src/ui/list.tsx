@@ -8,12 +8,12 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { mergeProps, renderElement, type RenderProp } from "@ui-sdk/react/primitive";
 import { ChevronRightIcon } from "lucide-react";
-import { useCallback, useId, useState, type ComponentPropsWithoutRef, type ComponentPropsWithRef, type MouseEvent, type ReactElement, type ReactNode } from "react";
+import { useCallback, useContext, useId, useState, type ComponentPropsWithoutRef, type ComponentPropsWithRef, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import type { Tone } from "../../shared/states.ts";
 import { count as countText, num, ofCount, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { Button } from "./button.tsx";
-import { FLAT_ASIDE } from "./flat-list.tsx";
+import { FLAT_ASIDE, OneGroup } from "./flat-list.tsx";
 import { hitRanges } from "./hits.ts";
 import { FOCUS_ROW, markProps, OPEN_FRAME, type MarkState } from "./marks.tsx";
 import { RunningText } from "./running-text.tsx";
@@ -369,7 +369,10 @@ export interface GroupHeadingProps {
  * rule already stands there (a row is never ruled twice, craft-6). */
 const RAISED = "border-t bg-popover [[data-slot=list-row]+&]:border-t-0";
 
-export function GroupHeading({ label, count, shown = count, noun, fact, ground = "sheet", level = 3, className }: GroupHeadingProps) {
+export function GroupHeading({ label, count: passed, shown: kept = passed, noun: forms, fact, ground = "sheet", level = 3, className }: GroupHeadingProps) {
+  // the one group of a list whose tab and status bar say its count never counts (f24 open-1): one rule, here
+  const alone = useContext(OneGroup);
+  const [count, shown, noun] = alone ? [undefined, undefined, undefined] : [passed, kept, forms];
   const Heading = `h${level}` as const;
   const known = count !== undefined && shown !== undefined;
   const narrowed = known && shown !== count;

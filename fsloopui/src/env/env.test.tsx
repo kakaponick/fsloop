@@ -182,14 +182,14 @@ describe("the status rows", () => {
 
   test("p1-assess-craft-env#craft-11: in the wide layout a node chosen in the tree is announced, and focus stays in the tree", async () => {
     const { probe } = await open("user:skills/impeccable");
-    const said = document.querySelector("[data-slot=env-announce]") as HTMLElement;
-    expect(said.getAttribute("aria-live")).toBe("polite");
-    expect(said.textContent).toBe("");
+    // p2-fix-critic-ui-sdk#code-11: ui-sdk's announcer says it; the page keeps no live region of its own
+    const said = () => [...document.querySelectorAll("[data-ui-sdk-announcer]")].map((region) => region.textContent).join(" ");
+    expect(document.querySelector("[data-slot=env-page] [aria-live]")).toBeNull();
     const rail = document.querySelector("[data-slot=env-rail]") as HTMLElement;
     await waitFor(() => expect(rail.querySelector("[data-env-node='user:skills/find-skills']")).not.toBeNull());
     await userEvent.click(rail.querySelector("[data-env-node='user:skills/find-skills']") as HTMLElement);
     await waitFor(() => expect(probe.location?.search).toBe("?at=user:skills/find-skills"));
-    await waitFor(() => expect(said.textContent).toBe("Открыто: find-skills"));
+    await waitFor(() => expect(said()).toContain("Открыто: find-skills"));
     expect(rail.contains(document.activeElement)).toBe(true);
   });
 
@@ -350,19 +350,31 @@ describe("the reader", () => {
 });
 
 describe("«Перечитать»", () => {
-  test("busy while it reads, then the values in place: no row is re-created or moved", async () => {
+  test("p2-fix-critic-ui-sdk#code-10: pending while it reads — focus stays on it, a second press is ignored —, then the values in place: no row is re-created or moved", async () => {
     let release: () => void = () => {};
     const held = new Promise<void>((done) => (release = done));
     await open("user:skills/impeccable");
     const before = depValue("impeccable");
-    fx.answer((path) => (path === "/api/env" ? held.then(() => null).then(() => fx.app.handle(new Request("http://127.0.0.1:4747/api/env"))) : null));
+    let reads = 0;
+    fx.answer((path) => {
+      if (path !== "/api/env") return null;
+      reads += 1;
+      return held.then(() => null).then(() => fx.app.handle(new Request("http://127.0.0.1:4747/api/env")));
+    });
     try {
+      const user = userEvent.setup();
       const button = screen.getByRole("button", { name: /Перечитать/ });
-      await userEvent.click(button);
-      await waitFor(() => expect(button).toBeDisabled());
+      await user.click(button);
+      await waitFor(() => expect(button).toHaveAttribute("data-pending"));
+      expect(button).toHaveFocus();
       expect(button.textContent).toContain("Перечитываю…");
+      await user.click(button);
+      await user.keyboard("{Enter}");
+      expect(reads).toBe(1);
+      expect(button).toHaveFocus();
       act(() => release());
-      await waitFor(() => expect(button).not.toBeDisabled());
+      await waitFor(() => expect(button).not.toHaveAttribute("data-pending"));
+      expect(button).toHaveFocus();
       expect(button.textContent).toMatch(/^Перечитать/);
       expect(depValue("impeccable")).toBe(before);
     } finally {

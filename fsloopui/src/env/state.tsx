@@ -10,7 +10,7 @@ import { useApi } from "@/api";
 export type EnvView =
   | { status: "loading" }
   | { status: "error"; cause: string }
-  | { status: "ready"; snap: EnvSnapshot; version: number; refreshing: boolean; failed: string | null };
+  | { status: "ready"; snap: EnvSnapshot; version: number; failed: string | null };
 
 /** The folders read so far, by address, and why a folder did not load. */
 export interface EnvFolders {
@@ -82,13 +82,14 @@ export function EnvProvider({ children }: { children: ReactNode }) {
 
   const reload = useCallback(async () => {
     const before = current.current;
-    setView(before.status === "ready" ? { ...before, refreshing: true, failed: null } : { status: "loading" });
+    // a re-read's pending is its button's own, from this Promise (code-10); the store says only what was read
+    setView(before.status === "ready" ? { ...before, failed: null } : { status: "loading" });
     try {
       const snap = await api.env();
-      setView((v) => ({ status: "ready", snap, version: v.status === "ready" ? v.version + 1 : 1, refreshing: false, failed: null }));
+      setView((v) => ({ status: "ready", snap, version: v.status === "ready" ? v.version + 1 : 1, failed: null }));
       for (const at of read.current) void load(at).catch(() => {});
     } catch (e) {
-      setView((v) => (v.status === "ready" ? { ...v, refreshing: false, failed: causeOf(e) } : { status: "error", cause: causeOf(e) }));
+      setView((v) => (v.status === "ready" ? { ...v, failed: causeOf(e) } : { status: "error", cause: causeOf(e) }));
     }
   }, [api, load]);
   useEffect(() => {

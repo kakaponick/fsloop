@@ -4,8 +4,10 @@
 // «показать» (new or moved only), «убрать» (left the filter only), «обновить список» (both). The line is always
 // reserved, so the strip's arrival moves nothing (Strict 1). A narrow host (the sidebar) reads the compact form. A row
 // that left is named in the host's word: «вне фильтра» where a filter took it out, «пропал» where a list has no filter.
+// Its words are announced as they change (code-12), so the button's name is not re-read on every count.
 import { count, num, plural, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
+import { useAnnounce } from "./announce.ts";
 
 export type NounGender = "m" | "f" | "n";
 
@@ -76,9 +78,10 @@ export interface HeldStripProps {
 export function HeldStrip({ counts, noun, leftKind = "filter", onApply, className }: HeldStripProps) {
   const full = heldStripText(counts, noun, { leftKind });
   const compact = heldStripText(counts, noun, { compact: true, leftKind });
+  useAnnounce(full);
   return (
     // the rule marks rows waiting; with none the strip keeps its box and draws nothing (craft-3, Strict 1)
-    <div data-slot="held-strip" aria-live="polite" className={cn("@container flex h-strip shrink-0 items-center text-xs", full && "border-t", className)}>
+    <div data-slot="held-strip" className={cn("@container flex h-strip shrink-0 items-center text-xs", full && "border-t", className)}>
       {full && (
         <button
           type="button"

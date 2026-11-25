@@ -27,6 +27,7 @@ import {
   fileFailure,
   flatItem,
   FlatList,
+  focusListStop,
   folderFailure,
   GROUP_HEADING,
   GroupHeading,
@@ -150,7 +151,7 @@ function Journal({ run }: { run: LoadedRun }) {
   const groups = listGroups(shown, q.rows);
   // a journal of one stage says its count once, in the status bar (ux 2, p1-fix-f2-implement#open-3); read off every
   // entry shown, not the filtered ones, so a search never makes the count come and go
-  const counted = listGroups(shown, shown).length > 1;
+  const oneStage = listGroups(shown, shown).length === 1;
 
   // The search finds a decision by its number too («#12», «j12»), so it is the one way to look one up; the answer to a
   // number the journal lacks is the list's own filtered-to-none, and the line never moves (p1-assess craft-2, j49).
@@ -197,7 +198,7 @@ function Journal({ run }: { run: LoadedRun }) {
                 onClose={() => {
                   unaddress();
                   // the button goes with the line: focus lands on the list's Tab stop
-                  list.current?.querySelector<HTMLElement>('[data-entry][tabindex="0"]')?.focus({ preventScroll: true });
+                  focusListStop(list.current);
                 }}
               />
             )}
@@ -206,10 +207,10 @@ function Journal({ run }: { run: LoadedRun }) {
             ) : q.rows.length === 0 ? (
               <EmptyState form="filtered" noun={DECISION_NOUN} filters={filterSummary([filter], prefs.filters, prefs.search)} onReset={() => setPrefs({ filters: {}, search: "" })} />
             ) : (
-              <FlatList label={JOURNAL_PART}>
+              <FlatList label={JOURNAL_PART} oneGroup={oneStage}>
                 {groups.map((g) => (
                   <div key={`${g.stage}:${g.rows[0].n}`} data-slot="journal-group" className="flex flex-col">
-                    <GroupHeading label={<Highlight text={stageOf(g.stage).full} tokens={toks} />} {...(counted && { count: g.total, shown: g.rows.length, noun: DECISION_NOUN })} />
+                    <GroupHeading label={<Highlight text={stageOf(g.stage).full} tokens={toks} />} count={g.total} shown={g.rows.length} noun={DECISION_NOUN} />
                     <ol role="list" className="m-0 flex list-none flex-col p-0">
                       {g.rows.map((e) => (
                         <li key={e.n}>

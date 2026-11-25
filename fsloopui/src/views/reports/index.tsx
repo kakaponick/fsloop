@@ -11,7 +11,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { NOUNS } from "../../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { CountCombobox, EmptyState, emptyWhen, GROUP_HEADING, HeldStrip, MissingLine, SCROLLER, VIEW_FRAME, type HeldNoun } from "@/ui";
+import { CountCombobox, EmptyState, emptyWhen, focusListStop, GROUP_HEADING, HeldStrip, MissingLine, SCROLLER, VIEW_FRAME, type HeldNoun } from "@/ui";
 import { AdaptiveToolbar, FilterControl, filterSummary, pushHistory, runQuery, SearchBox, StatusBar, useRunView, useTableView, type FilterDef, type ToolbarItem } from "@/table";
 import { useNow } from "../../app/clock.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
@@ -134,7 +134,7 @@ function Reports({ run }: { run: LoadedRun }) {
       },
       { replace: true },
     );
-    rail.current?.querySelector<HTMLElement>('[data-flat-item][tabindex="0"]')?.focus({ preventScroll: true });
+    focusListStop(rail.current);
   };
   const onTab = (next: string) =>
     setParams(

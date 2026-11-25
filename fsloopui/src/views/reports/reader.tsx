@@ -159,7 +159,7 @@ function Neighbours({ prev, next, hrefOf }: { prev: string | null; next: string 
       </Hint>
     ) : (
       <Hint label={blocked}>
-        <Button variant="ghost" size="icon-sm" aria-label={name} aria-disabled="true" className="text-muted-foreground">
+        <Button variant="ghost" size="icon-sm" aria-label={name} disabled className="text-muted-foreground">
           {icon}
         </Button>
       </Hint>

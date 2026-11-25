@@ -1,7 +1,9 @@
 // The product's button (rules/ui → Components 1–3; surfaces/shell.md → WORLD controls) on ui-sdk's button, styled
 // from the theme: ghost by default — ink-2, muted on hover —, outline as the secondary, primary — the pencil fill —
 // only for the operator's own commit. Controls are 28 px inline and in toolbars, 32 px in a dialog's footer; `none`
-// leaves the box to a caller that sizes it by a token (a frame's thumbnail).
+// leaves the box to a caller that sizes it by a token (a frame's thumbnail). A `disabled` button is the blocked action
+// (ui → Blocked action): ui-sdk keeps it focusable (`focusableWhenDisabled`), marks it `data-disabled` and ignores its
+// presses, so no call site guards its own click (code-15). An `onClick` that returns a Promise keeps it pending.
 import { Button as Base } from "@ui-sdk/react/button";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
@@ -32,10 +34,11 @@ export type ButtonSize = keyof typeof SIZE;
 
 export type ButtonProps = ComponentProps<typeof Base> & { variant?: ButtonVariant; size?: ButtonSize; className?: string };
 
-export function Button({ variant = "ghost", size = "sm", className, ...props }: ButtonProps) {
+export function Button({ variant = "ghost", size = "sm", className, focusableWhenDisabled = true, ...props }: ButtonProps) {
   return (
     <Base
       data-variant={variant}
+      focusableWhenDisabled={focusableWhenDisabled}
       className={cn(
         "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-md font-normal whitespace-nowrap transition-colors duration-(--duration-fast) ease-(--ease) select-none motion-reduce:transition-none [&_svg]:shrink-0",
         "aria-disabled:cursor-default aria-disabled:opacity-50 data-[disabled]:cursor-default data-[disabled]:opacity-50",

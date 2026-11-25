@@ -183,6 +183,25 @@ describe("p1-decompose-design-check#design-1: GroupHeading — the sticky group 
     expect(count()).toHaveTextContent(/^64$/);
   });
 
+  test("p2-fix-f24-implement#open-1: a list that is one group draws no count on its heading and keeps no room for one, whatever count the view passes; a list nested in it keeps its own", () => {
+    render(
+      <FlatList label="Решения" oneGroup>
+        <GroupHeading label="проход 1 · карта" count={12} shown={3} noun={NOUNS.decision} />
+        <div {...flatItem("a")}>
+          <FlatList label="Находки">
+            <GroupHeading label="ревью" count={4} noun={NOUNS.finding} />
+          </FlatList>
+        </div>
+      </FlatList>,
+    );
+    const [outer, inner] = [...document.querySelectorAll<HTMLElement>("[data-slot=group-count]")];
+    expect(outer).toHaveTextContent(/^$/);
+    expect(outer).not.toHaveAttribute("title");
+    expect(outer).not.toHaveClass("min-w-count");
+    expect(inner).toHaveTextContent(/^4$/);
+    expect(inner).toHaveClass("min-w-count");
+  });
+
   test("p1-verdict-critic-craft-verdict#cand-2: a heading that takes no count keeps no room for one; one that counts, or whose count is unknown, keeps its three-digit box", () => {
     const { container } = render(
       <div>

@@ -913,11 +913,13 @@ describe("the status bar (table #8; the design check)", () => {
       expect(s.textContent).toBe("");
     }
     expect(slot()).toHaveClass("inline-grid", "[&>*]:[grid-area:1/1]");
-    expect(slot()).toHaveAttribute("aria-live", "polite");
+    // p2-fix-critic-ui-sdk#code-12: the count is plain text; ui-sdk's announcer says the change
+    expect(slot()).not.toHaveAttribute("aria-live");
     const order = () => [...bar.children].map((el) => (el as HTMLElement).dataset.slot);
     expect(order()).toEqual(["pager", "selected", "age"]);
     await user.click(within(row("f-001")).getByRole("checkbox"));
     expect(slot()).toHaveTextContent(/^Выбрана 1 находка$/);
+    await waitFor(() => expect([...document.querySelectorAll("[data-ui-sdk-announcer]")].map((region) => region.textContent).join(" ")).toContain("Выбрана 1 находка"));
     await user.click(screen.getByRole("checkbox", { name: "Выбрать все строки по фильтрам" }));
     expect(slot()).toHaveTextContent(/^Выбрано 60 находок$/);
     expect(order()).toEqual(["pager", "selected", "age"]);

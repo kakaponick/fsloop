@@ -220,7 +220,8 @@ describe("held-order strip", () => {
     const { container, rerender } = render(<HeldStrip counts={{ fresh: 0, moved: 0, left: 0 }} noun={run} onApply={onApply} />);
     const strip = container.querySelector('[data-slot="held-strip"]')!;
     expect(strip).toHaveClass("h-strip", "shrink-0");
-    expect(strip).toHaveAttribute("aria-live", "polite");
+    // p2-fix-critic-ui-sdk#code-12: its words reach a screen reader through ui-sdk's announcer (held-strip.test.tsx)
+    expect(strip).not.toHaveAttribute("aria-live");
     expect(within(strip as HTMLElement).queryByRole("button")).toBeNull();
     rerender(<HeldStrip counts={{ fresh: 2, moved: 1, left: 0 }} noun={run} onApply={onApply} />);
     expect(container.querySelector('[data-slot="held-strip"]')).toBe(strip);

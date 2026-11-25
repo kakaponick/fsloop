@@ -12,7 +12,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ago, count, mskDateTime, num, ofCount, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { Button, CountSelect, Dot, Hint, type HeldNoun } from "@/ui";
+import { Button, CountSelect, Dot, Hint, useAnnounce, type HeldNoun } from "@/ui";
 import type { Tone } from "../../shared/states.ts";
 import { ALL_ROWS, FILL_ROWS, type PageSize } from "./query.ts";
 
@@ -262,6 +262,8 @@ export function StatusBar({ pager, strip, counts, shown, total, counted = false,
   const bar = useRef<HTMLDivElement | null>(null);
   const [fit, setFit] = useState<StripFit | null>(null);
   const forms = strip ? [strip.entries, strip.groups ?? []].map((l) => l.map((e) => `${e.key}:${e.label}:${e.count}`).join("|")).join("/") : null;
+  // a changed selection is heard once, its slot plain text (code-12)
+  useAnnounce(selected && selected.count > 0 ? selectedText(selected.count, selected.noun) : null);
   // The strip measures its own room — the bar less its other slots — and its forms' sizers, and shows the form that
   // fits whole; the change commits before the frame paints (the observer's first call comes before it), so a cut or a
   // wordless strip is never drawn (Strict 1).
@@ -308,7 +310,7 @@ export function StatusBar({ pager, strip, counts, shown, total, counted = false,
         ) : null;
       case "selected":
         return selected ? (
-          <span key={name} data-slot="selected" aria-live="polite" className={cn("inline-grid shrink-0 text-foreground [&>*]:[grid-area:1/1]", at)}>
+          <span key={name} data-slot="selected" className={cn("inline-grid shrink-0 text-foreground [&>*]:[grid-area:1/1]", at)}>
             {[...new Set(SIZED.map((n) => selectedText(n, selected.noun)))].map((text) => (
               <SelectedSizer key={text} text={text} />
             ))}
