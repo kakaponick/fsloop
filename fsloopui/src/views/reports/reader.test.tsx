@@ -10,7 +10,7 @@ import { afterAll, describe, expect, test, vi } from "vitest";
 import type { Finding, Launch, Surface } from "../../../shared/model.ts";
 import { SEVERITY } from "../../../shared/states.ts";
 import { glossaryLines, readPref, writePref } from "@/ui";
-import { applyStylesheet, flexLines, flowHeight, innerWidth, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
+import { applyStylesheet, flexLines, flowHeight, innerWidth, SCROLLBAR, stripLayout, tabWidth, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -40,9 +40,6 @@ const loadedFile = async () => {
 };
 const factRows = () => [...reader().querySelectorAll<HTMLElement>("[data-slot=fact]")].map((r) => [r.querySelector("dt")?.textContent, r.querySelector("dd")?.textContent]);
 const at = (probe: { location: { search: string } | null }) => new URLSearchParams(probe.location?.search).get("report");
-/** A tab's box as measured on p1-verdict-reports-reader.png: «Находки 30» takes 102 px with its 4 px gap — 47 px of
- * padding, gap and the count's three-digit box, and about 7.3 px a letter. */
-const tabWidth = (label: string) => 47 + 7.3 * label.length;
 
 describe("a critic's report", () => {
   test("craft-5, map cand-4: the identity is the title with ‹ › beside it, then one muted line — no «отчёт критика», no id restating the title, no copy button the rail's menu already holds; the file's path is a fact behind «Подробнее»", async () => {
@@ -586,14 +583,6 @@ describe("a critic's report", () => {
 });
 
 describe("craft-1: the strip keeps every label whole — what does not fit folds into «…»", () => {
-  /** gap 4: the strip folds in `CountTabs`, which measures its room as the list and its «Ещё N» box together — the
-   * list, flexible, takes what the box leaves of the reader's width. */
-  const layout = (strip: number) =>
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      const more = this.parentElement?.querySelector("[data-slot=tabs-more]") ? 64 : 0;
-      const width = this.getAttribute("role") === "tablist" ? strip - more : this.dataset.slot === "tabs-more" ? 64 : this.getAttribute("role") === "tab" ? tabWidth((this.textContent ?? "").replace(/\d+$/, "")) : 0;
-      return { width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
-    });
   // the widest strip of the real runs on this machine (db.ren.net 9944a718, p1-map-shape-monitor-a): a shape critic
   // whose SHAPE lines the run reads as parts of their own
   const shape: Launch = {
@@ -620,7 +609,7 @@ describe("craft-1: the strip keeps every label whole — what does not fit folds
   ] as const)
     test(`craft-1: the widest real set at ${width} px — every tab once, in order; the strip's labels fit whole; a folded part opens from «…»`, async () => {
       const user = userEvent.setup({ delay: null });
-      const spy = layout(strip);
+      const spy = stripLayout(strip);
       try {
         open(shape.id, {}, over);
         const list = within(reader()).getByRole("tablist", { name: "Части отчёта" });
@@ -655,7 +644,7 @@ describe("craft-1: the strip keeps every label whole — what does not fit folds
     });
 
   test("craft-1: with room for every tab nothing folds and «…» is not drawn", () => {
-    const spy = layout(2400);
+    const spy = stripLayout(2400);
     try {
       open(shape.id, {}, over);
       expect(tabNames()).toEqual(ALL);
@@ -992,11 +981,7 @@ describe("p2-assess-craft-reports#craft-1 (critical): the parts strip stands on 
 
       // the strip at that width measures its tabs and folds what does not fit into «Ещё N»
       const strip = lines.get(list)?.width ?? 0;
-      const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-        const more = this.parentElement?.querySelector("[data-slot=tabs-more]") ? 64 : 0;
-        const w = this.getAttribute("role") === "tablist" ? strip - more : this.dataset.slot === "tabs-more" ? 64 : this.getAttribute("role") === "tab" ? tabWidth((this.textContent ?? "").replace(/\d+$/, "")) : 0;
-        return { width: w, height: 0, top: 0, left: 0, right: w, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
-      });
+      const spy = stripLayout(strip);
       try {
         open(largest.id);
         const strip = () => within(reader()).getByRole("tablist", { name: "Части отчёта" });

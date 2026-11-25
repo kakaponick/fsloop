@@ -8,7 +8,7 @@ import { describe, expect, test, vi } from "vitest";
 import { NOUNS } from "../../shared/text.ts";
 import { CountLink } from "./count-link.tsx";
 import { CountTabs, moreTabsName } from "./count-tabs.tsx";
-import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
+import { applyStylesheet, stripLayout, tabWidth, usedBlockSize } from "../app/layout-testing.ts";
 import { FactList, Fold, useFold } from "./fact-list.tsx";
 import { flatItem, FlatList } from "./flat-list.tsx";
 import { HeldStrip, heldStripText } from "./held-strip.tsx";
@@ -482,23 +482,15 @@ describe("tabs with counts", () => {
     // 17 parts of a shape critic's report; a tab's box is 47 px of padding, gap and count plus 7.3 px a letter
     const parts = ["Находки", "Не проверено", "Идеи", "План правок", "Допущения", "Решённые вопросы", "Форма раздела", "ANSWERS", "WALK", "RANGES", "LEADS", "ACTIONS", "ENTRY", "OPTIONS", "BLOCKS", "CHOSEN", "Файл отчёта"];
     const wide = parts.map((label, i) => ({ value: `t${i}`, label, count: label === "Файл отчёта" ? null : i }));
-    const tabWidth = (label: string) => 47 + 7.3 * label.length;
-    /** The strip's room is the list and its «Ещё N» box together: the list takes what the box leaves. */
-    const layout = (strip: number) =>
-      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-        const more = this.parentElement?.querySelector("[data-slot=tabs-more]") ? 64 : 0;
-        const width = this.getAttribute("role") === "tablist" ? strip - more : this.dataset.slot === "tabs-more" ? 64 : this.getAttribute("role") === "tab" ? tabWidth((this.textContent ?? "").replace(/\d+$/, "")) : 0;
-        return { width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
-      });
     const Strip = ({ initial = "t0" }: { initial?: string }) => {
       const [value, setValue] = useState(initial);
-      return <CountTabs sticky value={value} onValueChange={setValue} tabs={wide} label="Части отчёта" className="w-auto min-w-0 flex-1" overflow={{ label: "Другие части отчёта", keep: ["t16"], noun: NOUNS.reportPart }} />;
+      return <CountTabs sticky value={value} onValueChange={setValue} tabs={wide} label="Части отчёта" overflow={{ label: "Другие части отчёта", keep: ["t16"], noun: NOUNS.reportPart }} />;
     };
     // by the DOM, not the accessibility tree: an open menu hides the rest of the page from it
     const shown = () => [...document.querySelectorAll('[role=tablist][aria-label="Части отчёта"] [role=tab]')].map((t) => (t.textContent ?? "").replace(/\d+$/, ""));
 
     test("the open tab and the kept one stay; the strip's labels fit whole beside a 64 px «Ещё N»; a folded part opens from its menu, selected", async () => {
-      const spy = layout(790);
+      const spy = stripLayout(790);
       try {
         const user = userEvent.setup({ delay: null });
         render(<Strip />);
@@ -539,14 +531,14 @@ describe("tabs with counts", () => {
     });
 
     test("with room for every tab nothing folds and «Ещё» is not drawn; without `overflow` the strip never folds", () => {
-      const spy = layout(2400);
+      const spy = stripLayout(2400);
       try {
         const { unmount } = render(<Strip />);
         expect(shown()).toEqual(parts);
         expect(screen.queryByRole("button", { name: /^Ещё/ })).toBeNull();
         unmount();
         spy.mockRestore();
-        layout(400);
+        stripLayout(400);
         render(<CountTabs sticky value="t0" onValueChange={() => {}} tabs={wide} label="Части отчёта" />);
         expect(shown()).toEqual(parts);
       } finally {

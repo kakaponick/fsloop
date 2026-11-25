@@ -7,9 +7,9 @@ import { settle } from "@ui-sdk/core/testing";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { NOUNS } from "../../shared/text.ts";
-import { applyStylesheet, flexLines, usedBlockSize } from "../app/layout-testing.ts";
+import { applyStylesheet, flexLines, stripLayout, usedBlockSize } from "../app/layout-testing.ts";
 import { CountTabs, CountTabsContent, TAB_INK, ZERO_TAB } from "./count-tabs.tsx";
 
 const tabs = [
@@ -91,11 +91,7 @@ describe("tabs with counts in the new world", () => {
   test("p3-review-critic-code#code-7: a folding strip lays itself out — with `overflow` and no caller classes, the list and «Ещё N» share the strip's line, the list taking what «Ещё N» leaves, the panels under it", async () => {
     const room = 400;
     // jsdom lays nothing out: the list takes the room «Ещё N»'s 64 px leave, each tab 150 px — four do not fit
-    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      const more = this.parentElement?.querySelector("[data-slot=tabs-more]") ? 64 : 0;
-      const width = this.getAttribute("role") === "tablist" ? room - more : this.dataset.slot === "tabs-more" ? 64 : this.getAttribute("role") === "tab" ? 150 : 0;
-      return { width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
-    });
+    const spy = stripLayout(room, () => 150);
     try {
       render(
         <div data-testid="row" className="flex flex-wrap items-start">

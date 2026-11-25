@@ -48,7 +48,7 @@ SHAPE:
     - проверка исправлений: «Проверка правок дизайна», «Проверка правок кода»;
     - приёмка: «Слепая оценка дизайна», «Критик паритета», «Поиск улучшений»;
     - интеграция: «Проверка слияния»;
-    - reviews, in the group «Разборы A и B критика дизайна» — «разбор», never «оценка», the operator's word: «Разбор A», with the line 2 «ставит интерфейсу баллы по правилам дизайна», and «Разбор B», with «ищет дефекты автопроверкой и по кадрам страниц».
+    - reviews, in the group «Разборы A и B критика дизайна» — «разбор», never «оценка», the operator's word: «разбор A», with the line 2 «ставит интерфейсу баллы по правилам дизайна», and «разбор B», with «ищет дефекты автопроверкой и по кадрам страниц».
 - OPTIONS:
   - (O1) A sibling control «Критики прогона» opening its own `AppDialog`, built from the parts it shares with the models dialog. Serves heuristic 4 (one settings family, one write pattern) and `ux 0` (each dialog answers one question). It leaves j29's settled title untouched and keeps one layer (`ux 7`). It costs no height: the controls share the tab strip's free end.
   - (O2) One «Агенты прогона» dialog with tabs «Модели · Критики». It reopens j29's settled label and title. It adds a second navigation level inside a modal, and a count on each tab would be noise (`ux 2`). It is compact by one control.
@@ -77,7 +77,7 @@ CONTRACT:
   - 400 «Значение <x> для <key> неизвестно: <allowed>»
   - 409 «<Критик> на этапе «<stage>» обязателен: <reason>»
   - 409 «<Критик> в этом прогоне не запускается: <reason>» (the reason of a lens the run never launches, «ни одна приёмка прогона его не ждёт» among them)
-  - 400 «Оценку A нельзя выключить: без неё нет баллов critique»
+  - 400 «Разбор A нельзя выключить: без него нет баллов critique»
   - 500 «Критики не сохранились: <причина>»
 - **The skill's read.**
   - Before each critic launch, the orchestrator reads `critics.json`.
@@ -97,7 +97,7 @@ LAW: the critic launches a setting may not turn off. Each has no select: its val
 - (3) Ревью · «Критик паритета» and Приёмка · «Критик паритета», when `run.json` has `source` (`checkParityCritics`, `fsl.mjs:1745–1772`). The page says «прогон переносит старую систему — без сверки переноса этап не пройдёт».
 - (4) Приёмка · «Поиск улучшений» (`improve`), when `N` > 1 (`gate p<p>-assess`, `fsl.mjs:1986–1997`). The page says «следующий проход строится из найденных улучшений» (and «проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения» when the pass carries findings over).
 - (5) Приёмка · «Слепая оценка дизайна» (`craft assess`), when `## Reading` sets a craft score bar, as this run's does (`assess.md` → Passes: «the Assess that ends the passes judges it»). The page says «цель прогона меряется баллами слепого критика дизайна».
-- (6) Разбор A: never «не запускать», because critique's score is A's (the impeccable `critique` reference requires A, and this run's measure and the report read the score). Its list holds only «отдельным агентом» and «в контексте критика»; the server refuses «Оценку A нельзя выключить: без неё нет баллов critique».
+- (6) разбор A: never «не запускать», because critique's score is A's (the impeccable `critique` reference requires A, and this run's measure and the report read the score). Its list holds only «отдельным агентом» and «в контексте критика»; the server refuses «Разбор A нельзя выключить: без него нет баллов critique».
 - Free, because no gate requires them: Карта `craft assess`, both Декомпозиция checks, Ревью `runtime` and `craft`, Интеграция's merge critic, and B.
 JUDGED:
 - —

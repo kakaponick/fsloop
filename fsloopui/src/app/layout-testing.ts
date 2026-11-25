@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { compile } from "tailwindcss";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 
 // The stylesheet lives for one test: the next starts on jsdom's bare page, as every other test of its file expects.
 afterEach(() => document.head.querySelector("style[data-product-stylesheet]")?.remove());
@@ -129,6 +129,21 @@ export function flexLines(row: Element, width: number): Map<Element, { line: num
     for (const i of line) out.set(i.el, { line: n, width: i.size + (free > 0 && grow > 0 ? (free * i.grow) / grow : 0) });
   });
   return out;
+}
+
+/** A tab's box as measured on p1-verdict-reports-reader.png: «Находки 30» takes 102 px with its 4 px gap — 47 px of
+ * padding, gap and the count's three-digit box, and about 7.3 px a letter. */
+export const tabWidth = (label: string) => 47 + 7.3 * label.length;
+
+/** A folding `CountTabs` strip as the browser would measure it, which jsdom does not: the strip's room is the list and
+ * its «Ещё N» box together — the list, flexible, takes what the 64 px box leaves — and each tab is `width(label)` px,
+ * its label read without the count it ends in. The caller restores the returned spy. */
+export function stripLayout(room: number, width: (label: string) => number = tabWidth) {
+  return vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const more = this.parentElement?.querySelector("[data-slot=tabs-more]") ? 64 : 0;
+    const w = this.getAttribute("role") === "tablist" ? room - more : this.dataset.slot === "tabs-more" ? 64 : this.getAttribute("role") === "tab" ? width((this.textContent ?? "").replace(/\d+$/, "")) : 0;
+    return { width: w, height: 0, top: 0, left: 0, right: w, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+  });
 }
 
 /** The block size a box takes in normal flow, as the product's stylesheet sizes it: a fixed `height`; else its padding
