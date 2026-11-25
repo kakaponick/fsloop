@@ -55,8 +55,8 @@ function Reports({ run }: { run: LoadedRun }) {
   const { shown, fresh, moved } = heldItems(held, items);
 
   // ── the filters, over the placed rail ──────────────────────────────────────────────────────────
-  const filters = useMemo(() => filtersFor(items, run), [items, run]);
-  const defs: FilterDef<RailItem>[] = [filters.agent, filters.lens, filters.surface];
+  const filters = useMemo(() => filtersFor(items), [items]);
+  const defs: FilterDef<RailItem>[] = [filters.agent];
   const [prefs, setPrefs] = useRunView(REPORTS_VIEW, run.key);
   const [table, setTable] = useTableView(REPORTS_VIEW);
   const reportId = params.get("report");

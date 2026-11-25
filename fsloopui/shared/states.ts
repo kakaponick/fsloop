@@ -288,6 +288,15 @@ export const LAUNCH_STATE = {
 
 export type LaunchState = keyof typeof LAUNCH_STATE;
 
+/** How long a finished launch took, through the one duration: «за 9 мин»; under its own minute «меньше чем за
+ * минуту», never seconds; nothing when the record names no time. The rail's line reads it alone, where «завершён»
+ * would tell nothing — never a bare «9 мин», which beside «работает · 12 мин» reads as an age (craft-2). */
+export function launchTook(seconds: number | null | undefined): string {
+  if (!seconds) return "";
+  const ms = seconds * 1000;
+  return ms < MINUTE ? "меньше чем за минуту" : `за ${duration(ms, { compact: true })}`;
+}
+
 /** A launch's state with its time: «работает · 12 мин» (neutral, its age), «завершён за 3 мин» (how long it took),
  * «нет отчёта». */
 export function launchState(
@@ -299,8 +308,6 @@ export function launchState(
     return { state: "running", label: age === null ? LAUNCH_STATE.running.compact : `${LAUNCH_STATE.running.compact} · ${duration(age, { compact: true })}`, tone: LAUNCH_STATE.running.tone };
   }
   if (l.reportMissing) return { state: "missing", label: LAUNCH_STATE.missing.compact, tone: LAUNCH_STATE.missing.tone };
-  // how long it took, through the one duration: «за 9 мин»; under its own minute «меньше чем за минуту», never seconds
-  const ms = l.seconds ? l.seconds * 1000 : null;
-  const took = ms === null ? "" : ms < MINUTE ? " меньше чем за минуту" : ` за ${duration(ms, { compact: true })}`;
-  return { state: "done", label: `${LAUNCH_STATE.done.compact}${took}`, tone: LAUNCH_STATE.done.tone };
+  const took = launchTook(l.seconds);
+  return { state: "done", label: took ? `${LAUNCH_STATE.done.compact} ${took}` : LAUNCH_STATE.done.compact, tone: LAUNCH_STATE.done.tone };
 }

@@ -11,10 +11,9 @@ import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { Finding, Launch } from "../../../shared/model.ts";
-import { launchState, NOT_RECORDED, SEVERITY, stageOf } from "../../../shared/states.ts";
-import { ago, count, duration, genitive, mskDateTime, mskTime, NOUNS, num, tokens } from "../../../shared/text.ts";
+import { launchState, launchTook, NOT_RECORDED, SEVERITY, stageOf } from "../../../shared/states.ts";
+import { ago, count, genitive, mskDateTime, mskTime, NOUNS, num, tokens } from "../../../shared/text.ts";
 import { frameSrc } from "@/api";
-import { shownText } from "@/table";
 import {
   Button,
   ChoiceToggles,
@@ -100,15 +99,6 @@ export const FINDINGS_LIST_LABEL = "Находки отчёта";
 /** The severity chosen over a report's findings: one per view, kept in the browser (cand-3). */
 export const SEVERITY_PREF = "reports:severity";
 export const SEVERITY_LABEL = "Серьёзность находок";
-/** The verb of the count beside the severity filter: its click brings every row back. */
-export const SHOW_ALL = "показать все";
-const SHOWN_SEP = " · ";
-/** What a chosen severity hides, beside the filter (improve-2 (3), design-9): the status bar's one form, then the
- * verb of the click — «5 из 30 находок · показать все». The parts alone: the line joins them, the count, the
- * separator and the verb's button (code-9; p3-verdict-critic-code-verdict-2#code-1). */
-export function severityShown(shown: number, total: number): { count: string; verb: string } {
-  return { count: shownText(shown, total, NOUNS.finding), verb: SHOW_ALL };
-}
 
 /** The report file's full path: the run folder joined with the launch's relative report path. */
 export function reportPath(dir: string, report: string): string {
@@ -199,7 +189,8 @@ function MetaLine({ launch: l }: { launch: Launch }) {
   const spend = l.spend ? tokens(l.spend) : null;
   const parts: { key: string; node: ReactNode }[] = reportKind(l) === "critic" ? [] : [{ key: "agent", node: <span title={l.agent ?? undefined}>{l.kind}</span> }];
   if (l.model) parts.push({ key: "model", node: <span className="font-mono text-xs">{l.model}</span> });
-  if (l.seconds !== null) parts.push({ key: "duration", node: <span title="длительность запуска">{duration(l.seconds * 1000)}</span> });
+  // how long it took, «за 9 мин» — never a bare «9 мин» (craft-2)
+  if (l.seconds) parts.push({ key: "duration", node: <span title="длительность запуска">{launchTook(l.seconds)}</span> });
   if (spend) parts.push({ key: "tokens", node: <span title={spend.title}>{spend.compact}</span> });
   if (!parts.length) return null;
   return (
@@ -326,8 +317,8 @@ function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: L
   const more: Fact[] = [{ label: "Агент", value: <AgentValue kind={l.kind} agent={l.agent} /> }];
   const lens = l.sections.LENS?.value?.trim();
   if (lens) {
-    // cand-7: the lens's words are the critic's own; the label explains each one it holds — «Критик», the toolbar
-    // filter's word, never fsloop's «линза» (craft-10)
+    // cand-7: the lens's words are the critic's own; the label explains each one it holds — «Критик», never fsloop's
+    // «линза» (craft-10); the toolbar's «Агент» names the same words after «критик» (improve-2)
     const glossary = lensGlossary(lens);
     more.push({ label: CRITIC_LABEL, glossary: glossary.length ? glossary : undefined, value: <span className="font-mono text-xs">{lens}</span> });
   }
@@ -408,7 +399,9 @@ interface SectionsProps {
 }
 
 /** The parts as tabs. The strip sticks to the reader's top on the page's ground while its panel scrolls under it, so
- * another part is one click away at any depth; its height is the tab list's own, fixed. A strip wider than the reader
+ * another part is one click away at any depth; its height is the tab list's own, fixed. The strip and its «Ещё N» are
+ * the first line of the wrapping section, the open panel the next (p2-assess craft-1): the list starts at half the
+ * reader, so the panel's full basis cannot join its line, then grows over what «Ещё N» leaves. A strip wider than the reader
  * folds its tabs from the right into «Ещё N» — the shared tabs' own overflow (`CountTabs` → overflow; craft-1): the
  * open tab and «Файл отчёта» stay, every label in the strip stays whole. A report whose only part is its file draws no
  * one-tab strip (cand-5): the file reads under the facts. */
@@ -429,7 +422,7 @@ function Sections({ run, launch: l, tabs, findings, earlier, frames, framesTitle
         onValueChange={onTab}
         label={SECTIONS_LABEL}
         overflow={SECTIONS_OVERFLOW}
-        className="w-auto min-w-0 flex-1"
+        className="w-auto min-w-0 grow basis-1/2"
         tabs={tabs.map((t) => ({ value: t.id, label: t.label, count: uncounted(t.id) ? null : t.count }))}
       >
         {tabs.map((t) => (
@@ -651,49 +644,34 @@ function ReportFile({ run, file }: { run: LoadedRun; file: string }) {
   );
 }
 
-const ALL = "all";
+/** No severity chosen: every row. */
+const NO_SEVERITY = "";
 
 /** «Находки»: a severity filter over the report's findings — the shared choice toggles, each severity with how many
- * findings of it the report holds, «все» bare: the tab above says the total (craft-12) — kept for the view in the
- * browser (cand-3); beside it, on a line of its own fixed
- * 28 px, what a chosen severity hides and the click that shows it all. Then the shared rows that expand in place into
- * the article (`@/finding` → ExpandingFindings: one Tab stop, ↑/↓, Enter; craft-3) — several may stay open, so the
- * list reads like «Находки» and the whole report scans in a screen (rules/ui → Tables 3) — critical first, the
- * critic's order inside each severity (Conventions 2). */
+ * findings of it the report holds; the tab above says the total (craft-12). They start unpressed, a press narrows the
+ * rows and pressing the pressed one again clears it — no «все» (improve-10: clearing a choice adds no control), and no
+ * line beside them: «5 из 30» is the pressed «critical 5» and the tab's «Находки 30» said again (distill, ux 2). The
+ * choice is kept for the view in the browser (cand-3). Then the shared rows that expand in place into the article
+ * (`@/finding` → ExpandingFindings: one Tab stop, ↑/↓, Enter; craft-3) — several may stay open, so the list reads like
+ * «Находки» and the whole report scans in a screen (rules/ui → Tables 3) — critical first, the critic's order inside
+ * each severity (Conventions 2). */
 function FindingsBody({ run, report, findings, now }: { run: LoadedRun; report: string; findings: Finding[]; now: number }) {
-  const [stored, setStored] = usePref<string>(SEVERITY_PREF, ALL);
+  const [stored, setStored] = usePref<string>(SEVERITY_PREF, NO_SEVERITY);
   const counts = severityCounts(findings);
-  // a severity this report has none of reads «все» here and stays chosen for the next report
-  const severity = stored === ALL || counts.some((c) => c.severity === stored) ? stored : ALL;
+  // a severity this report has none of leaves every row here and stays chosen for the next report
+  const severity = counts.find((c) => c.severity === stored)?.severity ?? null;
   const ordered = bySeverity(findings);
-  const rows = severity === ALL ? ordered : ordered.filter((f) => (f.severity ?? "none") === severity);
-  const shown = severityShown(rows.length, findings.length);
+  const rows = severity === null ? ordered : ordered.filter((f) => (f.severity ?? "none") === severity);
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {counts.length > 1 && (
-        <div data-slot="severity-bar" className="flex h-7 min-w-0 items-center gap-3">
-          <ChoiceToggles
-            label={SEVERITY_LABEL}
-            value={severity}
-            choices={[{ value: ALL, label: "все" }, ...counts.map((c) => ({ value: c.severity, label: `${SEVERITY[c.severity].compact} ${num(c.n)}` }))]}
-            onChoose={setStored}
-            className="shrink-0 flex-nowrap"
-          />
-          {/* in a narrow reader the count gives way, never the verb that undoes the choice */}
-          <p data-slot="severity-shown" className="m-0 flex min-w-0 items-baseline text-xs text-muted-foreground tabular-nums">
-            {rows.length < findings.length && (
-              <>
-                <span className="min-w-0 truncate">{shown.count}</span>
-                <span aria-hidden="true" className="shrink-0 whitespace-pre">
-                  {SHOWN_SEP}
-                </span>
-                <LinkButton className="shrink-0 text-xs" onClick={() => setStored(ALL)}>
-                  {shown.verb}
-                </LinkButton>
-              </>
-            )}
-          </p>
-        </div>
+        <ChoiceToggles
+          label={SEVERITY_LABEL}
+          value={severity}
+          choices={counts.map((c) => ({ value: c.severity, label: `${SEVERITY[c.severity].compact} ${num(c.n)}` }))}
+          onChoose={(chosen) => setStored(chosen === severity ? NO_SEVERITY : chosen)}
+          className="h-7 min-w-0 flex-nowrap"
+        />
       )}
       <ExpandingFindings run={run} items={rows} label={FINDINGS_LIST_LABEL} now={now} slot="report-findings" report={report} />
     </div>

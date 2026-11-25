@@ -54,7 +54,7 @@ export const SECTION_LEADS: Readonly<Record<string, string>> = {
 
 /** The words a critic's LENS line is made of («craft assess», «code verdict»), each with what it means. */
 const LENS_WORDS: Readonly<Record<string, string>> = {
-  craft: "интерфейс раздела: критика и аудит impeccable по кадру и коду",
+  craft: "интерфейс раздела: критика и аудит по кадру и коду",
   code: "код юнитов: бриф, правила проекта, архитектура",
   runtime: "система в работе: поведение кода по логам и выводу проверок",
   shape: "форма нового раздела интерфейса до брифа его юнита",
@@ -303,6 +303,10 @@ const OTHER_FORMS: Record<Other, Forms> = {
 /** The outcome's words, the one place each is defined (code-27): the reader's labels, the rail's line and the
  * overview's columns read them. */
 export const OUTCOME_WORDS = { standing: "осталось", fixed: "исправлено", decided: "решено" } as const;
+/** What leads the decisions that fix nothing — kept as ideas, duplicates, declined, dropped —, agreed with their
+ * count: «не исправляются 10 кандидатов» (craft-6: beside «исправлено», «решено» alone read as fixed; the map's own
+ * «прогон её не исправляет»). */
+const UNFIXED: Forms = ["не исправляется", "не исправляются", "не исправляются"];
 /** A word as a label or a column's head: «Осталось». */
 export const labelOf = (word: string): string => word[0].toUpperCase() + word.slice(1);
 
@@ -337,9 +341,13 @@ export function outcomeOf(findings: readonly Pick<Finding, "severity" | "effecti
 /** «9 кандидатов · 1 дубликат». */
 export const otherText = (other: readonly OtherCount[]): string => other.map((c) => count(c.n, OTHER_FORMS[c.status])).join(" · ");
 
-/** What was decided: «исправлено 20 · 10 кандидатов»; the fixed part only where there is one, or nothing else. */
+/** What was decided, what was fixed apart from what the run decided not to fix: «исправлено 20 · не исправляются 9
+ * кандидатов, 1 дубликат» — the decisions under the one verb joined by commas; the fixed part only where there is one,
+ * or nothing else. */
 export function decidedText(o: Pick<Outcome, "fixed" | "other">): string {
-  return [...(o.fixed || !o.other.length ? [`${OUTCOME_WORDS.fixed} ${num(o.fixed)}`] : []), ...(o.other.length ? [otherText(o.other)] : [])].join(" · ");
+  const unfixed = o.other.reduce((n, c) => n + c.n, 0);
+  const others = o.other.map((c) => count(c.n, OTHER_FORMS[c.status])).join(", ");
+  return [...(o.fixed || !o.other.length ? [`${OUTCOME_WORDS.fixed} ${num(o.fixed)}`] : []), ...(o.other.length ? [`${plural(unfixed, UNFIXED)} ${others}`] : [])].join(" · ");
 }
 
 /** A report's outcome in one line (the rail, the narrow view's picker): «осталось 1 critical · 2 major · исправлено 15
@@ -378,15 +386,16 @@ export const underBar = (which: ScoreScale, value: number | null, max: number | 
 /** The bar's two floors on impeccable's whole scales, the words the lead and the glossary say. */
 const floors = (bar: RunBar | null) => ({ audit: scoreBar(bar, "audit", 20), critique: scoreBar(bar, "critique", 40) });
 
-/** What the scores are (improve-12 (3), design-13; ui → Glossary): whose scale each is, the bar — the run's own, or
- * impeccable's band where the run records none —, the arrow of a series, the critics who give them. Read once per
- * set — on the reader's «Оценки раздела» label and the overview lead's «Оценки». */
+/** What the scores are (improve-12 (3), design-13; ui → Glossary): whose scale each is — impeccable, said once to be
+ * the tool that checks the interface (craft-3) —, the bar — the run's own, or impeccable's «отлично» where the run
+ * records none: one word, «планка», in the lead, the headings and here —, the arrow of a series, the critics who give
+ * them. Read once per set — on the reader's «Оценки раздела» label and the overview lead's «Оценки». */
 export function scoresGlossary(bar: RunBar | null): GlossaryEntry[] {
   const f = floors(bar);
-  const whose = bar ? "цель, которую записал прогон" : "полоса «отлично» impeccable";
+  const whose = bar ? "цель, которую записал прогон" : "нижняя граница «отлично» у impeccable";
   return [
-    { value: SCORE_WORDS.audit, meaning: "техническая проверка impeccable audit, из 20" },
-    { value: SCORE_WORDS.critique, meaning: "удобство по 10 эвристикам impeccable critique, из 40" },
+    { value: SCORE_WORDS.audit, meaning: "техническая проверка интерфейса инструментом impeccable, из 20" },
+    { value: SCORE_WORDS.critique, meaning: "удобство интерфейса по 10 эвристикам impeccable, из 40" },
     { value: BAR_WORD, meaning: `${whose}: ${SCORE_WORDS.audit} от ${f.audit}, ${SCORE_WORDS.critique} от ${f.critique}` },
     { value: "8 → 9", meaning: "оценка раздела на каждом этапе прогона, в порядке этапов" },
     ...lensGlossary("craft"),
@@ -401,18 +410,20 @@ export const SURFACE_NOUN: Forms = ["раздел", "раздела", "разд�
 export const OVERVIEW_EMPTY = "Критики craft не оценивали разделов интерфейса в этом прогоне — выберите отчёт в списке отчётов.";
 export const OVERVIEW_LIST = "Разделы интерфейса";
 
-/** The lead's three parts: the glossary term, the bar — the run's own, or impeccable's band named as such —, the jump
- * to the spend (improve-12 (2–4)). Each scale is its column's words («Аудит из 20»), so the lead names the floors
- * alone (cand-6). The list of reports is a rail in a wide view and a picker in a narrow one: the copy names no side. */
+/** The lead's three parts: the glossary term, the bar by its one word, «планка», whoever set it — the glossary on
+ * «Оценки» says whose (craft-3) —, the jump to the spend (improve-12 (2–4)). Each scale is its column's words («Аудит
+ * из 20»), so the lead names the floors alone (cand-6). The list of reports is a rail in a wide view and a picker in a
+ * narrow one: the copy names no side. */
 export function overviewLead(bar: RunBar | null): readonly [string, string, string] {
   const f = floors(bar);
-  const against = bar ? "планки прогона" : "«отлично» impeccable";
-  return ["Оценки", ` против ${against}: ${SCORE_WORDS.audit} от ${f.audit}, ${SCORE_WORDS.critique} от ${f.critique} · `, SPEND_TITLE];
+  return ["Оценки", ` против планки: ${SCORE_WORDS.audit} от ${f.audit}, ${SCORE_WORDS.critique} от ${f.critique} · `, SPEND_TITLE];
 }
 
-/** The two groups' headings: what leads, and the rest. */
+/** The two groups' headings: what leads, and the rest. The first says its order — the most critical and major still
+ * standing, then the widest gap under the bar (`rankSurfaces`) — since on a large run every surface falls in it and
+ * the order is what says where to read first (craft-4). */
 export const GROUP_WORDS = {
-  attention: "Ниже планки или остались critical и major",
+  attention: "Ниже планки или остались critical и major — худшие первыми",
   settled: "Не ниже планки, critical и major не осталось",
 } as const;
 

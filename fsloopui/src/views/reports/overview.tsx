@@ -74,8 +74,9 @@ export function Spend({ tokens }: { tokens: RunTokens }) {
 }
 
 /** Each column's one width, the head's and every row's, sized to its words at xs (table #10): the values align down
- * the list (craft-8), and at 900 px the key keeps its room beside them (craft-1). */
-const COLUMN = { open: "w-38 truncate", audit: "w-18 text-right", critique: "w-22 text-right" } as const;
+ * the list (craft-8), and at 900 px the key keeps its room beside them (craft-1). Every column is numeric, so every one
+ * is right-aligned, the count still standing included (p2-assess craft-5, table #9). */
+const COLUMN = { open: "w-38 truncate text-right", audit: "w-18 text-right", critique: "w-22 text-right" } as const;
 
 /** The scale each column's words name: a cell on it shows the score alone. */
 const SCALE: Record<ScoreScale, number> = { audit: 20, critique: 40 };

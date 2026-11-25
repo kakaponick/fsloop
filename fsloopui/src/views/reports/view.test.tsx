@@ -13,7 +13,7 @@ import { applyStylesheet, flexRow, innerWidth, SCROLLBAR, textWidth, usedBlockSi
 import { renderShell } from "../../app/testing.tsx";
 import { runPath } from "../../app/routes.ts";
 import { ReportsView } from "./index.tsx";
-import { commonKind, filtersFor, groupsOf, itemState, overviewGroups, pickerLabel, railItems, rankSurfaces, sharedResultText, worstStanding, type RailItem } from "./model.ts";
+import { commonKind, filtersFor, groupsOf, itemState, overviewGroups, pickerLabel, railItems, rankSurfaces, SEARCH, sharedResultText, worstStanding, type RailItem } from "./model.ts";
 import { OVERVIEW_ITEM } from "./rail.tsx";
 import { OVERVIEW_EMPTY, outcomeText, overviewLead, scoreBar, scoresGlossary, underBar } from "./sections.ts";
 import { fixtureApp, keyOf, loadedRun, NOW, renderOver, renderView } from "./testing.tsx";
@@ -49,15 +49,18 @@ describe("the rail's model at the production shape", () => {
     expect(groups.reduce((n, g) => n + g.items.length, 0)).toBe(98);
   });
 
-  test("craft-10: «Агент» is a select of the kinds; «Критик» and «Раздел» grow with the run, so they are comboboxes — no «линза», a word the glossary does not hold", () => {
-    const f = filtersFor(railItems(run), run);
-    expect(f.agent.options.map((o) => o.label)).toEqual(["карта", "разведка", "критик", "исполнитель"]);
-    expect(isSelectFilter(f.agent as FilterDef<unknown>)).toBe(true);
-    expect([f.lens.label, f.lens.placeholder]).toEqual(["Критик", "Найти критика"]);
-    expect(f.lens.options.map((o) => o.label)).toEqual(["craft", "design", "shape", "code", "runtime", "parity", "improve", "не критик"]);
-    expect(isSelectFilter(f.lens as FilterDef<unknown>)).toBe(false);
-    expect(f.surface.options).toHaveLength(21);
-    expect(isSelectFilter(f.surface as FilterDef<unknown>)).toBe(false);
+  test("p2-assess-critic-improve#improve-2: one filter, «Агент», its values naming the critic's lens as the rail's rows do — no «Критик», whose «не критик» repeated «Агент», no «Раздел», which the search finds by name", () => {
+    const filters = filtersFor(railItems(run));
+    expect(Object.keys(filters)).toEqual(["agent"]);
+    const f = filters.agent;
+    expect([f.label, f.placeholder]).toEqual(["Агент", "Найти агента"]);
+    expect(new Set(f.options.map((o) => o.label))).toEqual(new Set(["карта", "разведка", "исполнитель", "критик craft", "критик design", "критик shape", "критик code", "критик runtime", "критик parity", "критик improve"]));
+    // ten values that grow with the run: a combobox, its search in the field
+    expect(isSelectFilter(f as FilterDef<unknown>)).toBe(false);
+    const craft = railItems(run).find((i) => i.id === "p1-map-craft-accounts") as RailItem;
+    expect(f.values(craft)).toEqual(["критик craft"]);
+    // the section the dropped «Раздел» filtered by is the search's: a report of it is found by its key
+    expect(SEARCH.identifiers(craft)).toContain("accounts");
   });
 
   test("craft-27: equal critical + major tie by the latest score, the lower first; a surface without scores after them", () => {
@@ -159,8 +162,9 @@ describe("the rail's model at the production shape", () => {
     // a critique scored on fewer heuristics (impeccable's n/a) is read off the same share of its own scale
     expect(scoreBar(null, "critique", 32)).toBe(29);
     expect(scoreBar(own, "critique", 32)).toBe(24);
-    expect(overviewLead(own).join("")).toBe("Оценки против планки прогона: аудит от 17, критика от 30 · Расход токенов");
-    expect(overviewLead(null).join("")).toBe("Оценки против «отлично» impeccable: аудит от 18, критика от 36 · Расход токенов");
+    // p2-assess-craft-reports#craft-3: one word for the bar, «планка», whoever set it — the glossary says whose
+    expect(overviewLead(own).join("")).toBe("Оценки против планки: аудит от 17, критика от 30 · Расход токенов");
+    expect(overviewLead(null).join("")).toBe("Оценки против планки: аудит от 18, критика от 36 · Расход токенов");
     // the overview's groups follow the run's bar: warmup's 15 and 26 stand under impeccable's band, not under a bar of 15 and 26
     const score = { stage: "p1-map", launch: "p1-map-craft-warmup", audit: 15, auditMax: 20, critique: 26, critiqueMax: 40 };
     const surfaces = [{ key: "warmup", label: "warmup", scores: [score], frames: [], findings: 0 }];
@@ -264,8 +268,10 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     // improve-10 (3): an implementer whose result its group shares reads how long it took — «итог» only where it differs;
     // craft-6: no «завершён» — a row with a report has ended, a running one says «работает»
     const implement = railLinks().find((a) => a.dataset.flatItem === "p1-units-u1-implement") as HTMLElement;
-    expect(within(implement).getByText("9 мин · 1 находка")).toBeInTheDocument();
-    expect(within(railLinks().find((a) => a.dataset.flatItem === "p1-map-map") as HTMLElement).getByText("9 мин")).toBeInTheDocument();
+    // p2-assess-craft-reports#craft-2: the time a finished launch took reads «за 9 мин», never a bare «9 мин» an age
+    // beside «работает · 12 мин» would be mistaken for
+    expect(within(implement).getByText("за 9 мин · 1 находка")).toBeInTheDocument();
+    expect(within(railLinks().find((a) => a.dataset.flatItem === "p1-map-map") as HTMLElement).getByText("за 9 мин")).toBeInTheDocument();
     expect(document.querySelector("[data-slot=report-rail]")).not.toHaveTextContent("завершён за");
     const verdict = railLinks().find((a) => a.dataset.flatItem === "p1-verdict-critic-code-verdict") as HTMLElement;
     expect(within(verdict).getByText("1 resolved · 1 partial · 0 unresolved")).toBeInTheDocument();
@@ -342,21 +348,23 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(within(link("p1-map-craft-bots")).getByText("нет отчёта")).toBeInTheDocument();
   });
 
-  test("2: search and the «Агент», «Линза», «Раздел» filters with counts, persisted as view state; filtered to none", async () => {
+  test("2, improve-2: search and the one «Агент» filter with counts, persisted as view state; filtered to none", async () => {
     const user = userEvent.setup({ delay: null });
     renderView(fx, KEY, reportsPath(), ReportsView);
     await loaded();
-    expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search", "filter-agent", "filter-lens", "filter-surface", "report-picker"]);
+    expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search", "filter-agent", "report-picker"]);
     // «all» in the kit's one form, the «Вид» preset's (p1-assess-craft-units#craft-7)
-    expect(screen.getByRole("combobox", { name: "Агент" })).toHaveTextContent(/^Агент:Все$/);
+    expect(screen.getByRole("combobox", { name: "Агент: Все" })).toHaveTextContent(/^Агент:Все$/);
     // p1-fix-own#3: nothing filtered — the tab «Отчёты 98» counts the total, so the bar repeats no bare «98 запусков агента»
     expect(bar()).not.toHaveTextContent("запусков агента");
 
-    await user.click(screen.getByRole("combobox", { name: "Раздел: Все" }));
-    await user.click(await screen.findByRole("option", { name: /^accounts/ }));
-    await waitFor(() => expect(railLinks().map((a) => a.dataset.flatItem)).toEqual(["p1-map-craft-accounts"]));
+    const spike = railItems(run).filter((i) => i.kind === "разведка");
+    expect(spike).toHaveLength(1);
+    await user.click(screen.getByRole("combobox", { name: "Агент: Все" }));
+    await user.click(await screen.findByRole("option", { name: /^разведка/ }));
+    await waitFor(() => expect(railLinks().map((a) => a.dataset.flatItem)).toEqual([spike[0].id]));
     expect(bar()).toHaveTextContent("1 из 98 запусков агента");
-    expect(readPref<{ filters: Record<string, string[]> }>(`table:reports:run:${KEY}`, { filters: {} }).filters.surface).toEqual(["accounts"]);
+    expect(readPref<{ filters: Record<string, string[]> }>(`table:reports:run:${KEY}`, { filters: {} }).filters.agent).toEqual(["разведка"]);
     await user.keyboard("{Escape}");
 
     const search = screen.getByRole("combobox", { name: /^Поиск/ });
@@ -365,7 +373,7 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     await user.click(search);
     await user.paste("ни-одного-такого");
     expect(await screen.findByText("Нет отчётов, подходящих под фильтры")).toBeInTheDocument();
-    expect(screen.getByText("Фильтры: Раздел: accounts · Поиск: «ни-одного-такого»")).toBeInTheDocument();
+    expect(screen.getByText("Фильтры: Агент: разведка · Поиск: «ни-одного-такого»")).toBeInTheDocument();
     // craft-27: the way back to the overview stays above the empty rail
     expect(document.querySelector("[data-slot=report-rail] [data-rail=overview]")).toHaveTextContent("Обзор: оценки и токены");
     await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
@@ -498,7 +506,7 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     // craft-8, p1-verdict-critic-craft-verdict-3#craft-5: a group's count stands beside its words, off the score
     // column's edge where it read as a score; the right edge holds no count
     expect(headings.map((h) => [h.querySelector("h3")?.textContent, h.querySelector("[data-slot=group-count]")?.textContent ?? ""])).toEqual([
-      ["Ниже планки или остались critical и major · 19", ""],
+      ["Ниже планки или остались critical и major — худшие первыми · 19", ""],
       ["Не ниже планки, critical и major не осталось · 1", ""],
     ]);
     expect(headings[0].querySelector("[title='19 разделов']")).toHaveTextContent("19");
@@ -549,6 +557,15 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(words.map((w) => w.textContent)).toEqual(["Раздел", "Осталось critical и major", "Аудит из 20", "Критика из 40"]);
     // every column's words whole in its width (table #10)
     for (const w of words.slice(1)) expect(Number.parseFloat(getComputedStyle(w).width)).toBeGreaterThanOrEqual(textWidth(w.textContent ?? "", { size: 12 }));
+    // p2-assess-craft-reports#craft-5 (table #9): the count still standing is numeric — right-aligned, its head and
+    // every cell, at its fixed width, so its «0» sits by the scores it is read with
+    const open = longest.querySelector("[data-slot=surface-open]") as HTMLElement;
+    for (const el of [words[1], open]) expect(getComputedStyle(el).textAlign).toBe("right");
+    expect(getComputedStyle(open).width).toBe(getComputedStyle(words[1]).width);
+    // p2-assess-craft-reports#craft-4: the group says its order — the worst first — in its heading's one line at 900
+    const heading = overview.querySelector("[data-slot=group-heading] h3") as HTMLElement;
+    expect(heading).toHaveTextContent(/^Ниже планки или остались critical и major — худшие первыми · 28$/);
+    expect(textWidth(heading.textContent ?? "", { size: 12, weight: 600 })).toBeLessThanOrEqual(reader(900) - 24 - 8 - 12);
   });
 
   test("craft-9, p1-verdict-critic-code-verdict-2#cand-2: no hairline boxes the toolbar or runs beside the margin rule — the gap parts rail and reader; the reader's scroller keeps a focused row clear of the overview's 48 px sticky head", async () => {
@@ -611,13 +628,13 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     const lead = document.querySelector("[data-slot=overview-lead]") as HTMLElement;
     // code-48: the fixture's run records no bar — the lead names whose band the scores are read against
     // cand-6: each scale is its column's words («Аудит из 20»), so the lead names the floors alone
-    const text = "Оценки против «отлично» impeccable: аудит от 18, критика от 36 · Расход токенов";
+    const text = "Оценки против планки: аудит от 18, критика от 36 · Расход токенов";
     expect(lead).toHaveTextContent(new RegExp(`^${text}$`));
     expect(overviewLead(null).join("")).toBe(text);
-    expect(text.split(/\s+/)).toHaveLength(13);
-    // the run's own bar: «планки прогона», as many words
+    expect(text.split(/\s+/)).toHaveLength(12);
+    // the run's own bar: the same word, as many words — «Оценки» says whose it is
     const own = overviewLead({ audit: { min: 18, max: 20 }, critique: { min: 36, max: 40 } }).join("");
-    expect(own.split(/\s+/)).toHaveLength(13);
+    expect(own.split(/\s+/)).toHaveLength(12);
     await applyStylesheet();
     // one line: its 20 px box, and the words at the body's 13 px within the 75-character measure (75 × 7.5 px)
     expect(usedBlockSize(lead)).toBe(20);
@@ -837,7 +854,8 @@ describe("the strict rules (rules/ui → Strict)", () => {
     expect(bar()).toHaveClass("h-8", "shrink-0");
     for (const c of document.querySelectorAll("[data-slot=report-sections] [data-slot=tab-count]")) expect(c).toHaveClass("min-w-count", "tabular-nums");
     // a filter's trigger hugs the value the user picked — the change is the user's own click (ui → Widths; f9)
-    for (const id of ["filter-agent", "filter-lens", "filter-surface"]) expect(document.querySelector(`[data-toolbar-item=${id}] [data-slot=toolbar-sizer]`)).toBeNull();
+    expect(document.querySelector("[data-toolbar-item=filter-agent]")).toBeInTheDocument();
+    expect(document.querySelector("[data-toolbar-item=filter-agent] [data-slot=toolbar-sizer]")).toBeNull();
     // the report's sections: a sticky strip, each finding one 32 px row (craft-13)
     expect(document.querySelector("[data-slot=report-sections] [role=tablist]")).toHaveClass("sticky", "top-0", "h-10");
     for (const r of document.querySelectorAll("[data-slot=report-findings] [data-slot=finding-row]")) expect(r).toHaveClass("h-8");

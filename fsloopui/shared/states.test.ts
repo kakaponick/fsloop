@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { OUTCOMES as FSL_OUTCOMES, STEPS as FSL_STEPS } from "../../skills/fsloop/fsl.mjs";
 import { LIVENESS } from "./liveness.ts";
 import { duration, MINUTE } from "./text.ts";
-import { agentKind, CHECK_OUTCOME, checkOutcome, DECISION, FINDING_STATUS, LAUNCH_STATE, launchName, launchNames, launchState, PASS_OUTCOME, reportWord, SEVERITY, stageOf, STAGE_WORDS, STEPS, UNIT_STATE, VERDICT } from "./states.ts";
+import { agentKind, CHECK_OUTCOME, checkOutcome, DECISION, FINDING_STATUS, LAUNCH_STATE, launchName, launchNames, launchState, launchTook, PASS_OUTCOME, reportWord, SEVERITY, stageOf, STAGE_WORDS, STEPS, UNIT_STATE, VERDICT } from "./states.ts";
 
 describe("glossary lines (ui → Glossary → Bound)", () => {
   test("every value of every state map reads «value — meaning» in 80 characters or fewer", () => {
@@ -109,6 +109,14 @@ describe("launches", () => {
     expect(s).toEqual({ state: "running", label: "работает · 12 мин", tone: "neutral" });
     expect(launchState({ running: false, reportMissing: true }, NOW).label).toBe("нет отчёта");
     expect(launchState({ running: false, seconds: 3 * 60 + 20 }, NOW).label).toBe("завершён за 3 мин");
+  });
+
+  test("p2-assess-craft-reports#craft-2: how long a launch took has one form, «за 9 мин», whether «завершён» leads it or not", () => {
+    expect(launchTook(9 * 60 + 12)).toBe("за 9 мин");
+    expect(launchTook(2 * 3600 + 5 * 60)).toBe("за 2 ч");
+    expect(launchTook(20)).toBe("меньше чем за минуту");
+    expect(launchTook(null)).toBe("");
+    expect(launchTook(0)).toBe("");
   });
 
   test("p3-decompose-design-check#design-2: a done launch reads its time as how long it took — one form on the rail, the reader and a unit's detail", () => {

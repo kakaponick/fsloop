@@ -1,10 +1,10 @@
 // The rail's model (surfaces/reading.md → BLOCKS 1–2, 7): every launch of the run in run order — critics of every
 // lens, implementers, the map, research, verdicts — then the launches still running; what each carries for the
-// search and the «Агент», «Критик», «Раздел» filters; the stage groups; the held order of a live rail; the overview's
-// ranking of surfaces. Pure functions over the run model: the view and the tests read the same ones.
+// search and the «Агент» filter; the stage groups; the held order of a live rail; the overview's ranking of surfaces.
+// Pure functions over the run model: the view and the tests read the same ones.
 import type { Finding, Launch, Run, RunBar, RunningLaunch, Surface, SurfaceScore } from "../../../shared/model.ts";
-import { agentKind, launchState, stageOf, type Severity, type Tone } from "../../../shared/states.ts";
-import { count, duration, NOUNS, num } from "../../../shared/text.ts";
+import { agentKind, launchState, launchTook, stageOf, type Severity, type Tone } from "../../../shared/states.ts";
+import { count, NOUNS, num } from "../../../shared/text.ts";
 import type { FilterDef, SearchDef } from "@/table";
 import { ofTotal } from "@/table/status-bar.tsx";
 import { isStanding, lensOf, outcomeOf, outcomeText, reportFindings, reportKind, resultOf, scoreBar, underBar, verdictCounts, verdictText, type OtherCount, type ScoreScale } from "./sections.ts";
@@ -13,9 +13,6 @@ export { isFixed, isStanding, STANDING } from "./sections.ts";
 
 /** The view state's id: filters and search per run, history per view. */
 export const REPORTS_VIEW = "reports";
-
-/** A value a launch carries when its field is absent: no lens, no surface. */
-export const NONE = "none";
 
 export interface RailItem {
   /** The launch id, or the running agent's id. */
@@ -68,27 +65,15 @@ export function railItems(run: RunLike): RailItem[] {
 
 const distinct = (xs: readonly string[]) => [...new Set(xs)];
 
-/** «Агент» (a select of at most six kinds), «Критик» and «Раздел» (comboboxes: sets that grow with the run). «Критик»
- * filters by the critic's lens, a word of fsloop's the glossary does not hold (craft-10): each value names which
- * critic wrote the report, a launch of no critic «не критик». */
-export function filtersFor(items: readonly RailItem[], run: Pick<Run, "surfaces">): { agent: FilterDef<RailItem>; lens: FilterDef<RailItem>; surface: FilterDef<RailItem> } {
-  const lenses = distinct(items.map((i) => i.lens).filter((x): x is string => Boolean(x)));
+/** The agent a rail row names: its kind, and a critic's lens with it — «критик craft», «исполнитель», «карта». */
+const agentOf = (i: Pick<RailItem, "kind" | "lens">): string => (i.lens ? `${i.kind} ${i.lens}` : i.kind);
+
+/** The one filter, «Агент» (improve-2, ux 2): its values name a critic's lens with its kind, the way the rail's rows
+ * read, so no second «Критик» filter repeats it; a section is the search's, by its key, so no «Раздел» filter either.
+ * A set that grows with the run: a combobox once it passes the select's size. */
+export function filtersFor(items: readonly RailItem[]): { agent: FilterDef<RailItem> } {
   return {
-    agent: { id: "agent", label: "Агент", values: (i) => [i.kind], options: distinct(items.map((i) => i.kind)).map((k) => ({ value: k, label: k })) },
-    lens: {
-      id: "lens",
-      label: "Критик",
-      values: (i) => [i.lens ?? NONE],
-      options: [...lenses.map((l) => ({ value: l, label: l })), ...(items.some((i) => !i.lens) ? [{ value: NONE, label: "не критик" }] : [])],
-      placeholder: "Найти критика",
-    },
-    surface: {
-      id: "surface",
-      label: "Раздел",
-      values: (i) => (i.surfaces.length ? i.surfaces : [NONE]),
-      options: [...run.surfaces.map((s) => ({ value: s.key, label: s.key })), ...(items.some((i) => !i.surfaces.length) ? [{ value: NONE, label: "без раздела" }] : [])],
-      placeholder: "Найти раздел",
-    },
+    agent: { id: "agent", label: "Агент", values: (i) => [agentOf(i)], options: distinct(items.map(agentOf)).map((k) => ({ value: k, label: k })), placeholder: "Найти агента" },
   };
 }
 
@@ -175,9 +160,9 @@ export interface ItemState {
   text: string;
 }
 
-/** How long a finished launch took, alone — «9 мин»: a row with a report has ended, so «завершён» would tell nothing
- * (craft-6); «завершён» only where the record names no duration. */
-const took = (seconds: number | null, now: number): string => (seconds ? duration(seconds * 1000, { compact: true }) : launchState({ running: false }, now).label);
+/** How long a finished launch took, «за 9 мин» (`launchTook`): a row with a report has ended, so «завершён» would
+ * tell nothing (craft-6); «завершён» only where the record names no duration. */
+const took = (seconds: number | null, now: number): string => launchTook(seconds) || launchState({ running: false }, now).label;
 
 /** The rail's second line: a critic's findings as `outcomeText` says them — the severity's tone is the row's margin
  * dot; a verdict's counts; an implementer's result — but for the result its group shares (`usual`), where it reads how

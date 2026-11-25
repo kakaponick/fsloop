@@ -15,8 +15,8 @@ import { runPath } from "../../app/routes.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReportsView } from "./index.tsx";
-import { reportPath, severityShown, SEVERITY_PREF } from "./reader.tsx";
-import { bySeverity, DECIDED_GLOSSARY, scoresGlossary, lensGlossary, reportFindings, reportTabs, severityCounts, unparsedText, verdictCounts } from "./sections.ts";
+import { reportPath, SEVERITY_PREF } from "./reader.tsx";
+import { bySeverity, DECIDED_GLOSSARY, decidedText, scoresGlossary, lensGlossary, reportFindings, reportTabs, severityCounts, unparsedText, verdictCounts } from "./sections.ts";
 import { fixtureApp, handlerReport, keyOf, loadedRun, renderOver, type FetchReport } from "./testing.tsx";
 
 const N = 40;
@@ -72,12 +72,12 @@ describe("a critic's report", () => {
     // the run fixed its 3 critical and 6 major and kept its 9 minor as ideas: nothing stands, so «Решено» carries the
     // whole outcome (craft-4); the scores against the bar, the surface's key left out — the title names it
     expect(factRows()).toEqual([
-      ["Решено", "18 из 18 находок: исправлено 9 · 9 кандидатов"],
+      ["Решено", "18 из 18 находок: исправлено 9 · не исправляются 9 кандидатов"],
       ["Оценки раздела", "аудит 8 из 20, планка 18·критика 18 из 40, планка 36"],
     ]);
     const meta = reader().querySelector("[data-slot=report-meta]") as HTMLElement;
     // a critic's line starts at the model: the rail's group and «Подробнее» → «Агент» say whose report it is
-    expect(meta).toHaveTextContent(/^claude-opus-5-5 · 9 мин · 3,4 млн токенов$/);
+    expect(meta).toHaveTextContent(/^claude-opus-5-5 · за 9 мин · 3,4 млн токенов$/);
     expect(meta.previousElementSibling).toHaveTextContent(/^craft accounts/);
     expect(meta).toHaveClass("text-muted-foreground");
     // the line sits in the identity, above the fact list
@@ -118,7 +118,12 @@ describe("a critic's report", () => {
     const user = userEvent.setup({ delay: null });
     // the fixture's «critic craft» of pass 1: 30 findings, every third kept as an idea (5 of them critical), the rest fixed
     open("p1-review-critic-craft");
-    expect(factRows()).toEqual([["Решено", "30 из 30 находок: исправлено 20 · 10 кандидатов"]]);
+    // p2-assess-craft-reports#craft-6: what was fixed apart from what the run decided not to fix — five critical rows
+    // marked «кандидат» stand under «не исправляются», never under a bare «решено» read as fixed
+    expect(factRows()).toEqual([["Решено", "30 из 30 находок: исправлено 20 · не исправляются 10 кандидатов"]]);
+    expect(decidedText({ fixed: 20, other: [{ status: "candidate", n: 9 }, { status: "duplicate", n: 1 }] })).toBe("исправлено 20 · не исправляются 9 кандидатов, 1 дубликат");
+    expect(decidedText({ fixed: 0, other: [{ status: "declined", n: 1 }] })).toBe("не исправляется 1 отклонена");
+    expect(decidedText({ fixed: 6, other: [] })).toBe("исправлено 6");
     await user.hover(within(reader()).getByRole("button", { name: "Решено" }));
     await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("кандидат — Находка остаётся в отчёте как идея: прогон её не исправляет."));
     // every word the value can hold, the map's own, within the glossary's bounds
@@ -163,7 +168,7 @@ describe("a critic's report", () => {
       // the separator is a box of its own between two parts, not the part's leading text
       expect(s.parentElement).toBe(meta);
     }
-    expect([...meta.children].map((c) => c.textContent)).toEqual(["claude-opus-5-5", " · ", "9 мин", " · ", "3,4 млн токенов"]);
+    expect([...meta.children].map((c) => c.textContent)).toEqual(["claude-opus-5-5", " · ", "за 9 мин", " · ", "3,4 млн токенов"]);
   });
 
   test("craft-13: a launch the record leaves without model, duration or tokens: the line skips them, «Подробнее» says «не записано»", async () => {
@@ -181,7 +186,7 @@ describe("a critic's report", () => {
 
   test("craft-13, cand-6: the report's parts stay in view while it scrolls — a sticky strip named «Части отчёта», the frames a tab of their own", () => {
     open("p1-map-craft-accounts");
-    // «раздел» is a part of the interface everywhere else (the «Раздел» filter, the overview): a report has parts
+    // «раздел» is a part of the interface everywhere else (the overview's «Раздел» column): a report has parts
     const list = within(reader()).getByRole("tablist", { name: "Части отчёта" });
     expect(list).toHaveAttribute("data-sticky", "");
     expect(list).toHaveClass("sticky", "top-0", "z-10", "bg-background");
@@ -346,7 +351,7 @@ describe("a critic's report", () => {
   test("cand-7, craft-10: «Критик» is a glossary term — each word of the lens explained, within the glossary's bounds", async () => {
     const user = userEvent.setup({ delay: null });
     expect(lensGlossary("craft assess")).toEqual([
-      { value: "craft", meaning: "интерфейс раздела: критика и аудит impeccable по кадру и коду" },
+      { value: "craft", meaning: "интерфейс раздела: критика и аудит по кадру и коду" },
       { value: "assess", meaning: "оценка как есть, до правок прогона" },
     ]);
     expect(lensGlossary("code verdict")).toEqual([
@@ -381,39 +386,35 @@ describe("a critic's report", () => {
     await applyStylesheet();
     // the pressed item in pencil, as on the verdict's
     expect(getComputedStyle(within(group).getByRole("button", { name: /^critical/ })).backgroundColor).toBe(getComputedStyle(pencil).backgroundColor);
-    expect(getComputedStyle(within(group).getByRole("button", { name: "все" })).backgroundColor).not.toBe(getComputedStyle(pencil).backgroundColor);
+    expect(getComputedStyle(within(group).getByRole("button", { name: /^major/ })).backgroundColor).not.toBe(getComputedStyle(pencil).backgroundColor);
     pencil.remove();
     await user.hover(within(group).getByRole("button", { name: /^major/ }));
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
-  test("improve-2 (3), design-9, p3-review-critic-code#code-9, p3-verdict-critic-code-verdict-2#code-1: a severity that hides rows says so beside the group, the line rendered from `severityShown`'s parts — «5 из 30 находок · показать все» — on a line reserved before it", async () => {
-    // Copy 3, 4: the status bar's one form, the noun genitive after «из», then the verb of the click
-    // code-1: the builder gives the parts the line renders and no joined copy of them; the words are the rendered line's
-    expect(severityShown(5, 30)).toEqual({ count: "5 из 30 находок", verb: "показать все" });
-    expect(severityShown(1, 21).count).toBe("1 из 21 находки");
+  test("p2-assess-critic-improve#improve-10, distill: no «все» — the severities start unpressed over every row; a press narrows, pressing it again clears; no line beside them repeats the pressed count and the tab's total", async () => {
     const user = userEvent.setup({ delay: null });
     open("p1-review-critic-craft");
-    const line = reader().querySelector("[data-slot=severity-bar]") as HTMLElement;
-    const group = within(line).getByRole("group", { name: "Серьёзность находок" });
-    const shown = line.querySelector("[data-slot=severity-shown]") as HTMLElement;
+    const group = severities();
+    const rows = () => reader().querySelectorAll("[data-slot=report-findings] [data-slot=finding-row]");
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["critical 5", "major 10", "minor 15"]);
+    expect(within(group).getAllByRole("button").map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false", "false"]);
+    expect(rows()).toHaveLength(30);
+    const critical = within(group).getByRole("button", { name: /^critical/ });
+    await user.click(critical);
+    expect(critical).toHaveAttribute("aria-pressed", "true");
+    expect(rows()).toHaveLength(5);
+    // ux 2: «critical 5» pressed and the tab's «Находки 30» already say «5 из 30»; the toggle itself clears (ux 8)
+    expect(reader().querySelector("[data-slot=severity-shown]")).toBeNull();
+    expect(within(reader()).queryByRole("button", { name: "показать все" })).toBeNull();
+    await user.click(critical);
+    expect(critical).toHaveAttribute("aria-pressed", "false");
+    expect(rows()).toHaveLength(30);
+    // the cleared choice is kept for the view: the next report opens unpressed too
+    expect(readPref(SEVERITY_PREF, "critical")).toBe("");
+    // the group is the line, at the toggles' 28 px (Strict 1)
     await applyStylesheet();
-    // Strict 1: the line holds its 28 px with nothing hidden, the group first, so the count beside it moves nothing
-    expect(usedBlockSize(line)).toBe(28);
-    expect(line.firstElementChild).toBe(group);
-    expect(shown).toHaveTextContent(/^$/);
-    await user.click(within(group).getByRole("button", { name: /^critical/ }));
-    await applyStylesheet();
-    expect(usedBlockSize(line)).toBe(28);
-    expect(line.firstElementChild).toBe(group);
-    expect(shown).toHaveTextContent(/^5 из 30 находок · показать все$/);
-    expect((shown.textContent ?? "").trim().split(/\s+/)).toHaveLength(7);
-    expect(reader().querySelectorAll("[data-slot=report-findings] [data-slot=finding-row]")).toHaveLength(5);
-    // the verb is the click: every row back, the choice «все» kept for the view
-    await user.click(within(shown).getByRole("button", { name: "показать все" }));
-    expect(reader().querySelectorAll("[data-slot=report-findings] [data-slot=finding-row]")).toHaveLength(30);
-    expect(readPref(SEVERITY_PREF, "critical")).toBe("all");
-    expect(shown).toHaveTextContent(/^$/);
+    expect(usedBlockSize(group)).toBe(28);
   });
 
   test("improve-10 (1): a report's findings read critical, major, minor — the critic's order inside each", () => {
@@ -445,22 +446,14 @@ describe("a critic's report", () => {
     }
   });
 
-  test("p3-review-critic-craft-2#craft-13: the reader's jumps and «показать все» are underlined like every link, not on hover alone", async () => {
-    const user = userEvent.setup({ delay: null });
+  test("p3-review-critic-craft-2#craft-13: the reader's jumps are underlined like every link, not on hover alone", async () => {
     const underline = (el: Element) => getComputedStyle(el).getPropertyValue("text-decoration-line");
     // the outline of a long file
-    let view = open("p1-map-map");
+    const view = open("p1-map-map");
     await loadedFile();
     const outline = within(within(reader()).getByRole("navigation", { name: "Содержание отчёта" })).getAllByRole("button");
     await applyStylesheet();
     expect(outline.map(underline)).toEqual(outline.map(() => "underline"));
-    view.unmount();
-    // «показать все» beside a chosen severity
-    view = open("p1-review-critic-craft");
-    await user.click(within(severities()).getByRole("button", { name: /^critical/ }));
-    const all = within(reader().querySelector("[data-slot=severity-shown]") as HTMLElement).getByRole("button", { name: "показать все" });
-    await applyStylesheet();
-    expect(underline(all)).toBe("underline");
     view.unmount();
     // «Расход токенов» in the overview's lead
     renderOver(fx, run, runPath(KEY, { view: "reports" }), ReportsView);
@@ -508,11 +501,11 @@ describe("a critic's report", () => {
   test("improve-12 (3), design-13: «Оценки раздела» carries the scores' glossary — whose scale, where the bar is — the one constant the overview's lead reads", async () => {
     const user = userEvent.setup({ delay: null });
     expect(glossaryLines(scoresGlossary(null))).toEqual([
-      "аудит — техническая проверка impeccable audit, из 20",
-      "критика — удобство по 10 эвристикам impeccable critique, из 40",
-      "планка — полоса «отлично» impeccable: аудит от 18, критика от 36",
+      "аудит — техническая проверка интерфейса инструментом impeccable, из 20",
+      "критика — удобство интерфейса по 10 эвристикам impeccable, из 40",
+      "планка — нижняя граница «отлично» у impeccable: аудит от 18, критика от 36",
       "8 → 9 — оценка раздела на каждом этапе прогона, в порядке этапов",
-      "craft — интерфейс раздела: критика и аудит impeccable по кадру и коду",
+      "craft — интерфейс раздела: критика и аудит по кадру и коду",
     ]);
     // code-48: a run that records its own bar is read against it, and the glossary says whose it is
     expect(glossaryLines(scoresGlossary({ audit: { min: 17, max: 20 }, critique: { min: 30, max: 40 } }))[2]).toBe("планка — цель, которую записал прогон: аудит от 17, критика от 30");
@@ -520,13 +513,13 @@ describe("a critic's report", () => {
     const term = within(reader()).getByRole("button", { name: "Оценки раздела" });
     expect(term).toHaveAttribute("data-slot", "glossary-term");
     await user.hover(term);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("планка — полоса «отлично» impeccable: аудит от 18, критика от 36");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("планка — нижняя граница «отлично» у impeccable: аудит от 18, критика от 36");
   });
 
-  test("craft-12: each severity toggle carries its count — how many findings of it the report holds; «все» none, the tab above says the total", () => {
+  test("craft-12: each severity toggle carries its count — how many findings of it the report holds; the tab above says the total", () => {
     open("p1-map-craft-accounts");
-    expect(within(severities()).getAllByRole("button").map((r) => r.textContent)).toEqual(["все", "critical 3", "major 6", "minor 9"]);
-    expect(reader().querySelector("[data-slot=report-decided]")).toHaveTextContent("18 из 18 находок: исправлено 9 · 9 кандидатов");
+    expect(within(severities()).getAllByRole("button").map((r) => r.textContent)).toEqual(["critical 3", "major 6", "minor 9"]);
+    expect(reader().querySelector("[data-slot=report-decided]")).toHaveTextContent("18 из 18 находок: исправлено 9 · не исправляются 9 кандидатов");
     expect(screen.getByRole("tab", { name: /^Находки/ })).toHaveTextContent("Находки18");
   });
 
@@ -541,12 +534,12 @@ describe("a critic's report", () => {
     expect(reader().querySelectorAll("[data-slot=report-findings] [data-slot=finding-row]")).toHaveLength(3);
   });
 
-  test("cand-3: a stored severity the report has none of opens on «все», and the choice is kept for the next report", () => {
+  test("cand-3: a stored severity the report has none of opens unpressed on every row, and the choice is kept for the next report", () => {
     writePref(SEVERITY_PREF, "critical");
     const own = new Set(reportFindings(run.findings, "p1-map-craft-accounts").map((f) => f.id));
     const softened = { ...run, findings: run.findings.map((f) => (own.has(f.id) && f.severity === "critical" ? { ...f, severity: "major" as const } : f)) };
     open("p1-map-craft-accounts", {}, softened);
-    expect(within(severities()).getByRole("button", { name: "все" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(severities()).getAllByRole("button").map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
     expect(reader().querySelectorAll("[data-slot=report-findings] [data-slot=finding-row]")).toHaveLength(18);
     expect(readPref(SEVERITY_PREF, "all")).toBe("critical");
   });
@@ -746,7 +739,7 @@ describe("other kinds", () => {
     expect(factRows()).toEqual([
       ["Итог", "done"],
       // its one finding the run kept as an idea: it does not stand, and the row names it (craft-4: no «Осталось 0»)
-      ["Решено", "1 из 1 находки: 1 кандидат"],
+      ["Решено", "1 из 1 находки: не исправляется 1 кандидат"],
     ]);
     // the line names the agent
     expect(reader().querySelector("[data-slot=report-meta]")).toHaveTextContent(/^исполнитель · claude-opus-5-5 · /);
@@ -966,4 +959,112 @@ describe("reader-shows-zero-verdicts-for-review-critics (audit 2026-11-24)", () 
     expect(verdictCounts(launch({ LENS: { value: "code verdict", items: [] }, VERDICT: { value: "", items: [] } }))).toEqual({ resolved: 0, partial: 0, unresolved: 0 });
     expect(verdictCounts(launch({ LENS: { value: "code", items: [] }, VERDICT: { value: "", items: ["code-3 resolved — the call is wired"] } }))).not.toBeNull();
   });
+});
+
+describe("p2-assess-craft-reports#craft-1 (critical): the parts strip stands on a line of its own, 40 px tall and as wide as the reader, at 1440 and at 900", () => {
+  const px = (v: string): number | null => (/^-?[\d.]+px$/.test(v) ? Number.parseFloat(v) : null);
+  /** A box's children as flex items: `display: contents` read through, what is not drawn left out. */
+  const items = (el: Element): Element[] =>
+    [...el.children].flatMap((k) => {
+      const s = getComputedStyle(k);
+      if (s.display === "none" || s.position === "absolute") return [];
+      return s.display === "contents" ? items(k) : [k];
+    });
+  /** The lines a wrapping flex row lays its items on in `width` px (Flexbox §9.3): each item at its hypothetical size —
+   * its flex basis (a percentage of the row; `auto` its width), within its min-width — a new line where the next would
+   * overflow; then each line's free space shared by flex-grow (§9.7). */
+  function flexLines(row: Element, width: number): Map<Element, { line: number; width: number }> {
+    const sized = items(row).map((el) => {
+      const s = getComputedStyle(el);
+      const basis = s.flexBasis.endsWith("%") ? (width * Number.parseFloat(s.flexBasis)) / 100 : (px(s.flexBasis) ?? (s.width.endsWith("%") ? (width * Number.parseFloat(s.width)) / 100 : (px(s.width) ?? 0)));
+      return { el, size: Math.max(basis, px(s.minWidth) ?? 0), grow: Number(s.flexGrow) || 0 };
+    });
+    const lines: (typeof sized)[] = [];
+    for (const item of sized) {
+      const line = lines.at(-1);
+      if (line && line.reduce((n, i) => n + i.size, 0) + item.size <= width + 0.01) line.push(item);
+      else lines.push([item]);
+    }
+    const out = new Map<Element, { line: number; width: number }>();
+    lines.forEach((line, n) => {
+      const free = width - line.reduce((s, i) => s + i.size, 0);
+      const grow = line.reduce((s, i) => s + i.grow, 0);
+      for (const i of line) out.set(i.el, { line: n, width: i.size + (free > 0 && grow > 0 ? (free * i.grow) / grow : 0) });
+    });
+    return out;
+  }
+  /** The reader's column beside the rail, as the view tests derive it from the shell: 900 less the page's scrollbar
+   * and two 16 px gutters; 1440 less the 320 px sidebar, the scrollbar and two 24 px gutters — less the 264 px rail,
+   * its 24 px and the reader's own scrollbar. */
+  const readerWidth = (viewport: number) => (viewport >= 980 ? viewport - 320 - SCROLLBAR - 48 : viewport - SCROLLBAR - 32) - 264 - 24 - SCROLLBAR;
+  /** The fixture's largest report: the critic's with the most findings. */
+  const largest = run.launches.filter((l) => l.agent === "fsloop-critic").sort((a, b) => reportFindings(run.findings, b.id).length - reportFindings(run.findings, a.id).length)[0];
+  const tabWidth = (label: string) => 47 + 7.3 * label.length;
+
+  for (const viewport of [1440, 900])
+    test(`craft-1: at ${viewport} the strip of «${largest.description}» is on its own line, 40 px, the reader's width; every part reached by Tab and the arrows, its panel shown`, async () => {
+      const user = userEvent.setup({ delay: null });
+      const width = readerWidth(viewport);
+      const view = open(largest.id);
+      await applyStylesheet();
+      const sections = reader().querySelector("[data-slot=report-sections]") as HTMLElement;
+      const list = within(reader()).getByRole("tablist", { name: "Части отчёта" });
+      const lines = flexLines(sections, width);
+      const panel = within(reader()).getByRole("tabpanel");
+      expect(lines.get(list)?.line, "the strip's line").toBe(0);
+      expect(lines.get(panel)?.line, "the panel wraps under the strip").toBe(1);
+      expect(lines.get(list)?.width, "the strip's width").toBeGreaterThanOrEqual(width - 64);
+      expect(lines.get(panel)?.width).toBe(width);
+      expect(usedBlockSize(list)).toBe(40);
+      view.unmount();
+
+      // the strip at that width measures its tabs and folds what does not fit into «Ещё N»
+      const strip = lines.get(list)?.width ?? 0;
+      const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        const more = this.parentElement?.querySelector("[data-slot=tabs-more]") ? 64 : 0;
+        const w = this.getAttribute("role") === "tablist" ? strip - more : this.dataset.slot === "tabs-more" ? 64 : this.getAttribute("role") === "tab" ? tabWidth((this.textContent ?? "").replace(/\d+$/, "")) : 0;
+        return { width: w, height: 0, top: 0, left: 0, right: w, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+      });
+      try {
+        open(largest.id);
+        const strip = () => within(reader()).getByRole("tablist", { name: "Части отчёта" });
+        const folded = within(reader()).queryByRole("button", { name: /^Ещё \d+ / });
+        const tabs = within(strip()).getAllByRole("tab").length + Number(/^Ещё (\d+)/.exec(folded?.getAttribute("aria-label") ?? "")?.[1] ?? 0);
+        const seen = new Set<string>();
+        const shownPanel = () => {
+          const selected = within(strip()).getByRole("tab", { selected: true });
+          const p = within(reader()).getByRole("tabpanel");
+          expect(p).not.toHaveAttribute("hidden");
+          expect(p).toHaveAttribute("aria-labelledby", selected.id);
+          seen.add((selected.textContent ?? "").replace(/\d+$/, ""));
+        };
+        // Tab from the fact list's last stop lands on the open part; the arrows walk the strip
+        act(() => within(reader()).getByRole("button", { name: "Подробнее" }).focus());
+        await user.tab();
+        expect(document.activeElement).toBe(within(strip()).getByRole("tab", { selected: true }));
+        shownPanel();
+        for (let k = 1; k < within(strip()).getAllByRole("tab").length; k++) {
+          await user.keyboard("{ArrowRight}");
+          shownPanel();
+        }
+        // what folded is reached by Tab to «Ещё N», Enter, and Enter on a part
+        for (let k = 0; seen.size < tabs && k < tabs; k++) {
+          await user.tab();
+          expect(document.activeElement).toHaveAccessibleName(/^Ещё \d+ /);
+          await user.keyboard("{Enter}");
+          const menu = await screen.findByRole("menu");
+          const next = within(menu)
+            .getAllByRole("menuitem")
+            .find((m) => !seen.has((m.textContent ?? "").replace(/\s*\d+$/, "")));
+          expect(next).toBeTruthy();
+          while (document.activeElement !== next) await user.keyboard("{ArrowDown}");
+          await user.keyboard("{Enter}");
+          shownPanel();
+          act(() => within(strip()).getByRole("tab", { selected: true }).focus());
+        }
+        expect(seen.size).toBe(tabs);
+      } finally {
+        spy.mockRestore();
+      }
+    });
 });
