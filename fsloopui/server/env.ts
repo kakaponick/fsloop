@@ -834,14 +834,14 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     let state = worstState(places.map((p) => p.state));
     if (state === "installed" && behindRelease) state = "outdated";
     const lock = readJson(join(home, ".agents", ".skill-lock.json")) as { skills?: Record<string, unknown> } | null;
-    const olds = [...new Set(old.map((o) => o.version))];
     const userAt = userCopy ? (userCopy.c.kind === "user" ? "user" : userCopy.c.id) : null;
     return {
       id: "impeccable",
       state,
       // the skill's version and the engine's are two scales: each says which it is
       version: skill ? `навык ${skill}${behindRelease ? `, вышла ${latest}` : ""}` : programWord(engineVersion),
-      cause: broken ?? (old.length ? `${inProjects(old.length)} своя копия с программой ${olds.join(", ")}` : state === "missing" ? "ни один запуск его не находит" : null),
+      // the copies' program version is their place line's, beside the path that names whose copy it is (p2-verdict-critic-craft-verdict#craft-4)
+      cause: broken ?? (old.length ? `${inProjects(old.length)} своя копия` : state === "missing" ? "ни один запуск его не находит" : null),
       step: state === "installed" ? null : broken ? STEP.reinstall : state === "missing" ? STEP.installImpeccable : behindRelease || old.length ? updateStep(behindRelease, old.length > 0) : null,
       recordedIn: lock?.skills && "impeccable" in lock.skills ? display(join(home, ".agents", ".skill-lock.json")) : null,
       at: userAt ? `${userAt}:skills/impeccable` : null,

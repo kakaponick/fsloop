@@ -2,9 +2,9 @@
 // its folders under it, every folder's entries loaded when it first opens. A row is 32 px and opens with the 24 px
 // margin and its rule, a dot there only where the node has a state (a link to nothing, a folder that did not load);
 // then 16 px per level and a chevron on a branch — no file or folder icons, the chevron already tells a branch. Names
-// are mono; a link reads «name ⇢ target», the target cut before its last two parts, so the end that tells targets
-// apart stands whole (craft-9). A root names its kind once for its group (craft-10). A link the viewer does not follow
-// is a leaf that says why in its title. The open address wears the current mark; the open folders are kept as last left.
+// are mono; a link reads «name ⇢», its target whole in the row's title and in the reader's «Ссылка ведёт в» — cut to
+// the row, it told nothing the name did not (p2-verdict-critic-craft-verdict#craft-1). A root names its kind once for
+// its group (craft-10). A link the viewer does not follow is a leaf that says why in its title. The open address wears the current mark; the open folders are kept as last left.
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { ChevronRightIcon, LoaderCircleIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -12,7 +12,6 @@ import type { EnvEntry, EnvSource } from "../../shared/env.ts";
 import { cn } from "@/lib/utils";
 import { copyItem, Dot, Loading, MarginCell, Menu, TARGET_MARK, usePref, type MenuGroups } from "@/ui";
 import { FOCUS_TREE_ROW } from "@/ui/marks.tsx";
-import { pathEnds } from "../app/facts.tsx";
 import { envPath } from "../app/routes.ts";
 import type { EnvFolders } from "./state.tsx";
 import { COPY, displayPath, folderFailed, LINK_BROKEN, LINK_OUTSIDE, moreEntries, NO_FOLDERS, rootKinds, sourceTitle, splitAt, TREE_LABEL, treeAnnouncement } from "./words.ts";
@@ -148,11 +147,11 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
           <MarginCell className={MARGIN}>{entry.broken || why ? <Dot tone="warning" /> : null}</MarginCell>
           <span className={BODY}>
             <Chevron branch={branch} />
-            <span className={cn("shrink-0 truncate font-mono text-xs text-foreground", entry.kind === "link" && "max-w-[60%]")}>{entry.name}</span>
+            <span className={cn("shrink-0 truncate font-mono text-xs text-foreground", entry.broken && "max-w-[60%]")}>{entry.name}</span>
             {entry.kind === "link" && (
-              <span className="flex min-w-0 overflow-hidden font-mono text-xs whitespace-nowrap text-muted-foreground">
-                <span className="shrink-0 whitespace-pre">{"⇢ "}</span>
-                {entry.broken ? <span className="min-w-0 truncate">{LINK_BROKEN}</span> : entry.target && <LinkTarget target={entry.target} />}
+              <span className="flex min-w-0 font-mono text-xs whitespace-nowrap text-muted-foreground">
+                <span className="shrink-0 whitespace-pre">{entry.broken ? "⇢ " : "⇢"}</span>
+                {entry.broken && <span className="min-w-0 truncate">{LINK_BROKEN}</span>}
               </span>
             )}
             {why && <span className="min-w-0 truncate text-xs text-foreground">{folderFailed(why)}</span>}
@@ -229,19 +228,6 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
         </Tree>
       </div>
     </Menu>
-  );
-}
-
-/** A link's target cut before its last two parts (p1-assess-craft-env#craft-9): what every target shares
- * («C:/Users/…», «~/.agents») gives way first, the end that tells it apart stands whole — the run page's own cut
- * (`pathEnds`); the whole target is the row's title. */
-function LinkTarget({ target }: { target: string }) {
-  const [head, tail] = pathEnds(target);
-  return (
-    <span data-slot="path" className="flex min-w-0">
-      <span className="min-w-0 truncate">{head}</span>
-      <span className="shrink-0">{tail}</span>
-    </span>
   );
 }
 

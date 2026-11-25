@@ -117,11 +117,15 @@ function Browser({ snap, version, folders, at }: { snap: EnvSnapshot; version: n
   const title = useRef<HTMLHeadingElement>(null);
   const open = (next: string) => navigate(envPath(next));
   // p1-assess-craft-env#craft-11: an address opened after the first says so — the wide tree keeps its focus while the
-  // reader beside it changes —, through ui-sdk's announcer (code-11)
+  // reader beside it changes —, through ui-sdk's announcer (code-11). The narrow popover's choice puts focus on the
+  // reader's title, which is spoken, so it is not announced again (p2-verdict-critic-craft-verdict#craft-2).
   const [first] = useState(at);
   const [moved, setMoved] = useState(false);
   if (!moved && at !== first) setMoved(true);
-  useAnnounce(moved && at ? opened(at === "hooks" ? HOOKS_TITLE : (splitAt(at)?.rel.at(-1) ?? at)) : null);
+  // the popover's choice, from where it was made: kept while the address is either, so a render between the two keeps it
+  const [titled, setTitled] = useState<{ from: string | null; to: string } | null>(null);
+  if (titled && at !== titled.to && at !== titled.from) setTitled(null);
+  useAnnounce(moved && at && at !== titled?.to ? opened(at === "hooks" ? HOOKS_TITLE : (splitAt(at)?.rel.at(-1) ?? at)) : null);
   return (
     <>
       <div className={cn("flex min-h-0 flex-1 border-t border-rule", GUTTER)}>
@@ -131,7 +135,17 @@ function Browser({ snap, version, folders, at }: { snap: EnvSnapshot; version: n
           </div>
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
-          <NarrowTree snap={snap} folders={folders} at={at} onOpen={open} title={title} className={WIDE.narrow} />
+          <NarrowTree
+            snap={snap}
+            folders={folders}
+            at={at}
+            onOpen={(next) => {
+              setTitled({ from: at, to: next });
+              open(next);
+            }}
+            title={title}
+            className={WIDE.narrow}
+          />
           <div data-slot="env-reader-scroll" className={cn(SCROLLER, "flex-1 pb-4")}>
             {at ? <EnvReader at={at} snap={snap} version={version} now={now} titleRef={title} /> : <p className="m-0 pt-4 text-sm text-ink-2">{PICK_NODE}</p>}
           </div>

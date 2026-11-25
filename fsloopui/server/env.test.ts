@@ -394,13 +394,20 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
   test("impeccable: behind its release, and four projects load an older copy of their own — one line, each project's copy at the same place in it", () => {
     const d = dep("impeccable");
     // p1-assess-craft-env#craft-5, cand-6: each version names its scale in plain words — «навык», «программа»
-    expect(d).toMatchObject({ at: "user:skills/impeccable", version: "навык 4.7.0, вышла 4.10.0", cause: "в 4 проектах своя копия с программой 0.1.14", recordedIn: "~/.agents/.skill-lock.json" });
+    expect(d).toMatchObject({ at: "user:skills/impeccable", version: "навык 4.7.0, вышла 4.10.0", cause: "в 4 проектах своя копия", recordedIn: "~/.agents/.skill-lock.json" });
     // p1-verdict-critic-craft-verdict-2#craft-3: the copies that lie at the same place in their projects, at one version, fold into one line
     expect(d?.places).toEqual([
       { who: "admin, bots, shop, trigger", path: "<проект>/.claude/skills/impeccable", chain: [], version: "программа 0.1.14", state: "outdated" },
       { who: "fsloop", path: "~/.claude/skills/impeccable", chain: ["~/.agents/skills/impeccable"], version: "программа 0.1.16", state: "installed" },
     ]);
     expect(d?.checks).toContainEqual({ name: "программа 0.1.16 скачана", ok: true, cause: null });
+  });
+
+  test("p2-verdict-critic-craft-verdict#craft-4: the status line says only that four projects keep a copy of their own — no second version scale; the copy's program stays in its place line", () => {
+    const d = dep("impeccable");
+    expect(d?.cause).toBe("в 4 проектах своя копия");
+    expect(d?.cause).not.toMatch(/программ/);
+    expect(d?.places.find((p) => p.who === "admin, bots, shop, trigger")?.version).toBe("программа 0.1.14");
   });
 
   test("p1-assess-craft-env#cand-6: one word for a skill, «навык», in every word the server sends", () => {

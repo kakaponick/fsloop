@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, describe, expect, test } from "vitest";
+import { announce } from "@ui-sdk/core";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { ENV_PLANTED } from "../../fixtures/make.ts";
 import { json, renderShell } from "../app/testing.tsx";
 import { applyStylesheet, flowHeight, textWidth } from "../app/layout-testing.ts";
@@ -17,6 +18,12 @@ import { abortable, isPlaceholder, placeholder } from "./tree.tsx";
 import { FOCUS_TREE_ROW } from "../ui/marks.tsx";
 import { TEXT_MAX, type EnvSnapshot, type EnvSource } from "../../shared/env.ts";
 import { bytes, checksPassed, contentsText, displayPath, hiddenText, moreEntries, openPath, resolveAt, rootKinds, sourceTitle, treeAnnouncement, truncatedText } from "./words.ts";
+
+// ui-sdk's announcer as it is, its calls counted (craft-2)
+vi.mock("@ui-sdk/core", async (real) => {
+  const core = await real<typeof import("@ui-sdk/core")>();
+  return { ...core, announce: vi.fn(core.announce) };
+});
 
 const { fx } = envApp();
 afterAll(() => fx.close());
@@ -50,7 +57,7 @@ describe("the status rows", () => {
     const status = document.querySelector("[aria-label='Что нужно fsloop']");
     expect([...(status?.querySelectorAll("dt") ?? [])].map((d) => d.textContent)).toEqual(["impeccable", "Хуки настроек", "Установлены"]);
     const impeccable = depValue("impeccable");
-    expect(impeccable?.textContent).toBe("устарел · навык 4.7.0, вышла 4.10.0 · в 4 проектах своя копия с программой 0.1.14");
+    expect(impeccable?.textContent).toBe("устарел · навык 4.7.0, вышла 4.10.0 · в 4 проектах своя копия");
     expect(within(impeccable as HTMLElement).getByRole("link").getAttribute("href")).toBe("/env?at=user:skills/impeccable");
     expect(within(depValue("hooks") as HTMLElement).getByRole("link").getAttribute("href")).toBe("/env?at=hooks");
     // craft-1: a missing script is its own word, not the «устарел» of a newer version
@@ -215,16 +222,17 @@ describe("the status rows", () => {
 });
 
 describe("the tree", () => {
-  test("links read «name ⇢ target»; a link out of the roots does not open; a link to nothing has an amber dot", async () => {
+  test("p2-verdict-critic-craft-verdict#craft-1: a link reads «name ⇢», its whole target in the row's title; a link out of the roots does not open; a link to nothing has an amber dot", async () => {
     await open("user:skills/impeccable");
     await waitFor(() => expect(node("user:skills/impeccable")).not.toBeNull());
-    expect(node("user:skills/impeccable")?.textContent).toContain("impeccable⇢ ~/.agents/skills/impeccable");
-    // p1-assess-craft-env#craft-9: a target is cut before its last two parts, so the end that tells targets apart stands
-    const target = node("user:skills/impeccable")?.querySelector("[data-slot=path]") as HTMLElement;
-    expect([...target.children].map((c) => [c.textContent, c.className.includes("truncate")])).toEqual([
-      ["~/.agents", true],
-      ["/skills/impeccable", false],
-    ]);
+    // the target cut to the row's width told nothing the name did not («impeccable ⇢ /skills/i»): the row draws only
+    // the mark, and the target stands whole in the title and in the reader's «Ссылка ведёт в»
+    const link = node("user:skills/impeccable") as HTMLElement;
+    expect(link.textContent?.trim()).toBe("impeccable⇢");
+    expect(link.textContent).not.toContain("~/.agents");
+    expect(link.querySelector("[data-slot=path]")).toBeNull();
+    expect(link.title).toBe("impeccable ⇢ ~/.agents/skills/impeccable");
+    expect(fact("Ссылка ведёт в")?.textContent).toContain("~/.agents/skills/impeccable");
     const outside = item("user:skills/outside") as HTMLElement;
     expect(outside.getAttribute("aria-expanded")).toBeNull();
     expect(node("user:skills/outside")?.title).toBe("outside — ссылка ведёт за пределы просматриваемых папок");
@@ -420,6 +428,24 @@ describe("narrow, and the history", () => {
     await waitFor(() => expect(probe.location?.search).toBe("?at=user:skills/find-skills"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(readerTitle()));
+  });
+
+  test("p2-verdict-critic-craft-verdict#craft-2: a node chosen in the narrow popover is not announced — focus lands on the reader's title, which says it; one chosen in the wide tree still is", async () => {
+    const { probe } = await open("user:skills/impeccable");
+    // every text handed to ui-sdk's announcer while this test runs: its region keeps only the last one, 100 ms late
+    vi.mocked(announce).mockClear();
+    const heard = () => vi.mocked(announce).mock.calls.map(([text]) => text).join(" ");
+    await userEvent.click(within(document.querySelector("[data-slot=env-narrow]") as HTMLElement).getByRole("button"));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(dialog.querySelector("[data-env-node='user:skills/ai-socket']")).not.toBeNull());
+    await userEvent.click(dialog.querySelector("[data-env-node='user:skills/ai-socket']") as HTMLElement);
+    await waitFor(() => expect(probe.location?.search).toBe("?at=user:skills/ai-socket"));
+    await waitFor(() => expect(document.activeElement).toBe(readerTitle()));
+    // the wide tree's choice is announced after it, so the narrow one had its time to be heard
+    const rail = document.querySelector("[data-slot=env-rail]") as HTMLElement;
+    await userEvent.click(rail.querySelector("[data-env-node='user:skills/fsloop-audit']") as HTMLElement);
+    await waitFor(() => expect(heard()).toContain("Открыто: fsloop-audit"));
+    expect(heard()).not.toContain("ai-socket");
   });
 
   test("Back and Forward restore the address", async () => {
