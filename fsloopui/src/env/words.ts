@@ -1,11 +1,10 @@
 // «Окружение агента»'s own words (common.md → Design conventions «Where a view keeps its words»). The states' words
 // are the shared map's (`shared/env.ts`); everything else the page says is here, built once and tested.
-import { DIR_MAX, type EnvSource, type SourceKind } from "../../shared/env.ts";
+import { DIR_MAX, ENV_STATE, type EnvSource, type EnvState, type SourceKind } from "../../shared/env.ts";
 import { count, plural, type Forms } from "../../shared/text.ts";
+import type { GlossaryEntry } from "../ui/tooltip.tsx";
 
 export const ENV_TITLE = "Окружение агента";
-export const REREAD = "Перечитать";
-export const REREADING = "Перечитываю…";
 /** PartFailed's «<Что> не прочитано: …», neuter. */
 export const ENV_WHAT = "Окружение";
 export const TREE_LABEL = "Папки окружения";
@@ -17,19 +16,16 @@ export const NOUN_ROOT: Forms = ["корневая папка", "корневы�
 /** What a node chosen in the wide tree announces: the reader now holds it (p1-assess-craft-env#craft-11). */
 export const opened = (name: string): string => `Открыто: ${name}`;
 
-const KIND_WORD: Record<SourceKind, string> = { user: "пользователь", account: "аккаунт", project: "проект", plugin: "плагин" };
-const KIND_WORDS: Record<SourceKind, string> = { user: "пользователи", account: "аккаунты", project: "проекты", plugin: "плагины" };
+/** A root's kind in one word that reads alone (p2-assess-craft-env#craft-2): every config folder — `~/.claude` too — is
+ * an account's, so «пользователь» beside «аккаунт» asks no «чем они отличаются?». */
+const KIND_WORD: Record<SourceKind, string> = { user: "аккаунт", account: "аккаунт", project: "проект", plugin: "плагин" };
+/** The same kind, said whole in the root's title. */
+const KIND_TITLE: Record<SourceKind, string> = { user: "папка аккаунта Claude Code по умолчанию", account: "папка другого аккаунта Claude Code", project: "проект", plugin: "плагин" };
 
-/** Each root's kind as the tree shows it, said once per group (p1-assess-craft-env#craft-10): the first root of a run
- * of one kind names it — «проекты» over several, «проект» alone —, the rest none; the server's own account keeps
- * «CLAUDE_CONFIG_DIR» wherever it stands. */
+/** Each root's kind as the tree shows it, on every root: said once over a group, «admin · проекты» read as admin's
+ * projects (craft-2). The server's own account adds «CLAUDE_CONFIG_DIR». */
 export function rootKinds(sources: readonly Pick<EnvSource, "kind" | "configEnv">[]): string[] {
-  return sources.map((s, i) => {
-    const first = i === 0 || sources[i - 1].kind !== s.kind;
-    const several = sources[i + 1]?.kind === s.kind;
-    const kind = first ? (several ? KIND_WORDS : KIND_WORD)[s.kind] : null;
-    return [kind, s.configEnv ? "CLAUDE_CONFIG_DIR" : null].filter(Boolean).join(", ");
-  });
+  return sources.map((s) => [KIND_WORD[s.kind], s.configEnv ? "CLAUDE_CONFIG_DIR" : null].filter(Boolean).join(", "));
 }
 
 export const LINK_OUTSIDE = "ведёт за пределы просматриваемых папок";
@@ -37,7 +33,7 @@ export const LINK_BROKEN = "ссылка никуда не ведёт";
 export const NO_FOLDERS = "Здесь нет папок skills, agents, hooks";
 /** A root's title: where it lies and what it is; the server's own account says why it is named so. */
 export const sourceTitle = (s: Pick<EnvSource, "kind" | "configEnv" | "path">): string =>
-  `${s.path} — ${s.configEnv ? "папка аккаунта, с которой запущен этот сервер (его CLAUDE_CONFIG_DIR)" : KIND_WORD[s.kind]}`;
+  `${s.path} — ${s.configEnv ? "папка аккаунта, с которой запущен этот сервер (его CLAUDE_CONFIG_DIR)" : KIND_TITLE[s.kind]}`;
 export const EMPTY_FOLDER = "Папка пуста";
 export const PICK_NODE = "Выберите папку или файл в дереве";
 
@@ -89,6 +85,14 @@ export const FACT = {
   hidden: "Не показаны",
   masked: "Скрыто значений",
 } as const;
+
+/** «Где находит запуск»'s glossary where a place says its program's version (p2-assess-craft-env#craft-1; PRODUCT.md →
+ * Glossary «программа»). */
+export const PROGRAM_GLOSSARY: readonly GlossaryEntry[] = [{ value: "программа", meaning: "команда impeccable, которую запускает навык, со своей версией" }];
+
+/** «Состояние» of a dependency's copy: the meaning its full form gives after the state word — the word itself stands in
+ * the status row above, or in «Установлены» (p2-assess-craft-env#craft-5, `ux 2`). */
+export const stateMeaning = (state: EnvState): string => ENV_STATE[state].full.slice(ENV_STATE[state].compact.length).replace(/^ — /, "");
 
 /** A place reached through links: «через 2 ссылки». */
 export const hops = (n: number): string => `через ${count(n, ["ссылку", "ссылки", "ссылок"])}`;

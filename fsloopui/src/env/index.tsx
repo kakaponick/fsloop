@@ -1,12 +1,13 @@
 // «Окружение агента» (surfaces/env.md, CHOSEN E1): the answer to «всё ли, что нужно агенту fsloop, есть на этой машине,
-// откуда каждая часть берётся и какой она версии — и что лежит в папках skills, agents и hooks?». The identity line
-// with «Перечитать», the status rows in a fixed order — each value a link to its copy, the rows in place folded into
-// one line while something waits — then the «Отчёты» idiom:
-// the sources as a tree at the left, the open address in the reader, the status bar under both. Below a 52 rem
-// container the tree folds into a popover over the reader. The address is the URL's `at`; `/env` with none opens the
-// first row that waits on the operator, else fsloop's own copy. The page writes nothing.
-import { ChevronDownIcon, LoaderCircleIcon, RotateCwIcon } from "lucide-react";
-import { useRef, useState } from "react";
+// откуда каждая часть берётся и какой она версии — и что лежит в папках skills, agents и hooks?». The identity line,
+// the status rows in a fixed order — each value a link to its copy, the rows in place folded into one line while
+// something waits — then the «Отчёты» idiom: the sources as a tree at the left, the open address in the reader, the
+// status bar under both. Below a 52 rem container the tree folds into a popover over the reader. The address is the
+// URL's `at`; `/env` with none opens the first row that waits on the operator, else fsloop's own copy. Entering the
+// page reads the environment again, as the tab's return does (`EnvProvider`), so no button asks the operator to
+// (p2-assess-critic-improve#improve-13). The page writes nothing.
+import { ChevronDownIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { DEPS, depLine, ENV_STATE, envHome, statusFold, type EnvSnapshot } from "../../shared/env.ts";
 import { cn } from "@/lib/utils";
@@ -18,7 +19,7 @@ import { usePageTitle } from "../app/title.ts";
 import { DepValue, EnvReader, FoldedDeps } from "./reader.tsx";
 import { useEnv, type EnvFolders, type EnvStore } from "./state.tsx";
 import { EnvTree } from "./tree.tsx";
-import { ENV_TITLE, ENV_WHAT, HOOKS_TITLE, INSTALLED_ROW, NOUN_ROOT, opened, openPath, PICK_NODE, REREAD, REREADING, splitAt, STATUS_LABEL, TREE_LABEL } from "./words.ts";
+import { ENV_TITLE, ENV_WHAT, HOOKS_TITLE, INSTALLED_ROW, NOUN_ROOT, opened, openPath, PICK_NODE, splitAt, STATUS_LABEL, TREE_LABEL } from "./words.ts";
 
 export { EnvProvider, useEnv } from "./state.tsx";
 
@@ -32,6 +33,12 @@ export function EnvPage() {
   usePageTitle(ENV_TITLE);
   const view = store?.view ?? { status: "loading" as const };
   const at = params.get("at");
+  // entered with the environment already read (the sidebar's foot row): it is read again; a first load is its own read
+  const entered = useRef(view.status);
+  const reload = store?.reload;
+  useEffect(() => {
+    if (entered.current === "ready") void reload?.();
+  }, [reload]);
   if (view.status === "ready" && at === null) {
     const home = envHome(view.snap.deps);
     if (home) return <Navigate replace to={envPath(home)} />;
@@ -55,9 +62,8 @@ export function EnvPage() {
   );
 }
 
-/** The h1 at base 600 and its one action: «Перечитать», pending on its own read's Promise — it keeps focus and ignores
- * a second press (code-10); a failed re-read stands in its place with «Повторить». The line keeps its 44 px whatever
- * it holds (Strict 1). */
+/** The h1 at base 600; a re-read that failed stands at its right with «Повторить», over what was read before. The
+ * line keeps its 44 px whatever it holds (Strict 1). */
 function Identity({ store }: { store: EnvStore | null }) {
   const view = store?.view;
   const failed = view?.status === "ready" ? view.failed : null;
@@ -66,27 +72,7 @@ function Identity({ store }: { store: EnvStore | null }) {
       <h1 data-slot="env-title" tabIndex={-1} className="m-0 shrink-0 text-base font-semibold outline-none">
         {ENV_TITLE}
       </h1>
-      <div className="ml-auto flex min-w-0 shrink-0 items-center">
-        {failed ? (
-          <PartFailed what={ENV_WHAT} gender="n" cause={failed} onRetry={() => void store?.reload()} className="min-w-0 [&>span]:min-w-0 [&>span]:truncate" />
-        ) : (
-          view?.status === "ready" && (
-            <Button variant="ghost" size="sm" pendingAnnouncement={REREADING} onClick={() => store?.reload()}>
-              {({ pending }) => (
-                <>
-                  {pending ? <LoaderCircleIcon aria-hidden="true" className="animate-spin motion-reduce:animate-none" /> : <RotateCwIcon aria-hidden="true" />}
-                  <span className="grid">
-                    <span className="col-start-1 row-start-1">{pending ? REREADING : REREAD}</span>
-                    <span aria-hidden="true" className="invisible col-start-1 row-start-1">
-                      {REREADING}
-                    </span>
-                  </span>
-                </>
-              )}
-            </Button>
-          )
-        )}
-      </div>
+      {failed && <PartFailed what={ENV_WHAT} gender="n" cause={failed} onRetry={() => void store?.reload()} className="ml-auto min-w-0 [&>span]:min-w-0 [&>span]:truncate" />}
     </div>
   );
 }
@@ -122,10 +108,17 @@ function Browser({ snap, version, folders, at }: { snap: EnvSnapshot; version: n
   const [first] = useState(at);
   const [moved, setMoved] = useState(false);
   if (!moved && at !== first) setMoved(true);
-  // the popover's choice, from where it was made: kept while the address is either, so a render between the two keeps it
-  const [titled, setTitled] = useState<{ from: string | null; to: string } | null>(null);
-  if (titled && at !== titled.to && at !== titled.from) setTitled(null);
-  useAnnounce(moved && at && at !== titled?.to ? opened(at === "hooks" ? HOOKS_TITLE : (splitAt(at)?.rel.at(-1) ?? at)) : null);
+  // the popover's choice, from where it was made: kept while the address is still the one it left, so a render between
+  // the two keeps it, and until the address it chose changes — then Back and Forward to it are spoken again
+  // (p2-verdict-critic-craft-verdict-4#craft-verdict-4)
+  const [titled, setTitled] = useState<{ from: string | null; to: string; reached: boolean } | null>(null);
+  if (titled) {
+    if (at === titled.to) {
+      if (!titled.reached) setTitled({ ...titled, reached: true });
+    } else if (titled.reached || at !== titled.from) setTitled(null);
+  }
+  const picked = titled !== null && at === titled.to;
+  useAnnounce(moved && at && !picked ? opened(at === "hooks" ? HOOKS_TITLE : (splitAt(at)?.rel.at(-1) ?? at)) : null);
   return (
     <>
       <div className={cn("flex min-h-0 flex-1 border-t border-rule", GUTTER)}>
@@ -140,14 +133,14 @@ function Browser({ snap, version, folders, at }: { snap: EnvSnapshot; version: n
             folders={folders}
             at={at}
             onOpen={(next) => {
-              setTitled({ from: at, to: next });
+              setTitled({ from: at, to: next, reached: false });
               open(next);
             }}
             title={title}
             className={WIDE.narrow}
           />
           <div data-slot="env-reader-scroll" className={cn(SCROLLER, "flex-1 pb-4")}>
-            {at ? <EnvReader at={at} snap={snap} version={version} now={now} titleRef={title} /> : <p className="m-0 pt-4 text-sm text-ink-2">{PICK_NODE}</p>}
+            {at ? <EnvReader at={at} snap={snap} version={version} folders={folders} now={now} titleRef={title} /> : <p className="m-0 pt-4 text-sm text-ink-2">{PICK_NODE}</p>}
           </div>
         </div>
       </div>

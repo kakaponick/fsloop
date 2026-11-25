@@ -79,8 +79,13 @@ export const STEP = {
 } as const;
 
 /** impeccable behind its release, or project copies behind the user's: «обновите навык и копии проектов». A skill is
- * «навык» in every word the server sends (p1-assess-craft-env#cand-6). */
-const updateStep = (skill: boolean, copies: boolean): string => `обновите ${[skill ? "навык" : null, copies ? "копии проектов" : null].filter(Boolean).join(" и ")}`;
+ * «навык» in every word the server sends (p1-assess-craft-env#cand-6). Where the skills store records the skill, the
+ * step names the command that updates it, as inline code (p2-assess-craft-env#craft-3). */
+const updateStep = (skill: boolean, copies: boolean, command: string | null): string =>
+  `обновите ${[skill ? (command ? `навык командой \`${command}\`` : "навык") : null, copies ? "копии проектов" : null].filter(Boolean).join(" и ")}`;
+
+/** What updates a skill the skills store (`~/.agents/.skill-lock.json`) records. */
+const STORE_UPDATE = "npx skills update";
 
 /** A missing hook script: put it back, or drop its hook — «верните скрипт или уберите его хук из файла настроек». */
 const scriptStep = (n: number): string => (n === 1 ? "верните скрипт или уберите его хук из файла настроек" : "верните скрипты или уберите их хуки из файлов настроек");
@@ -141,6 +146,8 @@ const linkTarget = (p: string) => readlinkSync(p).replace(/^\\\\\?\\/, "");
 /** A source as the reader holds it: its folders by key, with their paths. */
 interface Source extends Omit<EnvSource, "folders"> {
   root: string;
+  /** A plugin's config folder, whose installed_plugins.json names it: its installPath may lie there, outside home. */
+  config?: string;
   folders: Map<string, { label: string; path: string }>;
 }
 
@@ -276,7 +283,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     }
     for (const plugin of enabledPlugins()) {
       const skills = join(plugin.installPath, "skills");
-      out.push({ id: `plugin:${plugin.name}`, kind: "plugin", label: plugin.version ? `${plugin.name} ${plugin.version}` : plugin.name, path: display(plugin.installPath), configEnv: false, root: plugin.installPath, folders: new Map(isDir(skills) ? [["skills", { label: "skills", path: skills }]] : []) });
+      out.push({ id: `plugin:${plugin.name}`, kind: "plugin", label: plugin.version ? `${plugin.name} ${plugin.version}` : plugin.name, path: display(plugin.installPath), configEnv: false, root: plugin.installPath, config: plugin.config, folders: new Map(isDir(skills) ? [["skills", { label: "skills", path: skills }]] : []) });
     }
     return out;
   }
@@ -386,8 +393,8 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     const start = realOf(folder.path);
     if (!start) return refuse(404, `Папка ${segs[0]} не найдена`);
     // the source's own folder may itself be a link (a junction ~/.claude/skills, a plugin's installPath): it is held to
-    // the reach a link is, or to its own config folder, which the server was told of
-    const own = source.kind === "user" || source.kind === "account" ? realOf(source.root) : null;
+    // the reach a link is, or to its own config folder, which the server was told of — a plugin's, the one that names it
+    const own = source.kind === "user" || source.kind === "account" ? realOf(source.root) : source.config ? realOf(source.config) : null;
     if (!inReach(start) && !(own && under(start, own))) return refuse(403, "Папка не показывается", CAUSE.outside);
     if (isDenied(start)) return refuse(403, "Папка не показывается", CAUSE.denied);
     if (!dotFree(start)) return refuse(403, "Папка не показывается", CAUSE.dot);
@@ -776,6 +783,8 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
   /** A copy's scripts/VERSION is the version of its program, the `impeccable` command its scripts run: «программа 0.1.16».
    * The skill's own version is another scale, «навык 4.7.0»; each says which it is (p1-assess-craft-env#craft-5). */
   const programWord = (version: string | null) => (version ? `программа ${version}` : null);
+  /** A place's copy on both scales, «навык 4.7.0 · программа 0.1.16» (p2-assess-craft-env#craft-1). */
+  const copyWord = (copy: { skill: string | null; version: string | null }) => [copy.skill ? `навык ${copy.skill}` : null, programWord(copy.version)].filter(Boolean).join(" · ") || null;
 
   /** One copy of impeccable: its realpath, versions and what a launch needs of it. */
   function impeccableCopy(dir: string) {
@@ -795,6 +804,9 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     const places: (EnvPlace & { key: string; folded?: string })[] = [];
     const old: { label: string; version: string }[] = [];
     let broken: string | null = null;
+    const latest = word(((readJson(join(home, ".impeccable", "update-check.json")) as { latestVersion?: unknown } | null)?.latestVersion as string | undefined) ?? null);
+    /** A copy whose skill is behind the release is «устарел» wherever a launch finds it (p2-assess-craft-env#craft-1). */
+    const behindLatest = (copy: { skill: string | null }) => copy.skill !== null && latest !== null && newer(latest, copy.skill);
     const projects = projectSources();
     for (const p of projects.length ? projects : [null]) {
       const own = p ? impeccableCopy(join(p.root, ".claude", "skills", "impeccable")) : null;
@@ -805,13 +817,13 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         // each project holds its own copy at the same place in it: copies at one version fold into one line, which names
         // that place once, «<проект>/.claude/skills/impeccable» (p1-verdict-critic-craft-verdict-2#craft-3)
         places.push({
-          key: `project:${own.version ?? ""}`,
+          key: `project:${own.skill ?? ""}|${own.version ?? ""}`,
           who: p.label,
           path: display(join(p.root, ".claude", "skills", "impeccable")),
           folded: "<проект>/.claude/skills/impeccable",
           chain: [],
-          version: programWord(own.version),
-          state: own.broken ? "broken" : behind ? "outdated" : "installed",
+          version: copyWord(own),
+          state: own.broken ? "broken" : behind || behindLatest(own) ? "outdated" : "installed",
         });
         continue;
       }
@@ -823,10 +835,9 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
           continue;
         }
         if (copy.broken) broken ??= `${c.label}: ${copy.broken}`;
-        places.push({ key: copy.real, who: p?.label ?? c.label, path: display(userCopy?.c === c ? path : join(userCopy?.c.root ?? c.root, "skills", "impeccable")), chain: link(join(userCopy?.c.root ?? c.root, "skills", "impeccable"))?.chain ?? [], version: programWord(copy.version), state: copy.broken ? "broken" : "installed" });
+        places.push({ key: copy.real, who: p?.label ?? c.label, path: display(userCopy?.c === c ? path : join(userCopy?.c.root ?? c.root, "skills", "impeccable")), chain: link(join(userCopy?.c.root ?? c.root, "skills", "impeccable"))?.chain ?? [], version: copyWord(copy), state: copy.broken ? "broken" : behindLatest(copy) ? "outdated" : "installed" });
       }
     }
-    const latest = word(((readJson(join(home, ".impeccable", "update-check.json")) as { latestVersion?: unknown } | null)?.latestVersion as string | undefined) ?? null);
     const skill = userCopy?.copy?.skill ?? null;
     const behindRelease = skill !== null && latest !== null && newer(latest, skill);
     const engineVersion = userCopy?.copy?.version ?? null;
@@ -834,6 +845,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     let state = worstState(places.map((p) => p.state));
     if (state === "installed" && behindRelease) state = "outdated";
     const lock = readJson(join(home, ".agents", ".skill-lock.json")) as { skills?: Record<string, unknown> } | null;
+    const stored = Boolean(lock?.skills && "impeccable" in lock.skills);
     const userAt = userCopy ? (userCopy.c.kind === "user" ? "user" : userCopy.c.id) : null;
     return {
       id: "impeccable",
@@ -842,8 +854,8 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       version: skill ? `навык ${skill}${behindRelease ? `, вышла ${latest}` : ""}` : programWord(engineVersion),
       // the copies' program version is their place line's, beside the path that names whose copy it is (p2-verdict-critic-craft-verdict#craft-4)
       cause: broken ?? (old.length ? `${inProjects(old.length)} своя копия` : state === "missing" ? "ни один запуск его не находит" : null),
-      step: state === "installed" ? null : broken ? STEP.reinstall : state === "missing" ? STEP.installImpeccable : behindRelease || old.length ? updateStep(behindRelease, old.length > 0) : null,
-      recordedIn: lock?.skills && "impeccable" in lock.skills ? display(join(home, ".agents", ".skill-lock.json")) : null,
+      step: state === "installed" ? null : broken ? STEP.reinstall : state === "missing" ? STEP.installImpeccable : behindRelease || old.length ? updateStep(behindRelease, old.length > 0, stored ? STORE_UPDATE : null) : null,
+      recordedIn: stored ? display(join(home, ".agents", ".skill-lock.json")) : null,
       at: userAt ? `${userAt}:skills/impeccable` : null,
       places: grouped(places).sort((a, b) => Number(b.state !== "installed") - Number(a.state !== "installed")),
       checks: [

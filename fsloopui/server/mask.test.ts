@@ -108,6 +108,12 @@ describe("maskSecrets — Basic credentials and a URL's password (p1-review-crit
     expect(maskSecrets(text)).toEqual({ text: masked, masked: 1 });
   });
 
+  test("p2-assess-critic-improve#improve-16: after an Authorization header word, a Basic credential is masked whatever its characters — letters only too", () => {
+    expect(maskSecrets("Authorization: Basic ZmFrZXVzZXJmYWtlcGFzcw")).toEqual({ text: "Authorization: Basic ••••••", masked: 1 });
+    expect(maskSecrets('curl -H "authorization: basic ZmFrZXVzZXJmYWtlcGFzcw"')).toEqual({ text: 'curl -H "authorization: basic ••••••"', masked: 1 });
+    expect(maskSecrets("Proxy-Authorization: Basic QWxwaGFCZXRhR2FtbWE")).toEqual({ text: "Proxy-Authorization: Basic ••••••", masked: 1 });
+  });
+
   test.each([
     ["Basic in prose", "Basic Authentication is described below"],
     ["a short word after Basic", "Basic usage: read the guide"],

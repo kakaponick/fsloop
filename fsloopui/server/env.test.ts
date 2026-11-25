@@ -239,6 +239,27 @@ describe("containment — a link never reaches a name the viewer does not read",
   });
 });
 
+describe("p2-verdict-critic-code-verdict#code-verdict-3: a plugin of a config folder outside the home folder", () => {
+  test("its installPath under that config folder is read; one outside both is still refused", () => {
+    const dir = mkdtempSync(join(temp, "outside-config-"));
+    const made = writeEnv({ home: join(dir, "home"), projects: join(dir, "dev"), now: NOW });
+    const config = join(dir, "config");
+    const inside = join(config, "plugins", "cache", "made-up", "probe-inside", "1.0.0");
+    const outside = join(dir, "elsewhere", "probe-outside");
+    for (const p of [inside, outside]) {
+      mkdirSync(join(p, "skills", "made-up"), { recursive: true });
+      writeFileSync(join(p, "skills", "made-up", "SKILL.md"), "---\nname: made-up\n---\n\nA made-up skill.\n");
+    }
+    const plugins = { "probe-inside@made-up": [{ installPath: inside, version: "1.0.0" }], "probe-outside@made-up": [{ installPath: outside, version: "1.0.0" }] };
+    writeFileSync(join(config, "plugins", "installed_plugins.json"), JSON.stringify({ version: 2, plugins }));
+    writeFileSync(join(config, "settings.json"), JSON.stringify({ enabledPlugins: { "probe-inside@made-up": true, "probe-outside@made-up": true } }));
+    const reader = createEnv({ home: made.home, configDir: config, roots: [made.projects] });
+    expect(reader.dir("plugin:probe-inside:skills").status).toBe(200);
+    expect(reader.file("plugin:probe-inside:skills/made-up/SKILL.md").status).toBe(200);
+    expect(reader.dir("plugin:probe-outside:skills")).toEqual({ status: 403, body: { error: "Папка не показывается", cause: CAUSE.outside } });
+  });
+});
+
 describe("dir — a folder's entries, links shown as links", () => {
   test("~/.claude/skills: every link with its target, followed or not, the broken one marked", () => {
     const res = env.dir("user:skills");
@@ -397,17 +418,29 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
     expect(d).toMatchObject({ at: "user:skills/impeccable", version: "навык 4.7.0, вышла 4.10.0", cause: "в 4 проектах своя копия", recordedIn: "~/.agents/.skill-lock.json" });
     // p1-verdict-critic-craft-verdict-2#craft-3: the copies that lie at the same place in their projects, at one version, fold into one line
     expect(d?.places).toEqual([
-      { who: "admin, bots, shop, trigger", path: "<проект>/.claude/skills/impeccable", chain: [], version: "программа 0.1.14", state: "outdated" },
-      { who: "fsloop", path: "~/.claude/skills/impeccable", chain: ["~/.agents/skills/impeccable"], version: "программа 0.1.16", state: "installed" },
+      { who: "admin, bots, shop, trigger", path: "<проект>/.claude/skills/impeccable", chain: [], version: "навык 4.5.0 · программа 0.1.14", state: "outdated" },
+      { who: "fsloop", path: "~/.claude/skills/impeccable", chain: ["~/.agents/skills/impeccable"], version: "навык 4.7.0 · программа 0.1.16", state: "outdated" },
     ]);
     expect(d?.checks).toContainEqual({ name: "программа 0.1.16 скачана", ok: true, cause: null });
+  });
+
+  test("p2-assess-craft-env#craft-1: each place says both scales, and the copy a launch finds behind the release (4.7.0 of 4.10.0) is «устарел», not «установлен»", () => {
+    const d = dep("impeccable");
+    expect(d?.places.map((p) => [p.who, p.version, p.state])).toEqual([
+      ["admin, bots, shop, trigger", "навык 4.5.0 · программа 0.1.14", "outdated"],
+      ["fsloop", "навык 4.7.0 · программа 0.1.16", "outdated"],
+    ]);
+  });
+
+  test("p2-assess-craft-env#craft-3: the step names the command that updates the skill, where the skills store records it", () => {
+    expect(dep("impeccable")?.step).toBe("обновите навык командой `npx skills update` и копии проектов");
   });
 
   test("p2-verdict-critic-craft-verdict#craft-4: the status line says only that four projects keep a copy of their own — no second version scale; the copy's program stays in its place line", () => {
     const d = dep("impeccable");
     expect(d?.cause).toBe("в 4 проектах своя копия");
     expect(d?.cause).not.toMatch(/программ/);
-    expect(d?.places.find((p) => p.who === "admin, bots, shop, trigger")?.version).toBe("программа 0.1.14");
+    expect(d?.places.find((p) => p.who === "admin, bots, shop, trigger")?.version).toBe("навык 4.5.0 · программа 0.1.14");
   });
 
   test("p1-assess-craft-env#cand-6: one word for a skill, «навык», in every word the server sends", () => {
@@ -416,7 +449,7 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
 
   test("p1-review-critic-craft#craft-5, craft-8: impeccable's failed checks name the row that shows their fact, and the copy carries the step that clears it", () => {
     const d = dep("impeccable");
-    expect(d?.step).toBe("обновите навык и копии проектов");
+    expect(d?.step).toBe("обновите навык командой `npx skills update` и копии проектов");
     expect(d?.checks.map((c) => [c.ok, c.shownIn ?? null])).toEqual([
       [true, null],
       [true, null],

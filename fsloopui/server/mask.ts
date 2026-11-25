@@ -26,6 +26,10 @@ const BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{20,}/g;
  * word of prose after «Basic» holds none, so it stays. */
 const BASIC = /\b(Basic\s+)(?=[A-Za-z]*[0-9+/=])[A-Za-z0-9+/]{8,}={0,2}(?![\w+/=])/g;
 
+/** «Authorization: Basic <base64>», any case: after the header word the credentials go whatever their characters — a
+ * letters-only base64 holds none of the marks BASIC looks for (improve-16). */
+const AUTH_BASIC = /\b(Authorization\s*:\s*Basic\s+)[A-Za-z0-9+/]+={0,2}/gi;
+
 /** `scheme://user:password@host`: the user stays, the password goes. Tried only where «://» stands. */
 const URL_PASSWORD = /(:\/\/[^\s:@/]+:)([^\s@/]+)(?=@)/g;
 
@@ -84,6 +88,7 @@ export function maskSecrets(input: string, limit = input.length): Masked {
     return `${dashes}${quote}${name}${quote}${sep}${wrap}${MASK}${wrap}`;
   });
   // after the assignments: «"Authorization": "Basic …"» is one value there, masked whole
+  pass(AUTH_BASIC, (m) => `${m[1]}${MASK}`);
   pass(BASIC, (m) => `${m[1]}${MASK}`);
   return { text: text.slice(0, cut), masked };
 }

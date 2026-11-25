@@ -1,20 +1,24 @@
 // The environment's reader (surfaces/env.md → BLOCKS → Reader): what the open address is, outcome first (`ux 9`). Its
-// title in lg, then one fact list — for a dependency's copy its state, where a launch finds it and its checks, then
+// title in lg, then one fact list — for a dependency's copy what its state means with the step that clears it (the
+// state word is the status row's), where a launch finds it and its checks, then
 // the path, each link hop, the version where its status row no longer says it, what was masked; behind «Подробнее»
 // where the version is recorded, what the folder holds, when it changed, what was hidden — then the document: a folder's SKILL.md or README, an opened markdown file as running text, any other text
 // as one mono block that scrolls sideways. A binary, a cut, a refused or a missing file says so in its place. The
 // registry (`at=hooks`) lists every hook a settings file registers, grouped by that file, each script linked to its
-// node in the tree. A new read of the environment reads the open address again and replaces it where it stands.
+// node in the tree. A new read of the environment reads the open address again and replaces it where it stands. What
+// the address is — a folder or a file — comes from its folder's listing, which the page holds for the tree, so it is
+// asked for once (p2-assess-craft-env#craft-6).
 import { CopyIcon } from "lucide-react";
-import { Fragment, useEffect, useState, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Link } from "react-router-dom";
 import { depLine, DEPS, ENV_STATE, statusFold, TEXT_MAX, waits, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvSnapshot } from "../../shared/env.ts";
 import type { Tone } from "../../shared/states.ts";
 import { mskDateTime, mskTime } from "../../shared/text.ts";
 import { useApi, type EnvRead } from "@/api";
 import { cn } from "@/lib/utils";
-import { Button, copyLabel, copyText, Dash, Dot, FactList, flatItem, FlatList, GroupHeading, Hint, LINK_LOOK, ListRow, Loading, PartFailed, RunningText, ScrollBox, StatusDot, type Fact } from "@/ui";
+import { Button, copyLabel, copyText, Dash, Dot, FactList, flatItem, FlatList, GroupHeading, Hint, LINK_LOOK, ListRow, Loading, PartFailed, RunningText, ScrollBox, type Fact } from "@/ui";
 import { envPath } from "../app/routes.ts";
+import type { EnvFolders } from "./state.tsx";
 import { opensAsDir } from "./tree.tsx";
 import {
   binaryText,
@@ -33,10 +37,12 @@ import {
   maskedText,
   NO_HOOKS,
   NOUN_HOOK,
+  PROGRAM_GLOSSARY,
   refusedText,
   SCRIPT_FOUND,
   SCRIPT_MISSING,
   splitAt,
+  stateMeaning,
   truncatedText,
 } from "./words.ts";
 
@@ -45,6 +51,8 @@ export interface EnvReaderProps {
   snap: EnvSnapshot;
   /** Moves with every read of the environment: the open address is read again. */
   version: number;
+  /** The page's folders: the open address's entry is read from its folder's listing there. */
+  folders: EnvFolders;
   now: number;
   /** The title, where focus lands once a node is chosen in the narrow tree. */
   titleRef?: Ref<HTMLHeadingElement>;
@@ -59,9 +67,9 @@ type Read =
   | { kind: "missing"; error: string; cause: string | null }
   | { kind: "failed"; cause: string };
 
-export function EnvReader({ at, snap, version, now, titleRef }: EnvReaderProps) {
+export function EnvReader({ at, snap, version, folders, now, titleRef }: EnvReaderProps) {
   if (at === "hooks") return <HooksRegistry snap={snap} titleRef={titleRef} />;
-  return <NodeReader at={at} snap={snap} version={version} now={now} titleRef={titleRef} />;
+  return <NodeReader at={at} snap={snap} version={version} folders={folders} now={now} titleRef={titleRef} />;
 }
 
 function Title({ text, titleRef }: { text: string; titleRef?: Ref<HTMLHeadingElement> }) {
@@ -76,12 +84,12 @@ function Title({ text, titleRef }: { text: string; titleRef?: Ref<HTMLHeadingEle
  * first line's 20 px box with the dot centred in it, empty where the item has no state, so every item's text starts in
  * one column and the dot stands on its first line however many it wraps to (p1-assess-craft-env#craft-3). */
 const MARKED = "flex min-w-0 items-start gap-1.5";
-const marked = (tone: Tone | null, children: ReactNode) => (
+const marked = (tone: Tone | null, children: ReactNode, Text: "span" | "div" = "span") => (
   <>
     <span data-slot="dot-slot" className="flex h-5 w-dot shrink-0 items-center">
       {tone && <Dot tone={tone} />}
     </span>
-    <span className="min-w-0 break-words">{children}</span>
+    <Text className="min-w-0 break-words">{children}</Text>
   </>
 );
 
@@ -105,9 +113,24 @@ function SlashPath({ path }: { path: string }) {
   );
 }
 
-/** The outcome rows of a dependency's copy, each fact once (`ux 2`): its state with the step that clears it (its
- * cause is the fact of the rows below), where a launch finds it, and the checks whose fact no other row shows — none
- * at all when every failed check stands in another row, where a count would only ask «which?» (craft-6). */
+/** «Состояние»: the state's dot, what the state means and the step that clears it — its word is the status row's
+ * above, or «Установлены»'s (p2-assess-craft-env#craft-5) —, as running text, so a command the step names reads in
+ * mono (craft-3; common.md → «An error names what failed and its way out»). */
+function StateValue({ dep }: { dep: EnvDep }) {
+  return (
+    <div className={MARKED}>
+      {marked(
+        ENV_STATE[dep.state].tone,
+        <RunningText text={[stateMeaning(dep.state), dep.step].filter(Boolean).join(" · ")} measure={false} className="text-sm" renderCode={(body) => <code className="font-mono text-xs">{body}</code>} />,
+        "div",
+      )}
+    </div>
+  );
+}
+
+/** The outcome rows of a dependency's copy, each fact once (`ux 2`): what its state means with the step that clears
+ * it (its cause is the fact of the rows below), where a launch finds it, and the checks whose fact no other row shows
+ * — none at all when every failed check stands in another row, where a count would only ask «which?» (craft-6). */
 function outcomeFacts(dep: EnvDep): Fact[] {
   const failed = dep.checks.filter((c) => !c.ok && !c.shownIn);
   const shownElsewhere = dep.checks.some((c) => !c.ok && c.shownIn);
@@ -115,10 +138,12 @@ function outcomeFacts(dep: EnvDep): Fact[] {
   // a failed check leads with the dot of what it holds up; on a copy still «установлен», the amber of «устарел»
   const tone = waits(dep.state) ? ENV_STATE[dep.state].tone : ENV_STATE.outdated.tone;
   const facts: Fact[] = [
-    { key: "state", label: FACT.state, outcome: true, value: <StatusDot state={ENV_STATE[dep.state]} form="full" detail={dep.step ?? undefined} /> },
+    { key: "state", label: FACT.state, outcome: true, value: <StateValue dep={dep} /> },
     {
       key: "places",
       label: FACT.places,
+      // impeccable's places say its program's version beside the skill's: the label says what «программа» is (craft-1)
+      glossary: dep.id === "impeccable" ? PROGRAM_GLOSSARY : undefined,
       outcome: true,
       value: dep.places.length ? (
         <ul role="list" className="m-0 flex list-none flex-col p-0">
@@ -185,27 +210,45 @@ function PathValue({ path }: { path: string }) {
 
 const time = (iso: string, now: number) => <span title={mskDateTime(iso)}>{mskTime(iso, now)}</span>;
 
-function NodeReader({ at, snap, version, now, titleRef }: Omit<EnvReaderProps, "at"> & { at: string }) {
+/** The folder an address lies in, and its own name; a source's top folder has none above it in the tree. */
+function placeOf(at: string): { parent: string | null; name: string } {
+  const parsed = splitAt(at);
+  return { parent: parsed && parsed.rel.length > 1 ? at.slice(0, at.lastIndexOf("/")) : null, name: parsed?.rel[parsed.rel.length - 1] ?? at };
+}
+
+function NodeReader({ at, snap, version, folders, now, titleRef }: Omit<EnvReaderProps, "at"> & { at: string }) {
   const api = useApi();
   const [read, setRead] = useState<{ at: string; read: Read } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // the page's folders as they stand when a read starts, without starting one each time a folder arrives
+  const held = useRef(folders);
+  useEffect(() => {
+    held.current = folders;
+  });
   useEffect(() => {
     let live = true;
-    const parsed = splitAt(at);
-    const parent = parsed && parsed.rel.length > 1 ? at.slice(0, at.lastIndexOf("/")) : null;
-    const name = parsed?.rel[parsed.rel.length - 1] ?? at;
+    const { parent, name } = placeOf(at);
     (async (): Promise<Read> => {
-      const [dir, up] = await Promise.all([api.envDir(at), parent ? api.envDir(parent) : Promise.resolve(null)]);
-      const entry = up?.ok ? (up.value.entries.find((e) => e.name === name) ?? null) : null;
-      if (dir.ok) {
-        const main = MAIN_DOCS.map((n) => dir.value.entries.find((e) => e.kind !== "dir" && !opensAsDir(e) && e.name === n && !e.refused)).find(Boolean);
-        return { kind: "dir", dir: dir.value, entry, doc: main ? { name: main.name, read: await api.envFile(`${at}/${main.name}`) } : null };
+      // its folder's listing — the tree reads it anyway, and a read in flight is shared — says what the address is
+      const up = parent ? (held.current.dirs[parent] ?? (await held.current.load(parent).catch(() => null))) : null;
+      const entry = up?.entries.find((e) => e.name === name) ?? null;
+      const asDir = parent === null || (entry ? opensAsDir(entry) : null);
+      let dirError: { error: string; cause: string | null } | null = null;
+      if (asDir !== false) {
+        const dir = await api.envDir(at);
+        if (dir.ok) {
+          const main = MAIN_DOCS.map((n) => dir.value.entries.find((e) => e.kind !== "dir" && !opensAsDir(e) && e.name === n && !e.refused)).find(Boolean);
+          return { kind: "dir", dir: dir.value, entry, doc: main ? { name: main.name, read: await api.envFile(`${at}/${main.name}`) } : null };
+        }
+        if (dir.status === 403) return { kind: "refused", cause: dir.cause ?? dir.error };
+        if (asDir) return { kind: "missing", error: dir.error, cause: dir.cause };
+        // not in its folder's listing: a file, if it is anything
+        dirError = { error: dir.error, cause: dir.cause };
       }
-      if (dir.status === 403) return { kind: "refused", cause: dir.cause ?? dir.error };
       const file = await api.envFile(at);
       if (file.ok) return { kind: "file", file: file.value, entry };
       if (file.status === 403) return { kind: "refused", cause: file.cause ?? file.error };
-      return { kind: "missing", error: file.status === 404 ? file.error : dir.error, cause: file.status === 404 ? file.cause : (dir.cause ?? file.cause) };
+      return { kind: "missing", error: file.status === 404 || !dirError ? file.error : dirError.error, cause: file.status === 404 || !dirError ? file.cause : (dirError.cause ?? file.cause) };
     })().then(
       (r) => live && setRead({ at, read: r }),
       (e) => live && setRead({ at, read: { kind: "failed", cause: e instanceof Error ? e.message : String(e) } }),
@@ -215,14 +258,14 @@ function NodeReader({ at, snap, version, now, titleRef }: Omit<EnvReaderProps, "
     };
   }, [api, at, version, attempt]);
 
-  const parsed = splitAt(at);
-  const name = parsed?.rel[parsed.rel.length - 1] ?? at;
+  const { parent, name } = placeOf(at);
   // a new address shows the spinner; a re-read of the same one keeps what it shows until the answer
   if (!read || read.at !== at) return <Loading className="min-h-40" />;
   const r = read.read;
   const dep = snap.deps.find((d) => d.at === at) ?? null;
   const path = displayPath(at, snap.sources);
-  const entry = r.kind === "dir" || r.kind === "file" ? r.entry : null;
+  // the listing the page holds now, where the folder was read again since
+  const entry = r.kind === "dir" || r.kind === "file" ? ((parent ? folders.dirs[parent]?.entries.find((e) => e.name === name) : undefined) ?? r.entry) : null;
   const facts: Fact[] = [...(dep ? outcomeFacts(dep) : [])];
   // the facts the operator decides by least, behind «Подробнее», so the document starts in the first viewport (craft-4)
   const more: Fact[] = [];

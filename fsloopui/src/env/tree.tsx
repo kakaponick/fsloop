@@ -3,8 +3,10 @@
 // margin and its rule, a dot there only where the node has a state (a link to nothing, a folder that did not load);
 // then 16 px per level and a chevron on a branch — no file or folder icons, the chevron already tells a branch. Names
 // are mono; a link reads «name ⇢», its target whole in the row's title and in the reader's «Ссылка ведёт в» — cut to
-// the row, it told nothing the name did not (p2-verdict-critic-craft-verdict#craft-1). A root names its kind once for
-// its group (craft-10). A link the viewer does not follow is a leaf that says why in its title. The open address wears the current mark; the open folders are kept as last left.
+// the row, it told nothing the name did not (p2-verdict-critic-craft-verdict#craft-1). Each root names its kind in one
+// word (p2-assess-craft-env#craft-2). A link the viewer does not follow is a leaf that says why in its title. The open
+// address wears the current mark; the open folders are kept as last left. A press on a row opens it in the reader,
+// except one that folds a folder the open address lies in (craft-4).
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { ChevronRightIcon, LoaderCircleIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -178,9 +180,11 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
           current={current}
           expanded={expanded}
           onExpandedChange={(next) => setExpanded(next)}
-          loadChildren={(value, { signal }) => abortable(load(value), signal)}
+          loadChildren={(value, { signal }) => (value.startsWith("source:") ? Promise.resolve() : abortable(load(value).then(() => undefined), signal))}
           onAction={(value) => {
             if (value.startsWith("source:") || isPlaceholder(value)) return;
+            // a press that folds a folder the open address lies in tidies the tree; what is read stays (craft-4)
+            if (current && expanded.includes(value) && ancestorsOf(current).includes(value)) return;
             onOpen(value);
           }}
           announcement={({ type, label }) => treeAnnouncement(type, label)}
