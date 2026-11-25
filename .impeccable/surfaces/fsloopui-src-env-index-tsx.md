@@ -161,3 +161,10 @@ CANDIDATES:
 - Flag `~/.agents/skills/ai-socket`, a second copy that differs from `~/.claude/skills/ai-socket` and that no launch reads.
 - Show the plugin cache's leftover `mattpocock-skills/1.3.1` as unused.
 - Outside this surface: 30 `~/.claude.json.tmp.*` leftovers sit in the home folder. They carry account data; for the operator to clean, never for the viewer to open.
+
+REVERSED (pass 2, f27, j49/j51 — the code and `DESIGN.md` → Fact List, Environment Tree rule over the text above):
+- BLOCKS «Identity line … «эта машина · только чтение»»: no caption; the h1 and «Перечитать» (pending on its own read).
+- BLOCKS «Status. One FactList of 6 rows … in a fixed order»: while a row waits, the rows «установлен» fold into one «Установлены» row — a green margin dot, the names as ink-2 links to their copies, each whole line in its link's title; with nothing waiting, or one row «установлен», every row stands. The rows that stand keep the fixed order.
+- Reader: where the version is recorded, the folder's contents and size, «Изменён» and «Не показаны» sit behind «Подробнее»; «Версия» shows only for a row folded into «Установлены».
+- Tree: a root names its kind once per group, plural over several; a link's target is cut before its last two parts; focus frames the item's own label row, never its open group; an opened item is announced «Открыто: …».
+- The sidebar's foot row reads «N проблем(а/ы)» while something waits.

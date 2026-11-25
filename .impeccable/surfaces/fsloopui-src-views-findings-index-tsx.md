@@ -135,3 +135,10 @@ CANDIDATES:
 - (Built in pass 2 as a sort, not a preset: sorting by «Отчёт» brings back the prototype's reading order without group rows — Conventions 16 leaves the sort alone when a «Вид» is chosen.)
 - Withdrawing a verdict («снять оценку»), which would need a new verdict value in `fsl.mjs`'s `HUMAN_VERDICTS`
 - (Built in pass 2: a per-row count of frames in the «Находка» cell.)
+
+REVERSED (pass 2, f21, j49/j51 — the code and `DESIGN.md` → Finding Row, Finding Article, Verdict Control rule over the text above):
+- Default columns: the margin, «Серьёзность» 120 (dot, word, the operator's 6 px square after it — the row's only verdict by default), «Находка» (floor 328; 523 px at 1440, ≥ 73 characters of a cut sentence; 319 px at 900), «ID» 200 (25 mono characters whole; the report part in ink-3, «#local» in ink-2; its glossary one entry for the shown form), «Состояние» 156. «Оценка» (136) waits in the columns menu with «Отчёт», «Место», «Уверенность», «Охват» (204, the filter's words), «Этап». A column the user showed yields first, then «Оценка», then «Состояние».
+- «ID» sorts by the id itself — pass and stage in the run's order, then the report, then the finding's number — no longer by the stage's rank and the run's order.
+- Filters in order Серьёзность, Состояние, Юнит, Охват, Правка, Отчёт, Оценка; «Отчёт» and «Оценка» fold first. A run with unrated findings opens on «Вид: Без оценки» until the user picks a view.
+- «Решение прогона» says «решение: …» only where the state does not follow from the decision; the run's why reads «почему» beside its first line; «Кадры находки» follow the text in the text column, the side column holds only the decision and the verdict.
+- Before a verdict the status line is empty, its box kept (no «Оценки ещё нет» prompt); a key's rating is announced «<id>: <verdict>».

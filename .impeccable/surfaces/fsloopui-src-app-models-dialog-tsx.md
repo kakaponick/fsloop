@@ -96,4 +96,10 @@ CANDIDATES:
 - The «Отчёты» rail row could carry the launch's model on line 2, so the launches list shows what ran without opening each report.
 - When `shared/states.ts` reopens, `KIND_WORDS` could take the five new role words, and `shared/models.ts` would read them from there (`code` → No duplication).
 
+REVERSED (pass 2, f19, j49/j51 — the code and `DESIGN.md` → Run Settings rule over the text above):
+- Line 2 is the status alone: the agent id is the role word's title, never a mono lead. At rest «по умолчанию», then only what the value does not say («по умолчанию · 1 запуск на opus», «запуск u19 работает»); a change «со следующего запуска», then «с запуска u17 · 11:42 МСК»; a return «по умолчанию со следующего запуска». Two inks: ink-3 at rest, ink-2 after a change and on a mismatch, which reads «запуск «u18» ушёл на opus — сообщите в сессии прогона» beside the amber dot.
+- The value box is 100 px («■ sonnet» and the chevron); the operator's own value after the pencil square titled «ваш выбор»; a default as its value alone, «по умолчанию» on line 2.
+- A setup role past «настройка проекта» has no blocked select: its model reads as text, line 2 «после настройки проекта не запускается».
+- The margin keeps its 24 px without the rule; each row draws its own hairline, the last none. The footer box, once reserved, stays until the dialog closes; the reset arms in place — «Вернуть 1 роль по умолчанию?», then the reset.
+
 Files read: `C:/Users/kakaponick/Desktop/dev/fsloop/.claude/fsloop/runs/a64b4978/common.md`, `.../surfaces/shell.md`, `.../units/u3/brief.md`, `.../journal.md` (j28), `C:/Users/kakaponick/Desktop/dev/fsl/a64b4978/DESIGN.md`, `PRODUCT.md`, `.claude/rules/ui.md`, `fsloopui/src/app/facts.tsx`, `fsloopui/src/app/settings.tsx`, `fsloopui/server/verdict.ts`, `fsloopui/server/http.ts`, `fsloopui/src/ui/dialog.tsx`, `fsloopui/src/ui/select.tsx`, `fsloopui/shared/states.ts`, `C:/Users/kakaponick/Desktop/dev/fsloop/agents/*.md`, `C:/Users/kakaponick/Desktop/dev/fsloop/skills/fsloop/run.md`.

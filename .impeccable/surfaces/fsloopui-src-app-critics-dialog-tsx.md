@@ -125,4 +125,11 @@ CANDIDATES:
 - The «Отчёты» rail could show a skipped critic as a one-line row in its stage group («критик runtime выключен оператором»), so the launches list explains a missing report.
 - When `shared/states.ts` reopens, the lens words could move there beside the launch-name map, and `shared/critics.ts` would read them (`code` → No duplication).
 
+REVERSED (pass 2, f20, j49/j51 — the code and `DESIGN.md` → Run Settings rule over the text above):
+- WALK (8), (9) and LAW: a lens that cannot change has no select — no blocked select. A required lens reads «обязателен» as text in its value box, a lens that never runs here «не запускается», and its line 2 is the reason whole; the server still refuses a change with 409.
+- Line 2 of every row is the status alone; the lens id is the word's title (no mono id). Two inks: ink-3 at rest, ink-2 after a change and on a mismatch, the amber dot marking the mismatch, which reads «запуск «<launch>» всё равно прошёл — сообщите в сессии прогона», the launch a link.
+- BLOCKS «The assessment rows keep the «Запуск:» / «Модель:» field labels»: the triggers show the values alone; each select is named by the row's word and its field. The group is «Разборы A и B критика дизайна», its rows «Разбор A» and «Разбор B» (never «Оценка», the operator's word).
+- WALK (10), LAW (6) and FORK: A's list holds only the two modes it can take; no disabled «не запускать».
+- A select lists its values with the default marked «— по умолчанию»; the reset arms in place — «Вернуть N настроек по умолчанию?» on the first click, the reset on the second.
+
 I read these files: `C:/Users/kakaponick/Desktop/dev/fsloop/.claude/fsloop/runs/a64b4978/common.md`, `surfaces/models.md`, `units/u13/brief.md`, `journal.md`; `C:/Users/kakaponick/Desktop/dev/fsloop/skills/fsloop/loop.md`, `assess.md`, `fsl.mjs` (gate, `checkParityCritics`, `childSpend`), `run.md` → Models; `C:/Users/kakaponick/Desktop/dev/fsloop/agents/fsloop-critic.md`; `C:/Users/kakaponick/.claude_hasanfallahdost/skills/fsloop/ui.md`, `law/ui.md`, `law/ux.md`; impeccable's `shape.md`, `new-work.md` §1–3, `critique.md`; `C:/Users/kakaponick/Desktop/dev/fsl/a64b4978/PRODUCT.md`, `DESIGN.md`, `.claude/rules/ui.md`; and the 70 `launches.md` files under `C:/Users/kakaponick/Desktop/dev/*/.claude/fsloop/runs/`.
