@@ -273,7 +273,7 @@ describe("the run page's frame", () => {
     renderShell(fx.transport, { path: `/r/${keyOf(40)}` });
     await loaded();
     const box = () => lead().querySelector("[data-slot=fact-lead-detail] [data-slot=clamp]") as HTMLElement;
-    expect(box()).toHaveAttribute("data-state", "closed");
+    expect(box()).toHaveAttribute("data-closed");
     expect(box()).toHaveClass("[--clamp-lines:1]");
     await user.click(within(lead()).getByRole("button", { name: "ещё 1 · показать" }));
     const region = within(lead()).getByRole("region", { name: "«Ждёт вас»" });
@@ -286,7 +286,7 @@ describe("the run page's frame", () => {
     expect(list.querySelector(".text-sm")).toBeNull();
     expect(within(lead()).getByRole("button", { name: "Свернуть «Ждёт вас»" })).toHaveFocus();
     await user.click(within(lead()).getByRole("button", { name: "Свернуть «Ждёт вас»" }));
-    expect(box()).toHaveAttribute("data-state", "closed");
+    expect(box()).toHaveAttribute("data-closed");
     expect(within(lead()).getByRole("button", { name: "ещё 1 · показать" })).toHaveFocus();
   });
 
@@ -425,7 +425,7 @@ describe("the run page's frame", () => {
       expect(line).toHaveClass("whitespace-pre-line");
       const clamp = line.closest("[data-slot=clamp]") as HTMLElement;
       // map craft-7 · the cut lines are justified, so «… развернуть» sits at the end of the last one, never 50 px off it
-      expect(clamp).toHaveClass("[--clamp-lines:1]", "@min-[52rem]/header:[--clamp-lines:2]", "text-base", "text-ink-2", "data-[state=closed]:text-justify");
+      expect(clamp).toHaveClass("[--clamp-lines:1]", "@min-[52rem]/header:[--clamp-lines:2]", "text-base", "text-ink-2", "[&:not([data-open])]:text-justify");
       expect(within(header()).queryByRole("button", { name: "Развернуть цель прогона" })).toBeNull();
       await act(async () => release());
       await loaded();
@@ -435,6 +435,12 @@ describe("the run page's frame", () => {
       const region = within(header()).getByRole("region", { name: "цель прогона" });
       expect(region).toHaveClass("max-h-text-cap", "overflow-y-auto");
       expect(region.querySelector("[data-slot=goal-text]")?.textContent?.length).toBeGreaterThan(7500);
+      // p2-fix-critic-ui-sdk#code-9 · the goal reads the clamp's state as ui-sdk writes it, `data-open`: open, the
+      // running text shows and the cut lines do not; the open clamp's text is no longer justified
+      await applyStylesheet();
+      expect(getComputedStyle(region.querySelector("[data-slot=goal-line]") as HTMLElement).display).toBe("none");
+      expect(getComputedStyle(region.querySelector("[data-slot=goal-text]") as HTMLElement).display).toBe("block");
+      expect(getComputedStyle(region.closest("[data-slot=clamp]") as HTMLElement).textAlign).not.toBe("justify");
     } finally {
       if (scroll) Object.defineProperty(HTMLElement.prototype, "scrollHeight", scroll);
       if (client) Object.defineProperty(HTMLElement.prototype, "clientHeight", client);

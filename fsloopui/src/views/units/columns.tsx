@@ -11,9 +11,9 @@
 //
 // The findings counts are plain numbers under their headers (cand-2): a click on one is the row's own and opens the
 // unit's «Закрывает»; «Находки» filtered by the unit is the row menu's «Открыть находки юнита».
-import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { UNIT_STATE } from "../../../shared/states.ts";
-import { CountLink, Dash, glossaryFrom, StatusDot, useOverflowCue } from "@/ui";
+import { CountLink, Dash, glossaryFrom, StatusDot } from "@/ui";
 import type { TableColumn } from "@/table";
 import { useNow } from "../../app/clock.tsx";
 import type { Run } from "../../../shared/model.ts";
@@ -72,11 +72,23 @@ export function useTitleCut(id: string): boolean {
   return useSyncExternalStore(cuts?.subscribe ?? unmeasured, () => (cuts ? cuts.get(id) : true));
 }
 
+/** Whether the cell cuts its text: the text's own width past the cell's — a cut, not a box that scrolls. */
+const cutsText = (el: HTMLElement): boolean => el.scrollWidth - el.clientWidth > 1;
+
 function TitleCell({ unit, hl }: { unit: UnitRow; hl: (text: string) => ReactNode }) {
   const box = useRef<HTMLSpanElement>(null);
-  const { past } = useOverflowCue(box, "end");
   const cuts = useContext(TitleCutsContext);
-  useLayoutEffect(() => cuts?.set(unit.id, past), [cuts, unit.id, past]);
+  // measured after every commit (a search's mark, a live title) and on every resize of the cell (a column's width)
+  useLayoutEffect(() => {
+    if (box.current) cuts?.set(unit.id, cutsText(box.current));
+  });
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !cuts) return;
+    const observer = new ResizeObserver(() => cuts.set(unit.id, cutsText(el)));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [cuts, unit.id]);
   return (
     <span ref={box} className="block truncate">
       {hl(unit.title)}

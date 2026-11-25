@@ -2,7 +2,7 @@
 // sizes, for frames and review. A unit that adds a shared part adds its section to SECTIONS.
 import { Separator } from "@ui-sdk/react/separator";
 import { CopyIcon, EllipsisIcon } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { LIVENESS } from "../../shared/liveness.ts";
 import { DECISION, FINDING_STATUS, LAUNCH_STATE, SEVERITY, UNIT_STATE, VERDICT, type StateEntry } from "../../shared/states.ts";
 import { NOUNS } from "../../shared/text.ts";
@@ -47,13 +47,12 @@ import {
   notify,
   NotRecorded,
   OutOfFilter,
-  OverflowCue,
-  useOverflowCue,
   PartFailed,
   PLACE_WHAT,
   REVEAL_GAP,
   RunningText,
   SCROLLER,
+  ScrollBox,
   StatusDot,
   copyText,
   useReveal,
@@ -409,22 +408,17 @@ function ListsSection() {
   );
 }
 
-/** The cue of content past a box (`OverflowCue`): a hairline at the edge the rows run past, gone at the scroll's end. */
+/** The cue of content past a box (`ScrollBox`'s cue): a hairline at the edge the rows run past, gone at the scroll's end. */
 function OverflowCueCase() {
-  const box = useRef<HTMLDivElement | null>(null);
-  const { past, measure } = useOverflowCue(box, "bottom");
   return (
     <Case label="Строки уходят за нижний край рамки — тонкая линия у края; прокручено до конца — линии нет">
-      <div className="relative max-w-xl">
-        <div ref={box} onScroll={measure} className={`${SCROLLER} h-24 rounded-md border`}>
-          {Array.from({ length: 8 }, (_, i) => (
-            <div key={i} className="px-3 py-1.5">
-              Строка {i + 1}
-            </div>
-          ))}
-        </div>
-        <OverflowCue edge="bottom" shown={past} className="rounded-md" />
-      </div>
+      <ScrollBox cue={["bottom"]} cueClassName="rounded-md" frameClassName="max-w-xl" className={`${SCROLLER} h-24 rounded-md border`}>
+        {Array.from({ length: 8 }, (_, i) => (
+          <div key={i} className="px-3 py-1.5">
+            Строка {i + 1}
+          </div>
+        ))}
+      </ScrollBox>
     </Case>
   );
 }

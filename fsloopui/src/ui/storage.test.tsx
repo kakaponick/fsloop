@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import "./test-setup.ts";
 import { act, render, screen } from "@testing-library/react";
+// core's storage ships only from its root (no entry exports it), as test-setup.ts's announcements
+import { createLocalStorage } from "@ui-sdk/core";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { readPref, resetPrefsMemory, usePref, writePref } from "./storage.ts";
 
@@ -52,6 +54,20 @@ describe("storage", () => {
     expect(readPref("view", { sort: "severity" })).toEqual({ sort: "severity" });
     writePref("view", { sort: "id" });
     expect(readPref("view", { sort: "severity" })).toEqual({ sort: "id" });
+  });
+
+  test("p2-fix-critic-ui-sdk#code-19: a preference is ui-sdk's local storage — a write through another storage of its key reaches every reader, and so does another tab's", () => {
+    render(<Probe k="pin" />);
+    expect(screen.getByRole("button")).toHaveTextContent("закрыто");
+    act(() => {
+      createLocalStorage("fsloopui:pin").set("true");
+    });
+    expect(screen.getByRole("button")).toHaveTextContent("открыто");
+    act(() => {
+      window.localStorage.setItem("fsloopui:pin", "false");
+      window.dispatchEvent(new StorageEvent("storage", { key: "fsloopui:pin", newValue: "false", storageArea: window.localStorage }));
+    });
+    expect(screen.getByRole("button")).toHaveTextContent("закрыто");
   });
 
   test("a value that is not JSON reads as the fallback", () => {

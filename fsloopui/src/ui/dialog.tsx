@@ -10,7 +10,7 @@ import { useRef, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { CLOSE } from "./absent.tsx";
 import { Button } from "./button.tsx";
-import { OverflowCue, useOverflowCue } from "./overflow-cue.tsx";
+import { ScrollBox } from "./overflow-cue.tsx";
 import { OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
 import { Hint } from "./tooltip.tsx";
 
@@ -41,8 +41,6 @@ export interface AppDialogProps {
 
 export function AppDialog({ open, onOpenChange, trigger, title, description, children, footer, returnFocus, scrollPad, className }: AppDialogProps) {
   const box = useRef<HTMLDivElement>(null);
-  const body = useRef<HTMLDivElement>(null);
-  const cue = useOverflowCue(body, "bottom", open);
   return (
     <Dialog open={open} onOpenChange={(next) => onOpenChange?.(next)}>
       {trigger && <DialogTrigger render={trigger} />}
@@ -63,12 +61,9 @@ export function AppDialog({ open, onOpenChange, trigger, title, description, chi
         </div>
         {children && (
           // the stable gutter stands in the dialog's right padding, so the rows end where the footer and ✕ end
-          <div className="relative -mx-4 flex min-h-0 flex-1 flex-col">
-            <div ref={body} data-slot="dialog-body" onScroll={cue.measure} className={cn("min-h-0 flex-1 overflow-y-auto pr-px pl-4 [scrollbar-gutter:stable]", scrollPad)}>
-              {children}
-            </div>
-            <OverflowCue edge="bottom" shown={cue.past} />
-          </div>
+          <ScrollBox slot="dialog-body" cue={["bottom"]} frameClassName="-mx-4 flex min-h-0 flex-1 flex-col" className={cn("min-h-0 flex-1 overflow-y-auto pr-px pl-4 [scrollbar-gutter:stable]", scrollPad)}>
+            {children}
+          </ScrollBox>
         )}
         {footer && <div className="flex justify-end gap-2">{footer}</div>}
         {/* Last in the focus order: the first focus lands on the dialog's own content, not on ✕ and its tooltip. */}

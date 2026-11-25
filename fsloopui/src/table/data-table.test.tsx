@@ -10,6 +10,7 @@ import { NOUNS } from "../../shared/text.ts";
 import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
 import { OPEN_FRAME } from "../ui/marks.tsx";
 import { UiProvider } from "../ui/provider.tsx";
+import { observeResizes } from "../ui/resize-testing.ts";
 import { drawnShadows, LIGHT } from "../ui/test-marks.ts";
 import { COLLAPSE_BLOCKED, collapseAllLabel } from "./collapse-all.tsx";
 import { arrivedText, DataTable, revealRow, SELECT_ALL, type DataTableProps, type TableColumn, type TableHandle } from "./data-table.tsx";
@@ -1170,8 +1171,11 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
       return this.dataset.slot === "table-scroll" ? content : 0;
     });
+    // the box is measured as a browser measures it: on observe and on every resize of the box or its table (code-14)
+    const { report } = observeResizes();
     const { container, rerender } = renderUi(view());
-    const cue = () => container.querySelector("[data-slot=overflow-cue]") as HTMLElement;
+    report();
+    const cue = () => container.querySelector("[data-slot=overflow-cue][data-cue-edge=bottom]") as HTMLElement;
     const box = container.querySelector("[data-slot=table-scroll]") as HTMLElement;
     await applyStylesheet();
     const s = getComputedStyle(cue());
@@ -1181,35 +1185,23 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     expect(s.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px, /g, "")).toBe("rgb(98, 95, 120) 0px -1px inset");
     expect(cue()).toHaveAttribute("aria-hidden", "true");
     expect(getComputedStyle(container.querySelector("[data-slot=table-region]") as HTMLElement).position).toBe("relative");
-    // scrolled to the end: nothing runs past the bottom edge any more
+    // scrolled to the end: nothing runs past the bottom edge any more (the scroll area reads a scroll on its next frame)
     box.scrollTop = 450;
     fireEvent.scroll(box);
-    await applyStylesheet();
-    expect(getComputedStyle(cue()).visibility).toBe("hidden");
+    await waitFor(() => expect(getComputedStyle(cue()).visibility).toBe("hidden"));
     box.scrollTop = 0;
     fireEvent.scroll(box);
-    await applyStylesheet();
-    expect(getComputedStyle(cue()).visibility).toBe("visible");
+    await waitFor(() => expect(getComputedStyle(cue()).visibility).toBe("visible"));
     // the rows fit the box: no cue
     content = 450;
     rerender(view({ rows: FEW }));
-    await applyStylesheet();
-    expect(getComputedStyle(cue()).visibility).toBe("hidden");
+    report();
+    await waitFor(() => expect(getComputedStyle(cue()).visibility).toBe("hidden"));
+    vi.unstubAllGlobals();
   });
 
   test("p3-verdict-critic-craft-verdict#craft-1: a table wider than its box (at 900: the 886 px floor in an 830 px box) — an open detail's content stands inside the box, held to its visible width at its left edge while the table scrolls sideways, and the box's right edge carries the cue while the table runs past it", async () => {
-    const callbacks: (() => void)[] = [];
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(cb: () => void) {
-          callbacks.push(cb);
-        }
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      },
-    );
+    const { report } = observeResizes();
     let inside = 830;
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
       return this.dataset.slot === "table-scroll" ? inside : 0;
@@ -1222,6 +1214,7 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     await user.click(within(row("f-002")).getByText("f-002"));
     const content = (document.querySelector("tr[data-detail-for]") as HTMLElement).querySelector("[data-slot=row-detail]") as HTMLElement;
     expect(content).toHaveTextContent(/^Деталь f-002$/);
+    report();
     await applyStylesheet();
     const s = getComputedStyle(content);
     // pinned to the box's left edge, as wide as the box shows: «Решение прогона» and the verdict's toggles stand in it
@@ -1232,20 +1225,20 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     expect(c.visibility).toBe("visible");
     expect([c.position, c.top, c.right, c.bottom, c.left, c.pointerEvents]).toEqual(["absolute", "0px", "0px", "0px", "0px", "none"]);
     expect(c.boxShadow.replace(/rgba\(0, 0, 0, 0\) 0px 0px, /g, "")).toBe("rgb(98, 95, 120) -1px 0px inset");
-    expect(end.parentElement).toHaveAttribute("data-slot", "table-region");
+    // over the box: the scroll box's frame, as large as the table's region (code-14)
+    expect(end.parentElement?.parentElement).toHaveAttribute("data-slot", "table-region");
+    expect(end.parentElement).toHaveClass("size-full");
     // scrolled to the table's end: nothing runs past the right edge — the cue hides; back, it shows again
     const box = container.querySelector("[data-slot=table-scroll]") as HTMLElement;
     box.scrollLeft = 56;
     fireEvent.scroll(box);
-    await applyStylesheet();
-    expect(getComputedStyle(end).visibility).toBe("hidden");
+    await waitFor(() => expect(getComputedStyle(end).visibility).toBe("hidden"));
     box.scrollLeft = 0;
     fireEvent.scroll(box);
-    await applyStylesheet();
-    expect(getComputedStyle(end).visibility).toBe("visible");
+    await waitFor(() => expect(getComputedStyle(end).visibility).toBe("visible"));
     // the box resized (a narrower window): the detail keeps to its new width
     inside = 760;
-    act(() => callbacks.forEach((cb) => cb()));
+    report();
     await applyStylesheet();
     expect(getComputedStyle(content).width).toBe("760px");
   });

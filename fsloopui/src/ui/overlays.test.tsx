@@ -84,7 +84,7 @@ describe("dialog", () => {
     expect(dialog).toHaveAttribute("data-slot", "dialog-content");
     expect(dialog).toHaveClass("max-h-dialog-cap", "bg-popover", "border-rule", "rounded-lg", "shadow-overlay");
     expect(dialog).toContainElement(document.activeElement as HTMLElement);
-    expect(within(dialog).getByText("Тело").parentElement).toHaveClass("overflow-y-auto");
+    expect(within(dialog).getByText("Тело").closest("[data-slot=dialog-body]")).toHaveClass("overflow-y-auto");
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(opener).toHaveFocus();
@@ -158,18 +158,19 @@ describe("dialog", () => {
     );
     await user.click(screen.getByRole("button", { name: "изменить" }));
     const dialog = await screen.findByRole("dialog", { name: "Критики прогона" });
-    const body = within(dialog).getByText("Тело").parentElement as HTMLElement;
+    const body = within(dialog).getByText("Тело").closest("[data-slot=dialog-body]") as HTMLElement;
     const cue = dialog.querySelector("[data-slot=overflow-cue]") as HTMLElement;
     expect(cue).toHaveAttribute("data-cue-edge", "bottom");
+    await applyStylesheet();
+    // the scroll area reads a scroll on its next frame (p2-fix-critic-ui-sdk#code-14)
     Object.defineProperties(body, { scrollHeight: { configurable: true, value: 900 }, clientHeight: { configurable: true, value: 600 }, scrollTop: { configurable: true, writable: true, value: 0 } });
     fireEvent.scroll(body);
-    expect(cue).not.toHaveClass("invisible");
+    await waitFor(() => expect(getComputedStyle(cue).visibility).toBe("visible"));
     body.scrollTop = 300;
     fireEvent.scroll(body);
-    expect(cue).toHaveClass("invisible");
+    await waitFor(() => expect(getComputedStyle(cue).visibility).toBe("hidden"));
     // the rows' right edge: the body frame's negative margin, the scrollbar's stable gutter, the scroller's padding —
     // the footer's edge is the dialog's padding edge, so the three sum to zero; the left edge likewise without a gutter
-    await applyStylesheet();
     const frame = getComputedStyle(body.parentElement as HTMLElement);
     const s = getComputedStyle(body);
     const px = (v: string) => Number.parseFloat(v) || 0;

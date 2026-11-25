@@ -17,7 +17,7 @@ export { FIELD } from "./field.tsx";
 export { GUTTER, VIEW_FRAME } from "./frame.ts";
 export { FieldCap, type FieldCapProps } from "./field-cap.tsx";
 export { InToolbar } from "./in-toolbar.ts";
-export { OverflowCue, pastEdge, useOverflowCue, type CueEdge } from "./overflow-cue.tsx";
+export { ScrollBox, type CueEdge, type ScrollBoxProps } from "./overflow-cue.tsx";
 export { Fold, FoldTrigger, useFold, type FoldProps } from "./fact-list.tsx";
 export { flatItem, FlatList, type FlatListProps } from "./flat-list.tsx";
 export { InView, inViewText, itemsInView, useInView, type InViewOptions, type InViewProps, type InViewRange } from "./in-view.tsx";
@@ -59,4 +59,4 @@ export { REVEAL_GAP, revealIn, SCROLLER, useReveal, type RevealOptions } from ".
 export { readPref, usePref, writePref } from "./storage.ts";
 export { AppToaster, copyText, notify, TOAST_MAX_TITLE, toastTitle, type ToastAction } from "./toast.tsx";
 export { GlossaryTooltip, glossaryFrom, glossaryLines, GLOSSARY_MAX_ENTRIES, GLOSSARY_MAX_LINE, Hint, type GlossaryEntry } from "./tooltip.tsx";
-export { dialogOpen, isTextField, useShortcut } from "./use-shortcut.ts";
+export { isTextField, useShortcut } from "./use-shortcut.ts";

@@ -23,6 +23,14 @@ const LABELS: Record<string, string> = {
 /** The cap of a physical key: «Slash» → «/», «KeyK» → «K», «Digit1» → «1». */
 export const keyLabel = (code: string): string => LABELS[code] ?? code.replace(/^(Key|Digit|Numpad)/, "");
 
+/** ui-sdk's name of a physical key, for its shortcuts and `aria-keyshortcuts`: «KeyJ» → «j», «Digit1» → «1»,
+ * «Slash» → «/», a named key as it is («Escape», «ArrowLeft»). */
+export function shortcutKey(code: string): string {
+  const own = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(code);
+  if (own) return (own[1] ?? own[2]).toLowerCase();
+  return code === "Slash" ? "/" : code;
+}
+
 /** One key's cap: 16 px, radius 4, on the muted ground with a --rule edge, its label tabular in ink-2. */
 export function Kbd({ children }: { children: ReactNode }) {
   return (

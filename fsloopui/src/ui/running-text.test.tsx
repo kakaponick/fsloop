@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import "./test-setup.ts";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { applyStylesheet } from "../app/layout-testing.ts";
+import { observeResizes } from "./resize-testing.ts";
 import { parseBlocks, RunningText } from "./running-text.tsx";
 import { longText } from "./test-utils.tsx";
 
@@ -120,7 +121,7 @@ describe("running text", () => {
     render(<RunningText text={SAMPLE} />);
     const region = screen.getByRole("region", { name: "Таблица" });
     expect(region).toHaveClass("overflow-x-auto", "max-w-full");
-    expect(region).toHaveAttribute("tabindex", "0");
+    // its tab stop is the scroll area's: while it scrolls and holds nothing that takes focus (code-14's case)
     expect(within(region).getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["col", "value"]);
     expect(within(region).getAllByRole("cell")[0]).toHaveTextContent("a | b");
   });
@@ -185,7 +186,10 @@ describe("p3-review-critic-craft-2#craft-14: a table wider than its box marks th
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
       return this.getAttribute("role") === "region" ? content : 0;
     });
+    // the box is measured as a browser measures it: on observe and on every resize of the box or its table (code-14)
+    const { report } = observeResizes();
     const { container, rerender } = render(<RunningText text={TABLE} />);
+    report();
     const region = screen.getByRole("region", { name: "Таблица" });
     const cue = () => container.querySelector("[data-slot=overflow-cue]") as HTMLElement;
     await applyStylesheet();
@@ -197,20 +201,54 @@ describe("p3-review-critic-craft-2#craft-14: a table wider than its box marks th
     expect(cue()).toHaveAttribute("aria-hidden", "true");
     expect(getComputedStyle(cue().parentElement as HTMLElement).position).toBe("relative");
     expect(cue().parentElement).toContainElement(region);
-    // scrolled to the end: nothing runs past the right edge any more
+    // scrolled to the end: nothing runs past the right edge any more (the scroll area reads a scroll on its next frame)
     region.scrollLeft = 300;
     fireEvent.scroll(region);
-    await applyStylesheet();
-    expect(getComputedStyle(cue()).visibility).toBe("hidden");
+    await waitFor(() => expect(getComputedStyle(cue()).visibility).toBe("hidden"));
     region.scrollLeft = 0;
     fireEvent.scroll(region);
-    await applyStylesheet();
-    expect(getComputedStyle(cue()).visibility).toBe("visible");
+    await waitFor(() => expect(getComputedStyle(cue()).visibility).toBe("visible"));
     // a table that fits its box: no cue
     content = 600;
     rerender(<RunningText text={`${TABLE}\n`} />);
-    await applyStylesheet();
-    expect(getComputedStyle(cue()).visibility).toBe("hidden");
+    report();
+    await waitFor(() => expect(getComputedStyle(cue()).visibility).toBe("hidden"));
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+});
+
+describe("p2-fix-critic-ui-sdk#code-14: a box that scrolls is ui-sdk's scroll area", () => {
+  test("a table or a code block is a tab stop only while it scrolls and nothing inside it takes focus", () => {
+    const { report } = observeResizes();
+    let wide = 900;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.matches("[role=region], pre") ? 600 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.matches("[role=region], pre") ? wide : 0;
+    });
+    const TABLE = ["| finding | note |", "|---|---|", "| a | `u3` beside a long cell |"].join("\n");
+    const CODE = "```\nnpm test -- --reporter=verbose src/ui/running-text.test.tsx\n```";
+    const plain = render(<RunningText text={`${TABLE}\n\n${CODE}`} />);
+    report();
+    expect(screen.getByRole("region", { name: "Таблица" })).toHaveAttribute("tabindex", "0");
+    expect(plain.container.querySelector("pre")).toHaveAttribute("tabindex", "0");
+    plain.unmount();
+
+    // the same table with a link inside: Tab reaches the link, which scrolls the box; the box is no stop of its own
+    const linked = render(<RunningText text={TABLE} resolve={(token) => (token === "u3" ? "?view=units&unit=u3" : null)} />);
+    report();
+    expect(within(screen.getByRole("region", { name: "Таблица" })).getByRole("link", { name: "u3" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Таблица" })).not.toHaveAttribute("tabindex");
+    linked.unmount();
+
+    // a code block that fits its box scrolls nothing: no stop
+    wide = 600;
+    const fits = render(<RunningText text={CODE} />);
+    report();
+    expect(fits.container.querySelector("pre")).not.toHaveAttribute("tabindex");
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 });

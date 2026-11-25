@@ -8,11 +8,12 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { mergeProps, renderElement, type RenderProp } from "@ui-sdk/react/primitive";
 import { ChevronRightIcon } from "lucide-react";
-import { useCallback, useId, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type ComponentPropsWithRef, type MouseEvent, type ReactElement, type ReactNode } from "react";
+import { useCallback, useId, useState, type ComponentPropsWithoutRef, type ComponentPropsWithRef, type MouseEvent, type ReactElement, type ReactNode } from "react";
 import type { Tone } from "../../shared/states.ts";
 import { count as countText, num, ofCount, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { Button } from "./button.tsx";
+import { FLAT_ASIDE } from "./flat-list.tsx";
 import { hitRanges } from "./hits.ts";
 import { FOCUS_ROW, markProps, OPEN_FRAME, type MarkState } from "./marks.tsx";
 import { RunningText } from "./running-text.tsx";
@@ -288,11 +289,6 @@ function LinesTrigger({ row: props, isOpen, ink, marked, secondId, ...area }: { 
 function CellsTrigger({ row: props, isOpen, ink, marked, onToggle, ...area }: { row: ExpandRowOfCells; isOpen: boolean; ink: string; marked: Marked; onToggle: () => void } & Area) {
   const { line, toggle, ground = "sheet" } = props;
   const { className, ...chevron } = triggerProps(props);
-  const cells = useRef<HTMLDivElement>(null);
-  // the cells' own links and buttons are the mouse's: the list keeps one Tab stop, the chevron
-  useLayoutEffect(() => {
-    for (const el of cells.current?.querySelectorAll<HTMLElement>("a[href], button") ?? []) el.tabIndex = -1;
-  });
   const name = toggle(isOpen);
   return (
     <div
@@ -312,7 +308,8 @@ function CellsTrigger({ row: props, isOpen, ink, marked, onToggle, ...area }: { 
           )}
         />
       </MarginCell>
-      <div ref={cells} className="min-w-0 flex-1 pr-2 pl-2">
+      {/* the cells' own links and buttons are the mouse's: the flat list keeps one Tab stop, the chevron */}
+      <div {...FLAT_ASIDE} className="min-w-0 flex-1 pr-2 pl-2">
         {line}
       </div>
     </div>

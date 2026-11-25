@@ -2,12 +2,12 @@
 // (at most three words, its shortcut as `Kbd`), a blocked action's reason, or a glossary on a term's dotted label. A
 // glossary is bounded: at most 8 entries, each «value — meaning» at most 80 characters. The tooltip is raised like
 // every overlay, never an ink ground; tooltips group without a provider, so a second one opens at once.
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ui-sdk/react/tooltip";
+import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@ui-sdk/react/tooltip";
 import type { ReactElement } from "react";
 import type { StateEntry } from "../../shared/states.ts";
 import { cn } from "@/lib/utils";
 import { CONTROL_FOCUS } from "./button.tsx";
-import { Keys } from "./kbd.tsx";
+import { Kbd, keyLabel, shortcutKey } from "./kbd.tsx";
 import { OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
 
 /** How long the pointer rests on a trigger before its tooltip opens; focus opens it at once. */
@@ -34,14 +34,26 @@ export interface HintProps {
   children: ReactElement;
 }
 
-/** The name of an icon-only control, or a blocked action's reason. */
-export function Hint({ label, keys, side = "top", disabled = false, children }: HintProps) {
+/** The name of an icon-only control, or a blocked action's reason. Its keys go through the tooltip's `shortcut`: the
+ * trigger names them in `aria-keyshortcuts` — several keys as alternatives — and their caps are hidden from screen
+ * readers; the caps are the product's own (`keyLabel`), since ui-sdk formats ← as «Left». */
+export function Hint({ label, keys = [], side = "top", disabled = false, children }: HintProps) {
   return (
-    <Tooltip delay={HINT_DELAY} container={tipHost()} disabled={disabled}>
+    <Tooltip delay={HINT_DELAY} container={tipHost()} disabled={disabled} shortcut={keys.length > 0 ? keys.map(shortcutKey).join(" ") : undefined}>
       <TooltipTrigger render={children} />
       <TooltipContent side={side} sideOffset={6} className={cn(TIP, "flex items-center gap-1.5")}>
         {label}
-        {keys && keys.length > 0 && <Keys codes={keys} />}
+        {keys.length > 0 && (
+          <TooltipShortcut
+            render={(props) => (
+              <span {...props} className="inline-flex items-center gap-0.5">
+                {keys.map((code) => (
+                  <Kbd key={code}>{keyLabel(code)}</Kbd>
+                ))}
+              </span>
+            )}
+          />
+        )}
       </TooltipContent>
     </Tooltip>
   );

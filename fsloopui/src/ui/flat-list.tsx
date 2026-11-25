@@ -4,7 +4,8 @@
 // item follows it, on a button item (an `ExpandRow`'s row or chevron) presses it, on any other item calls `onOpen` with
 // its key — and Enter on a link or a button inside an item is that control's own. The Tab stop is the item focused last,
 // else the open one (aria-current), else the first; headings between items are not stops. An item that holds links or
-// buttons of its own (`gate`) lets them take Tab only while focus is inside it. Every element marked by `flatItem(key)`
+// buttons of its own (`gate`) lets them take Tab only while focus is inside it; the controls of an element marked
+// `FLAT_ASIDE` (a row's cells beside its chevron) never take it — one gate, here. Every element marked by `flatItem(key)`
 // is an item: a list knows its items by the mark, so a link, a collapsible's trigger or a chevron joins as it is.
 import { createRovingFocus, definePrimitive, type PrimitiveContext } from "@ui-sdk/core";
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
@@ -15,6 +16,12 @@ const ITEM = "data-flat-item";
 
 /** Marks an element as an item of the enclosing flat list. */
 export const flatItem = (key: string) => ({ [ITEM]: key });
+
+const ASIDE = "data-flat-aside";
+
+/** Marks an element beside an item whose links and buttons are the mouse's (a row's own cells beside its chevron):
+ * they never take Tab, so the list keeps its one stop. */
+export const FLAT_ASIDE = { [ASIDE]: "" } as const;
 
 export interface FlatListProps {
   /** The list's name for assistive technology: «Прогоны», «Отчёты прогона». */
@@ -72,11 +79,12 @@ const flatList = definePrimitive({
     const gate = (active: Element | null) => {
       if (context.options().gate) gateItems(joined.keys(), active);
     };
-    /** Every item's tabindex from the group's stop. */
+    /** Every item's tabindex from the group's stop; the controls beside the items out of the Tab order. */
     const paint = () => {
       const state = context.store.get();
       for (const [el, { key }] of joined) el.tabIndex = roving.tabIndex(state, { key, props: { el } }) === "0" ? 0 : -1;
       gate(document.activeElement);
+      for (const aside of root?.querySelectorAll<HTMLElement>(`[${ASIDE}]`) ?? []) if (ours(aside)) for (const el of aside.querySelectorAll<HTMLElement>(INNER)) el.tabIndex = -1;
     };
     /** The items as the list holds them now: those that left leave the group, those that came join it. */
     const sync = () => {

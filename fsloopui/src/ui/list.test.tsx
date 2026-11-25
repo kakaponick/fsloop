@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { settle } from "@ui-sdk/core/testing";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, test } from "vitest";
 import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
 import { NOUNS } from "../../shared/text.ts";
@@ -618,6 +619,38 @@ describe("f2: the list idiom composed once", () => {
     await user.click(chevron);
     await act(settle);
     expect(chevron).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("p2-fix-critic-ui-sdk#code-18: the cells' controls are out of the Tab order by the flat list's one gate — also a link a cell adds on its own later, the list keeping its one stop", async () => {
+    let addLink: () => void = () => {};
+    function LateLink() {
+      const [shown, setShown] = useState(false);
+      addLink = () => setShown(true);
+      return shown ? <a href="#u3">u3</a> : null;
+    }
+    const name = (open: boolean) => `${open ? "Свернуть" : "Развернуть"} находку craft-3`;
+    render(
+      <FlatList label="Находки отчёта">
+        <ExpandRow
+          {...flatItem("craft-3")}
+          line={
+            <span>
+              major <a href="#craft-3">craft-3</a> <LateLink />
+            </span>
+          }
+          toggle={name}
+          detail="Пустой список показывает пустоту."
+        />
+      </FlatList>,
+    );
+    expect(screen.getByRole("link", { name: "craft-3" }).tabIndex).toBe(-1);
+    act(() => addLink());
+    await act(async () => {});
+    expect(screen.getByRole("link", { name: "u3" }).tabIndex).toBe(-1);
+    const list = screen.getByRole("group", { name: "Находки отчёта" });
+    expect([...list.querySelectorAll<HTMLElement>("a, button")].filter((el) => el.tabIndex >= 0).map((el) => el.getAttribute("aria-label") ?? el.textContent)).toEqual([name(false)]);
+    // one writer of the cells' tab order: the flat list's primitive, not a layout effect in the row
+    expect(source("ui/list.tsx")).not.toMatch(/tabIndex = -1/);
   });
 
   test("p1-review-critic-code-2#code-17, #code-18: no hand-made key handling beside ui-sdk — the row dispatches no menu, the flat list roves on `createRovingFocus`", () => {

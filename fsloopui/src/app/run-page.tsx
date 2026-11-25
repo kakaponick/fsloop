@@ -194,13 +194,14 @@ function Goal({ goal, run }: { goal: string | null; run: LoadedRun | null }) {
       </p>
     );
   return (
-    <Clamp what={GOAL_WHAT} expandable={run !== null} className="mt-1 max-w-measure text-base text-ink-2 [--clamp-lines:1] data-[state=closed]:text-justify @min-[52rem]/header:[--clamp-lines:2]">
-      {/* The clamp shows the lines, its open region the running text: one class each, read off the clamp's state. */}
-      <span data-slot="goal-line" className="whitespace-pre-line in-[[data-slot=clamp][data-state=open]]:hidden">
+    <Clamp what={GOAL_WHAT} expandable={run !== null} className="mt-1 max-w-measure text-base text-ink-2 [--clamp-lines:1] [&:not([data-open])]:text-justify @min-[52rem]/header:[--clamp-lines:2]">
+      {/* The clamp shows the lines, its open region the running text: one class each, read off the clamp's state —
+          ui-sdk's `data-open` on its root. */}
+      <span data-slot="goal-line" className="whitespace-pre-line in-[[data-slot=clamp][data-open]]:hidden">
         {goalLines(goal)}
       </span>
       {run && (
-        <div data-slot="goal-text" className="hidden text-foreground in-[[data-slot=clamp][data-state=open]]:block">
+        <div data-slot="goal-text" className="hidden text-foreground in-[[data-slot=clamp][data-open]]:block">
           <RunningText text={goal} measure={false} resolve={resolverFor(run)} renderLink={routerLink} />
         </div>
       )}

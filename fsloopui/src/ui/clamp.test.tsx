@@ -109,6 +109,28 @@ describe("clamp", () => {
     expect(screen.getByRole("button", { name: "Развернуть цель прогона" })).toHaveFocus();
   });
 
+  test("p2-fix-critic-ui-sdk#code-9: the clamp is ui-sdk's collapsible — open, «свернуть» controls the open region, the root says open; Enter on either trigger keeps focus on the trigger that stands", async () => {
+    heights = { scroll: 900, client: 38 };
+    const user = userEvent.setup({ delay: null });
+    render(<Clamp what="цель прогона">{goal}</Clamp>);
+    const root = document.querySelector("[data-slot=clamp]") as HTMLElement;
+    expect(root).toHaveAttribute("data-closed");
+    const expand = screen.getByRole("button", { name: "Развернуть цель прогона" });
+    expect(expand).toHaveAttribute("aria-expanded", "false");
+    expand.focus();
+    await user.keyboard("{Enter}");
+    const collapse = screen.getByRole("button", { name: "Свернуть цель прогона" });
+    expect(document.querySelector("[data-slot=clamp]")).toHaveAttribute("data-open");
+    expect(collapse).toHaveAttribute("aria-expanded", "true");
+    const panel = document.getElementById(collapse.getAttribute("aria-controls") ?? "");
+    expect(panel).not.toBeNull();
+    expect(panel).toContainElement(screen.getByRole("region", { name: "цель прогона" }));
+    expect(collapse).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Развернуть цель прогона" })).toHaveFocus();
+    expect(screen.queryByRole("region", { name: "цель прогона" })).toBeNull();
+  });
+
   test("code-20 · the one-line form with the caller's trigger: «ещё 1 · показать», named by its own words, shown when the caller knows the line holds more; open, the children's open form scrolls in the capped region; «свернуть» names what it folds", async () => {
     const user = userEvent.setup();
     const causes = ["первая причина", "вторая причина"];

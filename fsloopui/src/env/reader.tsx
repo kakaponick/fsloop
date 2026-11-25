@@ -13,7 +13,7 @@ import type { Tone } from "../../shared/states.ts";
 import { mskDateTime, mskTime } from "../../shared/text.ts";
 import { useApi, type EnvRead } from "@/api";
 import { cn } from "@/lib/utils";
-import { Button, copyLabel, copyText, Dash, Dot, FactList, flatItem, FlatList, GroupHeading, Hint, LINK_LOOK, ListRow, Loading, PartFailed, RunningText, StatusDot, type Fact } from "@/ui";
+import { Button, copyLabel, copyText, Dash, Dot, FactList, flatItem, FlatList, GroupHeading, Hint, LINK_LOOK, ListRow, Loading, PartFailed, RunningText, ScrollBox, StatusDot, type Fact } from "@/ui";
 import { envPath } from "../app/routes.ts";
 import { opensAsDir } from "./tree.tsx";
 import {
@@ -300,9 +300,9 @@ function FileText({ name, file }: { name: string; file: EnvFile }) {
       {/\.md$/i.test(name) ? (
         <RunningText text={markdown(file.text ?? "")} />
       ) : (
-        <pre data-slot="env-text" tabIndex={0} className="m-0 max-w-full overflow-x-auto rounded-md border border-border bg-code px-3 py-2 font-mono text-xs [scrollbar-gutter:stable]">
-          <code>{file.text}</code>
-        </pre>
+        <ScrollBox tag="pre" slot="env-text" frameClassName="max-w-full" className="m-0 max-w-full overflow-x-auto rounded-md border border-border bg-code px-3 py-2 font-mono text-xs [scrollbar-gutter:stable]" inner={<code className="block w-max min-w-full" />}>
+          {file.text}
+        </ScrollBox>
       )}
     </div>
   );

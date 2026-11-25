@@ -10,7 +10,7 @@ import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import { capital } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { Button, CLOSE, EmptyState, ExpandChevron, FOCUS_ROW, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, OverflowCue, PartFailed, TARGET_MARK, useOverflowCue, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
+import { Button, CLOSE, EmptyState, ExpandChevron, FOCUS_ROW, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, PartFailed, ScrollBox, TARGET_MARK, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
 import { clampWidth, mergeWidths, placeColumns, RESIZE_STEP, sameColumns, sameWidths, tableMinWidth, type ColumnLayout } from "./columns.ts";
 import { ColumnsMenu } from "./columns-menu.tsx";
 import { CollapseAll } from "./collapse-all.tsx";
@@ -423,13 +423,9 @@ export function DataTable<R>(props: DataTableProps<R>) {
     revealRowId(rid);
   };
 
-  // ── the cue of rows or a detail past the box's bottom edge (improve-3; the design check's convention): `@/ui`'s
-  // one cue, shown while they run past it and hidden at the scroll's end (code-29) ──────────────────────
-  const { past, measure: measurePast } = useOverflowCue(scroller, "bottom", tableShown);
-  // ── a table wider than its box (its columns' floor past a narrow region, craft-1): the cue at the box's right edge
-  // while the table runs past it, and an open detail's content held to the width the box shows, at its left edge, so
-  // what a detail says never runs past the box — measured before paint and on every resize of the box ───────────
-  const { past: pastEnd, measure: measureEnd } = useOverflowCue(scroller, "end", tableShown);
+  // ── a table wider than its box (its columns' floor past a narrow region, craft-1): an open detail's content held to
+  // the width the box shows, at its left edge, so what a detail says never runs past the box — measured before paint
+  // and on every resize of the box ───────────
   const [boxWidth, setBoxWidth] = useState<number | null>(null);
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -784,17 +780,18 @@ export function DataTable<R>(props: DataTableProps<R>) {
     );
   } else
     body = (
-      <div
+      // `@/ui`'s scroll box: the cue at its bottom while rows or a detail run past it (improve-3, code-29), and at its
+      // right edge while a table wider than its box runs past it (craft-1) — each hidden at that scroll's end
+      <ScrollBox
         ref={scroller}
-        data-slot="table-scroll"
+        slot="table-scroll"
+        cue={["bottom", "end"]}
+        cueClassName="rounded-md"
+        frameClassName="size-full"
         onWheel={onWheel}
-        onScroll={() => {
-          measurePast();
-          measureEnd();
-        }}
         className="size-full scroll-pt-8 overflow-auto rounded-md border [scrollbar-gutter:stable]"
+        inner={<table aria-label={label} className="w-full table-fixed border-separate border-spacing-0 text-sm" style={{ minWidth }} />}
       >
-        <table aria-label={label} className="w-full table-fixed border-separate border-spacing-0 text-sm" style={{ minWidth }}>
           <colgroup>
             <col className="w-margin" />
             {ordered.map((c) => (
@@ -918,8 +915,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
               })}
             </tbody>
           </RowMenu>
-        </table>
-      </div>
+      </ScrollBox>
     );
 
   return (
@@ -932,8 +928,6 @@ export function DataTable<R>(props: DataTableProps<R>) {
       )}
       <div ref={region} data-slot="table-region" className="relative min-h-0 flex-1">
         {body}
-        {tableShown && <OverflowCue edge="bottom" shown={past} className="rounded-md" />}
-        {tableShown && <OverflowCue edge="end" shown={pastEnd} className="rounded-md" />}
       </div>
       {!closed && <HeldStrip counts={held.counts} noun={noun} onApply={() => setFrozen({ key: queryKey, ids: resultIds })} className="-mt-2 border-t-0" />}
       <StatusBar
