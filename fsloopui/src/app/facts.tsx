@@ -113,24 +113,33 @@ function Liveness({ live, lastWriteAt, now }: { live: LivenessValue & { lost: bo
   );
 }
 
-/** What waits under the lead, in Clamp's one-line form: what is asked and where («решите в сессии прогона»), then the
- * first cause on the line, whole in its title, then «ещё N · показать» (or «показать» when that one cause runs past
- * the line), so a cause that arrives live moves nothing (rules/ui → Strict 1). The operator's click opens every cause
- * whole, as fsloop wrote it, its ids linked once the run is read, in Clamp's capped region. */
+/** What waits under the lead, in Clamp's one-line form: the first cause leads the line, then what is asked and where
+ * («решите в сессии прогона»), so a cut takes those fixed words and never the cause (craft-verdict-1) — the whole in
+ * its title —, then «ещё N · показать» (or «показать» when that one cause runs past the line), so a cause that arrives
+ * live moves nothing (rules/ui → Strict 1). The operator's click opens every cause whole, as fsloop wrote it, its ids
+ * linked once the run is read, and the ask once after them, in Clamp's capped region. */
 function Waits({ causes, ask, run }: { causes: WaitCause[]; ask: string; run: LoadedRun | null }) {
   const resolve = run ? resolverFor(run) : undefined;
   const hidden = causes.length - 1;
   return (
     <Clamp lines={1} what={`«${WAITS_LABEL}»`} trigger={hidden > 0 ? waitsMoreText(hidden) : SHOW} hides={hidden > 0}>
       {(open) => (
-        <ul data-slot="waits" role="list" className={cn("m-0 list-none p-0", open && "flex flex-col gap-1")}>
-          {causes.map((cause, i) => (
-            <li key={`${cause.kind}-${i}`} data-slot="wait" data-kind={cause.kind} title={open ? undefined : i === 0 ? `${ask}: ${cause.text}` : cause.text} className="break-words">
-              {i === 0 && <span data-slot="wait-ask" className="text-foreground">{`${ask}: `}</span>}
-              {open ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} /> : cause.text}
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul data-slot="waits" role="list" className={cn("m-0 list-none p-0", open && "flex flex-col gap-1")}>
+            {causes.map((cause, i) => (
+              <li key={`${cause.kind}-${i}`} data-slot="wait" data-kind={cause.kind} title={open ? undefined : i === 0 ? `${cause.text} · ${ask}` : cause.text} className="break-words">
+                {open ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} /> : cause.text}
+                {/* the separator keeps to the ask, so a line never ends on it */}
+                {!open && i === 0 && <span data-slot="wait-ask" className="text-foreground">{` · ${ask}`}</span>}
+              </li>
+            ))}
+          </ul>
+          {open && (
+            <p data-slot="wait-ask" className="m-0 text-foreground">
+              {ask}
+            </p>
+          )}
+        </>
       )}
     </Clamp>
   );

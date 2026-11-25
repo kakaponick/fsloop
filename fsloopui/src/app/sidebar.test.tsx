@@ -57,7 +57,7 @@ describe("a run's row, in words built once (words.ts)", () => {
       factTitle: null,
       second: { text: "проверка этапа не пройдена · юнит u23 заблокирован", title: "проверка этапа не пройдена · юнит u23 заблокирован" },
       loud: true,
-      third: { text: "worktree · до 2 проходов · 3 юнита сразу", title: "worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-opus-5-5" },
+      third: { text: "worktree · 2 прохода · по 3 юнита", title: "worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-opus-5-5" },
       label: "tga · a1 · работает · проверка этапа не пройдена · юнит u23 заблокирован",
     });
     const calm = runRow(card({ lastWriteAt: iso(NOW - 12 * MIN), units: { committed: 12, implement: 1 }, unitsTotal: 25 }), "open", NOW);
@@ -91,7 +91,11 @@ describe("a run's row, in words built once (words.ts)", () => {
       label: "tga · a1 · закрыт 14.11 19:41 МСК · цель достигнута · коммиты отправлены",
     });
     // a failed stage check on a closed run asks nothing: no amber
-    expect(runRow({ ...met, redGate: GATE, outcome: { pushed: false, goalMet: false, held: [] } }, "closed", NOW)).toMatchObject({ tone: "neutral", second: { text: "цель не достигнута · коммиты не отправлены · worktree" } });
+    expect(runRow({ ...met, redGate: GATE, outcome: { pushed: false, goalMet: false, held: [] } }, "closed", NOW)).toMatchObject({
+      tone: "neutral",
+      second: { text: "цель не достигнута · не отправлены · worktree", title: expect.stringMatching(/^цель не достигнута · коммиты не отправлены · worktree · /) },
+      label: "tga · a1 · закрыт 14.11 19:41 МСК · цель не достигнута · коммиты не отправлены",
+    });
     const bare = card({ recorded: false, closed: null, stageLabel: "не записано", mode: null, N: null, K: null, models: [] });
     expect(runRow(bare, "unrecorded", NOW)).toEqual({
       tone: "neutral",
@@ -113,13 +117,14 @@ describe("a run's row, in words built once (words.ts)", () => {
     expect(opened.third).toBeNull();
   });
 
-  test("shell craft-1 · the settings, compact for a row: mode · до N проходов · K юнитов сразу · .spike — the models the run's agents went on only in the title, named as theirs; whole in the title", () => {
+  test("shell craft-1, craft-verdict-7 · the settings, compact for a row: mode · N проходов · по K юнитов · .spike — the models the run's agents went on only in the title, named as theirs; whole in the title", () => {
     const s = { mode: "worktree", N: 4, K: 1, models: ["claude-opus-5-5", "claude-sonnet-5-5"], mirror: true };
-    expect(settingsCompact(s)).toBe("worktree · до 4 проходов · 1 юнит сразу · .spike");
+    expect(settingsCompact(s)).toBe("worktree · 4 прохода · по 1 юниту · .spike");
     expect(settingsLine(s)).toBe("worktree · до 4 проходов · до 1 юнита сразу · зеркало .spike · агенты прогона на claude-opus-5-5, claude-sonnet-5-5");
-    expect(settingsCompact({ mode: "inline", N: null, K: 5, models: [], mirror: false })).toBe("inline · 5 юнитов сразу");
+    expect(settingsCompact({ mode: "inline", N: null, K: 5, models: [], mirror: false })).toBe("inline · по 5 юнитов");
+    expect(settingsCompact({ mode: "worktree", N: 1, K: 21, models: [], mirror: false })).toBe("worktree · 1 проход · по 21 юниту");
     expect(settingsLine({ mode: "inline", N: null, K: 5, models: [], mirror: false })).toBe("inline · до 5 юнитов сразу");
-    expect(words(settingsCompact({ mode: "worktree", N: 2, K: 3, models: [], mirror: false }))).toBe(9);
+    expect(words(settingsCompact({ mode: "worktree", N: 2, K: 3, models: [], mirror: false }))).toBe(8);
   });
 
 
@@ -218,6 +223,17 @@ describe("the sidebar over the fixture root of 63", () => {
   const rows = (of: ParentNode = list()) => [...of.querySelectorAll<HTMLAnchorElement>("a[data-slot=list-row]")];
   const headings = (of: ParentNode = list()) => [...of.querySelectorAll<HTMLElement>("[data-slot=group-heading]")].map((h) => h.textContent);
   const ready = () => waitFor(() => expect(rows().length).toBeGreaterThan(0));
+  /** A row's line, derived from the shell: the 20 rem sidebar, the list's scrollbar gutter, the row's 24 px margin
+   * cell, then its content column less its own padding. */
+  const rowLine = async () => {
+    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
+    await ready();
+    await applyStylesheet();
+    const row = rows()[0];
+    const content = row.querySelector(":scope > span:last-child") as HTMLElement;
+    const cs = getComputedStyle(content);
+    return (flexRow(row, innerWidth(row, sidebar(), 320)).get(content) as number) - Number.parseFloat(cs.paddingLeft) - Number.parseFloat(cs.paddingRight);
+  };
 
   test("first load: «Загрузка…» with a spinner in the list's region; the search is there before the list", async () => {
     let release!: () => void;
@@ -258,7 +274,7 @@ describe("the sidebar over the fixture root of 63", () => {
     await ready();
     const admin = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(40)}`) as HTMLElement;
     const lines = [...admin.querySelectorAll("[data-slot=list-line]")];
-    expect(lines.map((l) => l.textContent)).toEqual(["admin a5b5ec85работает", "проверка этапа не пройдена · юнит u23 заблокирован", "worktree · до 2 проходов · 3 юнита сразу"]);
+    expect(lines.map((l) => l.textContent)).toEqual(["admin a5b5ec85работает", "проверка этапа не пройдена · юнит u23 заблокирован", "worktree · 2 прохода · по 3 юнита"]);
     expect(lines[1].querySelector(".text-foreground")).toHaveTextContent("проверка этапа не пройдена · юнит u23 заблокирован");
     expect(admin).toHaveAccessibleName("admin · a5b5ec85 · работает · проверка этапа не пройдена · юнит u23 заблокирован");
     const closed = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(0)}`) as HTMLElement;
@@ -267,7 +283,7 @@ describe("the sidebar over the fixture root of 63", () => {
     // what the open row's «12/25 юнитов» counts, whole in its title
     const calm = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(24)}`) as HTMLElement;
     expect(calm.querySelectorAll("[data-slot=list-line] [title]")[1]).toHaveAttribute("title", "ревью · проход 1 из 2 · 0 из 1 юнита закоммичено · 1 в работе");
-    expect(closedLines[1]).toMatch(/^цель не достигнута · коммиты не отправлены · /);
+    expect(closedLines[1]).toMatch(/^цель не достигнута · не отправлены · /);
     expect(closed.querySelector("[title^='закрыт ']")).toHaveAttribute("title", expect.stringMatching(/^закрыт \d\d:\d\d МСК$/));
     // nothing focusable inside a row: one link as a whole
     for (const r of rows()) expect(r.querySelectorAll("a, button, input, [tabindex]")).toHaveLength(0);
@@ -281,19 +297,26 @@ describe("the sidebar over the fixture root of 63", () => {
     const closed = card({ closed: true, stageLabel: "прогон закрыт", mode: "worktree", N: 2, K: 3, models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], outcome: { pushed: true, goalMet: false, held: [] }, updatedAt: "2026-11-14T16:41:00Z" });
     const o = runRow(open, "open", NOW);
     const c = runRow(closed, "closed", NOW);
-    expect(o.third).toEqual({ text: "worktree · до 4 проходов · 3 юнита сразу", title: "worktree · до 4 проходов · до 3 юнитов сразу · агенты прогона на claude-sonnet-5-5, claude-opus-5-5" });
+    expect(o.third).toEqual({ text: "worktree · 4 прохода · по 3 юнита", title: "worktree · до 4 проходов · до 3 юнитов сразу · агенты прогона на claude-sonnet-5-5, claude-opus-5-5" });
     expect(c.second).toEqual({ text: "цель не достигнута · worktree", title: "цель не достигнута · коммиты отправлены · worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5" });
-    // the line's room, derived from the shell: the 20 rem sidebar, the list's scrollbar gutter, the row's 24 px margin
-    // cell, then its content column less its own padding
-    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
-    await ready();
-    await applyStylesheet();
-    const row = rows()[0];
-    const content = row.querySelector(":scope > span:last-child") as HTMLElement;
-    const cs = getComputedStyle(content);
-    const line = (flexRow(row, innerWidth(row, sidebar(), 320)).get(content) as number) - Number.parseFloat(cs.paddingLeft) - Number.parseFloat(cs.paddingRight);
+    const line = await rowLine();
     expect(line).toBe(261);
     for (const text of [o.third?.text ?? "", c.second.text]) expect(textWidth(text, { size: 12 }), text).toBeLessThanOrEqual(line);
+  });
+
+  test("craft-verdict-2 · a closed row whose commits were not pushed keeps its mode whole at 20 rem: «не отправлены» on the line, «коммиты не отправлены» in its title and name; craft-verdict-7 · an open row at the widest real settings with the mirror on keeps «.spike»", async () => {
+    // the real root's unpushed closed run (C:/Users/kakaponick/Desktop/dev, 25.11.2026): hangar 524db8b0 — inline, K 3,
+    // goal met, its push skipped by the operator's instruction
+    const hangar = card({ closed: true, stageLabel: "прогон закрыт", mode: "inline", N: null, K: 3, outcome: { pushed: false, goalMet: true, held: [] }, updatedAt: "2026-11-14T16:41:00Z" });
+    const c = runRow(hangar, "closed", NOW);
+    expect(c.second.text).toBe("цель достигнута · не отправлены · inline");
+    expect(c.second.title).toMatch(/^цель достигнута · коммиты не отправлены · inline · /);
+    expect(c.label).toBe("tga · a1 · закрыт 14.11 19:41 МСК · цель достигнута · коммиты не отправлены");
+    // the widest real settings — fsloop a64b4978: worktree, N 4, K 6 — with the mirror on
+    const o = runRow(card({ mode: "worktree", N: 4, K: 6, mirror: true, lastWriteAt: iso(NOW - MIN) }), "open", NOW);
+    expect(o.third?.text).toBe("worktree · 4 прохода · по 6 юнитов · .spike");
+    const line = await rowLine();
+    for (const text of [c.second.text, o.third?.text ?? ""]) expect(textWidth(text, { size: 12 }), text).toBeLessThanOrEqual(line);
   });
 
   test("craft-6 · the product's 44 px line holds the search: no line of its own for it; cand-16 · the search is kept as last left, like a view's", async () => {

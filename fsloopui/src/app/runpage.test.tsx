@@ -90,11 +90,12 @@ describe("the run page's words, built once", () => {
     }
   });
 
-  test("craft-4, shell craft-2 · a closed run's lead is «Итог»; a goal not met says why and what is left on its second line, then «коммиты не отправлены» only when they were not, then when it closed", () => {
+  test("craft-4, shell craft-2, craft-verdict-3 · a closed run's lead is «Итог»; its second line the fixed facts first — what is left, «коммиты не отправлены» only when they were not, when it closed (its age in the title) — then why a goal was not met", () => {
     const closed = makeCard({ closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: true, held: [] }, updatedAt: "2026-11-14T16:41:00Z", redGate: GATE });
     const lead = runLead(closed, NOW);
-    expect(lead).toEqual({ label: "Итог", value: "цель достигнута", tone: "success", line: [{ text: "закрыт 14.11 19:41 МСК, 2 д назад" }], causes: null });
-    expect(words(leadText(lead))).toBe(7);
+    const at = { text: "закрыт 14.11 19:41 МСК", title: "закрыт 14.11 19:41 МСК, 2 д назад" };
+    expect(lead).toEqual({ label: "Итог", value: "цель достигнута", tone: "success", line: [at], causes: null });
+    expect(words(leadText(lead))).toBe(4);
     // the real shape: tgtrigger b5a3ba57 — two passes, the last at its cap, 14 major left open, pushed
     const why = "второй проход из двух: 14 major выше планки";
     const capped = { ...closed, outcome: { pushed: true, goalMet: false, held: [] }, passes: [{ pass: 1, taken: 30, outcome: "next", why: "" }, { pass: 2, taken: 0, outcome: "cap", why }] };
@@ -103,27 +104,29 @@ describe("the run page's words, built once", () => {
       label: "Итог",
       value: "цель не достигнута",
       tone: "neutral",
-      line: [{ text: "предел проходов", title: `Проход 2 — предел проходов. ${why}` }, { text: "осталось 14 находок major и выше", left: true }, { text: "закрыт 14.11 19:41 МСК, 2 д назад" }],
+      line: [{ text: "осталось 14 находок major и выше", left: true }, at, { text: "предел проходов", title: `Проход 2 — предел проходов. ${why}` }],
       causes: null,
     });
-    expect(leadText(left)).toBe("предел проходов · осталось 14 находок major и выше · закрыт 14.11 19:41 МСК, 2 д назад");
+    expect(leadText(left)).toBe("осталось 14 находок major и выше · закрыт 14.11 19:41 МСК · предел проходов");
     // before the run is read the count is not known: the why alone
-    expect(runLead(capped, NOW).line.map((p) => p.text)).toEqual(["предел проходов", "закрыт 14.11 19:41 МСК, 2 д назад"]);
+    expect(runLead(capped, NOW).line.map((p) => p.text)).toEqual(["закрыт 14.11 19:41 МСК", "предел проходов"]);
     // a goal not met with no pass recorded and nothing left open: the record does not say why, and the line says so
     expect(runLead({ ...closed, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: new Date(NOW - 3 * HOUR).toISOString() }, NOW, { left: 0 })).toMatchObject({
       value: "цель не достигнута",
       tone: "neutral",
-      line: [{ text: "в записи прогона нет причины" }, { text: "коммиты не отправлены" }, { text: "закрыт 16:41 МСК, 3 ч назад" }],
+      line: [{ text: "коммиты не отправлены" }, { text: "закрыт 16:41 МСК", title: "закрыт 16:41 МСК, 3 ч назад" }, { text: "в записи прогона нет причины" }],
     });
-    // the real largest run's shape — tga a098a7d4: closed, goal not met, pushed, no pass recorded, nothing major left —
-    // with the run's own why (run.json → outcome.goal.line) it leads the line, the whole of it in the title; its pass
-    // word gives way to it, what is left stays after it
+    // the real run with its own why — fsloop 00558d48: closed, goal not met, pushed, its why in run.json →
+    // outcome.goal.line — with tgtrigger b5a3ba57's 14 major left: the why comes last, cut at the line's end and whole in
+    // its title; what is left and when it closed stand whole before it in the 28 rem facts column
     const own = "shell 34/40 and 19/20, «Находки» 32/40 and 18/20, under the bar of 38/40 and 19/20 on every surface (j19, j79, j80)";
     const largest = { ...closed, outcome: { pushed: true, goalMet: false, held: [] }, passes: [], goalWhy: own };
-    expect(runLead(largest, NOW, { left: 0 }).line).toEqual([{ text: own, title: own }, { text: "закрыт 14.11 19:41 МСК, 2 д назад" }]);
-    expect(runLead({ ...capped, goalWhy: own }, NOW, { left: 14 }).line.map((p) => p.text)).toEqual([own, "осталось 14 находок major и выше", "закрыт 14.11 19:41 МСК, 2 д назад"]);
-    expect(runLead({ ...largest, goalWhy: null }, NOW, { left: 0 }).line.map((p) => p.text)).toEqual(["в записи прогона нет причины", "закрыт 14.11 19:41 МСК, 2 д назад"]);
-    expect(runLead({ ...closed, outcome: { pushed: true, goalMet: null, held: [] } }, NOW)).toMatchObject({ value: "коммиты отправлены", line: [{ text: "закрыт 14.11 19:41 МСК, 2 д назад" }] });
+    expect(runLead(largest, NOW, { left: 0 }).line).toEqual([at, { text: own, title: own }]);
+    const why14 = runLead({ ...capped, goalWhy: own }, NOW, { left: 14 }).line;
+    expect(why14.map((p) => p.text)).toEqual(["осталось 14 находок major и выше", "закрыт 14.11 19:41 МСК", own]);
+    expect(textWidth(why14.slice(0, 2).map((p) => p.text).join(" · ") + " · ")).toBeLessThanOrEqual(448);
+    expect(runLead({ ...largest, goalWhy: null }, NOW, { left: 0 }).line.map((p) => p.text)).toEqual(["закрыт 14.11 19:41 МСК", "в записи прогона нет причины"]);
+    expect(runLead({ ...closed, outcome: { pushed: true, goalMet: null, held: [] } }, NOW)).toMatchObject({ value: "коммиты отправлены", line: [at] });
     expect(runLead({ ...closed, outcome: null, updatedAt: null }, NOW)).toMatchObject({ value: "не записано", tone: "neutral", line: [] });
   });
 
@@ -236,10 +239,14 @@ describe("the run page's frame", () => {
     for (const part of lead().querySelectorAll(":scope > dt, :scope > dd:not([data-slot=fact-lead-detail])")) expect(part).toHaveClass("title-xl");
     expect(lead().querySelector("dd [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
     const detail = lead().querySelector("[data-slot=fact-lead-detail]") as HTMLElement;
-    // shell craft-2 · what is asked and where, then the first cause, on the one line
-    expect(detail.querySelector("[data-slot=wait]")).toHaveTextContent(/^решите в сессии прогона: p2-assess-critic-code#code-2 has no decision row$/);
-    expect(detail.querySelector("[data-slot=wait-ask]")).toHaveTextContent(/^решите в сессии прогона:/);
-    expect(within(detail).getByRole("button", { name: "ещё 1 · показать" })).toBeInTheDocument();
+    // craft-verdict-1 · the first cause leads the one line, whole within the 28 rem facts column beside the trigger
+    // floated at its end; what is asked and where follows it, so a cut takes those fixed words — whole in the title
+    const first = detail.querySelector("[data-slot=wait]") as HTMLElement;
+    expect(first).toHaveTextContent(/^p2-assess-critic-code#code-2 has no decision row · решите в сессии прогона$/);
+    expect(first).toHaveAttribute("title", "p2-assess-critic-code#code-2 has no decision row · решите в сессии прогона");
+    expect(first.firstChild?.textContent).toBe("p2-assess-critic-code#code-2 has no decision row");
+    const trigger = within(detail).getByRole("button", { name: "ещё 1 · показать" });
+    expect(textWidth(first.firstChild?.textContent ?? "") + 4 + textWidth(trigger.textContent ?? "")).toBeLessThanOrEqual(448);
     expect(facts().map(([label]) => label)).toEqual(["Этап", "Активность", "Юниты"]);
     expect(facts()[0][1]).toBe("приёмка · проход 2 из 2 · с 15.11 21:41 МСК");
     expect(facts()[1][1]).toBe("работает · последняя запись 19:40 МСК");
@@ -280,7 +287,10 @@ describe("the run page's frame", () => {
     expect(region).toHaveClass("max-h-text-cap", "overflow-y-auto");
     const list = region.querySelector("[data-slot=waits]") as HTMLElement;
     expect(list).toHaveAttribute("role", "list");
-    expect([...list.querySelectorAll("[data-slot=wait]")].map((r) => r.textContent)).toEqual(["решите в сессии прогона: p2-assess-critic-code#code-2 has no decision row", "юнит u23 заблокирован: waits for the user — the empty state's wording (j140)"]);
+    expect([...list.querySelectorAll("[data-slot=wait]")].map((r) => r.textContent)).toEqual(["p2-assess-critic-code#code-2 has no decision row", "юнит u23 заблокирован: waits for the user — the empty state's wording (j140)"]);
+    // what is asked and where, once, after every cause
+    expect(list.nextElementSibling).toHaveAttribute("data-slot", "wait-ask");
+    expect(list.nextElementSibling).toHaveTextContent(/^решите в сессии прогона$/);
     expect(within(list).getByRole("link", { name: "u23" })).toHaveAttribute("href", "/r/admin/a5b5ec85?view=units&unit=u23");
     // code-2 cand-7 · the causes are running text at its own size: no call site sets it
     expect(list.querySelector(".text-sm")).toBeNull();
@@ -303,7 +313,7 @@ describe("the run page's frame", () => {
     expect(lead().querySelector("dd")).toHaveTextContent(/^цель не достигнута$/);
     const detail = lead().querySelector("[data-slot=fact-lead-detail]") as HTMLElement;
     // the fixture's run records no pass: what is left is the why it can give
-    expect(detail.textContent).toMatch(/^осталось \d+ наход\S+ major и выше · коммиты не отправлены · закрыт \d\d:\d\d МСК, 9 ч назад$/);
+    expect(detail.textContent).toMatch(/^осталось \d+ наход\S+ major и выше · коммиты не отправлены · закрыт \d\d:\d\d МСК$/);
     expect(facts()).toEqual([]);
     expect(within(header()).getByRole("button", { name: "Подробнее" })).toBeInTheDocument();
     // fixtures/make.ts: the run left 3 major findings standing
@@ -424,8 +434,9 @@ describe("the run page's frame", () => {
       const line = await screen.findByText((_, el) => el?.getAttribute("data-slot") === "goal-line");
       expect(line).toHaveClass("whitespace-pre-line");
       const clamp = line.closest("[data-slot=clamp]") as HTMLElement;
-      // map craft-7 · the cut lines are justified, so «… развернуть» sits at the end of the last one, never 50 px off it
-      expect(clamp).toHaveClass("[--clamp-lines:1]", "@min-[52rem]/header:[--clamp-lines:2]", "text-base", "text-ink-2", "[&:not([data-open])]:text-justify");
+      expect(clamp).toHaveClass("[--clamp-lines:1]", "@min-[52rem]/header:[--clamp-lines:2]", "text-base", "text-ink-2");
+      // craft-verdict-4 · the cut lines stay ragged: justified without hyphenation they spread a word gap to three
+      expect(clamp.className).not.toMatch(/justify/);
       expect(within(header()).queryByRole("button", { name: "Развернуть цель прогона" })).toBeNull();
       await act(async () => release());
       await loaded();

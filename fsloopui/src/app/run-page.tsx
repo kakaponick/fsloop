@@ -184,8 +184,8 @@ function useHeldOnClose(closed: boolean, foldKey: string) {
 
 /** The goal clamped to two lines, each of its own lines kept — from the card's first lines before the run is read,
  * the same lines after; «развернуть» once the whole goal is here and the clamp hides some of it; expanded, the goal
- * is running text with its line breaks and lists, in a capped region that scrolls inside. The cut lines are set
- * justified, so the last one runs up to «… развернуть» instead of ending a word's width before it (map craft-7). */
+ * is running text with its line breaks and lists, in a capped region that scrolls inside. The cut lines stay ragged:
+ * Clamp's floated end holds «… развернуть» at the last one's end (craft-verdict-4). */
 function Goal({ goal, run }: { goal: string | null; run: LoadedRun | null }) {
   if (!goal)
     return (
@@ -194,7 +194,7 @@ function Goal({ goal, run }: { goal: string | null; run: LoadedRun | null }) {
       </p>
     );
   return (
-    <Clamp what={GOAL_WHAT} expandable={run !== null} className="mt-1 max-w-measure text-base text-ink-2 [--clamp-lines:1] [&:not([data-open])]:text-justify @min-[52rem]/header:[--clamp-lines:2]">
+    <Clamp what={GOAL_WHAT} expandable={run !== null} className="mt-1 max-w-measure text-base text-ink-2 [--clamp-lines:1] @min-[52rem]/header:[--clamp-lines:2]">
       {/* The clamp shows the lines, its open region the running text: one class each, read off the clamp's state —
           ui-sdk's `data-open` on its root. */}
       <span data-slot="goal-line" className="whitespace-pre-line in-[[data-slot=clamp][data-open]]:hidden">
