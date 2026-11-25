@@ -101,13 +101,43 @@ function tracks(template: string): number {
 
 const isInline = (el: Element) => getComputedStyle(el).display.startsWith("inline");
 
+/** The lines a wrapping flex row lays its items on in `width` px of content box (Flexbox §9.3): each item at its
+ * hypothetical size — its flex basis (a percentage of the row; `auto` its width), within its min-width — a new line
+ * where the next would overflow; then each line's free space shared by flex-grow (§9.7). With no width known
+ * (`Infinity`), only an item as wide as the row is sure to take a line of its own; any other percentage counts 0. */
+export function flexLines(row: Element, width: number): Map<Element, { line: number; width: number }> {
+  const percent = (value: string) => {
+    const p = Number.parseFloat(value);
+    return Number.isFinite(width) ? (width * p) / 100 : p >= 100 ? Infinity : 0;
+  };
+  const sized = boxes(row).map((el) => {
+    const s = getComputedStyle(el);
+    const basis = s.flexBasis.endsWith("%") ? percent(s.flexBasis) : (px(s.flexBasis) ?? (s.width.endsWith("%") ? percent(s.width) : (px(s.width) ?? 0)));
+    return { el, size: Math.max(basis, px(s.minWidth) ?? 0), grow: Number(s.flexGrow) || 0 };
+  });
+  const lines: (typeof sized)[] = [];
+  for (const item of sized) {
+    const line = lines.at(-1);
+    const used = (line ?? []).reduce((n, i) => n + i.size, 0) + item.size;
+    if (line && Number.isFinite(used) && used <= width + 0.01) line.push(item);
+    else lines.push([item]);
+  }
+  const out = new Map<Element, { line: number; width: number }>();
+  lines.forEach((line, n) => {
+    const free = width - line.reduce((s, i) => s + i.size, 0);
+    const grow = line.reduce((s, i) => s + i.grow, 0);
+    for (const i of line) out.set(i.el, { line: n, width: i.size + (free > 0 && grow > 0 ? (free * i.grow) / grow : 0) });
+  });
+  return out;
+}
+
 /** The block size a box takes in normal flow, as the product's stylesheet sizes it: a fixed `height`; else its padding
  * and border round its content, within its min- and max-height. Its content: a line at its line height for its text
  * and inline boxes, then its block children stacked with their margins; a flex row's tallest item, line by line when
- * it wraps (an item of `flex-basis: 100%` on a line of its own); a grid's cells row by row, its template's tracks to a
- * row and a `span` cell taking as many; a flex column or a grid adds its row gap. jsdom lays nothing out and
- * evaluates no container query, so a caller composes what a container decides — two columns or one — from its parts. */
-export function flowHeight(el: Element): number {
+ * it wraps, as `flexLines` lays them in `width` px; a grid's cells row by row, its template's tracks to a row and a
+ * `span` cell taking as many; a flex column or a grid adds its row gap. jsdom lays nothing out and evaluates no
+ * container query, so a caller composes what a container decides — two columns or one — from its parts. */
+export function flowHeight(el: Element, width = Infinity): number {
   const s = getComputedStyle(el);
   if (s.display === "none") return 0;
   const line = px(s.lineHeight) ?? (px(s.fontSize) ?? 16) * 1.5;
@@ -134,15 +164,13 @@ export function flowHeight(el: Element): number {
     content = rows.reduce((a, b) => a + b, 0) + rowGap * Math.max(0, rows.length - 1);
   } else if (s.display.endsWith("flex") && !s.flexDirection.startsWith("column")) {
     if (s.flexWrap === "wrap") {
-      const lines: number[][] = [[]];
+      const laid = flexLines(el, width);
+      const lines: number[] = [];
       for (const k of kids) {
-        const whole = getComputedStyle(k).flexBasis === "100%";
-        if (whole && lines[lines.length - 1].length) lines.push([]);
-        lines[lines.length - 1].push(outer(k));
-        if (whole) lines.push([]);
+        const n = laid.get(k)?.line ?? 0;
+        lines[n] = Math.max(lines[n] ?? 0, outer(k));
       }
-      const used = lines.filter((l) => l.length);
-      content = used.reduce((a, l) => a + Math.max(...l), 0) + rowGap * Math.max(0, used.length - 1);
+      content = lines.reduce((a, h) => a + h, 0) + rowGap * Math.max(0, lines.length - 1);
     } else content = Math.max(0, ...kids.map(outer));
   } else if (s.display.endsWith("flex")) {
     content = kids.reduce((a, k) => a + outer(k), 0) + rowGap * Math.max(0, kids.length - 1);

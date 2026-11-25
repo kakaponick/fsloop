@@ -43,7 +43,7 @@ export const SECTION_LABELS = {
 export const SECTION_LEADS: Readonly<Record<string, string>> = {
   UNVERIFIED: "Что критик не смог подтвердить по коду и кадрам — и чем это проверить.",
   CANDIDATES: "Улучшения, которых не требуют правила проекта: критик предлагает их отдельно от находок.",
-  ORDER: "Очередь правок, которую предлагает критик: раздел интерфейса, команда impeccable и находки, которые она закрывает.",
+  ORDER: "Очередь правок, которую предлагает критик: раздел интерфейса, команда impeccable (инструмента проверки интерфейса) и находки, которые она исправляет.",
   ASSUMPTIONS: "Вопросы, на которые критик ответил сам, без вас: ответ и откуда он взят.",
   JUDGED: "Решения исполнителей юнитов, которые прогон отдал на суд критика: принято — с правилом, которому решение отвечает, или стало находкой.",
   VERDICT: "Исправлена ли каждая находка прошлого прохода: resolved — да, partial — отчасти, unresolved — нет.",
@@ -419,11 +419,11 @@ export function overviewLead(bar: RunBar | null): readonly [string, string, stri
   return ["Оценки", ` против планки: ${SCORE_WORDS.audit} от ${f.audit}, ${SCORE_WORDS.critique} от ${f.critique} · `, SPEND_TITLE];
 }
 
-/** The two groups' headings: what leads, and the rest. The first says its order — the most critical and major still
- * standing, then the widest gap under the bar (`rankSurfaces`) — since on a large run every surface falls in it and
- * the order is what says where to read first (craft-4). */
+/** The two groups' headings: what leads, and the rest — each its set and nothing more. The order inside a group
+ * (`rankSurfaces`: critical and major still standing, then the combined gap to the bar) is not a column, so the
+ * heading promises none (p3 craft-3). */
 export const GROUP_WORDS = {
-  attention: "Ниже планки или остались critical и major — худшие первыми",
+  attention: "Ниже планки или остались critical и major",
   settled: "Не ниже планки, critical и major не осталось",
 } as const;
 

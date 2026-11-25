@@ -10,7 +10,7 @@ import { afterAll, describe, expect, test, vi } from "vitest";
 import type { Finding, Launch, Surface } from "../../../shared/model.ts";
 import { SEVERITY } from "../../../shared/states.ts";
 import { glossaryLines, readPref, writePref } from "@/ui";
-import { applyStylesheet, innerWidth, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
+import { applyStylesheet, flexLines, flowHeight, innerWidth, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -40,6 +40,9 @@ const loadedFile = async () => {
 };
 const factRows = () => [...reader().querySelectorAll<HTMLElement>("[data-slot=fact]")].map((r) => [r.querySelector("dt")?.textContent, r.querySelector("dd")?.textContent]);
 const at = (probe: { location: { search: string } | null }) => new URLSearchParams(probe.location?.search).get("report");
+/** A tab's box as measured on p1-verdict-reports-reader.png: «Находки 30» takes 102 px with its 4 px gap — 47 px of
+ * padding, gap and the count's three-digit box, and about 7.3 px a letter. */
+const tabWidth = (label: string) => 47 + 7.3 * label.length;
 
 describe("a critic's report", () => {
   test("craft-5, map cand-4: the identity is the title with ‹ › beside it, then one muted line — no «отчёт критика», no id restating the title, no copy button the rail's menu already holds; the file's path is a fact behind «Подробнее»", async () => {
@@ -338,7 +341,9 @@ describe("a critic's report", () => {
     expect(lead()).toHaveTextContent(/^Что критик не смог подтвердить по коду и кадрам — и чем это проверить\.$/);
     expect(lead()).toHaveClass("text-muted-foreground", "max-w-measure");
     await user.click(screen.getByRole("tab", { name: /^План правок/ }));
-    expect(lead()).toHaveTextContent(/^Очередь правок, которую предлагает критик: раздел интерфейса, команда impeccable и находки, которые она закрывает\.$/);
+    // p3-review-critic-craft-2#craft-5: «impeccable», which the part's rows show as «/impeccable distill», is said in
+    // place in the «Оценки» glossary's words — never bare
+    expect(lead()).toHaveTextContent(/^Очередь правок, которую предлагает критик: раздел интерфейса, команда impeccable \(инструмента проверки интерфейса\) и находки, которые она исправляет\.$/);
     await user.click(screen.getByRole("tab", { name: /^Допущения/ }));
     expect(lead()).toHaveTextContent(/^Вопросы, на которые критик ответил сам, без вас: ответ и откуда он взят\.$/);
     await user.click(screen.getByRole("tab", { name: /^Идеи/ }));
@@ -581,9 +586,6 @@ describe("a critic's report", () => {
 });
 
 describe("craft-1: the strip keeps every label whole — what does not fit folds into «…»", () => {
-  /** A tab's box as measured on p1-verdict-reports-reader.png: «Находки 30» takes 102 px with its 4 px gap — 47 px of
-   * padding, gap and the count's three-digit box, and about 7.3 px a letter. */
-  const tabWidth = (label: string) => 47 + 7.3 * label.length;
   /** gap 4: the strip folds in `CountTabs`, which measures its room as the list and its «Ещё N» box together — the
    * list, flexible, takes what the box leaves of the reader's width. */
   const layout = (strip: number) =>
@@ -962,44 +964,12 @@ describe("reader-shows-zero-verdicts-for-review-critics (audit 2026-11-24)", () 
 });
 
 describe("p2-assess-craft-reports#craft-1 (critical): the parts strip stands on a line of its own, 40 px tall and as wide as the reader, at 1440 and at 900", () => {
-  const px = (v: string): number | null => (/^-?[\d.]+px$/.test(v) ? Number.parseFloat(v) : null);
-  /** A box's children as flex items: `display: contents` read through, what is not drawn left out. */
-  const items = (el: Element): Element[] =>
-    [...el.children].flatMap((k) => {
-      const s = getComputedStyle(k);
-      if (s.display === "none" || s.position === "absolute") return [];
-      return s.display === "contents" ? items(k) : [k];
-    });
-  /** The lines a wrapping flex row lays its items on in `width` px (Flexbox §9.3): each item at its hypothetical size —
-   * its flex basis (a percentage of the row; `auto` its width), within its min-width — a new line where the next would
-   * overflow; then each line's free space shared by flex-grow (§9.7). */
-  function flexLines(row: Element, width: number): Map<Element, { line: number; width: number }> {
-    const sized = items(row).map((el) => {
-      const s = getComputedStyle(el);
-      const basis = s.flexBasis.endsWith("%") ? (width * Number.parseFloat(s.flexBasis)) / 100 : (px(s.flexBasis) ?? (s.width.endsWith("%") ? (width * Number.parseFloat(s.width)) / 100 : (px(s.width) ?? 0)));
-      return { el, size: Math.max(basis, px(s.minWidth) ?? 0), grow: Number(s.flexGrow) || 0 };
-    });
-    const lines: (typeof sized)[] = [];
-    for (const item of sized) {
-      const line = lines.at(-1);
-      if (line && line.reduce((n, i) => n + i.size, 0) + item.size <= width + 0.01) line.push(item);
-      else lines.push([item]);
-    }
-    const out = new Map<Element, { line: number; width: number }>();
-    lines.forEach((line, n) => {
-      const free = width - line.reduce((s, i) => s + i.size, 0);
-      const grow = line.reduce((s, i) => s + i.grow, 0);
-      for (const i of line) out.set(i.el, { line: n, width: i.size + (free > 0 && grow > 0 ? (free * i.grow) / grow : 0) });
-    });
-    return out;
-  }
   /** The reader's column beside the rail, as the view tests derive it from the shell: 900 less the page's scrollbar
    * and two 16 px gutters; 1440 less the 320 px sidebar, the scrollbar and two 24 px gutters — less the 264 px rail,
    * its 24 px and the reader's own scrollbar. */
   const readerWidth = (viewport: number) => (viewport >= 980 ? viewport - 320 - SCROLLBAR - 48 : viewport - SCROLLBAR - 32) - 264 - 24 - SCROLLBAR;
   /** The fixture's largest report: the critic's with the most findings. */
   const largest = run.launches.filter((l) => l.agent === "fsloop-critic").sort((a, b) => reportFindings(run.findings, b.id).length - reportFindings(run.findings, a.id).length)[0];
-  const tabWidth = (label: string) => 47 + 7.3 * label.length;
 
   for (const viewport of [1440, 900])
     test(`craft-1: at ${viewport} the strip of «${largest.description}» is on its own line, 40 px, the reader's width; every part reached by Tab and the arrows, its panel shown`, async () => {
@@ -1016,6 +986,8 @@ describe("p2-assess-craft-reports#craft-1 (critical): the parts strip stands on 
       expect(lines.get(list)?.width, "the strip's width").toBeGreaterThanOrEqual(width - 64);
       expect(lines.get(panel)?.width).toBe(width);
       expect(usedBlockSize(list)).toBe(40);
+      // the row's height by the same model (code-6): the strip's 40 px line, then the panel's
+      expect(flowHeight(sections, width)).toBe(40 + flowHeight(panel));
       view.unmount();
 
       // the strip at that width measures its tabs and folds what does not fit into «Ещё N»

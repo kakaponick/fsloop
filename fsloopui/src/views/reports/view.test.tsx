@@ -450,6 +450,63 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     }
   });
 
+  test("p3-review-critic-craft-2#craft-4: the open report stays whole in the rail when the rail's box settles shorter after the reveal — until the operator moves the rail himself", () => {
+    const observers: { cb: ResizeObserverCallback; on: Element[] }[] = [];
+    const RO = window.ResizeObserver;
+    window.ResizeObserver = class {
+      private entry: { cb: ResizeObserverCallback; on: Element[] };
+      constructor(cb: ResizeObserverCallback) {
+        this.entry = { cb, on: [] };
+        observers.push(this.entry);
+      }
+      observe(el: Element) {
+        this.entry.on.push(el);
+      }
+      unobserve() {}
+      disconnect() {
+        this.entry.on = [];
+      }
+    } as unknown as typeof ResizeObserver;
+    const box = () => document.querySelector("[data-slot=rail-scroll]") as HTMLElement;
+    const items = () => [...document.querySelectorAll<HTMLElement>("[data-slot=report-rail] [data-flat-item]")];
+    // jsdom lays nothing out: the rail's box 100 px down, `height` high, each item 44 px under the one before it
+    let height = 600;
+    const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const at = items().indexOf(this);
+      const top = this.dataset.slot === "rail-scroll" ? 100 : at >= 0 ? 100 + at * 44 - box().scrollTop : 0;
+      const h = this.dataset.slot === "rail-scroll" ? height : 44;
+      return { top, bottom: top + h, left: 0, right: 0, width: 0, height: h, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    // the page around the rail settles: its box ends `to` px high, and what observes the rail's box hears it
+    const settle = (to: number) => {
+      height = to;
+      act(() => {
+        for (const o of observers) if (o.on.includes(box())) o.cb([], {} as ResizeObserver);
+      });
+    };
+    try {
+      const first = renderOver(fx, run, reportsPath(), ReportsView);
+      // the ninth report (the overview first): whole in a 600 px rail, its second line cut at the foot of a 400 px one
+      const target = items()[9].dataset.flatItem as string;
+      first.unmount();
+      renderOver(fx, run, reportsPath({ report: target }), ReportsView);
+      const own = () => items().find((el) => el.dataset.flatItem === target) as HTMLElement;
+      const head = own().closest("section")?.querySelector("[data-slot=group-heading] h3 + p") ? 48 : 28;
+      expect(box().scrollTop, "in view at the first layout: nothing moves").toBe(0);
+      settle(400);
+      expect(own().getBoundingClientRect().bottom).toBeLessThanOrEqual(500);
+      expect(own().getBoundingClientRect().top - 100).toBeGreaterThanOrEqual(head);
+      // once the operator moves the rail, a later change of its box leaves his scroll where he put it (Strict 1)
+      fireEvent.wheel(box());
+      act(() => void (box().scrollTop = 0));
+      settle(300);
+      expect(box().scrollTop).toBe(0);
+    } finally {
+      rects.mockRestore();
+      window.ResizeObserver = RO;
+    }
+  });
+
   test("1: no report chosen — the overview: surfaces ranked by what still stands, then their latest score; each row a link to its latest craft report", async () => {
     const user = userEvent.setup({ delay: null });
     const view = renderView(fx, KEY, reportsPath(), ReportsView);
@@ -506,7 +563,7 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     // craft-8, p1-verdict-critic-craft-verdict-3#craft-5: a group's count stands beside its words, off the score
     // column's edge where it read as a score; the right edge holds no count
     expect(headings.map((h) => [h.querySelector("h3")?.textContent, h.querySelector("[data-slot=group-count]")?.textContent ?? ""])).toEqual([
-      ["Ниже планки или остались critical и major — худшие первыми · 19", ""],
+      ["Ниже планки или остались critical и major · 19", ""],
       ["Не ниже планки, critical и major не осталось · 1", ""],
     ]);
     expect(headings[0].querySelector("[title='19 разделов']")).toHaveTextContent("19");
@@ -562,9 +619,10 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     const open = longest.querySelector("[data-slot=surface-open]") as HTMLElement;
     for (const el of [words[1], open]) expect(getComputedStyle(el).textAlign).toBe("right");
     expect(getComputedStyle(open).width).toBe(getComputedStyle(words[1]).width);
-    // p2-assess-craft-reports#craft-4: the group says its order — the worst first — in its heading's one line at 900
+    // p3-review-critic-craft-2#craft-3: the heading names its set and its count, in one line at 900, and promises no
+    // order — «худшие первыми» asked «by which measure?», which the columns cannot answer
     const heading = overview.querySelector("[data-slot=group-heading] h3") as HTMLElement;
-    expect(heading).toHaveTextContent(/^Ниже планки или остались critical и major — худшие первыми · 28$/);
+    expect(heading).toHaveTextContent(/^Ниже планки или остались critical и major · 28$/);
     expect(textWidth(heading.textContent ?? "", { size: 12, weight: 600 })).toBeLessThanOrEqual(reader(900) - 24 - 8 - 12);
   });
 

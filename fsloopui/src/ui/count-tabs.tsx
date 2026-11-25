@@ -71,7 +71,8 @@ export interface CountTabsProps {
   /** The strip stays at the top of what scrolls it (the shared sticky form above). */
   sticky?: boolean;
   /** The sticky strip's: what does not fit folds into «Ещё N» instead of scrolling sideways. The caller lays the strip
-   * in a row that wraps its panels under it, the list flexible (`className="w-auto min-w-0 flex-1"`), as the reader. */
+   * in a row that wraps (`flex flex-wrap`) with its panels `basis-full` under it, as the reader; the list sizes itself
+   * in that row, so `className` carries only its inset. */
   overflow?: TabsOverflow;
   /** The root's classes; with `sticky`, the strip's own (its inset), since the root draws no box. */
   className?: string;
@@ -104,6 +105,9 @@ const TAB =
   "relative inline-flex h-full flex-none cursor-pointer items-center gap-1.5 px-2 text-sm font-normal whitespace-nowrap outline-none transition-colors duration-(--duration-fast) ease-(--ease) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[selected]:text-foreground motion-reduce:transition-none after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-transparent data-[selected]:after:bg-pencil";
 /** The sticky strip: on the page's ground at the top of what scrolls it, sideways when narrow. */
 const STICKY_LIST = "sticky top-0 z-10 w-full max-w-full shrink-0 overflow-x-auto overflow-y-hidden bg-background";
+/** A folding list in its caller's wrapping row: half the row at least, so it never collapses to nothing (u18 craft-1),
+ * growing into what «Ещё N»'s box leaves on the strip's line — the panels wrap under both. */
+const FOLDING_LIST = "w-auto min-w-0 grow basis-1/2";
 /** «Ещё N» beside a sticky list: the same strip's ground, line and height. */
 const STICKY_MORE = "sticky top-0 z-10 h-10 border-b border-rule bg-background";
 /** A sticky strip with controls at its end: the row is the strip — its ground, its 40 px, its rule line — and the list
@@ -156,7 +160,7 @@ export function CountTabs({ value, onValueChange, tabs, label, children, sticky 
   const folds = tabs.filter((t) => hidden.has(t.value));
   const row = sticky && end !== undefined;
   const strip = (
-    <TabsList ref={list} aria-label={label} data-sticky={sticky ? "" : undefined} className={row ? ROW_LIST : cn(STRIP, sticky && STICKY_LIST, sticky && className)}>
+    <TabsList ref={list} aria-label={label} data-sticky={sticky ? "" : undefined} className={row ? ROW_LIST : cn(STRIP, sticky && STICKY_LIST, folding && FOLDING_LIST, sticky && className)}>
       {shown.map((tab) => (
         <TabsTab key={tab.value} value={tab.value} className={cn(TAB, tab.count === 0 ? ZERO_TAB : TAB_INK)}>
           {tab.label}

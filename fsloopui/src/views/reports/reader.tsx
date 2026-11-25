@@ -422,7 +422,6 @@ function Sections({ run, launch: l, tabs, findings, earlier, frames, framesTitle
         onValueChange={onTab}
         label={SECTIONS_LABEL}
         overflow={SECTIONS_OVERFLOW}
-        className="w-auto min-w-0 grow basis-1/2"
         tabs={tabs.map((t) => ({ value: t.id, label: t.label, count: uncounted(t.id) ? null : t.count }))}
       >
         {tabs.map((t) => (

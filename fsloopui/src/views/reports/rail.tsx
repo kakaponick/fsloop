@@ -77,11 +77,29 @@ export function Rail({ items, findings, current, outside, arrived, hrefOf, overv
   // The open report is in view when the rail opens on it, or a link elsewhere changes it — the rail's own scroller
   // moves, and nothing above it (`@/ui` → revealIn; Strict 1, craft-1).
   useLayoutEffect(() => {
-    if (!current) return;
-    const el = [...(root.current?.querySelectorAll<HTMLElement>("[data-flat-item]") ?? [])].find((e) => e.dataset.flatItem === current);
-    const scroller = root.current?.closest<HTMLElement>("[data-slot=rail-scroll]");
+    const list = root.current;
+    if (!current || !list) return;
+    const find = () => [...list.querySelectorAll<HTMLElement>("[data-flat-item]")].find((e) => e.dataset.flatItem === current);
+    const scroller = list.closest<HTMLElement>("[data-slot=rail-scroll]");
+    const el = find();
     if (!el || !scroller) return;
     revealReport(scroller, el);
+    // the rail's box and its rows settle after the first layout — the page's head above, the run's rows: the reveal
+    // holds until then, so the open report is never left cut at the foot (craft-4); the operator's own move of the
+    // rail ends it, and his scroll stays where he put it (Strict 1)
+    const observer = new ResizeObserver(() => {
+      const now = find();
+      if (now) revealReport(scroller, now);
+    });
+    const leave = () => observer.disconnect();
+    const moves = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const m of moves) scroller.addEventListener(m, leave, { passive: true });
+    observer.observe(scroller);
+    observer.observe(list);
+    return () => {
+      observer.disconnect();
+      for (const m of moves) scroller.removeEventListener(m, leave);
+    };
   }, [current]);
   const groups = groupsOf(items.map((h) => h.item));
   const ended = new Set(items.filter((h) => h.ended).map((h) => h.item.id));
