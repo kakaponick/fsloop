@@ -6,8 +6,13 @@
 // ui-sdk ships no table: the markup is the product's own, with @tanstack/react-table as the column model; sorting,
 // filtering, searching and paging stay in query.ts, never in the table model. The controls in it are ui-sdk's.
 import { getCoreRowModel, useReactTable, type ColumnDef, type VisibilityState } from "@tanstack/react-table";
+// core's behaviours ship from its root alone, no entry exports them (rules/ui → Components 1's exception, as
+// ui/flat-list.tsx's)
+import { bindDrag, createChange, createRovingFocus, createSelection, definePrimitive, dragThreshold, type BindDragOptions, type PrimitiveContext } from "@ui-sdk/core";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
+import { mergeProps, usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
-import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type FocusEvent as ReactFocusEvent, type KeyboardEvent, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
+import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithRef, type FocusEvent as ReactFocusEvent, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
 import { capital } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { Button, CLOSE, EmptyState, ExpandChevron, FOCUS_ROW, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, PartFailed, ScrollBox, TARGET_MARK, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
@@ -172,9 +177,6 @@ const CURRENT_MARK = TARGET_MARK;
 /** The ruled margin every row and the header open with (design-15): 24 px, its `--rule` line on the right. */
 const MARGIN_CELL = "w-margin border-r border-r-rule p-0 align-middle";
 
-/** The events that end a drag over the selection column. */
-const ENDS = ["pointerup", "pointercancel", "blur"] as const;
-
 /** The sort icon in the header's muted ink at full strength (improve-3): a dimmed idle icon fell to about 2:1 on the
  * dark paper, so a column's sort read only on hover. */
 const sortIcon = (dir: false | "asc" | "desc") => (dir === "desc" ? <ArrowDownIcon /> : dir === "asc" ? <ArrowUpIcon /> : <ArrowUpDownIcon />);
@@ -198,6 +200,157 @@ const ownClick = (target: EventTarget | null, row: HTMLElement): boolean => {
   const el = target instanceof Element ? target.closest("a, button, input, textarea, select, label, [role='checkbox'], [role='separator'], [data-no-row-click]") : null;
   return el !== null && el !== row && row.contains(el);
 };
+
+/** What a table row keeps of its collapsible trigger's props: its id, state, `aria-expanded`, `aria-controls` and ref —
+ * never its own click and keys (the row's click runs the pin; Enter and Space are the row group's) or a button's type. */
+function rowTrigger(props: Record<string, unknown>): Record<string, unknown> {
+  const keep = { ...props };
+  for (const key of ["onClick", "onKeyDown", "type"]) delete keep[key];
+  return keep;
+}
+
+/** The keys that turn the page from a row (table #1). */
+const TURNS = ["ArrowLeft", "ArrowRight", "Home", "End"];
+
+interface RowsOptions {
+  /** The selected rows' ids, the table's own (table #5: in memory, kept across pages). */
+  selected?: string[];
+  onSelectedChange?: (value: string[]) => void;
+  /** Every row the table shows, on every page, in its order: what a range and select-all reach. */
+  order?: readonly string[];
+  /** Enter on a row: its pinned action (table #13). */
+  onRun?: (key: string) => void;
+  /** ←/→ and Home/End on a row: the page turned, and the row focus lands on. */
+  onTurn?: (key: string, from: string) => string | undefined;
+  /** ↑/↓ arrive at a row: brought into the table's own box first, by the kit's one row reveal. */
+  onReveal?: (el: HTMLElement) => void;
+  /** The row that holds the Tab stop, whenever it changes. */
+  onStop?: (key: string | null) => void;
+}
+
+interface RowsState {
+  focused: string | null;
+  selected: string[];
+}
+
+/** The table's rows on ui-sdk (code-2, code-3): one roving group of `tr[data-row-id]` — one Tab stop, ↑/↓ between
+ * rows, the page turns a `move` of its own — and one selection over every page: Space and Ctrl+click toggle a row,
+ * Shift+↑/↓ and Shift+click extend from the anchor the keys move, Ctrl+A and the header's box toggle them all. */
+const tableRows = definePrimitive({
+  name: "table-rows",
+  options: { selected: "value", onSelectedChange: "callback", order: "value", onRun: "callback", onTurn: "action", onReveal: "callback", onStop: "callback" },
+  controlled: ["selected"],
+  state: (options: RowsOptions): RowsState => ({ focused: null, selected: options.selected ?? [] }),
+  sync: (options) => (options.selected === undefined ? {} : { selected: options.selected }),
+  api: (context: PrimitiveContext<RowsOptions, RowsState, "root">) => {
+    const change = createChange(context);
+    const roving = createRovingFocus<RowsState, { el: HTMLElement }>(context, {
+      slot: "row",
+      key: "focused",
+      move: (event, { from, items }) => {
+        if (event.ctrlKey || event.metaKey || event.altKey) return undefined;
+        if (TURNS.includes(event.key)) return context.options().onTurn?.(event.key, from.key);
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return undefined;
+        const to = items[items.findIndex((item) => item.key === from.key) + (event.key === "ArrowDown" ? 1 : -1)] ?? from;
+        context.options().onReveal?.(to.el);
+        return to.key;
+      },
+    });
+    const selection = createSelection(context, { key: "selected", set: (value, details) => change("selected", value, details), order: () => context.options().order ?? [], multiple: () => true });
+    const joined = new Map<HTMLElement, { key: string; leave: () => void }>();
+    let root: HTMLElement | null = null;
+    let stop: string | null | undefined;
+    const paint = () => {
+      const state = context.store.get();
+      for (const [el, { key }] of joined) el.tabIndex = roving.tabIndex(state, { key, props: { el } }) === "0" ? 0 : -1;
+      if (state.focused === stop) return;
+      stop = state.focused;
+      context.options().onStop?.(stop);
+    };
+    /** The rows as the body holds them now: those that left leave the group, those that came join it. */
+    const sync = () => {
+      if (!root) return;
+      const now = [...root.querySelectorAll<HTMLElement>("tr[data-row-id]")];
+      for (const [el, { key, leave }] of joined) {
+        if (now.includes(el) && el.dataset.rowId === key) continue;
+        leave();
+        joined.delete(el);
+      }
+      for (const el of now) {
+        if (joined.has(el)) continue;
+        const key = el.dataset.rowId ?? "";
+        joined.set(el, { key, leave: roving.bind(el, { key, props: { el } }) });
+      }
+      roving.check();
+      paint();
+    };
+    /** The row an event happened on itself — not a control inside it, nor its detail. */
+    const rowOf = (target: EventTarget | null): [HTMLElement, string] | null => {
+      const at = target instanceof HTMLElement ? joined.get(target) : undefined;
+      return at ? [target as HTMLElement, at.key] : null;
+    };
+    context.store.subscribe(paint);
+    return {
+      roving,
+      selection,
+      sync,
+      /** A pointer's pick of a row: Shift extends the range from the anchor, else the row toggles. */
+      pick(key: string, event?: MouseEvent) {
+        if (event?.shiftKey) selection.extend(key, { reason: "item-press", event, from: context.store.get().focused });
+        else selection.toggle(key, { reason: "item-press", event });
+      },
+      attach(el: HTMLElement) {
+        root = el;
+        sync();
+        return () => {
+          for (const { leave } of joined.values()) leave();
+          joined.clear();
+          root = null;
+        };
+      },
+      keydown(event: KeyboardEvent) {
+        const at = rowOf(event.target);
+        if (!at) return;
+        const [el, key] = at;
+        if (event.key === "Enter") {
+          event.preventDefault();
+          context.options().onRun?.(key);
+          return;
+        }
+        if (event.key === " ") {
+          event.preventDefault();
+          selection.toggle(key, { reason: "item-press", event });
+          return;
+        }
+        // the physical key, so Ctrl+A works in the Russian layout too (rules/ui → Conventions 11)
+        if ((event.ctrlKey || event.metaKey) && event.code === "KeyA") {
+          event.preventDefault();
+          selection.toggleAll({ reason: "list-navigation", event });
+          return;
+        }
+        const moved = roving.keydown(event, el);
+        if (!moved) return;
+        event.preventDefault();
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+        if (moved.shift) selection.extend(moved.key, { reason: "list-navigation", event, from: moved.from });
+        else selection.setAnchor(moved.key);
+      },
+      focusin(event: FocusEvent) {
+        const at = rowOf(event.target);
+        if (at) roving.remember(at[1]);
+      },
+    };
+  },
+  slots: (slot) => ({
+    root: slot({
+      on: {
+        keydown: (event, { api }) => api.keydown(event as KeyboardEvent),
+        focusin: (event, { api }) => api.focusin(event as FocusEvent),
+      },
+      bind: (el, part) => part.api.attach(el),
+    }),
+  }),
+});
 
 export function DataTable<R>(props: DataTableProps<R>) {
   const { id, runKey, label, rows, failed, rowId, rowTitle, noun, columns, filters = [], presets = [], search, actions = [], detail, defaultSort = null, defaultPaged = true, empty, counts, barOrder, toolbarEnd, collapseAll, notice, marks, updatedAt, now, closed = false, searchShortcut = true, className } = props;
@@ -276,15 +429,17 @@ export function DataTable<R>(props: DataTableProps<R>) {
   }
   const [seenQuery, setSeenQuery] = useState(queryKey);
   const [seenSearch, setSeenSearch] = useState(rprefs.search);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [anchor, setAnchor] = useState<string | null>(null);
+  // the selection is the rows' ui-sdk selection's controlled value, handed back as it was given, so a range keeps its
+  // anchor (code-3)
+  const [selected, setSelected] = useState<string[]>([]);
+  const isSelected = useMemo(() => new Set(selected), [selected]);
   if (queryKey !== seenQuery) {
     // a search, filter or sort change starts at page 1; a search change clears the selection (table #7)
     setSeenQuery(queryKey);
     setPageState(1);
     if (rprefs.search !== seenSearch) {
       setSeenSearch(rprefs.search);
-      setSelected(new Set());
+      setSelected([]);
     }
   }
   const [seenTarget, setSeenTarget] = useState<string | null>(null);
@@ -356,10 +511,9 @@ export function DataTable<R>(props: DataTableProps<R>) {
   const pin = pins.find((a) => a.id === tprefs.pin) ?? pins[0];
   const runPinned = (row: R) => pin?.run([row]);
 
-  // ── focus and keyboard ─────────────────────────────────────────────────────────────────────
-  const [focusId, setFocusId] = useState<string | null>(null);
+  // ── focus and keyboard: the rows' roving group holds the Tab stop (code-2); the row it is on, mirrored for the view ──
+  const [stop, setStop] = useState<string | null>(null);
   const rowEls = useRef(new Map<string, HTMLTableRowElement>());
-  const pendingFocus = useRef<"first" | "last" | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const region = useRef<HTMLDivElement | null>(null);
   const tableShown = Boolean(!failed && rows?.length && display.length);
@@ -382,7 +536,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
     return () => observer.disconnect();
   }, [fillMode, tableShown]);
   const pageIds = pg.rows;
-  const tabRow = focusId && pageIds.includes(focusId) ? focusId : (pageIds[0] ?? null);
+  const tabRow = stop && pageIds.includes(stop) ? stop : (pageIds[0] ?? null);
   // the current row handed to the view on every change (code-1)
   const onCurrentChange = props.onCurrentChange;
   const currentReported = useRef<string | null | undefined>(undefined);
@@ -404,23 +558,20 @@ export function DataTable<R>(props: DataTableProps<R>) {
     if (el) revealRow(el);
     return Boolean(el);
   };
-  useEffect(() => {
-    if (!pendingFocus.current) return;
-    const rid = pendingFocus.current === "first" ? pageIds[0] : pageIds[pageIds.length - 1];
-    pendingFocus.current = null;
-    if (rid) revealRowId(rid);
-  });
-  const goPage = (p: number, focus: "first" | "last" | null = null) => {
+  /** Turns to page `p`; the first row of the page turned to, or nothing when the page stays. */
+  const goPage = (p: number): string | undefined => {
     const next = Math.min(Math.max(1, p), pg.pageCount);
-    if (next === pg.page) return;
-    pendingFocus.current = focus;
+    if (next === pg.page) return undefined;
     setPageState(next);
     report(next);
-    if (scroller.current) scroller.current.scrollTop = focus === "last" ? scroller.current.scrollHeight : 0;
+    if (scroller.current) scroller.current.scrollTop = 0;
+    return pageOf(display, next, size).rows[0];
   };
-  const focusRow = (rid: string) => {
-    setFocusId(rid);
-    revealRowId(rid);
+  /** A page turned from a row (the roving group's `move`): focus lands on the new page's first row; ←/→ at an end keep
+   * it where it is, Home/End without pages are the box's own. */
+  const turn = (key: string, from: string): string | undefined => {
+    if (key === "Home" || key === "End") return size ? (goPage(key === "Home" ? 1 : pg.pageCount) ?? from) : undefined;
+    return goPage(pg.page + (key === "ArrowRight" ? 1 : -1)) ?? from;
   };
 
   // ── a table wider than its box (its columns' floor past a narrow region, craft-1): an open detail's content held to
@@ -438,48 +589,57 @@ export function DataTable<R>(props: DataTableProps<R>) {
     return () => observer.disconnect();
   }, [tableShown]);
 
-  // ── selection (table #5; the design check: a checkbox column, Shift range, drag, Space; never a plain click) ─
-  const toggleSelect = (rid: string) => {
-    const next = new Set(selected);
-    if (next.has(rid)) next.delete(rid);
-    else next.add(rid);
-    setSelected(next);
-    setAnchor(rid);
+  // ── selection (table #5; the design check: a checkbox column, Shift range, drag, Space; never a plain click) — the
+  // rows' ui-sdk selection (code-3); a drag down the margin sets a range of its own ─
+  /** The one pointer gesture under way — a column's resize or a drag down the margin — on ui-sdk's `bindDrag` (code-5):
+   * the pointer captured, Escape cancels it; ended with the table. */
+  const gesture = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    const held = gesture;
+    return () => held.current?.();
+  }, []);
+  const follow = (el: HTMLElement, down: PointerEvent, options: BindDragOptions) => {
+    gesture.current?.();
+    gesture.current = bindDrag(el, down, {
+      ...options,
+      onEnd: (event, canceled) => {
+        gesture.current = null;
+        options.onEnd(event, canceled);
+      },
+    });
   };
-  const setRange = (from: string, to: string, value: boolean) => {
-    const a = display.indexOf(from);
-    const b = display.indexOf(to);
-    if (a < 0 || b < 0) return;
-    const next = new Set(selected);
-    for (const x of display.slice(Math.min(a, b), Math.max(a, b) + 1)) {
-      if (value) next.add(x);
-      else next.delete(x);
-    }
-    setSelected(next);
+  /** A drag down the margin: the rows from the one it started on to the one under the pointer take the start row's new
+   * state, over the selection it started from — which Escape, or a gesture the browser takes over, puts back. */
+  const startDrag = (event: ReactPointerEvent<HTMLElement>, origin: string) => {
+    const before = selected;
+    const value = !isSelected.has(origin);
+    let over = origin;
+    follow(event.currentTarget, event.nativeEvent, {
+      threshold: dragThreshold,
+      cancelOnEscape: true,
+      onMove: ({ x, y }) => {
+        const rid = document.elementFromPoint(x, y)?.closest<HTMLElement>("tr[data-row-id]")?.dataset.rowId;
+        const a = display.indexOf(origin);
+        const b = rid === undefined ? -1 : display.indexOf(rid);
+        if (rid === undefined || rid === over || a < 0 || b < 0) return;
+        over = rid;
+        const next = new Set(before);
+        for (const x of display.slice(Math.min(a, b), Math.max(a, b) + 1)) {
+          if (value) next.add(x);
+          else next.delete(x);
+        }
+        setSelected([...next]);
+      },
+      onEnd: (_event, canceled) => {
+        if (canceled) setSelected(before);
+      },
+    });
   };
-  const selectRange = (rid: string) => {
-    setRange(anchor ?? rid, rid, true);
-    if (!anchor) setAnchor(rid);
-  };
-  const drag = useRef<{ origin: string; value: boolean } | null>(null);
-  const startDrag = (rid: string) => {
-    drag.current = { origin: rid, value: !selected.has(rid) };
-    // released anywhere, cancelled by the browser or the window losing focus: the drag ends cleanly
-    const end = () => {
-      drag.current = null;
-      for (const type of ENDS) window.removeEventListener(type, end);
-    };
-    for (const type of ENDS) window.addEventListener(type, end);
-  };
-  const dragOver = (rid: string) => {
-    const d = drag.current;
-    if (d && d.origin !== rid) setRange(d.origin, rid, d.value);
-  };
-  const filteredIds = resultIds;
-  const allSelected = filteredIds.length > 0 && filteredIds.every((x) => selected.has(x));
-  const someSelected = !allSelected && filteredIds.some((x) => selected.has(x));
+  // select-all reaches what the selection's order holds: every row the table shows, on every page
+  const allSelected = display.length > 0 && display.every((x) => isSelected.has(x));
+  const someSelected = !allSelected && display.some((x) => isSelected.has(x));
   /** The selected rows the data still holds: what the row menu acts on (table #4), counted in the status bar. */
-  const selectedCount = [...selected].filter((x) => byId.has(x)).length;
+  const selectedCount = selected.filter((x) => byId.has(x)).length;
 
   // ── the row menu: the row it opened on, or every selected row the table knows (table #4) ───────
   const [menuFor, setMenuFor] = useState<readonly string[]>([]);
@@ -499,28 +659,23 @@ export function DataTable<R>(props: DataTableProps<R>) {
   const startResize = (event: ReactPointerEvent<HTMLElement>, column: ColumnLayout) => {
     event.preventDefault();
     event.stopPropagation(); // not a drag-select, not a sort
+    if (event.button !== 0) return;
     const startX = event.clientX;
     const startW = widths[column.id] ?? column.width ?? 0;
     let w = startW;
-    const move = (e: PointerEvent) => {
-      w = clampWidth(column, startW + e.clientX - startX);
-      setLive({ id: column.id, w });
-    };
-    const done = (commit: boolean) => () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", cancel);
-      window.removeEventListener("blur", cancel);
-      setLive(null);
-      if (commit) setWidth(column, w);
-    };
-    const up = done(true);
-    // a gesture the browser cancels or a window that loses focus leaves the width as it was
-    const cancel = done(false);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", cancel);
-    window.addEventListener("blur", cancel);
+    follow(event.currentTarget, event.nativeEvent, {
+      threshold: dragThreshold,
+      cancelOnEscape: true,
+      onMove: ({ x }) => {
+        w = clampWidth(column, startW + x - startX);
+        setLive({ id: column.id, w });
+      },
+      // Escape, or a gesture the browser takes over, leaves the width as it was; a press that never moved keeps none
+      onEnd: (_event, canceled) => {
+        setLive(null);
+        if (!canceled && w !== startW) setWidth(column, w);
+      },
+    });
   };
 
   // ── columns: the placed order and visibility, as the table model's state; the ranked columns yield to the region's
@@ -552,7 +707,6 @@ export function DataTable<R>(props: DataTableProps<R>) {
     return tr.dataset.rowId ?? tr.dataset.detailFor ?? null;
   };
   useImperativeHandle(props.handle, () => ({ pageRows: () => drawn, reveal: revealRowId, focused: focusedRow }));
-  // eslint-disable-next-line react-hooks/incompatible-library
   const model = useReactTable({
     data: pageRowsData,
     columns: columnDefs,
@@ -618,48 +772,25 @@ export function DataTable<R>(props: DataTableProps<R>) {
   });
 
   // ── handlers ───────────────────────────────────────────────────────────────────────────────
+  const rowsKit = usePrimitive(tableRows, {
+    selected,
+    onSelectedChange: setSelected,
+    order: display,
+    onRun: (rid: string) => {
+      const row = byId.get(rid);
+      if (row) runPinned(row);
+    },
+    onTurn: turn,
+    onReveal: revealRow,
+    onStop: setStop,
+  });
+  // after every render the rows hold one Tab stop, whatever the render added or dropped
+  useLayoutEffect(() => rowsKit.api.sync());
   const onRowClick = (event: ReactMouseEvent<HTMLTableRowElement>, row: R) => {
     const rid = rowId(row);
     if (ownClick(event.target, event.currentTarget)) return;
-    if (event.shiftKey) return selectRange(rid);
-    if (event.ctrlKey || event.metaKey) return toggleSelect(rid);
-    setFocusId(rid);
+    if (event.shiftKey || event.ctrlKey || event.metaKey) return rowsKit.api.pick(rid, event.nativeEvent);
     runPinned(row);
-  };
-  const onBodyKey = (event: KeyboardEvent<HTMLTableSectionElement>) => {
-    const tr = (event.target as HTMLElement).closest<HTMLTableRowElement>("tr[data-row-id]");
-    if (!tr || event.target !== tr) return;
-    const rid = tr.dataset.rowId as string;
-    const at = pageIds.indexOf(rid);
-    const row = byId.get(rid);
-    switch (event.key) {
-      case "ArrowDown":
-      case "ArrowUp": {
-        event.preventDefault();
-        const next = pageIds[at + (event.key === "ArrowDown" ? 1 : -1)];
-        if (next) focusRow(next);
-        return;
-      }
-      case "Enter":
-        event.preventDefault();
-        if (row) runPinned(row);
-        return;
-      case " ":
-        event.preventDefault();
-        toggleSelect(rid);
-        return;
-      case "ArrowRight":
-      case "ArrowLeft":
-        event.preventDefault();
-        goPage(pg.page + (event.key === "ArrowRight" ? 1 : -1), "first");
-        return;
-      case "Home":
-      case "End":
-        if (!size) return;
-        event.preventDefault();
-        goPage(event.key === "Home" ? 1 : pg.pageCount, "first");
-        return;
-    }
   };
   const lastWheel = useRef(-Infinity);
   const onWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
@@ -672,8 +803,8 @@ export function DataTable<R>(props: DataTableProps<R>) {
     else if (event.deltaY < 0 && el.scrollTop <= 0 && pg.page > 1) goPage(pg.page - 1);
   };
   const onContextMenu = (rid: string) => {
-    setMenuFor(selected.has(rid) && selected.size > 1 ? [...selected] : [rid]);
-    setFocusId(rid);
+    setMenuFor(isSelected.has(rid) && selected.length > 1 ? selected : [rid]);
+    rowsKit.api.roving.remember(rid);
   };
 
   // ── a row brought into view: to the top of the box, under the sticky header, so its detail shows (craft-1) ──
@@ -729,24 +860,129 @@ export function DataTable<R>(props: DataTableProps<R>) {
   /** The slot's way out, the kit's own (code-2): the slot released, focus on the table's Tab stop. */
   const closeNotice = () => {
     setSlotFor(null);
-    const el = tabRow ? rowEls.current.get(tabRow) : undefined;
-    el?.focus({ preventScroll: true });
+    rowsKit.api.roving.focus(tabRow ?? undefined);
   };
-  /** A row to focus once it renders on its page: the arrived row «Открыть» brought in. */
-  const focusOnRender = useRef<string | null>(null);
+  /** The arrived row «Открыть» brought in: opened, and focused once it renders on its page (the roving group's own
+   * «focus a row about to render»). */
   const openArrived = (rid: string) => {
     setSlotFor(null);
     setOpened(rid);
     if (!openSet.has(rid)) setOpen([...openState, rid]);
-    setFocusId(rid);
-    focusOnRender.current = rid;
+    rowsKit.api.roving.focus(rid);
   };
-  useEffect(() => {
-    const el = focusOnRender.current ? rowEls.current.get(focusOnRender.current) : undefined;
-    if (!el) return;
-    focusOnRender.current = null;
-    el.focus({ preventScroll: true });
-  });
+
+  // ── the rows: the roving group's body, the row menu's area ─────────────────────────────────────
+  const rowLines = tableShown
+    ? model.getRowModel().rows.map((mrow) => {
+        const row = mrow.original;
+        const rid = mrow.id;
+        const isOpen = Boolean(detail) && openSet.has(rid);
+        const outside = held.outside.has(rid);
+        const chosen = isSelected.has(rid);
+        const mark = { ...(marks?.(row) ?? {}), target: rid === target || undefined };
+        const mp = markProps(mark);
+        const current = Boolean(onCurrentChange) && aside && rid === tabRow;
+        const own = {
+          ref: (el: HTMLTableRowElement | null) => {
+            if (el) rowEls.current.set(rid, el);
+            else rowEls.current.delete(rid);
+          },
+        };
+        const line = (trigger: Record<string, unknown>) => (
+            <tr
+              {...(mergeProps(rowTrigger(trigger), own) as typeof own)}
+              // a table row, whatever the trigger would be: the collapsible writes no role or Tab stop of its own over these
+              role="row"
+              data-row-id={rid}
+              data-state={chosen ? "selected" : undefined}
+              data-menu={menuOpen && menuFor.includes(rid) ? "" : undefined}
+              data-outside={outside ? "" : undefined}
+              data-edge={mp["data-edge"]}
+              data-target={mp["data-target"]}
+              data-current={current ? "" : undefined}
+              // the roving group sets the stop's 0
+              tabIndex={-1}
+              onClick={(e) => onRowClick(e, row)}
+              onContextMenu={() => onContextMenu(rid)}
+              className={cn("h-8 hover:bg-muted data-[menu]:bg-muted data-[state=selected]:bg-muted", FOCUS_ROW, pin ? "cursor-pointer" : "cursor-default", isOpen && [OPEN_FRAME.muted, OPEN_FRAME.row], mp.className, current && CURRENT_MARK)}
+            >
+              <td
+                className={cn(MARGIN_CELL, "relative border-b")}
+                onPointerDown={(e) => {
+                  if (e.button === 0) startDrag(e, rid);
+                }}
+              >
+                <KitCheckbox aria-label={`${SELECT_ROW}: ${rowTitle(row)}`} checked={chosen} tabStop={false} onCheckedChange={(_, details) => rowsKit.api.pick(rid, details.event as MouseEvent | undefined)} className="mx-auto" />
+              </td>
+              {ordered.map((c) => {
+                const full = c.text?.(row) ?? undefined;
+                return (
+                  <td key={c.id} data-col={c.id} className={cn("border-b px-2 py-0 align-middle whitespace-nowrap", c.numeric && "text-right tabular-nums")}>
+                    {c === slack && (outside || detail) ? (
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        {detail && <ExpandMark open={isOpen} onToggle={() => toggleOpen(rid)} />}
+                        <div className="min-w-0 flex-1 truncate" title={full ?? undefined}>
+                          {c.cell(row, ctx)}
+                        </div>
+                        {outside && <OutOfFilter className="shrink-0" />}
+                      </div>
+                    ) : (
+                      <div className="truncate" title={full ?? undefined}>
+                        {c.cell(row, ctx)}
+                      </div>
+                    )}
+                  </td>
+                );
+              })}
+              {!slack && (
+                <td className="border-b p-0 align-middle">
+                  {(outside || detail) && (
+                    <div className="flex items-center justify-end gap-1.5 px-2">
+                      {outside && <OutOfFilter />}
+                      {detail && <ExpandMark open={isOpen} onToggle={() => toggleOpen(rid)} />}
+                    </div>
+                  )}
+                </td>
+              )}
+            </tr>
+        );
+        if (!detail) return <Fragment key={rid}>{line({})}</Fragment>;
+        // a row that opens is ui-sdk's collapsible (code-4): the row its trigger — `aria-expanded`, `aria-controls` naming
+        // the detail, focus back on the row when the detail closes with focus inside — and the detail row its panel. The
+        // open rows stay the table's (the URL's); the root draws no element, so the one body keeps tanstack's rows, the
+        // row menu's area and the sticky header as they are.
+        return (
+          <Collapsible key={rid} open={isOpen} render={(root) => <>{(root as { children?: ReactNode }).children}</>}>
+            <CollapsibleTrigger render={(trigger) => line(trigger)} />
+            <CollapsiblePanel
+              render={(panel) => (
+                <tr {...(panel as ComponentPropsWithRef<"tr">)} data-detail-for={rid}>
+                  <td colSpan={ordered.length + (slack ? 1 : 2)} className={cn("border-b bg-muted p-0 whitespace-normal", rid === target ? OPEN_FRAME.target : OPEN_FRAME.muted, OPEN_FRAME.detail)}>
+                    <div data-slot="row-detail" className="sticky left-0 px-4 py-3" style={boxWidth === null ? undefined : { width: boxWidth }}>
+                      {detail(row)}
+                    </div>
+                  </td>
+                </tr>
+              )}
+            />
+          </Collapsible>
+        );
+      })
+    : null;
+  const tbody = usePart(
+    rowsKit,
+    "root",
+    {},
+    {
+      children: rowLines,
+      render: (part) => (
+        <RowMenu rows={menuRows} requested={menuFor.length} title={rowTitle} noun={noun.forms} actions={allActions} pin={pin?.id ?? ""} onPin={(p) => setT({ pin: p })} onOpenChange={setMenuOpen} label={`Действия: ${label}`}>
+          <tbody {...(part as ComponentPropsWithRef<"tbody">)} />
+        </RowMenu>
+      ),
+    },
+    "tbody",
+  );
 
   // ── the body ───────────────────────────────────────────────────────────────────────────────
   let body: ReactNode;
@@ -802,7 +1038,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
           <thead className="sticky top-0 z-10 bg-background">
             <tr>
               <th className={cn(MARGIN_CELL, "h-8 border-b border-b-rule")}>
-                <KitCheckbox aria-label={SELECT_ALL} checked={allSelected ? true : someSelected ? "indeterminate" : false} onCheckedChange={() => setSelected(allSelected ? new Set() : new Set(filteredIds))} className="mx-auto" />
+                <KitCheckbox aria-label={SELECT_ALL} checked={allSelected ? true : someSelected ? "indeterminate" : false} onCheckedChange={(_, details) => rowsKit.api.selection.toggleAll({ reason: "item-press", event: details.event })} className="mx-auto" />
               </th>
               {ordered.map((c) => (
                 <HeaderCell key={c.id} column={c} sort={tprefs.sort} onSort={() => setSort(nextSort(tprefs.sort, c.id))} width={widths[c.id]} onResizeStart={startResize} onResizeKey={(delta) => setWidth(c, (widths[c.id] ?? 0) + delta)} onResizeReset={() => setWidth(c, null)} />
@@ -810,111 +1046,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
               {!slack && <th className="h-8 border-b border-rule" aria-hidden="true" />}
             </tr>
           </thead>
-          <RowMenu
-            rows={menuRows}
-            requested={menuFor.length}
-            title={rowTitle}
-            noun={noun.forms}
-            actions={allActions}
-            pin={pin?.id ?? ""}
-            onPin={(p) => setT({ pin: p })}
-            onOpenChange={setMenuOpen}
-            label={`Действия: ${label}`}
-          >
-            <tbody onKeyDown={onBodyKey}>
-              {model.getRowModel().rows.map((mrow) => {
-                const row = mrow.original;
-                const rid = mrow.id;
-                const isOpen = Boolean(detail) && openSet.has(rid);
-                const outside = held.outside.has(rid);
-                const isSelected = selected.has(rid);
-                const mark = { ...(marks?.(row) ?? {}), target: rid === target || undefined };
-                const mp = markProps(mark);
-                const current = Boolean(onCurrentChange) && aside && rid === tabRow;
-                return (
-                  <Fragment key={rid}>
-                    <tr
-                      ref={(el) => {
-                        if (el) rowEls.current.set(rid, el);
-                        else rowEls.current.delete(rid);
-                      }}
-                      data-row-id={rid}
-                      data-state={isSelected ? "selected" : undefined}
-                      data-menu={menuOpen && menuFor.includes(rid) ? "" : undefined}
-                      data-outside={outside ? "" : undefined}
-                      data-edge={mp["data-edge"]}
-                      data-target={mp["data-target"]}
-                      data-current={current ? "" : undefined}
-                      aria-expanded={detail ? isOpen : undefined}
-                      tabIndex={rid === tabRow ? 0 : -1}
-                      onClick={(e) => onRowClick(e, row)}
-                      onFocus={(e) => e.target === e.currentTarget && setFocusId(rid)}
-                      onContextMenu={() => onContextMenu(rid)}
-                      className={cn("h-8 hover:bg-muted data-[menu]:bg-muted data-[state=selected]:bg-muted", FOCUS_ROW, pin ? "cursor-pointer" : "cursor-default", isOpen && [OPEN_FRAME.muted, OPEN_FRAME.row], mp.className, current && CURRENT_MARK)}
-                    >
-                      <td
-                        className={cn(MARGIN_CELL, "relative border-b")}
-                        onPointerDown={(e) => {
-                          if (e.button === 0) startDrag(rid);
-                        }}
-                        onPointerEnter={() => dragOver(rid)}
-                      >
-                        <KitCheckbox
-                          aria-label={`${SELECT_ROW}: ${rowTitle(row)}`}
-                          checked={isSelected}
-                          tabStop={false}
-                          onCheckedChange={(_, details) => {
-                            if ((details.event as MouseEvent | undefined)?.shiftKey) selectRange(rid);
-                            else toggleSelect(rid);
-                          }}
-                          className="mx-auto"
-                        />
-                      </td>
-                      {ordered.map((c) => {
-                        const full = c.text?.(row) ?? undefined;
-                        return (
-                          <td key={c.id} data-col={c.id} className={cn("border-b px-2 py-0 align-middle whitespace-nowrap", c.numeric && "text-right tabular-nums")}>
-                            {c === slack && (outside || detail) ? (
-                              <div className="flex min-w-0 items-center gap-1.5">
-                                {detail && <ExpandMark open={isOpen} onToggle={() => toggleOpen(rid)} />}
-                                <div className="min-w-0 flex-1 truncate" title={full ?? undefined}>
-                                  {c.cell(row, ctx)}
-                                </div>
-                                {outside && <OutOfFilter className="shrink-0" />}
-                              </div>
-                            ) : (
-                              <div className="truncate" title={full ?? undefined}>
-                                {c.cell(row, ctx)}
-                              </div>
-                            )}
-                          </td>
-                        );
-                      })}
-                      {!slack && (
-                        <td className="border-b p-0 align-middle">
-                          {(outside || detail) && (
-                            <div className="flex items-center justify-end gap-1.5 px-2">
-                              {outside && <OutOfFilter />}
-                              {detail && <ExpandMark open={isOpen} onToggle={() => toggleOpen(rid)} />}
-                            </div>
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                    {isOpen && detail && (
-                      <tr data-detail-for={rid}>
-                        <td colSpan={ordered.length + (slack ? 1 : 2)} className={cn("border-b bg-muted p-0 whitespace-normal", rid === target ? OPEN_FRAME.target : OPEN_FRAME.muted, OPEN_FRAME.detail)}>
-                          <div data-slot="row-detail" className="sticky left-0 px-4 py-3" style={boxWidth === null ? undefined : { width: boxWidth }}>
-                            {detail(row)}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </RowMenu>
+          {tbody}
       </ScrollBox>
     );
 

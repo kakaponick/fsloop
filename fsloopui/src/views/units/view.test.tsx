@@ -433,7 +433,7 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     expect(strip.querySelector("[data-slot=state-count] [data-tone]")).toHaveAttribute("data-tone", "warning");
     for (const n of strip.querySelectorAll("[data-slot=state-count] > span:last-child")) expect(n).toHaveClass("min-w-count", "tabular-nums");
     expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["preset", "search", "filter-state", "filter-pass", "facts", "columns"]);
-    expect(screen.getByRole("searchbox")).toHaveAttribute("placeholder", "Юнит, коммит, что делает");
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveAttribute("placeholder", "Юнит, коммит, что делает");
 
     // a row: id · pass · state · title · commit · counts
     expect(cell("u23", "state")).toHaveTextContent("заблокирован · waits for the user — the empty state's wording (j140)");
@@ -506,7 +506,7 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     const user = userEvent.setup({ delay: null });
     const { container } = renderUnits(fx, KEY, runPath(KEY, { view: "units" }));
     await loaded();
-    const search = screen.getByRole("searchbox");
+    const search = screen.getByRole("combobox", { name: /^Поиск/ });
     await user.click(search);
     await user.paste("c0ffee05");
     await waitFor(() => expect(ids()).toEqual(["u5"]));
@@ -528,7 +528,7 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     await screen.findAllByRole("option");
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
     await waitFor(() => expect(ids()).toEqual(["u23"]));
-    await user.click(screen.getByRole("searchbox"));
+    await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
     await user.paste("ни-одного-юнита");
     expect(await screen.findByText("Поиск «ни-одного-юнита» скрыл 1 юнит вида «Заблокированы»")).toBeInTheDocument();
     expect(screen.getByText("В вид входит: заблокирован")).toBeInTheDocument();

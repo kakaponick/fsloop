@@ -359,7 +359,7 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(readPref<{ filters: Record<string, string[]> }>(`table:reports:run:${KEY}`, { filters: {} }).filters.surface).toEqual(["accounts"]);
     await user.keyboard("{Escape}");
 
-    const search = screen.getByRole("searchbox");
+    const search = screen.getByRole("combobox", { name: /^Поиск/ });
     // craft-7: the search names the list it narrows, not the report open beside it
     expect(search).toHaveAttribute("placeholder", "Найти отчёт: описание, id запуска, раздел");
     await user.click(search);
@@ -763,7 +763,7 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     const user = userEvent.setup({ delay: null });
     renderView(fx, KEY, reportsPath({ report: "p1-map-map" }), ReportsView);
     await loaded();
-    await user.click(screen.getByRole("searchbox"));
+    await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
     await user.paste("p1-map-craft-accounts");
     await waitFor(() => expect(railLinks().map((a) => a.dataset.flatItem)).toEqual(["p1-map-map", "p1-map-craft-accounts"]));
     expect(within(railLinks()[0]).getByText("вне фильтра")).toBeInTheDocument();

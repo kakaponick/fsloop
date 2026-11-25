@@ -13,6 +13,7 @@ import { UiProvider } from "../ui/provider.tsx";
 import { observeResizes } from "../ui/resize-testing.ts";
 import { drawnShadows, LIGHT } from "../ui/test-marks.ts";
 import { COLLAPSE_BLOCKED, collapseAllLabel } from "./collapse-all.tsx";
+import { columnMoveText } from "./columns-menu.tsx";
 import { arrivedText, DataTable, revealRow, SELECT_ALL, type DataTableProps, type TableColumn, type TableHandle } from "./data-table.tsx";
 import { filterSummary, presetFills } from "./filters.tsx";
 import type { FilterDef, Preset, SearchDef } from "./query.ts";
@@ -182,12 +183,12 @@ describe("states (rules/ui → Tables 2, Strict 1–2; Conventions 14, 15)", () 
   test("filtered to none: the active filters and «Сбросить фильтры»", async () => {
     const user = userEvent.setup();
     renderUi(view());
-    await user.type(screen.getByRole("searchbox"), "zzz");
+    await user.type(screen.getByRole("combobox", { name: /^Поиск/ }), "zzz");
     expect(screen.getByText("Нет находок, подходящих под фильтры")).toBeInTheDocument();
     expect(screen.getByText("Фильтры: Поиск: «zzz»")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
     expect(pageIds()).toHaveLength(50);
-    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveValue("");
   });
 
   test("a part that failed: its message in the table's place, with «Повторить»", async () => {
@@ -251,17 +252,17 @@ describe("columns (table #3, #10, #15; rules/ui → Tables 5)", () => {
     expect(stored("table:findings").widths).toEqual({});
   });
 
-  test("a drag on the handle resizes and does not sort", () => {
+  test("a drag on the handle resizes and does not sort", async () => {
+    // the gesture is ui-sdk's `bindDrag` (code-5): a pointer pressed on the handle and moved, wherever it goes
+    const user = userEvent.setup();
     renderUi(view());
     const handle = screen.getByRole("separator", { name: "Ширина столбца «Отчёт»" });
-    fireEvent.pointerDown(handle, { clientX: 100, button: 0 });
-    act(() => {
-      window.dispatchEvent(new MouseEvent("pointermove", { clientX: 140 }));
-    });
-    expect(handle).toHaveAttribute("aria-valuenow", "200");
-    act(() => {
-      window.dispatchEvent(new MouseEvent("pointerup"));
-    });
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: handle, coords: { clientX: 100 } },
+      { target: document.body, coords: { clientX: 140 } },
+    ]);
+    await waitFor(() => expect(handle).toHaveAttribute("aria-valuenow", "200"));
+    await user.pointer({ keys: "[/MouseLeft]", target: document.body, coords: { clientX: 140 } });
     expect(stored("table:findings").widths).toEqual({ report: 200 });
     expect(header("Отчёт")).toHaveAttribute("aria-sort", "none");
   });
@@ -331,17 +332,26 @@ describe("selection (table #5; the design check)", () => {
     expect(screen.getByRole("checkbox", { name: "Выбрать все строки по фильтрам" })).toHaveAttribute("aria-checked", "mixed");
   });
 
-  test("drag over the checkbox column selects the rows it crosses", () => {
+  test("drag over the checkbox column selects the rows it crosses", async () => {
+    // the gesture is ui-sdk's `bindDrag` (code-5), the pointer captured: the row crossed is the one under the pointer,
+    // which jsdom, laying nothing out, is told — 32 px a row from the top
+    const user = userEvent.setup();
     renderUi(view());
     const cell = (id: string) => within(row(id)).getByRole("checkbox").closest("td") as HTMLElement;
-    fireEvent.pointerDown(cell("f-002"), { button: 0 });
-    fireEvent.pointerEnter(cell("f-003"));
-    fireEvent.pointerEnter(cell("f-005"));
-    act(() => {
-      window.dispatchEvent(new MouseEvent("pointerup"));
-    });
-    fireEvent.pointerEnter(cell("f-007"));
-    expect(pageIds().filter((id) => row(id as string).dataset.state === "selected")).toEqual(["f-002", "f-003", "f-004", "f-005"]);
+    const under = (_x: number, y: number) => row(`f-${String(Math.floor(y / 32) + 1).padStart(3, "0")}`);
+    Object.defineProperty(document, "elementFromPoint", { value: under, configurable: true });
+    try {
+      await user.pointer([
+        { keys: "[MouseLeft>]", target: cell("f-002"), coords: { clientX: 12, clientY: 40 } },
+        { target: cell("f-003"), coords: { clientX: 12, clientY: 72 } },
+        { target: cell("f-005"), coords: { clientX: 12, clientY: 140 } },
+        { keys: "[/MouseLeft]", target: cell("f-005"), coords: { clientX: 12, clientY: 140 } },
+      ]);
+      await user.pointer({ target: cell("f-007"), coords: { clientX: 12, clientY: 200 } });
+      expect(pageIds().filter((id) => row(id as string).dataset.state === "selected")).toEqual(["f-002", "f-003", "f-004", "f-005"]);
+    } finally {
+      delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+    }
   });
 
   test("select all takes the filtered set across pages; a search clears the selection", async () => {
@@ -352,7 +362,7 @@ describe("selection (table #5; the design check)", () => {
     fireEvent.contextMenu(row("f-002"));
     expect(within(await screen.findByRole("menu")).getByText("60 находок")).toBeInTheDocument();
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("searchbox"));
+    await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
     await user.paste("f-00");
     expect(screen.getByRole("checkbox", { name: "Выбрать все строки по фильтрам" })).toHaveAttribute("aria-checked", "false");
   });
@@ -680,7 +690,7 @@ describe("keyboard (ui → Keyboard; rules/ui → Conventions 11)", () => {
     (document.activeElement as HTMLElement).blur();
     // the shortcut binds the physical key: «/» in the English layout, «.» in the Russian one
     fireEvent.keyDown(document.body, { code: "Slash", key: "." });
-    expect(screen.getByRole("searchbox")).toHaveFocus();
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveFocus();
   });
 
   test("the wheel pages past the list's edge, one page per gesture", () => {
@@ -701,19 +711,19 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
     const { container } = renderUi(view());
     expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["preset", "search", "filter-severity", "filter-status", "filter-unit", "columns"]);
     expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Все$/);
-    expect(screen.getByRole("searchbox")).toHaveAttribute("placeholder", "Текст, id, юнит");
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveAttribute("placeholder", "Текст, id, юнит");
   });
 
   test("«Вид» replaces the filters and keeps the search; a filter changed by hand reads «Свой набор»", async () => {
     const user = userEvent.setup();
     renderUi(view());
-    await user.type(screen.getByRole("searchbox"), "row");
+    await user.type(screen.getByRole("combobox", { name: /^Поиск/ }), "row");
     screen.getByRole("combobox", { name: "Вид" }).focus();
     await user.keyboard("{Enter}");
     expect((await screen.findAllByRole("option")).map((o) => o.textContent)).toEqual(["Все60", "В исправление40", "Кандидаты20"]);
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Кандидаты$/));
-    expect(screen.getByRole("searchbox")).toHaveValue("row");
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveValue("row");
     expect(screen.getByRole("combobox", { name: "Состояние" })).toHaveTextContent("candidate");
     screen.getByRole("combobox", { name: "Серьёзность" }).focus();
     await user.keyboard("{Enter}");
@@ -742,7 +752,7 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
     const user = userEvent.setup();
     const { unmount } = renderUi(view({ rows: FEW }));
     // the term as one paste, then Enter: the history is under test, not the keystrokes (each would re-render the page)
-    await user.click(screen.getByRole("searchbox"));
+    await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
     await user.paste("f-01");
     await user.keyboard("{Enter}");
     expect(pageIds()).toEqual(["f-010", "f-011", "f-012", "f-013", "f-014", "f-015", "f-016", "f-017", "f-018", "f-019"]);
@@ -750,10 +760,10 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
     expect(stored("table:findings").history).toEqual(["f-01"]);
     unmount();
     renderUi(view({ rows: FEW, runKey: "tga/other" }));
-    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveValue("");
     await user.click(screen.getByRole("button", { name: "Недавние запросы" }));
-    await user.click(await screen.findByRole("menuitem", { name: "f-01" }));
-    expect(screen.getByRole("searchbox")).toHaveValue("f-01");
+    await user.click(await screen.findByRole("option", { name: "f-01" }));
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveValue("f-01");
   });
 
   test("gap 1 (f11): a search that `/` does not focus draws no «/» key cap; one that it does keeps the cap's box", () => {
@@ -881,7 +891,7 @@ describe("the status bar (table #8; the design check)", () => {
     await user.click(within(bar).getByRole("button", { name: "Следующая страница" }));
     expect(onPageChange).toHaveBeenLastCalledWith(2);
     expect(pageIds()).toHaveLength(10);
-    await user.type(screen.getByRole("searchbox"), "f-00");
+    await user.type(screen.getByRole("combobox", { name: /^Поиск/ }), "f-00");
     expect(within(bar).getByText("9 из 60 находок")).toBeInTheDocument();
     expect(onPageChange).toHaveBeenLastCalledWith(1);
   });
@@ -1026,7 +1036,7 @@ describe("view state (table #7; rules/ui → Tables 4, Conventions 12)", () => {
     const user = userEvent.setup();
     const url = window.location.href;
     const { unmount } = renderUi(view({ rows: FEW }));
-    await user.click(screen.getByRole("searchbox"));
+    await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
     await user.paste("row");
     await user.click(screen.getByRole("button", { name: "Сортировать: Отчёт" }));
     screen.getByRole("combobox", { name: "Состояние" }).focus();
@@ -1038,12 +1048,12 @@ describe("view state (table #7; rules/ui → Tables 4, Conventions 12)", () => {
     expect(window.location.href).toBe(url);
     unmount();
     const again = renderUi(view({ rows: FEW }));
-    expect(screen.getByRole("searchbox")).toHaveValue("row");
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveValue("row");
     expect(screen.getByRole("combobox", { name: "Состояние" })).toHaveTextContent("candidate");
     expect(header("Отчёт")).toHaveAttribute("aria-sort", "descending");
     again.unmount();
     renderUi(view({ rows: FEW, runKey: "tga/other" }));
-    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveValue("");
     expect(header("Отчёт")).toHaveAttribute("aria-sort", "descending");
   });
 
@@ -1067,7 +1077,7 @@ describe("view state (table #7; rules/ui → Tables 4, Conventions 12)", () => {
     expect(pageIds()[0]).toBe("f-051");
     expect(commits.at(-1)).toEqual([2, "f-051"]);
     // a search starts at page 1, in the same commit too
-    await user.type(screen.getByRole("searchbox"), "f");
+    await user.type(screen.getByRole("combobox", { name: /^Поиск/ }), "f");
     expect(commits.at(-1)).toEqual([1, "f-001"]);
     row("f-001").focus();
     await user.keyboard("{ArrowRight}");
@@ -1392,7 +1402,7 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
       act(() => screen.getByRole("button", { name: "Столбцы" }).focus());
       expect(t.focused()).toBeNull();
       // the handle follows the table: a search narrows the page, and the handle reads the new one
-      await user.type(screen.getByRole("searchbox"), "f-011 f-004");
+      await user.type(screen.getByRole("combobox", { name: /^Поиск/ }), "f-011 f-004");
       expect((handle.current as TableHandle).pageRows()).toEqual(["f-011", "f-004"]);
     } finally {
       proto.scrollIntoView = before;
@@ -1419,7 +1429,7 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
     act(() => within(screen.getByRole("navigation", { name: "Страницы" })).getAllByRole("button")[0].focus());
     expect(row("f-005")).toHaveAttribute("data-current");
     // in the search a digit is text, so no row is the keys' target
-    act(() => screen.getByRole("searchbox").focus());
+    act(() => screen.getByRole("combobox", { name: /^Поиск/ }).focus());
     expect(document.querySelector("tr[data-current]")).toBeNull();
     act(() => columns.focus());
     expect(row("f-005")).toHaveAttribute("data-current");
@@ -1475,7 +1485,7 @@ describe("p2-assess-critic-improve#improve-4: «Вид» with its states and «�
     const user = userEvent.setup();
     renderUi(view({ presets: NAMED }));
     await choose(user, 1);
-    await user.type(screen.getByRole("searchbox"), "zzz");
+    await user.type(screen.getByRole("combobox", { name: /^Поиск/ }), "zzz");
     // the view holds 40 findings (20 in work, 20 fixed); the search hid every one
     expect(screen.getByText("Поиск «zzz» скрыл 40 находок вида «В исправление»")).toBeInTheDocument();
     expect(screen.getByText("В вид входят: исправляется, исправлена")).toBeInTheDocument();
@@ -1485,7 +1495,7 @@ describe("p2-assess-critic-improve#improve-4: «Вид» with its states and «�
     expect(screen.queryByRole("button", { name: "Очистить поиск" })).toBeNull();
     expect(pageIds()).toHaveLength(40);
     expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:В исправление$/);
-    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveValue("");
   });
 
   test("improve-4 (2), craft-6: a named view that holds none names itself and what fills it — «входит» for one value, in its filter's own words; «Сбросить фильтры» returns to «Все»", async () => {
@@ -1498,7 +1508,7 @@ describe("p2-assess-critic-improve#improve-4: «Вид» with its states and «�
     expect(pageIds()).toHaveLength(40);
     expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Все$/);
     // «Все» holds no filter of its own: a search empties it into the plain form
-    await user.type(screen.getByRole("searchbox"), "zzz");
+    await user.type(screen.getByRole("combobox", { name: /^Поиск/ }), "zzz");
     expect(screen.getByText("Нет находок, подходящих под фильтры")).toBeInTheDocument();
   });
 
@@ -1727,7 +1737,7 @@ describe("u4: the kit on ui-sdk, in the «Поля» world (craft-4, design-9, d
     const toolbar = within(container.querySelector("[data-slot=adaptive-toolbar]") as HTMLElement).getByRole("toolbar", { name: "Фильтры: Находки" });
     expect(toolbar).toHaveAttribute("data-slot", "toolbar");
     const preset = screen.getByRole("combobox", { name: "Вид" });
-    const search = screen.getByRole("searchbox");
+    const search = screen.getByRole("combobox", { name: /^Поиск/ });
     const history = screen.getByRole("button", { name: "Недавние запросы" });
     const severity = screen.getByRole("combobox", { name: "Серьёзность" });
     const status = screen.getByRole("combobox", { name: "Состояние" });
@@ -1751,22 +1761,22 @@ describe("u4: the kit on ui-sdk, in the «Поля» world (craft-4, design-9, d
     expect(toolbar.contains(document.activeElement)).toBe(false);
   });
 
-  test("search with history on ui-sdk: ↓ in the field opens the menu of recent terms, a term chosen fills the field; before any, the menu says how one is kept", async () => {
+  test("search with history on ui-sdk: ↓ in the field opens the list of recent terms, a term chosen fills the field; before any, the list says how one is kept", async () => {
+    // code-6: the history is the field's Autocomplete listbox, the field a combobox
     const user = userEvent.setup();
     renderUi(view({ rows: FEW }));
-    const search = screen.getByRole("searchbox");
+    const search = screen.getByRole("combobox", { name: /^Поиск/ });
     await user.click(search);
     await user.keyboard("{ArrowDown}");
-    const empty = await screen.findByRole("menu");
-    expect(empty).toHaveAttribute("data-slot", "menu-content");
-    expect(within(empty).getByRole("menuitem", { name: "Запросов ещё нет — Enter в поле поиска сохраняет запрос" })).toHaveAttribute("aria-disabled", "true");
+    const empty = await screen.findByText("Запросов ещё нет — Enter в поле поиска сохраняет запрос");
+    expect(empty.closest("[data-slot=autocomplete-content]")).not.toBeNull();
     await user.keyboard("{Escape}");
     await user.click(search);
     await user.paste("f-01");
     await user.keyboard("{Enter}{Escape}");
     expect(search).toHaveValue("");
     await user.keyboard("{ArrowDown}");
-    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "f-01" }));
+    await user.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "f-01" }));
     expect(search).toHaveValue("f-01");
     expect(pageIds()).toHaveLength(10);
   });
@@ -1850,5 +1860,183 @@ describe("f17: the table kit's shared form, distilled", () => {
     const col = document.querySelector("colgroup > col") as HTMLElement;
     expect(col).toHaveClass("w-margin");
     expect(col.style.width).toBe("");
+  });
+});
+
+describe("f31: the table kit takes its behaviour from UI SDK (p2-fix-critic-ui-sdk)", () => {
+  const selectedIds = () => pageIds().filter((id) => row(id as string).dataset.state === "selected");
+
+  test("code-2: the rows are one ui-sdk roving group — ↑/↓ between rows, End and Home turn to the last and first page and land on its first row; the kit writes no row keys of its own", async () => {
+    const user = userEvent.setup();
+    renderUi(view());
+    expect(row("f-001")).toHaveAttribute("tabindex", "0");
+    act(() => row("f-001").focus());
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(row("f-003")).toHaveFocus();
+    await user.keyboard("{End}");
+    expect(pageIds()[0]).toBe("f-051");
+    await waitFor(() => expect(row("f-051")).toHaveFocus());
+    await user.keyboard("{Home}");
+    await waitFor(() => expect(row("f-001")).toHaveFocus());
+    const source = readFileSync(join(process.cwd(), "src/table/data-table.tsx"), "utf8");
+    expect(source).toMatch(/createRovingFocus/);
+    expect(source).not.toMatch(/onBodyKey|focusRow|tabIndex=\{rid === tabRow/);
+  });
+
+  test("code-3: Shift+↓ from a focused row extends the selection by one row, and Shift+↑ takes it back", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ rows: FEW }));
+    act(() => row("f-002").focus());
+    await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    expect(row("f-003")).toHaveFocus();
+    expect(selectedIds()).toEqual(["f-002", "f-003"]);
+    await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+    expect(selectedIds()).toEqual(["f-002", "f-003", "f-004"]);
+    await user.keyboard("{Shift>}{ArrowUp}{/Shift}");
+    expect(selectedIds()).toEqual(["f-002", "f-003"]);
+  });
+
+  test("code-3: Shift+click selects the range from the row the keys moved to last", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ rows: FEW }));
+    act(() => row("f-003").focus());
+    await user.keyboard("{ArrowDown}");
+    await user.keyboard("{Shift>}");
+    await user.click(within(row("f-006")).getByText("f-006"));
+    await user.keyboard("{/Shift}");
+    expect(selectedIds()).toEqual(["f-004", "f-005", "f-006"]);
+  });
+
+  test("code-3: select-all toggles — the header's box, and Ctrl+A on a row, select every row the filters keep and clear them again", async () => {
+    const user = userEvent.setup();
+    renderUi(view());
+    const all = screen.getByRole("checkbox", { name: SELECT_ALL });
+    await user.click(all);
+    expect(all).toHaveAttribute("aria-checked", "true");
+    expect(selectedIds()).toHaveLength(50);
+    await user.click(all);
+    expect(all).toHaveAttribute("aria-checked", "false");
+    act(() => row("f-001").focus());
+    await user.keyboard("{Control>}a{/Control}");
+    expect(all).toHaveAttribute("aria-checked", "true");
+    await user.keyboard("{Control>}a{/Control}");
+    expect(all).toHaveAttribute("aria-checked", "false");
+    expect(selectedIds()).toEqual([]);
+  });
+
+  test("code-4: an open row is a ui-sdk collapsible — the row, its trigger, carries aria-expanded and aria-controls naming its detail, and keeps its row role; closing with focus inside the detail returns focus to the row", async () => {
+    const user = userEvent.setup();
+    function Host() {
+      const [open, setOpen] = useState<string[]>([]);
+      const done = (id: string) => (
+        <button type="button" onClick={() => setOpen((ids) => ids.filter((x) => x !== id))}>
+          Готово {id}
+        </button>
+      );
+      return view({ rows: FEW, open, onOpenChange: setOpen, detail: (r) => done(r.id) });
+    }
+    renderUi(<Host />);
+    expect(row("f-002")).toHaveAttribute("aria-expanded", "false");
+    await user.click(within(row("f-002")).getByText("f-002"));
+    const detail = document.querySelector('tr[data-detail-for="f-002"]') as HTMLElement;
+    expect(row("f-002")).toHaveAttribute("aria-expanded", "true");
+    expect(detail.id).not.toBe("");
+    expect(row("f-002")).toHaveAttribute("aria-controls", detail.id);
+    expect(screen.getAllByRole("row")).toContain(row("f-002"));
+    await user.click(screen.getByRole("button", { name: "Готово f-002" }));
+    expect(document.querySelector('tr[data-detail-for="f-002"]')).toBeNull();
+    expect(row("f-002")).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => expect(row("f-002")).toHaveFocus());
+  });
+
+  test("code-5: a column's resize follows the pointer through ui-sdk's drag — Escape mid-drag puts the width back and keeps nothing; a drag let go keeps its width and sorts nothing", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ rows: ROWS.slice(0, 3) }));
+    const handle = screen.getByRole("separator", { name: "Ширина столбца «Отчёт»" });
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: handle, coords: { clientX: 100, clientY: 10 } },
+      { target: handle, coords: { clientX: 140, clientY: 10 } },
+    ]);
+    await waitFor(() => expect(handle).toHaveAttribute("aria-valuenow", "200"));
+    await user.keyboard("{Escape}");
+    expect(handle).toHaveAttribute("aria-valuenow", "160");
+    await user.pointer({ keys: "[/MouseLeft]", target: handle, coords: { clientX: 140, clientY: 10 } });
+    expect(stored("table:findings")?.widths ?? {}).toEqual({});
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: handle, coords: { clientX: 100, clientY: 10 } },
+      { target: handle, coords: { clientX: 124, clientY: 10 } },
+      { keys: "[/MouseLeft]", target: handle, coords: { clientX: 124, clientY: 10 } },
+    ]);
+    expect(handle).toHaveAttribute("aria-valuenow", "184");
+    expect(stored("table:findings").widths).toEqual({ report: 184 });
+    expect(header("Отчёт")).toHaveAttribute("aria-sort", "none");
+  });
+
+  test("code-5: a drag down the margin selects the rows it crosses through ui-sdk's drag; Escape mid-drag puts the selection back", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ rows: FEW }));
+    const cell = (id: string) => within(row(id)).getByRole("checkbox").closest("td") as HTMLElement;
+    // jsdom lays nothing out: the row under the pointer is the one its height names, 32 px a row from the top
+    const under = (_x: number, y: number) => row(`f-${String(Math.floor(y / 32) + 1).padStart(3, "0")}`);
+    Object.defineProperty(document, "elementFromPoint", { value: under, configurable: true });
+    try {
+      await user.pointer([
+        { keys: "[MouseLeft>]", target: cell("f-002"), coords: { clientX: 12, clientY: 40 } },
+        { target: cell("f-005"), coords: { clientX: 12, clientY: 140 } },
+      ]);
+      await waitFor(() => expect(selectedIds()).toEqual(["f-002", "f-003", "f-004", "f-005"]));
+      await user.keyboard("{Escape}");
+      expect(selectedIds()).toEqual([]);
+      await user.pointer({ keys: "[/MouseLeft]", target: cell("f-005"), coords: { clientX: 12, clientY: 140 } });
+      await user.pointer([
+        { keys: "[MouseLeft>]", target: cell("f-003"), coords: { clientX: 12, clientY: 72 } },
+        { target: cell("f-004"), coords: { clientX: 12, clientY: 110 } },
+        { keys: "[/MouseLeft]", target: cell("f-004"), coords: { clientX: 12, clientY: 110 } },
+      ]);
+      expect(selectedIds()).toEqual(["f-003", "f-004"]);
+      // let go, the drag is over: a pointer passing down the margin selects nothing more
+      await user.pointer({ target: cell("f-007"), coords: { clientX: 12, clientY: 200 } });
+      expect(selectedIds()).toEqual(["f-003", "f-004"]);
+    } finally {
+      delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+    }
+  });
+
+  /** What ui-sdk's live regions read out (common.md j30 fact 2). */
+  const announced = () => [...document.querySelectorAll("[data-ui-sdk-announcer]")].map((region) => region.textContent).join(" ");
+
+  test("code-7: Alt+↓ moves a column through ui-sdk's reorder — the menu's order and the table's follow, focus stays on the moved row's box, and the move is read out", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ rows: FEW }));
+    await user.click(screen.getByRole("button", { name: "Столбцы" }));
+    const menu = await screen.findByRole("dialog");
+    act(() => within(menu).getByRole("checkbox", { name: "Серьёзность" }).focus());
+    await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent).slice(1, 3)).toEqual(["ID", "Серьёзность"]);
+    expect([...menu.querySelectorAll<HTMLElement>("li")].map((li) => li.dataset.column)).toEqual(["id", "severity", "summary", "report", "state", "location"]);
+    await waitFor(() => expect(within(menu).getByRole("checkbox", { name: "Серьёзность" })).toHaveFocus());
+    await waitFor(() => expect(announced()).toContain("Столбец «Серьёзность» перемещён на место 2 из 6 в таблице"));
+  });
+
+  test("code-7: the columns menu holds no focus stop without a role — the column always shown is plain text", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ rows: FEW }));
+    await user.click(screen.getByRole("button", { name: "Столбцы" }));
+    const menu = await screen.findByRole("dialog");
+    const bare = [...menu.querySelectorAll<HTMLElement>("[tabindex]")].filter((el) => el.tabIndex >= 0 && el !== menu && !el.getAttribute("role") && !["BUTTON", "INPUT", "A"].includes(el.tagName));
+    expect(bare).toEqual([]);
+    expect(within(menu).getByText("всегда виден")).toBeInTheDocument();
+  });
+
+  test("code-7: what a screen reader hears at each step of a column's move (rules/ui → Copy 4)", () => {
+    const at = (type: "grab" | "move" | "drop" | "cancel", position: number) => columnMoveText({ type, key: "severity", label: "Серьёзность", count: 1, position, total: 6 });
+    expect(at("grab", 1)).toBe("Столбец «Серьёзность» перетаскивается, сейчас на месте 1 из 6 в таблице");
+    expect(at("move", 2)).toBe("Столбец «Серьёзность» перемещён на место 2 из 6 в таблице");
+    expect(at("drop", 2)).toBe("Столбец «Серьёзность» оставлен на месте 2 из 6 в таблице");
+    expect(at("cancel", 1)).toBe("Перенос отменён: столбец «Серьёзность» снова на месте 1 из 6 в таблице");
+    expect(at("grab", 1).split(" ")).toHaveLength(11);
+    expect(at("move", 2).split(" ")).toHaveLength(10);
+    expect(at("drop", 2).split(" ")).toHaveLength(10);
+    expect(at("cancel", 1).split(" ")).toHaveLength(12);
   });
 });

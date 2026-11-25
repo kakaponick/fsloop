@@ -225,7 +225,7 @@ describe("the sidebar over the fixture root of 63", () => {
     fx.answer((path) => (path === "/api/runs" ? held.then(() => fx.app.handle(new Request(`http://127.0.0.1${path}`))) : null));
     renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
     expect(within(list()).getByRole("status")).toHaveTextContent("Загрузка…");
-    expect(within(sidebar()).getByRole("searchbox")).toBeInTheDocument();
+    expect(within(sidebar()).getByRole("combobox", { name: /^Поиск/ })).toBeInTheDocument();
     fx.answer(null);
     await act(async () => release());
     await ready();
@@ -302,7 +302,7 @@ describe("the sidebar over the fixture root of 63", () => {
     await ready();
     const head = sidebar().querySelector("[data-slot=sidebar-head]") as HTMLElement;
     expect(head).toHaveTextContent("fsloopUI");
-    const search = within(head).getByRole("searchbox", { name: "Поиск: Проект, id, цель" });
+    const search = within(head).getByRole("combobox", { name: "Поиск: Проект, id, цель" });
     await applyStylesheet();
     expect(usedBlockSize(head)).toBe(44);
     // the list follows the head at once
@@ -312,7 +312,7 @@ describe("the sidebar over the fixture root of 63", () => {
     first.unmount();
     renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
     await ready();
-    expect(within(sidebar()).getByRole("searchbox", { name: "Поиск: Проект, id, цель" })).toHaveValue("a5b5");
+    expect(within(sidebar()).getByRole("combobox", { name: "Поиск: Проект, id, цель" })).toHaveValue("a5b5");
     expect(rows().map((r) => r.getAttribute("href"))).toEqual([`/r/${keyOf(40)}`]);
   });
 
@@ -381,7 +381,7 @@ describe("the sidebar over the fixture root of 63", () => {
     const user = userEvent.setup();
     renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
     await ready();
-    const search = within(sidebar()).getByRole("searchbox", { name: "Поиск: Проект, id, цель" });
+    const search = within(sidebar()).getByRole("combobox", { name: "Поиск: Проект, id, цель" });
     await user.type(search, keyOf(0).split("/")[1]);
     expect(rows().map((r) => r.getAttribute("href"))).toEqual([`/r/${keyOf(0)}`]);
     expect(headings()).toEqual(["Закрытые1 из 53"]);

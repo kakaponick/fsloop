@@ -592,7 +592,7 @@ describe("the task walk over u1's handler (surfaces/findings.md → WALK)", () =
     expect(bodyRows()[0].querySelector("td[data-col=id]")).toHaveTextContent(forms.get(`${first.launch}#${first.local}`) ?? "");
     expect(bodyRows()[0].querySelector("td[data-col=report]")).toBeNull();
 
-    const search = screen.getByRole("searchbox");
+    const search = screen.getByRole("combobox", { name: /^Поиск/ });
     expect(search).toHaveAttribute("placeholder", "Текст, файл, id, юнит");
     await user.click(search);
     await user.paste("p1-review-critic-parity");

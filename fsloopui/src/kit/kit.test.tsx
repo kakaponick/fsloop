@@ -67,7 +67,7 @@ describe("the kit page on ui-sdk (design-22)", () => {
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Скопировать место$/);
     // `FieldCap`'s case (f25, j74): the product's search, in its one field look, «/» its in-field cap
     const overlays = section("overlays");
-    const box = within(overlays).getByRole("searchbox").closest("[data-slot=table-search]") as HTMLElement;
+    const box = within(overlays).getByRole("combobox", { name: /^Поиск/ }).closest("[data-slot=table-search]") as HTMLElement;
     expect(box).toHaveClass(...FIELD.input.split(" "));
     const cap = within(box).getByText("/");
     expect(cap.tagName).toBe("KBD");

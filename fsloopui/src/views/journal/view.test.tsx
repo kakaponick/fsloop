@@ -192,7 +192,7 @@ describe("search, «Этап», and a link to an entry", () => {
     renderView(fx, KEY, path(), JournalView);
     await loaded();
     expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search", "filter-stage"]);
-    const search = screen.getByRole("searchbox");
+    const search = screen.getByRole("combobox", { name: /^Поиск/ });
     // cand-20: the placeholder names every field searched, within the room the toolbar's field leaves at 1440
     expect(search).toHaveAttribute("placeholder", "Вопрос, решение, почему, этап, id");
     expect(SEARCH.placeholder.length).toBeLessThanOrEqual(34);
@@ -212,7 +212,7 @@ describe("search, «Этап», and a link to an entry", () => {
     const user = userEvent.setup({ delay: null });
     renderView(fx, KEY, path(), JournalView);
     await loaded();
-    await user.click(screen.getByRole("searchbox"));
+    await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
     await user.paste("40");
     await loaded(2); // #40 and #140
     await open(user, 40);
@@ -226,7 +226,7 @@ describe("search, «Этап», and a link to an entry", () => {
     const user = userEvent.setup({ delay: null });
     renderView(fx, KEY, path(), JournalView);
     await loaded();
-    await user.click(screen.getByRole("searchbox"));
+    await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
     await user.paste("ре");
     await waitFor(() => expect(rows().length).toBeLessThan(143), { timeout: 4000 });
     expect(headings(scroller())[0].querySelector("mark[data-slot=hit]")).toHaveTextContent("ре");
@@ -357,7 +357,7 @@ describe("live and empty", () => {
     expect(screen.getByText("Решений ещё нет — они появятся на этапе «ревью»")).toBeInTheDocument();
     expect(screen.queryByText(/«карта»/)).toBeNull();
     // p1-assess-craft-journal#craft-8: nothing to search or filter — the toolbar holds no control (ux 2)
-    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: /^Поиск/ })).toBeNull();
     expect(screen.queryByRole("combobox", { name: /^Этап/ })).toBeNull();
     a.unmount();
     const b = renderOver(fx, { ...small, now: { ...now, stage: "p1-map" }, journal: [] }, runPath(keyOf(SMALL), { view: "journal" }), JournalView);
@@ -396,7 +396,7 @@ describe("live and empty", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Журнал решений не прочитан: EISDIR: illegal operation on a directory, read");
     expect(screen.queryByText("Решений ещё нет — они появятся на этапе «карта»")).toBeNull();
     // p1-assess-craft-journal#craft-8: nothing to search or filter — the toolbar holds no control (ux 2)
-    expect(screen.queryByRole("searchbox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: /^Поиск/ })).toBeNull();
     expect(screen.queryByRole("combobox", { name: /^Этап/ })).toBeNull();
     a.unmount();
     const b = renderOver(fx, { ...run, source: "record", errors: folder }, path(), JournalView);
@@ -434,7 +434,7 @@ describe("p1-assess-craft-journal#craft-1: one list, no stage rail", () => {
     const user = userEvent.setup({ delay: null });
     renderView(fx, KEY, path(), JournalView);
     await loaded();
-    const search = screen.getByRole("searchbox");
+    const search = screen.getByRole("combobox", { name: /^Поиск/ });
     await user.click(search);
     await user.keyboard("g");
     expect(document.activeElement).toBe(search);
@@ -568,7 +568,7 @@ describe("f8: decisions in number order, reachable narrow, measured", () => {
     // f25 distill: «Этап» with its one option chosen carries nothing (ux 2)
     expect(screen.queryByRole("combobox", { name: /^Этап/ })).toBeNull();
     expect(only.querySelector("[data-slot=group-count]")).not.toHaveClass("min-w-count");
-    await user.type(screen.getByRole("searchbox"), "way 7");
+    await user.type(screen.getByRole("combobox", { name: /^Поиск/ }), "way 7");
     expect(bar()).toHaveTextContent("1 из 12 решений");
     expect(headings(scroller())[0]).toHaveTextContent(/^проход 1 · карта$/);
   });
@@ -649,7 +649,7 @@ describe("f25: fewer controls — the toolbar holds the search and «Этап» 
       const before = measure();
       expect(before.items.map(([id]) => id)).toEqual(["search", "filter-stage"]);
       expect(before.folded).toBe(false);
-      await user.click(within(toolbar).getByRole("searchbox"));
+      await user.click(within(toolbar).getByRole("combobox", { name: /^Поиск/ }));
       await user.paste("#999");
       await user.keyboard("{Enter}");
       // «is there a decision #999?» is answered in the list's own place

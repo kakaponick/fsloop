@@ -163,11 +163,11 @@ describe("p3-verdict-critic-craft-verdict#craft-3, p3-verdict-critic-code-verdic
     expect(marked()).toEqual([x]);
     // in the search a digit is text: no row is marked, nothing is rated
     const sent = app.sent.length;
-    await user.click(screen.getByRole("searchbox"));
+    await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
     expect(marked()).toEqual([]);
     await user.keyboard("1");
     expect(app.sent).toHaveLength(sent);
-    await user.clear(screen.getByRole("searchbox"));
+    await user.clear(screen.getByRole("combobox", { name: /^Поиск/ }));
     // back on the toolbar: «3» rates the marked row, and focus goes on to the next one without a verdict
     view.getByRole("button", { name: "Свернуть все находки" }).focus();
     await waitFor(() => expect(marked()).toEqual([x]));

@@ -5,10 +5,10 @@
 // `/` does not focus draws no cap (ux 0: an element says only what is true of it). It carries its floor — its chrome
 // and its placeholder whole — for the adaptive toolbar to measure, so the toolbar folds before the placeholder is cut.
 //
-// On ui-sdk: the field is its input — in the adaptive toolbar the toolbar's input, so the field holds the toolbar's
-// one Tab stop and ←/→ leave it at its ends —, the history its menu, the buttons its buttons.
-import { Input } from "@ui-sdk/react/input";
-import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuTrigger } from "@ui-sdk/react/menu";
+// On ui-sdk (code-6): the field is an Autocomplete — in the adaptive toolbar rendered as the toolbar's input, so it
+// holds the toolbar's one Tab stop and ←/→ leave it at its ends —, the history its listbox (Recent Searches: the
+// field stays a combobox, focus in it), the clear and history buttons its Clear and Trigger.
+import { Autocomplete, AutocompleteClear, AutocompleteContent, AutocompleteEmpty, AutocompleteGroup, AutocompleteGroupLabel, AutocompleteInput, AutocompleteItem, AutocompleteList, AutocompleteTrigger, createAutocompleteController } from "@ui-sdk/react/autocomplete";
 import { ToolbarInput } from "@ui-sdk/react/toolbar";
 import { HistoryIcon, SearchIcon, XIcon } from "lucide-react";
 import { Fragment, useContext, useRef, useState, type ComponentProps, type ReactNode } from "react";
@@ -36,44 +36,56 @@ export interface SearchBoxProps {
   className?: string;
 }
 
+/** The history as the Autocomplete's data: one group under its label. */
+type HistoryGroup = { type: "group"; label: string; items: string[] };
+
 export function SearchBox({ value, onChange, placeholder, history, onCommit, shortcut = true, className }: SearchBoxProps) {
   const own = useRef<HTMLInputElement | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [search] = useState(createAutocompleteController);
+  // the list stands under the whole field, its end at the history button's, as the menu it replaced
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
   const join = useContext(InToolbar);
-  const choose = (term: string) => {
-    onChange(term);
-    onCommit(term);
-    own.current?.focus();
-  };
-  const field: Omit<ComponentProps<"input">, "value" | "defaultValue"> & { value: string } = {
+  const field: ComponentProps<"input"> = {
     ref: own,
     type: "search",
     "aria-label": `${SEARCH_LABEL}: ${placeholder}`,
     placeholder,
-    value,
-    onChange: (event) => onChange(event.target.value),
     onBlur: () => {
       if (value.trim()) onCommit(value);
     },
     onKeyDown: (event) => {
-      if (event.key === "Enter") onCommit(value);
-      else if (event.key === "Escape" && value) {
-        event.preventDefault();
-        onChange("");
-      } else if (event.key === "ArrowDown") {
-        event.preventDefault();
-        setHistoryOpen(true);
-      }
+      // Escape on a closed list clears the text, as the field always did; on an open one it is the list's, which
+      // closes and keeps the text
+      if (event.key !== "Escape" || search.isOpen() || !value) return;
+      event.preventDefault();
+      search.clear({ reason: "escape-key", event: event.nativeEvent });
     },
     className: "h-full min-w-0 flex-1 bg-transparent px-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden",
   };
   return (
+    <Autocomplete
+      controller={search}
+      value={value}
+      onValueChange={(next, details) => {
+        onChange(next);
+        // a term chosen from the history is committed again, as Enter commits one typed
+        if (details.reason === "item-press") onCommit(next);
+      }}
+      // typing narrows nothing and opens nothing: the history opens by ↓ or its button, whole
+      onOpenChange={(open, details) => {
+        if (open && details.reason === "input-change") details.cancel();
+      }}
+      items={[{ type: "group", label: HISTORY_LABEL, items: [...history] } satisfies HistoryGroup]}
+      filter={false}
+      onSubmit={(term) => onCommit(term)}
+    >
     <div
+      ref={setBox}
       data-slot="table-search"
       className={cn(FIELD.input, "relative w-full min-w-0 pr-0.5 pl-2", className)}
     >
       <SearchIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-      {join ? <ToolbarInput {...field} data-flex-field="" /> : <Input {...field} data-flex-field="" />}
+      {join ? <ToolbarInput {...field} data-flex-field="" render={<AutocompleteInput />} /> : <AutocompleteInput {...field} data-flex-field="" />}
       {/* the field's floor for the toolbar to measure: the placeholder at the field's padding and type, unseen, unread,
           out of the flow — so the toolbar folds its other items before the placeholder is cut (table #12) */}
       <span aria-hidden="true" data-flex-sizer="" data-text={placeholder} className="pointer-events-none invisible absolute top-0 left-0 px-1.5 text-sm whitespace-nowrap after:content-[attr(data-text)]" />
@@ -82,41 +94,48 @@ export function SearchBox({ value, onChange, placeholder, history, onCommit, sho
         {/* the clear button keeps its box while there is nothing to clear: an empty, unread box of its size (Strict 1) */}
         {value ? (
           <Hint label={CLEAR_LABEL} keys={["Escape"]}>
-            <KitButton size="icon-xs" aria-label={CLEAR_LABEL} onClick={() => choose("")}>
+            <KitButton size="icon-xs" aria-label={CLEAR_LABEL} trigger={<AutocompleteClear />}>
               <XIcon aria-hidden="true" />
             </KitButton>
           </Hint>
         ) : (
           <span aria-hidden="true" data-slot="search-clear-box" className="invisible size-6 shrink-0" />
         )}
-        <Menu open={historyOpen} onOpenChange={setHistoryOpen}>
-          <Hint label={HISTORY_LABEL} keys={["ArrowDown"]}>
-            <KitButton size="icon-xs" aria-label={HISTORY_LABEL} trigger={<MenuTrigger />}>
-              <HistoryIcon aria-hidden="true" />
-            </KitButton>
-          </Hint>
-          <MenuContent align="end" sideOffset={4} className={cn(OVERLAY, OVERLAY_MOTION, "max-w-80 min-w-56 p-1")}>
-            <MenuGroup>
-              <MenuGroupLabel className="flex h-7 items-center px-2 text-xs font-semibold text-ink-2">{HISTORY_LABEL}</MenuGroupLabel>
-              {!history.length && (
-                <MenuItem disabled className={LIST_ROW}>
-                  {HISTORY_EMPTY}
-                </MenuItem>
-              )}
-              {history.map((term) => (
-                <MenuItem key={term} value={term} onSelect={() => choose(term)} className={LIST_ROW}>
-                  <span className="truncate" title={term}>
-                    {term}
-                  </span>
-                </MenuItem>
-              ))}
-            </MenuGroup>
-          </MenuContent>
-        </Menu>
+        <Hint label={HISTORY_LABEL} keys={["ArrowDown"]}>
+          <KitButton size="icon-xs" aria-label={HISTORY_LABEL} trigger={<AutocompleteTrigger />}>
+            <HistoryIcon aria-hidden="true" />
+          </KitButton>
+        </Hint>
       </span>
     </div>
+      <AutocompleteContent anchor={box} align="end" sideOffset={4} className={cn(OVERLAY, OVERLAY_MOTION, "max-w-80 min-w-56 p-1")}>
+        <AutocompleteEmpty className="flex flex-col">
+          <span className={HISTORY_HEAD}>{HISTORY_LABEL}</span>
+          <span className={cn(LIST_ROW, "text-muted-foreground")}>{HISTORY_EMPTY}</span>
+        </AutocompleteEmpty>
+        <AutocompleteList>
+          {(state) =>
+            (state.items as HistoryGroup[]).map((group) => (
+              <AutocompleteGroup key={group.label}>
+                <AutocompleteGroupLabel className={HISTORY_HEAD}>{group.label}</AutocompleteGroupLabel>
+                {group.items.map((term) => (
+                  <AutocompleteItem key={term} value={term} className={LIST_ROW}>
+                    <span className="truncate" title={term}>
+                      {term}
+                    </span>
+                  </AutocompleteItem>
+                ))}
+              </AutocompleteGroup>
+            ))
+          }
+        </AutocompleteList>
+      </AutocompleteContent>
+    </Autocomplete>
   );
 }
+
+/** The history's label row, the menu's group label it replaces. */
+const HISTORY_HEAD = "flex h-7 items-center px-2 text-xs font-semibold text-ink-2";
 
 /** A text with the search's hits marked (table #12: hits are highlighted). */
 export function Highlight({ text, tokens }: { text: string; tokens: readonly string[] }): ReactNode {
