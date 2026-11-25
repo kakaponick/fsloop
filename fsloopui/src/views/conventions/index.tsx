@@ -2,7 +2,7 @@
 // interface — an index, not a wall. The conventions are grouped by design check under the shared sticky headings, each
 // heading the link to the check's report, counting only what neither the tab nor its own line says; each convention is
 // one 44 px row of the list idiom: its pattern leads, the solution's first sentence under it after the check's own
-// dash. The row opens in place into the solution whole, then «Где в коде» — running text as written, each place a copy
+// dash. The row opens in place into the solution whole, then «Место в коде» — running text as written, each place a copy
 // button in place — and «Правило», each law code named beside it, «не записано» where the check wrote none; a line the
 // parser could not split leads with its first clause and reads on from after it. The search narrows the list, the hits
 // marked. A report or a run folder that cannot be read fails in its own place (rules/ui → Conventions 14). Read-only.
@@ -38,6 +38,7 @@ import {
   GroupHeading,
   Hint,
   itemName,
+  lineNodes,
   ListCaption,
   MissingLine,
   NotRecorded,
@@ -67,7 +68,7 @@ import { CONVENTIONS_PART, COPIED_LEAD, DESIGN_CHECK_NOUN, groupTitle, LABELS, l
 export const CONVENTIONS_VIEW = "conventions";
 
 /** The search looks in every part of a convention; the places and the launch match as identifiers (table #12). The
- * placeholder names what it looks in by the words the view shows: the row's text, «Где в коде» and «Правило». */
+ * placeholder names what it looks in by the words the view shows: the row's text, «Место в коде» and «Правило». */
 export const SEARCH: SearchDef<Convention> = {
   identifiers: (c) => [...placesOf(c.example), c.launch],
   text: (c) => (c.pattern ? [c.pattern, c.solution, c.example, c.rule] : [c.text]),
@@ -126,25 +127,45 @@ function unsplitOf(text: string): { lead: string; rest: string | null } {
 const CLAUSE_END = /[.!?…](?=\s+[«"(`\p{Lu}\d]|\s*$)|:?[ \t]*\r?\n|:;\s/u;
 const LIST_MARK = /^\s*(?:[-*•]|\d+[.)])\s+/;
 
-/** The first sentence of running text, its code marks kept, for one line of a row. */
-export function firstClause(text: string): string {
+/** The first sentence of running text, its code marks kept. */
+export function firstSentence(text: string): string {
   const body = text.replace(LIST_MARK, "");
   const end = CLAUSE_END.exec(body);
   const clause = end ? body.slice(0, end.index + (/^[.!?…]/.test(end[0]) ? 1 : 0)) : body;
   return clause.replace(DANGLING, "").replace(/\s+/g, " ").trim();
 }
 
-/** A one-line clause as the row draws it: its code spans in mono, as the open row shows them (craft-4). */
-function lineNodes(clause: string, paint: (text: string) => ReactNode): ReactNode[] {
-  return clause.split(/(`[^`]+`)/).map((part, k) =>
-    k % 2 ? (
-      <code key={k} className="font-mono">
-        {paint(part.slice(1, -1))}
-      </code>
-    ) : (
-      <span key={k}>{paint(part)}</span>
-    ),
-  );
+/** The characters a row's second line holds whole at a 900 px viewport — 809 px of xs after the margin — with room
+ * for its code in mono and its capitals (craft-1: the line is planned to fit, never cut by the box). */
+const LINE_ROOM = 112;
+/** A shorter clause says too little to name the solution: the cut looks past it. */
+const LINE_FLOOR = 40;
+
+/** Where a sentence past the line's room ends: its first clause boundary past the floor that fits — a comma, a semicolon,
+ * a colon, before a parenthesis or a dash —, never inside code, a quote or a parenthesis; else its last word that fits. */
+function clauseEnd(sentence: string): number {
+  let code = false;
+  let depth = 0;
+  let word = -1;
+  for (let i = 0; i < Math.min(sentence.length, LINE_ROOM + 1); i++) {
+    const ch = sentence[i];
+    if (ch === "`") code = !code;
+    if (code || ch === "`") continue;
+    if (ch === " ") word = i;
+    if (ch === "«" || ch === "(") depth++;
+    else if ((ch === "»" || ch === ")") && depth > 0) depth--;
+    if (depth > 0 || i < LINE_FLOOR) continue;
+    if (/[,;:]/.test(ch) || (ch === " " && /^(?:\(|[—–] )/.test(sentence.slice(i + 1, i + 3)))) return i;
+  }
+  return word > 0 ? word : LINE_ROOM;
+}
+
+/** A row's second line from running text: its first sentence, its code marks kept; a sentence past the line's room
+ * ends on its first clause that fits, at a word, and says it goes on («…»). The open row shows it whole (ux 2). */
+export function firstClause(text: string): string {
+  const sentence = firstSentence(text);
+  if (sentence.length <= LINE_ROOM) return sentence;
+  return `${sentence.slice(0, clauseEnd(sentence)).replace(/[\s,;:]+$/, "")}…`;
 }
 
 /** The separator the design check wrote between a pattern and its solution: the row and the open row keep it, so the
@@ -308,7 +329,7 @@ function Conventions({ run }: { run: LoadedRun }) {
               />
             )}
             {searching && q.rows.length === 0 ? (
-              <EmptyState form="filtered" noun={NOUNS.convention} filters={filterSummary([], prefs.filters, prefs.search)} onReset={() => setPrefs({ filters: {}, search: "" })} />
+              <EmptyState form="filtered" noun={NOUNS.convention} filters={filterSummary([], prefs.filters, prefs.search)} onlySearch onReset={() => setPrefs({ filters: {}, search: "" })} />
             ) : (
               <FlatList label={CONVENTIONS_PART}>
                 {shownGroups.map((g) => {
@@ -386,6 +407,8 @@ const Row = memo(function Row({ convention: c, runKey, resolve, toks, open, targ
   const after = parts ? parts.solution : (whole?.rest ?? null);
   const clause = after !== null && !open ? firstClause(after) : null;
   const second = clause === null ? null : rowLine(clause);
+  // the line's title is its sentence whole, the part a clause cut off included
+  const sentence = clause === null || after === null ? "" : rowLine(firstSentence(after));
   const href = conventionPath(runKey, c.n);
   return (
     <ExpandRow
@@ -407,7 +430,7 @@ const Row = memo(function Row({ convention: c, runKey, resolve, toks, open, targ
                   {lineNodes(clause, hl)}
                 </>
               ),
-              title: second,
+              title: sentence,
             }
       }
       fact={outside ? <OutOfFilter /> : undefined}
@@ -426,7 +449,7 @@ const Row = memo(function Row({ convention: c, runKey, resolve, toks, open, targ
   );
 });
 
-/** The open row: the solution whole, then «Где в коде» and «Правило» — every block running text; a line with no split,
+/** The open row: the solution whole, then «Место в коде» and «Правило» — every block running text; a line with no split,
  * its text after the lead, «не записано» when none follows it. */
 function Detail({ parts, rest, resolve, highlight }: { parts: ConventionParts | null; rest: string | null; resolve: Resolve; highlight: (text: string) => ReactNode }) {
   const running = (text: string) => <RunningText text={text} resolve={resolve} renderLink={routerLink} highlight={highlight} />;

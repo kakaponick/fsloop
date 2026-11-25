@@ -15,8 +15,6 @@ import { baseName, fileFailure, folderFailure } from "./failure.ts";
 import { FIELD } from "./field.tsx";
 import { Loading } from "./loading.tsx";
 import { PartFailed, partFailedText } from "./part-failed.tsx";
-import { UiProvider } from "./provider.tsx";
-import { CountSelect } from "./select.tsx";
 
 describe("loading", () => {
   test("«Загрузка…» with a spinner, centred in the region it fills, as a status", () => {
@@ -190,39 +188,6 @@ describe("code-6: one field look (DESIGN.md → Controls, The Focus Rule)", () =
   test("the search, the verdict's note and the kit read it; no field is left on `border-input` or `border-ring`", () => {
     for (const rel of ["table/search.tsx", "views/findings/verdict.tsx", "kit/Kit.tsx"]) expect(read(rel), rel).not.toMatch(/border-input|:border-ring\b/);
     for (const rel of ["table/search.tsx", "views/findings/verdict.tsx"]) expect(read(rel), rel).toMatch(/\bFIELD\.(input|textarea)\b/);
-  });
-});
-
-describe("craft-3: a select that cannot change now (ui → Blocked action; DESIGN.md → Controls)", () => {
-  const OPTIONS = [
-    { value: "opus", label: "opus" },
-    { value: "sonnet", label: "sonnet" },
-  ];
-
-  test("dimmed, focusable and inert: no pointer and no hover ground, its list never opens; its reason in its tooltip", async () => {
-    const user = userEvent.setup();
-    const change = vi.fn();
-    render(
-      <UiProvider>
-        <CountSelect label="Критик кода" blocked="Этот критик нужен проверке этапа — выключить нельзя" value="opus" onValueChange={change} options={OPTIONS} />
-        <CountSelect label="Исполнитель" value="opus" onValueChange={change} options={OPTIONS} />
-      </UiProvider>,
-    );
-    const blocked = screen.getByRole("combobox", { name: "Критик кода" });
-    const free = screen.getByRole("combobox", { name: "Исполнитель" });
-    await applyStylesheet();
-    expect([getComputedStyle(blocked).cursor, getComputedStyle(blocked).opacity]).toEqual(["default", "0.5"]);
-    expect([getComputedStyle(free).cursor, getComputedStyle(free).opacity]).toEqual(["pointer", "1"]);
-    // the hover ground is the live select's alone
-    expect(free.className).toMatch(/(^| )hover:bg-muted/);
-    expect(blocked.className).not.toMatch(/(^| )hover:bg-muted/);
-    await user.tab();
-    expect(blocked).toHaveFocus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Этот критик нужен проверке этапа — выключить нельзя$/);
-    await user.keyboard("{Enter}");
-    await user.click(blocked);
-    expect(screen.queryByRole("option")).toBeNull();
-    expect(change).not.toHaveBeenCalled();
   });
 });
 

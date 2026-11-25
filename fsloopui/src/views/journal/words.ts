@@ -4,12 +4,10 @@
 /** What failed, when the journal cannot be read: «Журнал решений не прочитан: <причина>»; the list's name too. */
 export const JOURNAL_PART = "Журнал решений";
 
-/** The «Этап» filter: its name, and its search's placeholder. */
-export const STAGE_FILTER = { label: "Этап", placeholder: "Найти этап" } as const;
 /** The search's placeholder: every field it looks in, «id» for a decision's number and its refs' ids (cand-20). */
 export const SEARCH_PLACEHOLDER = "Вопрос, решение, почему, этап, id";
-/** The toolbar's name for a screen reader: all it holds — the search and «Этап». */
-export const TOOLBAR_LABEL = "Поиск и фильтр журнала решений";
+/** The toolbar's name for a screen reader: all it holds — the search, the view's one narrowing (improve-9). */
+export const TOOLBAR_LABEL = "Поиск по журналу решений";
 
 /** The open row's blocks: why the run decided so, and the basis it names — its findings, units, reports, decisions. */
 export const LABELS = { why: "Почему", refs: "Основание" } as const;

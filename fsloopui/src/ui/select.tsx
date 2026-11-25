@@ -4,8 +4,8 @@
 // value alone, named by its row; each option carries its count over the
 // unfiltered set in a reserved tabular slot, a muted «0» — in the list only, never copied into the closed trigger
 // (table #11). The chosen option is the operator's own: its check is pencil. The list is raised like every overlay.
-// Inside a horizontal toolbar (`InToolbar`) a trigger joins the toolbar's one Tab stop through `ToolbarButton`; a select
-// that cannot change now wears the blocked look — dimmed, focusable, inert — with its reason in its tooltip.
+// Inside a horizontal toolbar (`InToolbar`) a trigger joins the toolbar's one Tab stop through `ToolbarButton`. A value
+// that cannot change now is shown as text by its caller, never as a select (DESIGN.md → Run Settings; code-3).
 import { Select, SelectContent, SelectEmpty, SelectInput, SelectItem, SelectItemIndicator, SelectList, SelectTrigger, type ListFilter } from "@ui-sdk/react/select";
 import { ToolbarButton } from "@ui-sdk/react/toolbar";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
@@ -15,7 +15,6 @@ import { cn } from "@/lib/utils";
 import { CONTROL_FOCUS } from "./button.tsx";
 import { InToolbar } from "./in-toolbar.ts";
 import { OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
-import { Hint } from "./tooltip.tsx";
 
 export interface CountOption {
   value: string;
@@ -57,12 +56,10 @@ export function OptionCount({ n }: { n: number | undefined }) {
   return <span className={cn("ml-auto min-w-count shrink-0 text-right text-muted-foreground tabular-nums", n > 0 && "text-foreground")}>{num(n)}</span>;
 }
 
-/** A trigger: a 28 px outline field showing «Поле: значение», its chevron in ink-3; live, the pointer and the muted
- * ground on hover and while open; blocked, the product's blocked look — dimmed to half, the default cursor, no ground
- * (DESIGN.md → Controls; ui → Blocked action). */
+/** A trigger: a 28 px outline field showing «Поле: значение», its chevron in ink-3; the pointer and the muted ground on
+ * hover and while open (DESIGN.md → Controls). */
 const TRIGGER = cn("inline-flex h-7 w-fit max-w-full items-center gap-1.5 rounded-md border border-border px-2.5 text-sm text-foreground", CONTROL_FOCUS);
 const LIVE = "cursor-pointer hover:bg-muted data-[open]:bg-muted";
-const BLOCKED = "cursor-default opacity-50";
 
 /** The trigger part, joined to the horizontal toolbar it stands in (`InToolbar`): one Tab stop for the toolbar, ←/→. */
 function Trigger(props: ComponentProps<typeof SelectTrigger>) {
@@ -101,12 +98,8 @@ export interface CountSelectProps {
   labelledBy?: string;
   /** What the closed trigger shows of the value, when it is more than the option's label (the operator's own mark). */
   display?: ReactNode;
-  /** The id of what tells the value's consequence — a setting row's second line —, read after the name; a blocked
-   * select is described by its reason instead. */
+  /** The id of what tells the value's consequence — a setting row's second line —, read after the name. */
   describedBy?: string;
-  /** Why the value cannot change now: the select stays focusable and read-only, the reason in its tooltip (ui → Blocked
-   * action). */
-  blocked?: string;
   value: string;
   onValueChange: (value: string) => void;
   options: readonly CountOption[];
@@ -114,13 +107,13 @@ export interface CountSelectProps {
 }
 
 /** A select over at most 7 options; a longer set is a combobox (throws, so a test catches the wrong choice). */
-export function CountSelect({ label, labelledBy, display, describedBy, blocked, value, onValueChange, options, className }: CountSelectProps) {
+export function CountSelect({ label, labelledBy, display, describedBy, value, onValueChange, options, className }: CountSelectProps) {
   const valueId = useId();
   if (options.length > SELECT_MAX_OPTIONS) throw new Error(`CountSelect «${label}»: ${options.length} options, a select holds at most ${SELECT_MAX_OPTIONS} — use CountCombobox`);
   const named = labelledBy ? { "aria-labelledby": `${labelledBy} ${valueId}` } : { "aria-label": label };
-  const described = describedBy && blocked === undefined ? { "aria-describedby": describedBy } : {};
+  const described = describedBy ? { "aria-describedby": describedBy } : {};
   const trigger = (
-    <Trigger {...named} {...described} className={cn(TRIGGER, blocked === undefined ? LIVE : BLOCKED, className)}>
+    <Trigger {...named} {...described} className={cn(TRIGGER, LIVE, className)}>
       <span className="flex min-w-0 items-center gap-1.5">
         {!labelledBy && <span className="text-muted-foreground">{label}:</span>}
         {/* the value's own label: the option's row would bring its count along */}
@@ -132,10 +125,8 @@ export function CountSelect({ label, labelledBy, display, describedBy, blocked, 
     </Trigger>
   );
   return (
-    <Select value={value} readOnly={blocked !== undefined} onValueChange={(next: string | null) => next !== null && onValueChange(next)}>
-      <Hint label={blocked ?? ""} disabled={blocked === undefined}>
-        {trigger}
-      </Hint>
+    <Select value={value} onValueChange={(next: string | null) => next !== null && onValueChange(next)}>
+      {trigger}
       <SelectContent align="start" sideOffset={4} className={CONTENT}>
         <SelectList className={LIST}>
           {options.map((option) => (

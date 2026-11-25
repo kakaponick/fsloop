@@ -32,7 +32,6 @@ import {
   GroupHeading,
   HeldStrip,
   Hint,
-  InView,
   itemName,
   Keys,
   LINK_LOOK,
@@ -390,18 +389,6 @@ function ListsSection() {
           </Case>
           <OverflowCueCase />
           <AddressCase />
-          <Case label="На экране: номера, которые список показывает, — в строке состояния, в рамке самой широкой формы">
-            <div className="flex max-w-xl flex-col gap-1 text-xs text-muted-foreground tabular-nums">
-              <div className="flex items-center gap-3 rounded-md border px-3 py-1.5">
-                <InView kind="entry" range={["40", "42"]} last="143" />
-                <span>143 решения</span>
-              </div>
-              <div className="flex items-center gap-3 rounded-md border px-3 py-1.5">
-                <InView kind="convention" range={null} last="26" />
-                <span>26 соглашений</span>
-              </div>
-            </div>
-          </Case>
         </div>
       </div>
     </Section>
@@ -609,14 +596,15 @@ function OverlaysSection() {
   );
 }
 
-/** The in-field cap of a key that focuses a field (`FieldCap`), on the product's own search: «/» focuses the field;
- * the cap steps aside while the field is focused or filled, its box kept. Focused, the field's border turns pencil. */
+/** The product's own search in its one field look: focused, its border turns pencil. It binds no key — the kit's
+ * tables already bind «/», each with its in-field cap (`FieldCap`), and a third binding would leave the key to
+ * whichever handler ran last (craft-verdict craft-3). */
 function FieldCapCase() {
   const [value, setValue] = useState("");
   const [history, setHistory] = useState<readonly string[]>([]);
   return (
     <div className="w-80">
-      <SearchBox value={value} onChange={setValue} placeholder="Вопрос, решение, почему, этап, id" history={history} onCommit={(term) => setHistory((h) => pushHistory(h, term))} />
+      <SearchBox value={value} onChange={setValue} placeholder="Вопрос, решение, почему, этап, id" history={history} onCommit={(term) => setHistory((h) => pushHistory(h, term))} shortcut={false} />
     </div>
   );
 }

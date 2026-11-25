@@ -53,7 +53,7 @@ describe("the kit page on ui-sdk (design-22)", () => {
     expect(row).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("code-7: the kit renders the product's own parts — the conventions' place button and the search with its «/» cap —, never a copy of them", async () => {
+  test("code-7: the kit renders the product's own parts — the conventions' place button and the search in its field look —, never a copy of them", async () => {
     const kit = readFileSync(join(kitDir, "Kit.tsx"), "utf8");
     expect(kit).not.toMatch(/InputGroup|copyText\(body/);
     expect(kit).toMatch(/\bPlaceButton\b/);
@@ -65,13 +65,16 @@ describe("the kit page on ui-sdk (design-22)", () => {
     await user.tab();
     act(() => place.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Скопировать место$/);
-    // `FieldCap`'s case (f25, j74): the product's search, in its one field look, «/» its in-field cap
+    // the search's case (f25, j74): the product's search, in its one field look
     const overlays = section("overlays");
-    const box = within(overlays).getByRole("combobox", { name: /^Поиск/ }).closest("[data-slot=table-search]") as HTMLElement;
+    const field = within(overlays).getByRole("combobox", { name: /^Поиск/ });
+    const box = field.closest("[data-slot=table-search]") as HTMLElement;
     expect(box).toHaveClass(...FIELD.input.split(" "));
-    const cap = within(box).getByText("/");
-    expect(cap.tagName).toBe("KBD");
-    expect(cap.parentElement).toHaveAttribute("data-slot", "field-cap");
+    // p2-verdict-critic-craft-verdict#craft-3: it binds no «/» — the kit's tables bind it, each with its cap — so it
+    // draws no cap either, and the key never lands on it
+    expect(box.querySelector("[data-slot=field-cap]")).toBeNull();
+    await user.keyboard("/");
+    expect(field).not.toHaveFocus();
   });
 
   test("the fact list opens with its lead row at title-xl, the outcome rows after it", () => {

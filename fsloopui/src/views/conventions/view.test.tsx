@@ -15,7 +15,7 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import type { Convention } from "../../../shared/model.ts";
 import { FOUND_INSIDE, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
-import { applyStylesheet, leftEdge, usedBlockSize } from "../../app/layout-testing.ts";
+import { applyStylesheet, leftEdge, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { rowLine } from "@/ui";
@@ -109,15 +109,65 @@ describe("«Соглашения» as an index of conventions", () => {
     expect(whole).toBeGreaterThanOrEqual(11);
   });
 
+  test("p2-assess-craft-conventions#craft-1: tga/a098a7d4's 15 conventions — every second line whole at 1440 and at 900, a long first sentence ending on its first clause that fits, at a word, never cut mid-word", () => {
+    // tga/a098a7d4 reports/p1-decompose-design-check.md → CONVENTIONS, each solution's first sentence as written
+    const REAL15: [string, string][] = [
+      ["Молчание фонового сервиса на странице", "о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению. Страница не повторяет это ни в фактах шапки, ни в `PageFactsRow`, ни в «Следующем действии»."],
+      ["Ширины столбцов по умолчанию на 1280", "фиксированный столбец берёт ширину по самому широкому обычному значению из карты `*_ORDINARY_VALUES` рядом со столбцами и по заголовку вместе с иконкой сортировки. Ширина без запаса сверх этого, иначе на 1440 остаются пустые полосы."],
+      ["Ход идущего пакета", "один факт шапки «<обработано> из <всего> · <работа>». Когда есть сбои, часть «· N без итога» стоит отдельно."],
+      ["Итог пакета", "после конца итог остаётся фактом шапки, пока оператор его не открыл; id увиденного итога хранится в браузере. Это верно для любого конца: готово, с ошибками, отменён, истёк."],
+      ["Подтверждение", "решает `confirmMode`:\n  - Разрушающее действие (удаляет, снимает, останавливает, чистит очередь, стирает) вне модального окна → `ConfirmDialog`."],
+      ["Не прочитано состояние страницы", "не «читается…» навсегда и не пустота. Факт шапки в тоне danger: «Состояние не прочитано · <причина из failureText>» со ссылкой «Повторить»."],
+      ["Число с существительным", "любое число пишется через `formatCount` и согласованное существительное через `countText(n, FORMS)` («Поставлено 12 чатов», «2 ошибки»). Охват действия: выбор — «N выбранных»."],
+      ["Код на экране (Telegram, Bot API, HTTP, имена классов)", "никогда. Отказ Telegram переводит одна общая карта «код или семейство → слова», без субъекта."],
+      ["Тулбар", "- Закреплены только: поиск (`pinned flexible`), главное действие страницы с текстом (`pinned primary separated`) и, пока идёт пакет, его «Остановить» (`pinned primary`).\n- «Вид» и самый частый фильтр — `sticky`; остальные фильтры — обычные пункты."],
+      ["Главное действие страницы", "кнопка с текстом, а не квадратная иконка («Пригласить», «Добавить сервер», «Импортировать»)"],
+      ["Пустое состояние таблицы", "- «Ещё нет»: заголовок говорит, чего нет; одно-два предложения о настоящей причине (молчит фоновый сервис, нет аккаунтов, не было работы за период) и шаг `DataTableEmptyStep` — ссылка туда, где это создают. Без «ещё не подключено».\n- «Нет права» — `NoObjectAccess`."],
+      ["Причина, которую можно исправить", "это ссылка на место исправления, открытое на нужных строках (`tableHref` с фильтром или адрес настройки), либо пункт меню строки, который туда ведёт. «Повторить» не предлагается для отказа, который повтор не исправит."],
+      ["Переименованное место (j12)", "одно русское имя везде, где его читает оператор. На заголовке или вкладке — `GlossaryLabel`."],
+      ["Действие строки в работе", "ячейка состояния показывает `PendingWords` со словами «…ется» из одной карты раздела рядом с подписями действий. Пункт меню открывается заблокированным с теми же словами."],
+      ["Время и пояс", "время показывается в поясе отображения, пояс называется один раз: у столбца — в глоссарии заголовка (`SortableHeader zoned`), на странице объекта — в одном факте. Граница, которую сервер считает в UTC, пишет «UTC» прямо в строке."],
+    ];
+    const real: Convention[] = REAL15.map(([pattern, solution], k) => ({ ...base, n: k + 1, pattern, solution }));
+    renderOver(fx, { ...run, conventions: real }, PATH, ConventionsView);
+    const second = (n: number) => lines(row(n))[1];
+    // the rows the frame cut mid-word («…иконкой сорти…», «…шаг DataTableE…») and every row past the room end on a
+    // clause boundary — a comma, a colon, before a parenthesis — past the floor, else at a word, with «…»
+    expect(second(2)).toHaveTextContent(/^— фиксированный столбец берёт ширину по самому широкому обычному значению из карты \*_ORDINARY_VALUES рядом со…$/);
+    expect(second(7)).toHaveTextContent(/^— любое число пишется через formatCount и согласованное существительное через countText\(n, FORMS\)…$/);
+    expect(second(9)).toHaveTextContent(/^— Закреплены только: поиск \(pinned flexible\)…$/);
+    expect(second(11)).toHaveTextContent(/^— «Ещё нет»: заголовок говорит, чего нет; одно-два предложения о настоящей причине…$/);
+    expect(second(12)).toHaveTextContent(/^— это ссылка на место исправления, открытое на нужных строках…$/);
+    expect(second(15)).toHaveTextContent(/^— время показывается в поясе отображения, пояс называется один раз…$/);
+    // a first sentence that fits stays whole
+    expect(second(4)).toHaveTextContent(/^— после конца итог остаётся фактом шапки, пока оператор его не открыл; id увиденного итога хранится в браузере\.$/);
+    expect(second(11).firstElementChild).toHaveAttribute("title", "«Ещё нет»: заголовок говорит, чего нет; одно-два предложения о настоящей причине (молчит фоновый сервис, нет аккаунтов, не было работы за период) и шаг DataTableEmptyStep — ссылка туда, где это создают.");
+    // the room L2 has: the view region at 1440 beside the 20 rem sidebar, at 900 under the band, less the list's
+    // gutter, the view's gutters and the row's margin, its 8 px before and 12 px after the text
+    const ROW_EDGE = 24 + 8 + 12;
+    const room = { 1440: 1440 - 320 - SCROLLBAR - 2 * 24 - ROW_EDGE, 900: 900 - SCROLLBAR - 2 * 16 - ROW_EDGE };
+    const drawn = (line: HTMLElement) =>
+      [...(line.firstElementChild as HTMLElement).querySelectorAll(":scope > span, :scope > code")].reduce((w, part) => w + textWidth(part.textContent ?? "", { size: 12, mono: part.tagName === "CODE" }), 0);
+    for (let n = 1; n <= 15; n++) {
+      const line = second(n);
+      expect(drawn(line), `${n}: ${line.textContent}`).toBeLessThanOrEqual(room[900]);
+      expect(drawn(line)).toBeLessThanOrEqual(room[1440]);
+      // never cut mid-word: the line is the sentence whole, or ends on a whole word and «…»
+      expect(line.textContent, `${n}`).toMatch(/(?:[.!?…)»]|[\p{L}\d)`»]…)$|^— решает confirmMode$|Импортировать»\)$/u);
+    }
+  });
+
   test("grouped by design check under the shared sticky heading — its label the link to the check's report, named so; the launch id is not a second label", async () => {
     renderView(fx, KEY, PATH, ConventionsView);
     await loaded();
     expect(groups().map((g) => g.dataset.launch)).toEqual(["p1-decompose-design-check", "p2-decompose-design-check"]);
     const h = heading("p1-decompose-design-check");
     expect(h).toHaveClass("sticky", "top-0", "z-10", "h-7");
-    // f24 cand-3: the link names where it leads in its own words, not only in a title
-    const link = within(h).getByRole("link", { name: "Отчёт проверки дизайна, проход 1" });
-    expect(groupTitle(1)).toBe("Отчёт проверки дизайна, проход 1");
+    // p2-assess craft-4: one compact heading names what the rows are and where they come from, still the link to the
+    // check's report (f24 cand-3)
+    const link = within(h).getByRole("link", { name: "Соглашения проверки дизайна, проход 1" });
+    expect(groupTitle(1)).toBe("Соглашения проверки дизайна, проход 1");
+    expect(groupTitle(null)).toBe("Соглашения проверки дизайна");
     expect(link).toHaveAttribute("href", runPath(KEY, { view: "reports", report: "p1-decompose-design-check" }));
     expect(link).not.toHaveAttribute("title");
     expect(within(h).getByRole("heading", { level: 3 })).toBeInTheDocument();
@@ -143,7 +193,9 @@ describe("«Соглашения» as an index of conventions", () => {
     // a caption of the list's own; the line of a check that recorded none stays in its group
     expect(scroller().querySelector(":scope > [data-slot=list-caption]")).toBeNull();
     expect(scroller().firstElementChild).toHaveAttribute("data-slot", "convention-missing");
-    expect(LABELS).toEqual({ example: "Где в коде", rule: "Правило" });
+    // p2-assess craft-5: one concept, one word — the open row's block and the search's placeholder both say «место в коде»
+    expect(LABELS).toEqual({ example: "Место в коде", rule: "Правило" });
+    expect(SEARCH_PLACEHOLDER).toBe("Текст соглашения, место в коде, правило");
     await applyStylesheet();
     // the not-found line's text starts on the rows' content edge, after the margin
     const line = scroller().querySelector("[data-slot=convention-missing]") as HTMLElement;
@@ -338,7 +390,7 @@ describe("the open row: «Пример» as written, each place copied in place;
     expect(solution.querySelectorAll("li")).toHaveLength(3);
     expect(panel(9)).not.toHaveTextContent("не записано");
     await open(user, 9);
-    expect(lines(row(9))[1]).toHaveTextContent(/^— Закреплены только: поиск \(pinned flexible\), главное действие страницы с текстом \(pinned primary separated\) и, пока идёт пакет, его «Остановить» \(pinned primary\)\.$/);
+    expect(lines(row(9))[1]).toHaveTextContent(/^— Закреплены только: поиск \(pinned flexible\)…$/);
   });
 
   test("f24 craft-4, cand-1: the second line ends on the solution's first sentence, its code spans in mono as in the open row", () => {
@@ -346,9 +398,12 @@ describe("the open row: «Пример» as written, each place copied in place;
     const second = lines(row(1))[1];
     expect(second).toHaveTextContent(/^— о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению\.$/);
     expect(second.firstElementChild).toHaveAttribute("title", "о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению.");
+    // p2-assess craft-1: a first sentence past the line's room ends on its first clause that fits, the sentence whole
+    // in the title
     const codes = [...lines(row(9))[1].querySelectorAll("code")];
-    expect(codes.map((c) => c.textContent)).toEqual(["pinned flexible", "pinned primary separated", "pinned primary"]);
+    expect(codes.map((c) => c.textContent)).toEqual(["pinned flexible"]);
     for (const c of codes) expect(c).toHaveClass("font-mono");
+    expect(lines(row(9))[1].firstElementChild).toHaveAttribute("title", "Закреплены только: поиск (pinned flexible), главное действие страницы с текстом (pinned primary separated) и, пока идёт пакет, его «Остановить» (pinned primary).");
   });
 
   test("f24 map craft-2: every law code of «Правило» is named beside it — in code or bare as the check wrote it; any other words stay as written", async () => {
@@ -467,12 +522,15 @@ describe("the address, the search and the states", () => {
     expect(within(row(3)).getByText("вне фильтра")).toBeInTheDocument();
   });
 
-  test("a search that keeps none: «Нет соглашений, подходящих под фильтры», and «Сбросить фильтры» brings them back", async () => {
+  test("p2-assess-craft-conventions#craft-2: a search that keeps none names the search, the view's one narrowing — «Нет соглашений, подходящих под поиск», and «Сбросить поиск» brings them back", async () => {
     const user = userEvent.setup({ delay: null });
     writePref(`table:conventions:run:${KEY}`, { filters: {}, search: "nothing-like-it" });
     renderOver(fx, run, PATH, ConventionsView);
-    expect(screen.getByText("Нет соглашений, подходящих под фильтры")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
+    expect(screen.getByText("Нет соглашений, подходящих под поиск")).toBeInTheDocument();
+    expect(screen.getByText("Поиск: «nothing-like-it»")).toBeInTheDocument();
+    expect(screen.queryByText(/фильтр/i)).toBeNull();
+    // the field's ✕ says the same verb; this is the empty state's own button
+    await user.click(within(document.querySelector("[data-slot=empty-state]") as HTMLElement).getByRole("button", { name: "Сбросить поиск" }));
     expect(rows()).toHaveLength(26);
   });
 

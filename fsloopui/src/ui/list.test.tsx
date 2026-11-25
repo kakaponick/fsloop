@@ -6,11 +6,11 @@ import { settle } from "@ui-sdk/core/testing";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
 import { NOUNS } from "../../shared/text.ts";
 import { flatItem, FlatList } from "./flat-list.tsx";
-import { ExpandRow, FOUND_INSIDE, GROUP_HEADING, GroupHeading, ListCaption, ListRow, MarginCell, ROW_RULE, rowLine, useOpenRows } from "./list.tsx";
+import { codeLine, ExpandRow, FOUND_INSIDE, GROUP_HEADING, GroupHeading, ListCaption, ListRow, MarginCell, ROW_RULE, rowLine, useOpenRows } from "./list.tsx";
 import { ListPopover } from "./list-popover.tsx";
 import { copyItem, Menu } from "./menu.tsx";
 import { useReveal } from "./reveal.ts";
@@ -477,6 +477,92 @@ describe("p1-decompose-design-check#design-1: ListCaption — how a view's capti
   });
 });
 
+describe("p3-decompose-design-check: the list's shared parts of pass 3 (u19)", () => {
+  test("inline code in a one-line row, p2-assess-craft-journal#craft-2: the run's code marks become mono spans through the caller's paint, the plain text whole in the line's title", () => {
+    // tga/a098a7d4 journal.md, decision #3, as written
+    const line = codeLine("none: every brief `Slice: —`, `## Parity` `—`", (t) => <b>{t}</b>);
+    expect(line.title).toBe("none: every brief Slice: —, ## Parity —");
+    render(<ListRow name="Source configured — which slices does this run port?" second={line} />);
+    const second = lines(document.querySelector("[data-slot=list-row]") as HTMLElement)[1];
+    expect(second).toHaveTextContent(/^none: every brief Slice: —, ## Parity —$/);
+    expect([...second.querySelectorAll("code")].map((c) => [c.textContent, c.className])).toEqual([
+      ["Slice: —", "font-mono"],
+      ["## Parity", "font-mono"],
+      ["—", "font-mono"],
+    ]);
+    // the caller's paint (a search's hits) reaches the code and the words between alike
+    expect(second.querySelectorAll("code > b")).toHaveLength(3);
+    expect(second.firstElementChild).toHaveAttribute("title", line.title);
+    // running text's breaks and list marks become spaces, a stray mark is no code
+    expect(codeLine("- a `b`\n- c ` d").title).toBe("a b c d");
+  });
+
+  test("p2-assess-craft-critics#craft-5: a list of settings keeps the 24 px margin with no rule — its rows and headings alike (`ruled={false}`); every other list keeps the rule", () => {
+    const { container } = render(
+      <div>
+        <GroupHeading label="Ревью" ground="raised" ruled={false} />
+        <MarginCell ruled={false} />
+        <GroupHeading label="проход 1 · карта" />
+      </div>,
+    );
+    const [heading, cell, ruled] = [...container.querySelectorAll<HTMLElement>("[data-slot=list-margin]")];
+    for (const plain of [heading, cell]) {
+      expect(plain).toHaveClass("w-margin", "shrink-0");
+      expect(plain).not.toHaveClass("border-r");
+    }
+    expect(ruled).toHaveClass("w-margin", "border-r", "border-rule");
+  });
+
+  test("p2-assess-craft-journal#craft-4: a heading's bare count is named in full — «1 решение» — its face unchanged; with a reveal handler it is a control of that name", async () => {
+    const user = userEvent.setup();
+    const onCount = vi.fn();
+    const { rerender } = render(<GroupHeading label="проход 1 · разведка" count={1} noun={NOUNS.decision} />);
+    const heading = screen.getByRole("heading", { level: 3 });
+    expect(heading).toHaveTextContent(/^проход 1 · разведка1$/);
+    const count = within(heading).getByRole("img", { name: "1 решение" });
+    expect(count).toHaveTextContent(/^1$/);
+    expect(count).toHaveAttribute("title", "1 решение");
+    rerender(<GroupHeading label="проход 2 · ревью" count={44} shown={10} noun={NOUNS.decision} onCount={onCount} />);
+    const control = within(screen.getByRole("heading", { level: 3 })).getByRole("button", { name: "10 из 44 решений" });
+    expect(control).toHaveTextContent(/^10 из 44$/);
+    await user.click(control);
+    expect(onCount).toHaveBeenCalledOnce();
+    // a heading with no noun, or one of one group, names nothing
+    rerender(<GroupHeading label="Ревью" />);
+    expect(screen.queryByRole("img")).toBeNull();
+  });
+
+  test("p2-assess-craft-conventions#craft-3: a link in a cut line keeps its underline inside the clip — 4 px above and below the 16 px line — and neither the heading nor the row grows", async () => {
+    const { container } = render(
+      <div>
+        <GroupHeading label={<a href="#report">Соглашения проверки дизайна, проход 1</a>} />
+        <ListRow name="Модель" second={{ text: <a href="#role">fsloop-critic · по умолчанию</a>, title: "fsloop-critic · по умолчанию" }} />
+      </div>,
+    );
+    await applyStylesheet();
+    for (const link of container.querySelectorAll("a")) {
+      const clip = link.parentElement as HTMLElement;
+      const s = getComputedStyle(clip);
+      expect(s.overflow).toBe("hidden");
+      // the link's underline sits 3 px under the text and is 1 px thick (LINK_LOOK): 4 px of room holds it
+      expect([s.paddingTop, s.paddingBottom, s.marginTop, s.marginBottom]).toEqual(["4px", "4px", "-4px", "-4px"]);
+    }
+    expect(usedBlockSize(container.querySelector("[data-slot=group-heading]") as HTMLElement)).toBe(28);
+    expect(usedBlockSize(container.querySelector("[data-slot=list-row]") as HTMLElement)).toBe(44);
+  });
+
+  test("u23's stage glossary: a caption takes a node, whole in the title its caller gives", () => {
+    const { container } = render(
+      <ListCaption title="Что прогон решил без вас, по этапам.">
+        Что прогон решил без вас, по <abbr>этапам</abbr>.
+      </ListCaption>,
+    );
+    const caption = container.querySelector("[data-slot=list-caption]") as HTMLElement;
+    expect(caption).toHaveTextContent("Что прогон решил без вас, по этапам.");
+    expect(caption.querySelector("[title]")).toHaveAttribute("title", "Что прогон решил без вас, по этапам.");
+  });
+});
+
 /** A source file of the package, its line ends normalised. */
 const source = (path: string) => readFileSync(join(process.cwd(), "src", path), "utf8").replace(/\r\n/g, "\n");
 
@@ -687,9 +773,10 @@ describe("f2: the list idiom composed once", () => {
   test("p1-review-critic-code-2#cand-20: a row's line from text written for running text is one function — «Соглашения» and «Журнал» both take it", () => {
     expect(rowLine("решает `confirmMode`:\n  - Разрушающее действие → `ConfirmDialog`.\n  - Внутри окна → взвод.")).toBe("решает confirmMode: Разрушающее действие → ConfirmDialog. Внутри окна → взвод.");
     expect(rowLine("Взять\n`ExpandRow`  в обоих видах")).toBe("Взять ExpandRow в обоих видах");
+    // the design check of pass 3: the inline-code helper lives beside it, and neither view keeps a copy of either
     for (const site of ["views/journal/index.tsx", "views/conventions/index.tsx"]) {
-      expect(source(site), site).toMatch(/\browLine\(/);
-      expect(source(site), site).not.toMatch(/const (oneLine|rowLine) =/);
+      expect(source(site), site).toMatch(/\b(rowLine|codeLine)\(/);
+      expect(source(site), site).not.toMatch(/const (oneLine|rowLine|codeLine) =|function (lineNodes|codeLine)\b/);
     }
   });
 

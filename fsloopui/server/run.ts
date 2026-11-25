@@ -264,14 +264,12 @@ function conventionsOf(runDir: string, launches: LaunchJson[]): Convention[] {
   return out;
 }
 
-/** The journal's entries by their number, so every reader agrees on `#` order (rules/ui → Conventions 3). */
-const byNumber = (n: string) => {
-  const k = Number.parseInt(n, 10);
-  return Number.isNaN(k) ? Number.POSITIVE_INFINITY : k;
-};
+/** The journal's entries by their number — the one owner of `#` order, which every reader takes as handed (rules/ui →
+ * Conventions 3; code-1): a numeric compare, so «10» follows «9» whether or not the number carries a letter («j10»). */
+const byNumber = (a: string, b: string): number => a.localeCompare(b, "en", { numeric: true });
 
 function journalOf(json: RecordJson, findings: Finding[], units: Unit[], launches: Launch[]): JournalEntry[] {
-  const rows = [...json.journal].sort((a, b) => byNumber(a.n) - byNumber(b.n));
+  const rows = [...json.journal].sort((a, b) => byNumber(a.n, b.n));
   const found = (id: string, kind: string | null) => {
     if (kind === "finding") return findings.some((f) => f.id === id);
     if (kind === "unit") return units.some((u) => u.id === id);

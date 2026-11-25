@@ -21,19 +21,20 @@ export { ScrollBox, type CueEdge, type ScrollBoxProps } from "./overflow-cue.tsx
 export { Fold, FoldTrigger, useFold, type FoldProps } from "./fact-list.tsx";
 export { flatItem, FlatList, focusListStop, type FlatListProps } from "./flat-list.tsx";
 export { useAnnounce } from "./announce.ts";
-export { InView, inViewText, itemsInView, useInView, type InViewOptions, type InViewProps, type InViewRange } from "./in-view.tsx";
 export { FrameStrip, FrameThumb, FrameViewer, THUMB, WHEEL_GESTURE_GAP, type Frame } from "./frames.tsx";
 export { ListPopover, type ListPopoverProps } from "./list-popover.tsx";
 export { HeldStrip, heldStripText, heldVerb, type HeldCounts, type HeldLeftKind, type HeldNoun, type HeldVerb } from "./held-strip.tsx";
 export { keyLabel, Keys } from "./kbd.tsx";
-export { LINK_LOOK, LinkButton } from "./link-button.tsx";
+export { LINK_CLIP, LINK_LOOK, LinkButton } from "./link-button.tsx";
 export { Loading, LOADING_WORD } from "./loading.tsx";
 export {
+  codeLine,
   ExpandChevron,
   ExpandRow,
   FOUND_INSIDE,
   GROUP_HEADING,
   GroupHeading,
+  lineNodes,
   ListCaption,
   ListRow,
   MarginCell,

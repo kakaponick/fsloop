@@ -14,6 +14,7 @@ import { count as countText, num, ofCount, type Forms } from "../../shared/text.
 import { cn } from "@/lib/utils";
 import { Button } from "./button.tsx";
 import { FLAT_ASIDE, OneGroup } from "./flat-list.tsx";
+import { LINK_CLIP, LinkButton } from "./link-button.tsx";
 import { hitRanges } from "./hits.ts";
 import { FOCUS_ROW, markProps, OPEN_FRAME, type MarkState } from "./marks.tsx";
 import { RunningText } from "./running-text.tsx";
@@ -35,14 +36,17 @@ export const ROW_RULE = "relative border-b-0 after:pointer-events-none after:abs
 export interface MarginCellProps extends ComponentPropsWithoutRef<"span"> {
   /** The row's state: its lead dot, centred on a 20 px first line. None — the margin stays empty. */
   tone?: Tone;
+  /** Off in a list of settings, whose rows carry no state, no current and no edge mark: the 24 px stay, holding only
+   * the mismatch dot, with no rule beside them — on its rows and its headings alike (critics craft-5). */
+  ruled?: boolean;
 }
 
 /** The margin cell (DESIGN.md → Layout, The margin column): 24 px, ruled on its right, the same on every row, heading,
  * caption and open detail — and on every list that is not a `ListRow` (a setting's row, the environment's tree, the
  * overview's column words). It holds the row's dot, or a part of the row's own (a chevron). */
-export function MarginCell({ tone, className, children, ...rest }: MarginCellProps) {
+export function MarginCell({ tone, ruled = true, className, children, ...rest }: MarginCellProps) {
   return (
-    <span data-slot="list-margin" {...rest} className={cn("flex w-margin shrink-0 justify-center self-stretch border-r border-rule", className)}>
+    <span data-slot="list-margin" {...rest} className={cn("flex w-margin shrink-0 justify-center self-stretch", ruled && "border-r border-rule", className)}>
       {tone ? (
         <span className="flex h-5 items-center">
           <Dot tone={tone} />
@@ -54,15 +58,35 @@ export function MarginCell({ tone, className, children, ...rest }: MarginCellPro
   );
 }
 
-/** Text written as running text — a convention's solution, a journal's decision — on one line of a row: its breaks
- * and list marks become spaces, its code marks go, the words stay as written (rules/ui → Copy 1); the open row shows
- * it in its form (cand-20). */
-export const rowLine = (text: string): string =>
+/** Running text on one line, its code marks kept: its breaks and list marks become spaces. */
+const oneLine = (text: string): string =>
   text
     .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "")
-    .replace(/`/g, "")
     .replace(/\s+/g, " ")
     .trim();
+
+/** Text written as running text — a convention's solution, a journal's decision — on one line of a row: its breaks
+ * and list marks become spaces, its code marks go, the words stay as written (rules/ui → Copy 1); the open row shows
+ * it in its form (cand-20). A line's title, and its text where the row draws no code. */
+export const rowLine = (text: string): string => oneLine(text.replace(/`/g, ""));
+
+/** One line of text as a row draws it: each `code` span in mono, as the open row shows it, and the words between as
+ * written, all through the caller's `paint` (a search's hits); a stray mark is no code (journal craft-2, craft-4). */
+export function lineNodes(text: string, paint: (text: string) => ReactNode = (t) => t): ReactNode[] {
+  return text.split(/(`[^`]+`)/).map((part, k) =>
+    k % 2 ? (
+      <code key={k} className="font-mono">
+        {paint(part.slice(1, -1))}
+      </code>
+    ) : (
+      <span key={k}>{paint(part.replace(/`/g, ""))}</span>
+    ),
+  );
+}
+
+/** Running text as a row's line (the design check of pass 3: inline code in a one-line row): on one line, its code in
+ * mono through the caller's `paint`, the plain text whole in its title — «Журнал»'s question and decision. */
+export const codeLine = (text: string, paint?: (text: string) => ReactNode): { text: ReactNode; title: string } => ({ text: lineNodes(oneLine(text), paint), title: rowLine(text) });
 
 /** 4 + 20 + 16 + 16 + 4: one line 32, two 44, three 60. */
 const HEIGHT = ["h-8", "h-11", "h-15"] as const;
@@ -93,7 +117,7 @@ export interface ListRowProps extends Omit<ComponentPropsWithRef<"div">, "title"
 function Line({ line, ink, whole, id }: { line: ListLine; ink: string; whole: boolean; id?: string }) {
   return (
     <span id={id} data-slot="list-line" className={cn("flex min-w-0 text-xs", ink, whole ? "min-h-4" : "h-4")}>
-      <span title={whole ? undefined : titleOf(line)} className={cn("min-w-0", whole ? "break-words" : "truncate")}>
+      <span title={whole ? undefined : titleOf(line)} className={cn("min-w-0", whole ? "break-words" : ["truncate", LINK_CLIP])}>
         {textOf(line)}
       </span>
     </span>
@@ -362,6 +386,10 @@ export interface GroupHeadingProps {
    * the rows above end on no rule of their own, so the heading draws one above it too (craft-15). */
   ground?: "sheet" | "shell" | "raised";
   level?: 2 | 3 | 4;
+  /** Off over a list of settings, whose rows draw their margin with no rule (`MarginCell`'s `ruled`). */
+  ruled?: boolean;
+  /** The count becomes a control that brings the group's rows into view, named by its full form («12 решений»). */
+  onCount?: () => void;
   className?: string;
 }
 
@@ -369,7 +397,7 @@ export interface GroupHeadingProps {
  * rule already stands there (a row is never ruled twice, craft-6). */
 const RAISED = "border-t bg-popover [[data-slot=list-row]+&]:border-t-0";
 
-export function GroupHeading({ label, count: passed, shown: kept = passed, noun: forms, fact, ground = "sheet", level = 3, className }: GroupHeadingProps) {
+export function GroupHeading({ label, count: passed, shown: kept = passed, noun: forms, fact, ground = "sheet", level = 3, ruled = true, onCount, className }: GroupHeadingProps) {
   // the one group of a list whose tab and status bar say its count never counts (f24 open-1): one rule, here
   const alone = useContext(OneGroup);
   const [count, shown, noun] = alone ? [undefined, undefined, undefined] : [passed, kept, forms];
@@ -377,18 +405,28 @@ export function GroupHeading({ label, count: passed, shown: kept = passed, noun:
   const known = count !== undefined && shown !== undefined;
   const narrowed = known && shown !== count;
   const title = known && noun ? (narrowed ? `${num(shown)} ${ofCount(count, noun)}` : countText(count, noun)) : undefined;
+  const face = !known ? null : narrowed ? `${num(shown)} из ${num(count)}` : num(count);
+  // the bare face is the eye's; a screen reader hears its full form, «1 решение», never a bare «1» (journal craft-4) —
+  // named in place, so the heading's own text stays the face
+  const named = title === undefined ? {} : onCount ? {} : { role: "img", "aria-label": title };
   return (
     <div
       data-slot="group-heading"
       className={cn("sticky top-0 z-10 flex shrink-0 border-b border-rule", { sheet: "bg-background", shell: "bg-shell", raised: RAISED }[ground], fact === undefined ? "h-7" : "h-12", className)}
     >
-      <MarginCell />
+      <MarginCell ruled={ruled} />
       <div className="flex min-w-0 flex-1 flex-col pr-3 pl-2">
         <Heading className="m-0 flex min-h-0 flex-1 items-center gap-2 text-xs font-normal">
-          <span className="min-w-0 truncate text-xs font-semibold text-ink-2">{label}</span>
+          <span className={cn("min-w-0 truncate text-xs font-semibold text-ink-2", LINK_CLIP)}>{label}</span>
           {/* a heading that never counts (no count, no noun) keeps no room for one (cand-2) */}
-          <span data-slot="group-count" title={title} className={cn("ml-auto shrink-0 text-right text-muted-foreground tabular-nums", (count !== undefined || noun !== undefined) && "min-w-count")}>
-            {!known ? null : narrowed ? `${num(shown)} из ${num(count)}` : num(count)}
+          <span data-slot="group-count" title={title} {...named} className={cn("ml-auto shrink-0 text-right text-muted-foreground tabular-nums", (count !== undefined || noun !== undefined) && "min-w-count")}>
+            {onCount && face !== null && title !== undefined ? (
+              <LinkButton aria-label={title} onClick={onCount} className="text-muted-foreground tabular-nums">
+                {face}
+              </LinkButton>
+            ) : (
+              face
+            )}
           </span>
         </Heading>
         {fact !== undefined && (
@@ -402,12 +440,13 @@ export function GroupHeading({ label, count: passed, shown: kept = passed, noun:
 }
 
 /** A view's caption: one line of xs ink-3, first in the list's own scroller, on the content edge after the margin;
- * there from first paint and never wrapping — the caller's string is written to fit a 900 px viewport. */
-export function ListCaption({ children, className }: { children: string; className?: string }) {
+ * there from first paint and never wrapping — the caller's string is written to fit a 900 px viewport. A caption of
+ * rich text (a term with its glossary) gives its whole text as `title`. */
+export function ListCaption({ children, title, className }: { children: ReactNode; title?: string; className?: string }) {
   return (
     <p data-slot="list-caption" className={cn("m-0 flex h-7 shrink-0 items-center", className)}>
       <MarginCell />
-      <span title={children} className="min-w-0 flex-1 truncate pr-3 pl-2 text-xs text-muted-foreground">
+      <span title={title ?? (typeof children === "string" ? children : undefined)} className={cn("min-w-0 flex-1 truncate pr-3 pl-2 text-xs text-muted-foreground", LINK_CLIP)}>
         {children}
       </span>
     </p>

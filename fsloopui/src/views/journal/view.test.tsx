@@ -2,9 +2,9 @@
 // «Журнал» over u1's handler on the fixture run of 143 entries, redesigned in the «Поля» world (u9;
 // surfaces/shell.md → VIEWS «Журнал»): an index of decisions grouped by pass · stage under the shared sticky headings,
 // each decision a 44 px two-line row — its question, its decision, its number — that opens in place into why and the
-// basis it names; a stage rail by pass beside it from 52 rem, with the jump field. Search and «Этап» narrow it, the hits
-// marked; a link to an entry opens it, scrolls to it, marks it and takes focus; new entries wait in the strip; the
-// entries in view in the status bar; a journal that cannot be read fails in its place; every late part's box reserved.
+// basis it names. The search narrows it, the hits marked; a link to an entry opens it, scrolls to it, marks it and
+// takes focus; new entries wait in the strip; a journal that cannot be read fails in its place; every late part's box
+// reserved.
 import "../../ui/test-setup.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,9 +17,9 @@ import { FOUND_INSIDE, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from 
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { applyStylesheet, innerWidth, leftEdge, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
-import { JournalView, SEARCH, stageFilter } from "./index.tsx";
+import { JournalView, SEARCH } from "./index.tsx";
 import { refObject } from "./ref-link.tsx";
-import { CAPTION, LABELS, SEARCH_PLACEHOLDER, STAGE_FILTER, TOOLBAR_LABEL } from "./words.ts";
+import { CAPTION, LABELS, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
 
 const N = 40; // 143 entries
 const SMALL = 24;
@@ -178,6 +178,27 @@ describe("craft-3: grouped by pass · stage under the sticky headings", () => {
     expect(row(1).closest("ol")).toHaveAttribute("role", "list");
   });
 
+  test("p2-assess-craft-journal#craft-4: a group's bare count is heard with its noun — «1 решение», «59 решений» — its face unchanged", () => {
+    renderOver(fx, { ...run, journal: tga57() }, path(), JournalView);
+    const spike = headings(scroller())[1];
+    expect(spike).toHaveTextContent(/^проход 1 · разведка1$/);
+    expect(within(spike).getByRole("img", { name: "1 решение" })).toHaveTextContent(/^1$/);
+    expect(within(headings(scroller())[0]).getByRole("img", { name: "12 решений" })).toBeInTheDocument();
+  });
+
+  test("p2-assess-craft-journal#craft-2: the run's text as written — its code in mono on the closed row, as the open row shows it; the plain text whole in the title", () => {
+    // tga/a098a7d4 journal.md #3, as written
+    const three: JournalEntry = { n: "3", stage: "p1-map", question: "Source configured — which slices does this run port?", decision: "none: every brief `Slice: —`, `## Parity` `—`", why: "the goal reshapes how existing behaviour is shown", refs: [] };
+    renderOver(fx, { ...run, journal: [three] }, path(), JournalView);
+    const [, second] = lines(row(3));
+    expect(second).toHaveTextContent(/^none: every brief Slice: —, ## Parity —$/);
+    expect([...second.querySelectorAll("code")].map((c) => c.textContent)).toEqual(["Slice: —", "## Parity", "—"]);
+    for (const c of second.querySelectorAll("code")) expect(c).toHaveClass("font-mono");
+    expect(second.firstElementChild).toHaveAttribute("title", "none: every brief Slice: —, ## Parity —");
+    // English text the run wrote stays marked so (craft-9)
+    expect(second.querySelector("[lang=en]")).not.toBeNull();
+  });
+
   test("a search narrows a group: its heading reads «shown из total»", async () => {
     writePref(`table:journal:run:${KEY}`, { filters: {}, search: "#12" });
     renderView(fx, KEY, path(), JournalView);
@@ -187,11 +208,11 @@ describe("craft-3: grouped by pass · stage under the sticky headings", () => {
 });
 
 describe("search, «Этап», and a link to an entry", () => {
-  test("search narrows the list; filtered to none names the filters and offers «Сбросить фильтры»", async () => {
+  test("search narrows the list; filtered to none names the search, the one narrowing, and offers «Сбросить поиск» (design-9)", async () => {
     const user = userEvent.setup({ delay: null });
     renderView(fx, KEY, path(), JournalView);
     await loaded();
-    expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search", "filter-stage"]);
+    expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search"]);
     const search = screen.getByRole("combobox", { name: /^Поиск/ });
     // cand-20: the placeholder names every field searched, within the room the toolbar's field leaves at 1440
     expect(search).toHaveAttribute("placeholder", "Вопрос, решение, почему, этап, id");
@@ -202,9 +223,9 @@ describe("search, «Этап», and a link to an entry", () => {
     expect(bar()).toHaveTextContent("11 из 143 решений");
     await user.tripleClick(search);
     await user.paste("ни-одного-такого");
-    expect(await screen.findByText("Нет решений, подходящих под фильтры")).toBeInTheDocument();
-    expect(screen.getByText("Фильтры: Поиск: «ни-одного-такого»")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
+    expect(await screen.findByText("Нет решений, подходящих под поиск")).toBeInTheDocument();
+    expect(screen.getByText("Поиск: «ни-одного-такого»")).toBeInTheDocument();
+    await user.click(within(document.querySelector("[data-slot=empty-state]") as HTMLElement).getByRole("button", { name: "Сбросить поиск" }));
     await loaded();
   });
 
@@ -234,19 +255,22 @@ describe("search, «Этап», and a link to an entry", () => {
     expect(panel(60)?.querySelector("dt mark")).toBeNull();
   });
 
-  test("«Этап» keeps one stage, its count over the run; the filter is the view's state in the browser", async () => {
-    expect(stageFilter(run.journal).options.map((o) => o.label)).toEqual(["проход 1 · карта", "проход 1 · ревью", "проход 2 · ревью"]);
+  test("p2-assess-critic-improve#improve-9: no «Этап» filter — the headings say the stages and the search finds one; a stage a browser still keeps narrows nothing", async () => {
     writePref(`table:journal:run:${KEY}`, { filters: { stage: ["p2-review"] }, search: "" });
     renderView(fx, KEY, path(), JournalView);
-    await loaded(44);
-    expect(screen.getByRole("combobox", { name: "Этап" })).toHaveTextContent(/^Этап:проход 2 · ревью$/);
-    expect(bar()).toHaveTextContent("44 из 143 решений");
+    await loaded();
+    expect(screen.queryByRole("combobox", { name: /^Этап/ })).toBeNull();
+    expect(screen.getByRole("toolbar", { name: "Поиск по журналу решений" })).toBeInTheDocument();
+    expect(bar()).not.toHaveTextContent(" из ");
+    // the search still looks in the stage (verdict-6 below marks it in the heading)
+    expect(SEARCH.text(run.journal[100])).toContain("проход 2 · ревью");
   });
 
-  test("`entry=` opens the entry, scrolls to it, marks it and focuses it (craft-32); hidden by the filter it shows anyway, «вне фильтра»; unknown is named", async () => {
-    writePref(`table:journal:run:${KEY}`, { filters: { stage: ["p1-map"] }, search: "" });
+  test("`entry=` opens the entry, scrolls to it, marks it and focuses it (craft-32); hidden by the search it shows anyway, «вне фильтра»; unknown is named", async () => {
+    // «#13» keeps #13 and #130–#139
+    writePref(`table:journal:run:${KEY}`, { filters: {}, search: "#13" });
     const view = renderView(fx, KEY, path({ entry: "120" }), JournalView);
-    await loaded(60);
+    await loaded(12);
     await act(settle);
     expect(row(120)).toHaveAttribute("data-target");
     expect(row(120)).toHaveAttribute("aria-expanded", "true");
@@ -261,7 +285,7 @@ describe("search, «Этап», and a link to an entry", () => {
     expect(row(120)).toHaveClass(...TARGET_MARK.split(" "));
     view.unmount();
     renderView(fx, KEY, path({ entry: "999" }), JournalView);
-    await loaded(59);
+    await loaded(11);
     expect(document.querySelector("[data-slot=entry-missing]")).toHaveTextContent("Решение #999 не найдено: в этом прогоне решения #1–#143.");
   });
 
@@ -335,6 +359,9 @@ describe("live and empty", () => {
     expect(rows()).toHaveLength(146);
     expect(row(146)).toHaveAttribute("data-edge");
     expect(strip).toHaveTextContent("");
+    // p2-assess-craft-journal#craft-3: the click's result is brought into view — the first row it placed, focused
+    // under its heading in the list's own scroller (Strict 1 allows the motion the operator caused)
+    expect(row(144)).toHaveFocus();
   });
 
   test("craft-31: a link to an entry still held in the strip places that entry at once, marked; the others keep waiting", () => {
@@ -419,7 +446,7 @@ describe("live and empty", () => {
 });
 
 describe("p1-assess-craft-journal#craft-1: one list, no stage rail", () => {
-  test("the stages are said once — each by its group's sticky heading, and by «Этап»; the list is the view's one column", async () => {
+  test("the stages are said once — each by its group's sticky heading; the list is the view's one column", async () => {
     renderView(fx, KEY, path(), JournalView);
     await loaded();
     expect(screen.queryByRole("navigation")).toBeNull();
@@ -516,12 +543,11 @@ describe("f2: the list idiom's rules on the journal", () => {
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
     expect(code.match(/[а-яё][^"'`\n]*/gi) ?? []).toEqual([]);
-    expect(stageFilter(run.journal)).toMatchObject({ label: STAGE_FILTER.label, placeholder: STAGE_FILTER.placeholder });
-    expect(STAGE_FILTER).toEqual({ label: "Этап", placeholder: "Найти этап" });
     expect(SEARCH.placeholder).toBe(SEARCH_PLACEHOLDER);
     expect(SEARCH_PLACEHOLDER).toBe("Вопрос, решение, почему, этап, id");
-    // p1-assess-craft-journal#craft-9, p1-verdict-critic-craft-verdict-2#craft-4: named for all it holds
-    expect(TOOLBAR_LABEL).toBe("Поиск и фильтр журнала решений");
+    // p1-assess-craft-journal#craft-9, p1-verdict-critic-craft-verdict-2#craft-4: named for all it holds — the search
+    // alone since improve-9
+    expect(TOOLBAR_LABEL).toBe("Поиск по журналу решений");
   });
 
   test("p1-review-critic-craft#craft-10: a decision the search keeps only for a hit in its why or its basis says «найдено поиском под строкой» on its row; a hit on the row says nothing", async () => {
@@ -548,15 +574,16 @@ describe("f2: the list idiom's rules on the journal", () => {
 describe("f8: decisions in number order, reachable narrow, measured", () => {
   const entry = (n: number, stage: string): JournalEntry => ({ n: String(n), stage, question: `Question ${n}?`, decision: `way ${n}`, why: "because", refs: [] });
 
-  test("p1-review-critic-craft#craft-2: the rows run by number whatever order journal.md writes them in — #7 written after #12 lists in its place under its own stage, and with nothing filtered a heading reads its total, never «из»", () => {
-    // tga/a098a7d4's journal.md writes #7 at line 40, after #12
+  test("p1-review-critic-craft#craft-2, p2-verdict-critic-code-verdict-2#code-1: the rows run in the order the server hands them — its one rule of `#` order (server/run.test.ts), never a second in the client — and with nothing filtered a heading reads its total, never «из»", () => {
+    // tga/a098a7d4's journal.md writes #7 at line 40, after #12; the server hands it in its place. A journal handed out
+    // of order stays as handed: the client sorts nothing of its own
     const journal = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 7].map((n) => entry(n, "p1-map")).concat(entry(13, "p1-spike"));
     const a = renderOver(fx, { ...run, journal }, path(), JournalView);
-    expect(rows().map((r) => r.dataset.entry)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"]);
+    expect(rows().map((r) => r.dataset.entry)).toEqual(["1", "2", "3", "4", "5", "6", "8", "9", "10", "11", "12", "7", "13"]);
     expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта12", "проход 1 · разведка1"]);
     a.unmount();
     // a stage the run comes back to is a group of its own, each heading its own total
-    renderOver(fx, { ...run, journal: [entry(1, "p1-map"), entry(2, "p1-map"), entry(4, "p1-spike"), entry(5, "p1-map"), entry(3, "p1-map")] }, path(), JournalView);
+    renderOver(fx, { ...run, journal: [entry(1, "p1-map"), entry(2, "p1-map"), entry(3, "p1-map"), entry(4, "p1-spike"), entry(5, "p1-map")] }, path(), JournalView);
     expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта3", "проход 1 · разведка1", "проход 1 · карта1"]);
   });
 
@@ -647,15 +674,15 @@ describe("f25: fewer controls — the toolbar holds the search and «Этап» 
     for (const at of [TOOLBAR_AT[1440], TOOLBAR_AT[900]]) {
       width = at;
       const before = measure();
-      expect(before.items.map(([id]) => id)).toEqual(["search", "filter-stage"]);
+      expect(before.items.map(([id]) => id)).toEqual(["search"]);
       expect(before.folded).toBe(false);
       await user.click(within(toolbar).getByRole("combobox", { name: /^Поиск/ }));
       await user.paste("#999");
       await user.keyboard("{Enter}");
       // «is there a decision #999?» is answered in the list's own place
-      expect(await screen.findByText("Нет решений, подходящих под фильтры")).toBeInTheDocument();
+      expect(await screen.findByText("Нет решений, подходящих под поиск")).toBeInTheDocument();
       expect(measure()).toEqual(before);
-      await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
+      await user.click(within(document.querySelector("[data-slot=empty-state]") as HTMLElement).getByRole("button", { name: "Сбросить поиск" }));
     }
     expect(within(toolbar).queryByRole("textbox")).toBeNull();
     expect(within(toolbar).queryByRole("link")).toBeNull();

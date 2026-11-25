@@ -113,13 +113,15 @@ export function FrameViewer({ frames, index, onIndexChange, returnFocus, now = (
             // ui-sdk describes its parts in English («carousel», «slide»); the interface is Russian (rules/ui → Copy 1)
             render={(root) => <div {...root} aria-roledescription={CAROUSEL_ROLE} />}
           >
-            <Hint label="Предыдущий кадр" keys={["ArrowLeft"]}>
+            {/* ‹ › name no key: ←/→ act on the stage, which says so (improve-17) */}
+            <Hint label="Предыдущий кадр">
               <CarouselPrevious render={<Button variant="outline" size="icon" aria-label="Предыдущий кадр" />}>
                 <ChevronLeftIcon aria-hidden="true" />
               </CarouselPrevious>
             </Hint>
             <CarouselViewport
               ref={stage}
+              aria-keyshortcuts="ArrowLeft ArrowRight"
               onWheel={onWheel}
               className="h-stage-h w-stage-w rounded-md bg-muted outline-none [scrollbar-width:none]"
               render={(part) => <div {...part} data-slot="frame-stage" />}
@@ -138,7 +140,7 @@ export function FrameViewer({ frames, index, onIndexChange, returnFocus, now = (
                 ))}
               </CarouselContent>
             </CarouselViewport>
-            <Hint label="Следующий кадр" keys={["ArrowRight"]}>
+            <Hint label="Следующий кадр">
               <CarouselNext render={<Button variant="outline" size="icon" aria-label="Следующий кадр" />}>
                 <ChevronRightIcon aria-hidden="true" />
               </CarouselNext>

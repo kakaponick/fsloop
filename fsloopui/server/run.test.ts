@@ -532,6 +532,12 @@ describe("readRun — the journal in its own order (verdict-2 cand-3)", () => {
     ];
     expect(readRun(fixture({ journal })).journal.map((e) => e.n)).toEqual(["1", "2", "3"]);
   });
+
+  test("p2-verdict-critic-code-verdict-2#code-1: the server is the one owner of the order — «j10» after «j9», by number and not by text, a number written with its letter too", () => {
+    const row = (n: string | number) => ({ n: n as number, stage: "p1-map", question: `Q ${n}?`, decision: "d", why: "w" });
+    expect(readRun(fixture({ journal: [row(10), row(9), row(1)] })).journal.map((e) => e.n)).toEqual(["1", "9", "10"]);
+    expect(readRun(fixture({ journal: [row("j10"), row("j9")] })).journal.map((e) => e.n)).toEqual(["j9", "j10"]);
+  });
 });
 
 describe("readRun — the run's own bar (common.md → Bar:, code-48)", () => {

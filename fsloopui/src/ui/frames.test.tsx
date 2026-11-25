@@ -45,6 +45,17 @@ afterEach(() => {
 });
 
 describe("frames", () => {
+  test("p2-assess-critic-improve#improve-17: ←/→ are named only where they act — the stage and the viewer's description —, never on ‹ ›, which a key does not step while focus is on them", async () => {
+    stageLayout();
+    const user = userEvent.setup({ delay: null });
+    renderUi(<FrameStrip frames={frames} />);
+    await user.click(screen.getByRole("button", { name: "Открыть кадр p1-final-2.png" }));
+    const dialog = screen.getByRole("dialog");
+    for (const name of ["Предыдущий кадр", "Следующий кадр"]) expect(within(dialog).getByRole("button", { name })).not.toHaveAttribute("aria-keyshortcuts");
+    expect(dialog.querySelector("[data-slot=frame-stage]")).toHaveAttribute("aria-keyshortcuts", "ArrowLeft ArrowRight");
+    expect(dialog).toHaveAccessibleDescription("← и → или колесо листают кадры, Esc закрывает просмотр");
+  });
+
   test("p2-fix-critic-ui-sdk#code-8: the viewer's stage is ui-sdk's carousel — each frame a slide named by its place, only the open one in view; ←/→ on the stage step it; Next at the end stays focusable, disabled", async () => {
     const { report } = stageLayout();
     const user = userEvent.setup({ delay: null });
