@@ -377,7 +377,7 @@ describe("POST /api/critics — the third write (surfaces/critics.md → CONTRAC
     expect(await refusal(await post({ run: `app/${CLOSED}`, lenses: { "review.craft": false } }))).toEqual([409, { error: `Прогон app/${CLOSED} закрыт — критики не меняются` }]);
     expect((await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.lint": false } })))[0]).toBe(400);
     expect(await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.craft": true } }))).toEqual([400, { error: "Значение true для review.craft неизвестно: false, null" }]);
-    expect(await refusal(await post({ run: `app/${OPEN}`, assessments: { A: { mode: "off" } } }))).toEqual([400, { error: "Оценку A нельзя выключить: без неё нет баллов critique" }]);
+    expect(await refusal(await post({ run: `app/${OPEN}`, assessments: { A: { mode: "off" } } }))).toEqual([400, { error: "Разбор A нельзя выключить: без него нет баллов critique" }]);
     expect(await refusal(await post({ run: `app/${OPEN}`, assessments: { A: "off" } }))).toEqual([400, { error: "Значение off для A неизвестно: нужен объект {mode, model}" }]);
     expect(await refusal(await post({ run: `app/${OPEN}`, lenses: { "review.code": false } }))).toEqual([409, { error: "Критик кода на этапе «ревью» обязателен: гейт ревью ждёт отчёт критика кода — без него прогон встанет" }]);
     expect(await refusal(await post({ run: `app/${OPEN}`, lenses: { "assess.improve": false } }))).toEqual([409, { error: "Поиск улучшений в этом прогоне не запускается: в прогоне нет проходов — приёмки не будет" }]);

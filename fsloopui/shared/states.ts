@@ -196,6 +196,31 @@ export const ROLE_WORDS = {
   "shots-proof": "проверка снятых кадров",
 } as const;
 
+/** The words of the critic launches a run makes, by their key (shared/critics.ts → LENSES): `word` names the row under
+ * its stage's heading in «Критики прогона», whose title already says «критики»; `critic` names it where nothing else
+ * does — a refusal of the server. None says «оценка», the operator's verdict; «исправления» is the one word for fixes. */
+export const LENS_WORDS = {
+  "map.craft-assess": { word: "Исходный дизайн", critic: "критик исходного дизайна" },
+  "decompose.shape": { word: "Форма новой поверхности", critic: "критик формы новой поверхности" },
+  "decompose.design": { word: "Дизайн брифов", critic: "критик дизайна брифов" },
+  "review.code": { word: "Код", critic: "критик кода" },
+  "review.runtime": { word: "Работа системы", critic: "критик работы системы" },
+  "review.craft": { word: "Дизайн", critic: "критик дизайна" },
+  "review.parity": { word: "Перенос из старой системы", critic: "критик переноса" },
+  "verdict.craft-verdict": { word: "Исправления дизайна", critic: "критик исправлений дизайна" },
+  "verdict.code-verdict": { word: "Исправления кода", critic: "критик исправлений кода" },
+  "assess.craft-assess": { word: "Дизайн вслепую", critic: "слепой критик дизайна" },
+  "assess.parity-assess": { word: "Перенос вслепую", critic: "слепой критик переноса" },
+  "assess.improve": { word: "Поиск улучшений", critic: "поиск улучшений" },
+  "integrate.craft-verdict": { word: "Дизайн после слияния", critic: "критик дизайна после слияния" },
+} as const;
+
+/** The design critic's two parts of its critique, A and B: the row's word and, at rest, what it does. */
+export const ASSESSMENT_WORDS = {
+  A: { word: "Разбор A", what: "эвристики и баллы critique" },
+  B: { word: "Разбор B", what: "детектор и кадры" },
+} as const;
+
 function kindOf(l: LaunchLike): Kind | null {
   if (l.agent === "fsloop-critic") return "critic";
   if (l.agent === "fsloop-implement") return "implement";

@@ -156,8 +156,9 @@ export interface RecordJson {
   critics: CriticLocks | null;
 }
 
-/** run.json → `critics`: every key a lens, every reason one this reader knows; any other entry is left out. */
-function locksOf(v: unknown): CriticLocks | null {
+/** run.json → `critics` parsed: every key a lens, every reason one this reader knows; any other entry is left out.
+ * (shared/critics.ts → `locksOf` projects the served rows back to the same shape.) */
+function parseCriticLocks(v: unknown): CriticLocks | null {
   const o = objOf(v);
   if (!o) return null;
   const pick = <R extends string>(m: unknown, reasons: readonly R[]) =>
@@ -338,7 +339,7 @@ export function recordOf(v: unknown): RecordJson | null {
     audits: listOf(o.audits, (a) => ({ surface: str(a.surface), line: text(a.line) ?? "" })),
     journal: listOf(o.journal, journalOf),
     passes: listOf(o.passes, passOf),
-    critics: locksOf(o.critics),
+    critics: parseCriticLocks(o.critics),
   };
 }
 

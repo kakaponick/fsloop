@@ -3,7 +3,7 @@
 // the mismatch — over launch lists of this machine's real shape (launches.md of a64b4978: six craft baselines at
 // p1-map with 2–3 sub-agents each, the shapes saved under p1-units).
 import { describe, expect, test } from "vitest";
-import { criticsFact, lensKeyOf, LENSES, lockText, neverText, runCritics, STAGES, type CriticLaunch } from "./critics.ts";
+import { ASSESSMENTS, criticsFact, lensKeyOf, LENSES, LOCK_REASONS, lockText, NEVER_REASONS, neverText, runCritics, STAGES, type CriticLaunch } from "./critics.ts";
 
 const at = (hour: number, minute = 0) => new Date(Date.UTC(2026, 10, 24, hour, minute)).toISOString();
 const child = (launches: number, models?: string[]) => ({ launches, input: 10, output: 1_000, cacheWrite: 20_000, cacheRead: 260_000, ...(models ? { models } : {}) });
@@ -31,23 +31,30 @@ const NONE = { locked: {}, never: {} };
 const base = { choices: { lenses: {}, assessments: {} }, locks: NONE, launches: [...MAP, ...SHAPES], running: [], stages: [], abDefault: "sonnet" as const, error: null };
 
 describe("the lens keys", () => {
-  test("13, in the run's order, each with its stage and its word", () => {
-    expect(LENSES.map((l) => [l.key, l.stage, l.word])).toEqual([
-      ["map.craft-assess", "map", "Базовая оценка дизайна"],
-      ["decompose.shape", "decompose", "Форма новой поверхности"],
-      ["decompose.design", "decompose", "Проверка дизайна брифов"],
-      ["review.code", "review", "Критик кода"],
-      ["review.runtime", "review", "Критик работы системы"],
-      ["review.craft", "review", "Критик дизайна"],
-      ["review.parity", "review", "Критик паритета"],
-      ["verdict.craft-verdict", "verdict", "Проверка правок дизайна"],
-      ["verdict.code-verdict", "verdict", "Проверка правок кода"],
-      ["assess.craft-assess", "assess", "Слепая оценка дизайна"],
-      ["assess.parity-assess", "assess", "Критик паритета"],
-      ["assess.improve", "assess", "Поиск улучшений"],
-      ["integrate.craft-verdict", "integrate", "Проверка слияния"],
+  test("13, in the run's order, each with its stage, its row's word and its name outside the dialog", () => {
+    // craft-5: no «оценка» (the operator's verdict), «исправления» the one word for fixes, no row opens with «Критик» under
+    // the title «Критики прогона»; review craft-2 cand-4: the two parity rows differ by more than their heading
+    expect(LENSES.map((l) => [l.key, l.stage, l.word, l.critic])).toEqual([
+      ["map.craft-assess", "map", "Исходный дизайн", "критик исходного дизайна"],
+      ["decompose.shape", "decompose", "Форма новой поверхности", "критик формы новой поверхности"],
+      ["decompose.design", "decompose", "Дизайн брифов", "критик дизайна брифов"],
+      ["review.code", "review", "Код", "критик кода"],
+      ["review.runtime", "review", "Работа системы", "критик работы системы"],
+      ["review.craft", "review", "Дизайн", "критик дизайна"],
+      ["review.parity", "review", "Перенос из старой системы", "критик переноса"],
+      ["verdict.craft-verdict", "verdict", "Исправления дизайна", "критик исправлений дизайна"],
+      ["verdict.code-verdict", "verdict", "Исправления кода", "критик исправлений кода"],
+      ["assess.craft-assess", "assess", "Дизайн вслепую", "слепой критик дизайна"],
+      ["assess.parity-assess", "assess", "Перенос вслепую", "слепой критик переноса"],
+      ["assess.improve", "assess", "Поиск улучшений", "поиск улучшений"],
+      ["integrate.craft-verdict", "integrate", "Дизайн после слияния", "критик дизайна после слияния"],
     ]);
     expect(STAGES.map((s) => s.word)).toEqual(["карта", "декомпозиция", "ревью", "проверка исправлений", "приёмка", "интеграция"]);
+    expect(ASSESSMENTS.map((a) => [a.key, a.word, a.what])).toEqual([
+      ["A", "Разбор A", "эвристики и баллы critique"],
+      ["B", "Разбор B", "детектор и кадры"],
+    ]);
+    for (const word of [...LENSES.map((l) => l.word), ...ASSESSMENTS.map((a) => a.word)]) expect(word).not.toMatch(/оценк|правк|^Критик/i);
   });
 
   test("a recorded launch → its key, by LENS and stage; a shape saved under p1-units is still Decompose's; another agent has none", () => {
@@ -61,10 +68,22 @@ describe("the lens keys", () => {
     expect(lensKeyOf({ ...MAP[0], agent: "fsloop-implement" })).toBeNull();
   });
 
-  test("the locks' reasons in the operator's words", () => {
-    expect(lockText("review-gate")).toBe("гейт ревью ждёт отчёт критика кода — без него прогон встанет");
-    expect(lockText("carried")).toBe("проход 2 доделывает находки прохода 1 — поиск улучшений запустится на приёмке прохода 2");
-    expect(neverText("no-source", "review")).toBe("прогон ничего не переносит из старой системы");
+  test("the locks' reasons in the operator's words: each the whole of a row's line 2, no «оценка»; a passed stage named only where no heading names it", () => {
+    expect(Object.fromEntries(LOCK_REASONS.map((r) => [r, lockText(r)]))).toEqual({
+      "review-gate": "гейт ревью ждёт отчёт критика кода — без него прогон встанет",
+      "verdict-gate": "гейт ждёт проверки каждой исправленной находки",
+      source: "прогон переносит старую систему — гейты ждут критика переноса",
+      "next-pass": "следующий проход строится из найденных улучшений",
+      carried: "проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения",
+      bar: "цель прогона меряется баллами слепого критика дизайна",
+    });
+    expect(Object.fromEntries(NEVER_REASONS.map((r) => [r, neverText(r)]))).toEqual({
+      "no-source": "прогон ничего не переносит из старой системы",
+      "no-passes": "в прогоне нет проходов — приёмки не будет",
+      "no-next-pass": "это последний проход — следующего не будет",
+      "stage-passed": "этап в этом прогоне пройден",
+    });
+    // the server's refusal stands under no heading: it names the stage
     expect(neverText("stage-passed", "map")).toBe("этап «карта» в этом прогоне пройден");
   });
 });
@@ -152,6 +171,25 @@ describe("the run's critics, on a launch list of the real shape", () => {
     expect(models.assessments[0].missed).toBeNull();
     const haiku = runCritics({ ...base, launches: recorded, choices: { lenses: {}, assessments: { A: { mode: "isolated", model: "opus", at: at(11) }, B: { mode: null, model: "haiku", at: at(11) } } } });
     expect(haiku.assessments[1].missed).toMatchObject({ reason: "model", models: ["claude-sonnet-5-5", "claude-opus-5-5"] });
+  });
+
+  test("verdict cand-1: one rule with the models — applied from the first launch or stage that complies, the mismatch only while the latest contradicts", () => {
+    // a lens off: launched against it at p1-review, then p2-review gated with no launch of it — the run now honours it
+    const stages = [
+      { stage: "p1-review", green: true, at: at(11, 30) },
+      { stage: "p2-review", green: true, at: at(14) },
+    ];
+    const launches = [...MAP, critic("p1-review-critic-craft", "p1-review", "critic craft", "craft", at(11, 2), child(4))];
+    const off = runCritics({ ...base, launches, stages, choices: { lenses: { "review.craft": { run: false, at: at(10, 40) } }, assessments: {} } });
+    expect(off.lenses.find((r) => r.key === "review.craft")).toMatchObject({ applied: { kind: "stage", stage: "p2-review", at: at(14) }, missed: null });
+    // still the mismatch while no stage has honoured it since
+    const early = runCritics({ ...base, launches, stages: stages.slice(0, 1), choices: { lenses: { "review.craft": { run: false, at: at(10, 40) } }, assessments: {} } });
+    expect(early.lenses.find((r) => r.key === "review.craft")?.missed).toMatchObject({ id: "p1-review-critic-craft" });
+    // A in context: a launch with sub-agents went against it, the next ran in context — applied from the second, no mismatch
+    const ab = [critic("p2-map-craft-shell", "p2-map", "craft shell", "craft assess", at(12), child(3)), critic("p2-review-critic-craft", "p2-review", "critic craft", "craft", at(13), child(0))];
+    const inline = runCritics({ ...base, launches: [...MAP, ...ab], choices: { lenses: {}, assessments: { A: { mode: "inline", model: null, at: at(11) }, B: { mode: "off", model: null, at: at(11) } } } });
+    expect(inline.assessments[0]).toMatchObject({ applied: { id: "p2-review-critic-craft" }, missed: null });
+    expect(criticsFact(inline)).toEqual({ changed: 2, missed: 0, error: null });
   });
 
   test("critics.json that cannot be read: its cause, no choice", () => {

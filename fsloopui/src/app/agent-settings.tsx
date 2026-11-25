@@ -39,9 +39,13 @@ export function SettingValue({ children, className }: { children: ReactNode; cla
   );
 }
 
-/** A setting's second line: ink-3 at rest, ink-2 after the operator's change, ink-1 when a launch contradicts it. */
-export type LineInk = "rest" | "changed" | "missed";
-const INK: Record<LineInk, string> = { rest: "text-muted-foreground", changed: "text-ink-2", missed: "text-foreground" };
+/** A setting's second line: ink-3 at rest, ink-2 after the operator's change — a launch that contradicts it too, the
+ * amber dot marking it (two inks, models cand-2, critics f20). */
+export type LineInk = "rest" | "changed";
+const INK: Record<LineInk, string> = { rest: "text-muted-foreground", changed: "text-ink-2" };
+
+/** The id of a row's second line, from its word's: a row's select is described by it (`CountSelect` → `describedBy`). */
+export const lineId = (wordId: string): string => `${wordId}-line`;
 
 /** A row's second line: its ink, its whole text for the title, what it draws. */
 export interface Line {
@@ -99,11 +103,9 @@ export interface SettingRowProps {
   word: string;
   /** The id the select is named by, beside its value. */
   wordId?: string;
-  /** The word's other name, in its title only — the role's agent id: one name per row (craft-3). */
+  /** The word's other name, in its title only — the role's agent id, the lens: one name per row (craft-3, craft-4). */
   alias?: string;
-  /** Line 2's lead, in mono: the lens; none where the word already names it («Оценка A»). */
-  id?: string;
-  /** Line 2 after the id; `title` its whole text. */
+  /** Line 2, the status; `title` its whole text. */
   line: ReactNode;
   title: string;
   ink: LineInk;
@@ -120,7 +122,7 @@ export interface SettingRowProps {
  * dropped (it would run down rows that hold nothing: craft-9), line 1 the word with the control(s) at the right, line 2
  * the status, one line cut at the end and whole in its title. It rules itself (`ROW_RULE`), the list's last row not, so
  * nothing round the list draws a rule of its own. `across`: the controls on line 1, line 2 under the whole row. */
-export function SettingRow({ setting, word, wordId, alias, id, line, title, ink, missed, across = false, children }: SettingRowProps) {
+export function SettingRow({ setting, word, wordId, alias, line, title, ink, missed, across = false, children }: SettingRowProps) {
   const name = (
     <>
       <span id={wordId} data-slot="setting-word" title={alias} className={cn("block h-5 truncate text-sm font-semibold text-foreground", across && "min-w-0 flex-1")}>
@@ -134,13 +136,7 @@ export function SettingRow({ setting, word, wordId, alias, id, line, title, ink,
     </>
   );
   const second = (
-    <span data-slot="setting-line" title={id ? `${id} · ${title}` : title} className={cn("block h-4 truncate text-xs", INK[ink], across && "pr-3")}>
-      {id && (
-        <>
-          <span className="font-mono">{id}</span>
-          {" · "}
-        </>
-      )}
+    <span id={wordId && lineId(wordId)} data-slot="setting-line" title={title} className={cn("block h-4 truncate text-xs", INK[ink], across && "pr-3")}>
       {line}
     </span>
   );
@@ -191,6 +187,10 @@ export interface SettingsDialogProps {
   writable: boolean | null;
   /** Why «Вернуть все по умолчанию» cannot run now; null — it can. */
   resetReason: string | null;
+  /** The reset armed in place, naming what it discards («Вернуть 2 настройки по умолчанию?»): the first click arms it,
+   * the second resets, leaving the button disarms it (ui → Destructive action, inside a modal; craft-10). None — one
+   * click resets. */
+  resetAsk?: string;
   onReset: () => void;
   /** The body's scroll pad where a heading sticks in it (AppDialog's `scrollPad`). */
   scrollPad?: string;
@@ -198,16 +198,27 @@ export interface SettingsDialogProps {
   children: ReactNode;
 }
 
-export function SettingsDialog({ open, onOpenChange, trigger, title, description, writable, resetReason, onReset, scrollPad, className, children }: SettingsDialogProps) {
+export function SettingsDialog({ open, onOpenChange, trigger, title, description, writable, resetReason, resetAsk, onReset, scrollPad, className, children }: SettingsDialogProps) {
   // the footer of this visit: its box reserved while the run is unread, the reset once it reads writable — never less
   const [footer, setFooter] = useState<"box" | "reset" | null>(null);
   const want = writable ? "reset" : writable === null ? "box" : null;
   if (open && want && footer !== "reset" && footer !== want) setFooter(want);
+  const [armed, setArmed] = useState(false);
+  if (armed && resetReason) setArmed(false);
+  const asking = armed && resetAsk !== undefined;
+  const reset = () => {
+    if (resetReason) return;
+    setArmed(resetAsk !== undefined && !armed);
+    if (resetAsk === undefined || armed) onReset();
+  };
   return (
     <AppDialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) setFooter(null);
+        if (!next) {
+          setFooter(null);
+          setArmed(false);
+        }
         onOpenChange(next);
       }}
       trigger={trigger}
@@ -224,8 +235,8 @@ export function SettingsDialog({ open, onOpenChange, trigger, title, description
           <span data-slot="settings-footer" className="flex h-8 items-center">
             {footer === "reset" && (
               <Hint label={resetReason ?? ""} disabled={!resetReason}>
-                <Button variant="outline" size="md" aria-disabled={resetReason ? "true" : undefined} onClick={() => !resetReason && onReset()}>
-                  {RESET_ALL}
+                <Button variant={asking ? "primary" : "outline"} size="md" aria-disabled={resetReason ? "true" : undefined} onClick={reset} onBlur={() => setArmed(false)}>
+                  {asking ? resetAsk : RESET_ALL}
                 </Button>
               </Hint>
             )}

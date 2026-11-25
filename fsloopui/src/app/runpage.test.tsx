@@ -607,7 +607,7 @@ describe("u14 · «Критики» in «Подробнее» (surfaces/critics.
     const user = await openFold(3);
     await user.click(within(value()).getByRole("button", { name: "изменить критиков прогона" }));
     const dialog = await screen.findByRole("dialog", { name: "Критики прогона" });
-    await user.click(within(dialog).getByRole("combobox", { name: /^Критик работы системы/ }));
+    await user.click(within(dialog).getByRole("combobox", { name: /^Работа системы/ }));
     await user.click(screen.getByRole("option", { name: /^не запускать/ }));
     await waitFor(() => expect(value().querySelector("[data-slot=critics-fact]")).toHaveTextContent(/^1 настройка не по умолчанию$/));
     expect(JSON.parse(readFileSync(join(fx.dirOf(3), "critics.json"), "utf8")).lenses["review.runtime"]).toMatchObject({ run: false });

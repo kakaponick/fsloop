@@ -10,10 +10,10 @@ import type { ServedRun } from "../../shared/model.ts";
 import { after, MODEL_WORDS, ROLES, SETUP_ROLES, SETUP_STAGE, type Choice, type ModelWord, type RoleKey, type RoleModels } from "../../shared/models.ts";
 import { useApi } from "@/api";
 import { CountSelect, Dash, type CountOption } from "../ui/index.ts";
-import { launchLine, Own, ownLabel, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingsLoading, SettingValue, textLine, useSettingsSave, type Line } from "./agent-settings.tsx";
+import { launchLine, lineId, Own, ownLabel, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingsLoading, SettingValue, textLine, useSettingsSave, type Line } from "./agent-settings.tsx";
 import {
   atDefault,
-  DEFAULT_MODEL,
+  BY_DEFAULT,
   defaultDetail,
   inRoleRow,
   missedLaunch,
@@ -22,6 +22,7 @@ import {
   MODELS_CLOSED,
   MODELS_DESCRIPTION,
   MODELS_LABEL,
+  modelsResetAsk,
   modelsUnread,
   otherLaunches,
   PENDING,
@@ -66,14 +67,14 @@ function roleLine(role: RoleModels, choice: Choice | null, local: boolean, block
 
 function RoleRow({ role, choice, local, run, now, writable, blocked, onChoose, onLeave }: { role: RoleModels; choice: Choice | null; local: boolean; run: ServedRun; now: number; writable: boolean; blocked: boolean; onChoose: (model: ModelWord | null) => void; onLeave: () => void }) {
   const wordId = useId();
-  const options: CountOption[] = [{ value: DEFAULT, label: DEFAULT_MODEL, detail: defaultDetail(role.default) }, ...MODEL_WORDS.map((w) => ({ value: w, label: w, count: role.byModel[w] ?? 0 }))];
+  const options: CountOption[] = [{ value: DEFAULT, label: BY_DEFAULT, detail: defaultDetail(role.default) }, ...MODEL_WORDS.map((w) => ({ value: w, label: w, count: role.byModel[w] ?? 0 }))];
   const value = <ValueText choice={choice} fallback={role.default} />;
   const line = roleLine(role, choice, local, blocked, run, now, onLeave);
   const missed = !local && Boolean(role.missed && choice?.model) && !blocked;
   return (
     <SettingRow setting={role.key} word={role.word} wordId={wordId} alias={role.key} line={line.body} title={line.title} ink={line.ink} missed={missed}>
       {writable && !blocked ? (
-        <CountSelect label={role.word} labelledBy={ownLabel(wordId, Boolean(choice?.model))} display={value} value={choice?.model ?? DEFAULT} options={options} onValueChange={(next) => onChoose(next === DEFAULT ? null : (next as ModelWord))} className={VALUE_BOX} />
+        <CountSelect label={role.word} labelledBy={ownLabel(wordId, Boolean(choice?.model))} describedBy={lineId(wordId)} display={value} value={choice?.model ?? DEFAULT} options={options} onValueChange={(next) => onChoose(next === DEFAULT ? null : (next as ModelWord))} className={VALUE_BOX} />
       ) : (
         <SettingValue className={VALUE_BOX}>{value}</SettingValue>
       )}
@@ -115,6 +116,7 @@ export function ModelsDialog({ run, now, trigger }: ModelsDialogProps) {
       description={description}
       writable={run ? writable : null}
       resetReason={!writable ? MODELS_CLOSED : off.length ? null : RESET_ALL_BLOCKED}
+      resetAsk={modelsResetAsk(off.length)}
       onReset={() => save(Object.fromEntries(off.map((key) => [key, null])))}
       className="max-w-160"
     >

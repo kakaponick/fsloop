@@ -70,9 +70,9 @@ describe("writeCritics", () => {
     expect(writeCritics(dir, { lenses: { "review.runtime": true } }, AT, opts())).toEqual({ status: 400, error: "Значение true для review.runtime неизвестно: false, null" });
     expect(writeCritics(dir, { assessments: { B: { mode: "fast" } } }, AT, opts())).toEqual({ status: 400, error: "Значение fast для B.mode неизвестно: isolated, inline, off, null" });
     expect(writeCritics(dir, { assessments: { A: { model: "gpt-5" } } }, AT, opts())).toEqual({ status: 400, error: "Значение gpt-5 для A.model неизвестно: opus, sonnet, haiku, fable, null" });
-    expect(writeCritics(dir, { assessments: { A: { mode: "off" } } }, AT, opts())).toEqual({ status: 400, error: "Оценку A нельзя выключить: без неё нет баллов critique" });
+    expect(writeCritics(dir, { assessments: { A: { mode: "off" } } }, AT, opts())).toEqual({ status: 400, error: "Разбор A нельзя выключить: без него нет баллов critique" });
     expect(writeCritics(dir, { lenses: { "review.runtime": false, "review.code": false } }, AT, opts())).toEqual({ status: 409, error: "Критик кода на этапе «ревью» обязателен: гейт ревью ждёт отчёт критика кода — без него прогон встанет" });
-    expect(writeCritics(dir, { lenses: { "review.parity": false } }, AT, opts())).toEqual({ status: 409, error: "Критик паритета в этом прогоне не запускается: прогон ничего не переносит из старой системы" });
+    expect(writeCritics(dir, { lenses: { "review.parity": false } }, AT, opts())).toEqual({ status: 409, error: "Критик переноса в этом прогоне не запускается: прогон ничего не переносит из старой системы" });
     expect(existsSync(join(dir, "critics.json"))).toBe(false);
     // an assessment, or the lenses or assessments as a whole, that is not an object: its value refused, not read as {}
     expect(writeCritics(dir, { assessments: { A: "off" } }, AT, opts())).toEqual({ status: 400, error: "Значение off для A неизвестно: нужен объект {mode, model}" });
@@ -98,7 +98,7 @@ describe("writeCritics", () => {
     const dir = runDir();
     expect(writeCritics(dir, { lenses: { "assess.improve": false } }, AT, { key: "app/x", closed: false, locks: carrying })).toEqual({
       status: 409,
-      error: "Поиск улучшений на этапе «приёмка» обязателен: проход 2 доделывает находки прохода 1 — поиск улучшений запустится на приёмке прохода 2",
+      error: "Поиск улучшений на этапе «приёмка» обязателен: проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения",
     });
     expect(existsSync(join(dir, "critics.json"))).toBe(false);
   });
@@ -110,7 +110,7 @@ describe("writeCritics", () => {
     expect("error" in refused && refused.error).toMatch(/^critics\.json не прочитан: .+ — исправьте или удалите файл$/);
     expect(file(dir)).toBe('{"version":1,"lenses":{');
     const offA = runDir({ critics: JSON.stringify({ version: 1, lenses: {}, assessments: { A: { mode: "off", model: null, at: AT } } }) });
-    expect(writeCritics(offA, { lenses: { "review.craft": false } }, LATER, opts())).toEqual({ status: 409, error: "critics.json не прочитан: у оценки A режим off невозможен — исправьте или удалите файл" });
+    expect(writeCritics(offA, { lenses: { "review.craft": false } }, LATER, opts())).toEqual({ status: 409, error: "critics.json не прочитан: у разбора A режим off невозможен — исправьте или удалите файл" });
   });
 });
 
@@ -125,7 +125,7 @@ describe("readCritics", () => {
   test("verdict-3 cand-4: a hand-edited entry that is not an object names its own value and the shape it needs", () => {
     const read = (doc: unknown) => readCritics(runDir({ critics: JSON.stringify({ version: 1, ...(doc as object) }) })).error;
     expect(read({ lenses: { "review.code": false }, assessments: {} })).toBe("у review.code запись false — нужен объект {run, at}");
-    expect(read({ lenses: {}, assessments: { A: "inline" } })).toBe("у оценки A запись inline — нужен объект {mode, model, at}");
+    expect(read({ lenses: {}, assessments: { A: "inline" } })).toBe("у разбора A запись inline — нужен объект {mode, model, at}");
   });
 
   test("a hand edit is read as the orchestrator reads it: a BOM, an entry with no time — the file's own —, a key it does not know skipped", () => {

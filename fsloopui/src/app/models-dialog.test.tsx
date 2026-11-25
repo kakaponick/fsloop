@@ -254,15 +254,20 @@ describe("the dialog of the run's agent models", () => {
     expect(calls).toHaveLength(2);
   });
 
-  test("(9) back to default: the option per role, and «Вернуть все по умолчанию» for every role at once — blocked while nothing differs", async () => {
+  test("(9) f20 open-3: back to default — the option per role, and «Вернуть все по умолчанию» armed in place with the count it discards, then every role at once; blocked while nothing differs; each select described by its line 2", async () => {
     const { api, calls } = fakeApi();
     const { user, dialog } = await open(runOf({ choices: { "fsloop-debug": { model: "haiku", at: at(40) }, Explore: { model: null, at: at(41) } } }), api);
     const reset = within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" });
     expect(reset).not.toHaveAttribute("aria-disabled");
     await user.click(reset);
+    expect(reset).toHaveAccessibleName("Вернуть 1 роль по умолчанию?");
+    expect(calls).toEqual([]);
+    await user.click(reset);
     expect(calls).toEqual([{ run: KEY, models: { "fsloop-debug": null } }]);
+    expect(reset).toHaveAccessibleName("Вернуть все по умолчанию");
     expect(trigger(row(dialog, "отладчик"))).toHaveTextContent(/^opus$/);
     expect(line(row(dialog, "отладчик"))).toHaveTextContent(/^по умолчанию со следующего запуска$/);
+    expect(trigger(row(dialog, "отладчик"))).toHaveAccessibleDescription("по умолчанию со следующего запуска");
     expect(reset).toHaveAttribute("aria-disabled", "true");
     await user.keyboard("{Shift}");
     act(() => reset.focus());

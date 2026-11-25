@@ -5,15 +5,15 @@
 // refused —; read as the orchestrator reads it — a key it does not know is skipped, an entry with no time is the file's.
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { abDefaultFrom, isLensKey, isMode, LENSES, lensOf, lockText, neverText, stageOf, type AssessmentChoice, type AssessmentKey, type CriticChoices, type CriticLocks, type LensChoice, type LensKey } from "../shared/critics.ts";
+import { abDefaultFrom, isLensKey, isMode, LENSES, lensOf, lockText, modesOf, neverText, stageOf, type AssessmentChoice, type AssessmentKey, type CriticChoices, type CriticLocks, type LensChoice, type LensKey } from "../shared/critics.ts";
 import { isModelWord, MODEL_WORDS, type ModelWord } from "../shared/models.ts";
+import { capital } from "../shared/text.ts";
 import { entryOf, objOf, readRunSetting, repoFile, shown, timeOf, writeRunSetting, type Refusal, type RunSetting, type SettingRun } from "./run-settings.ts";
 
 export const CRITICS_FILE = "critics.json";
 
 const KEY_LIST = [...LENSES.map((l) => l.key), "A", "B"].join(", ");
 const SHAPE = "нужен формат {version: 1, lenses: {…}, assessments: {…}}";
-const modesOf = (key: AssessmentKey) => (key === "A" ? ["isolated", "inline"] : ["isolated", "inline", "off"]);
 const isAssessment = (v: string): v is AssessmentKey => v === "A" || v === "B";
 
 /** critics.json checked whole; throws the cause in the operator's words. */
@@ -31,9 +31,9 @@ function parseCritics(json: unknown, mtime: string): CriticChoices {
   }
   for (const [key, entry] of Object.entries(assessments)) {
     if (!isAssessment(key)) continue;
-    const e = entryOf(entry, `у оценки ${key}`, "{mode, model, at}");
-    if (e.mode !== null && !(isMode(e.mode) && modesOf(key).includes(e.mode))) throw new Error(`у оценки ${key} режим ${String(e.mode)} невозможен`);
-    if (e.model !== null && !isModelWord(e.model)) throw new Error(`у оценки ${key} модель ${String(e.model)} неизвестна`);
+    const e = entryOf(entry, `у разбора ${key}`, "{mode, model, at}");
+    if (e.mode !== null && !(isMode(e.mode) && modesOf(key).includes(e.mode))) throw new Error(`у разбора ${key} режим ${String(e.mode)} невозможен`);
+    if (e.model !== null && !isModelWord(e.model)) throw new Error(`у разбора ${key} модель ${String(e.model)} неизвестна`);
     out.assessments[key] = { mode: e.mode, model: e.model, at: timeOf(e.at, mtime) };
   }
   return out;
@@ -72,18 +72,18 @@ function changeOf(body: unknown, locks: CriticLocks): Change | Refusal {
     if (!e) return notObject(entry, key, "{mode, model}");
     const extra = Object.keys(e).find((k) => k !== "mode" && k !== "model");
     if (extra !== undefined) return { status: 400, error: `Настройка ${key}.${extra} неизвестна: ${key}.mode, ${key}.model` };
-    if (key === "A" && e.mode === "off") return { status: 400, error: "Оценку A нельзя выключить: без неё нет баллов critique" };
+    if (key === "A" && e.mode === "off") return { status: 400, error: "Разбор A нельзя выключить: без него нет баллов critique" };
     if ("mode" in e && e.mode !== null && !(isMode(e.mode) && modesOf(key).includes(e.mode))) return unknownValue(e.mode, `${key}.mode`, modesOf(key));
     if ("model" in e && e.model !== null && !isModelWord(e.model)) return unknownValue(e.model, `${key}.model`, MODEL_WORDS);
     change.assessments[key] = e as Change["assessments"][AssessmentKey];
   }
   for (const [key, run] of Object.entries(change.lenses) as [LensKey, false | null][]) {
     if (run !== false) continue;
-    const { word, stage } = lensOf(key);
+    const { critic, stage } = lensOf(key);
     const locked = locks.locked[key];
-    if (locked) return { status: 409, error: `${word} на этапе «${stageOf(stage).word}» обязателен: ${lockText(locked)}` };
+    if (locked) return { status: 409, error: `${capital(critic)} на этапе «${stageOf(stage).word}» обязателен: ${lockText(locked)}` };
     const never = locks.never[key];
-    if (never) return { status: 409, error: `${word} в этом прогоне не запускается: ${neverText(never, stage)}` };
+    if (never) return { status: 409, error: `${capital(critic)} в этом прогоне не запускается: ${neverText(never, stage)}` };
   }
   return change;
 }

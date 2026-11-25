@@ -3,10 +3,11 @@
 // `fsl.mjs build` computes into run.json → `critics`, and the facts the page shows for each: the launches so far,
 // «applied from» (the first launch, or the first stage gated with no launch, after the operator's choice) and the
 // mismatch (a launch after the choice that contradicts it). The server computes them once from the run folder (rules/ui
-// → Conventions 3); the client reads them. The words live here while `shared/states.ts` is closed (j16): the server's
-// refusals name a critic and its stage in them too.
+// → Conventions 3); the client reads them. The lens and assessment words are `shared/states.ts`'s; the locks' reasons
+// live here, each the whole of a row's line 2 and the end of the server's refusal.
 import type { ChildLaunches, Launch } from "./model.ts";
 import { after, familyOf, MODEL_WORDS, type ModelWord } from "./models.ts";
+import { ASSESSMENT_WORDS, LENS_WORDS } from "./states.ts";
 import type { Spend } from "./text.ts";
 
 /** The run's stages that launch critics, in the run's order (rules/ui → Strict 1: never re-sorted live). */
@@ -21,21 +22,22 @@ export const STAGES = [
 export type StageKey = (typeof STAGES)[number]["key"];
 export const stageOf = (key: StageKey) => STAGES.find((s) => s.key === key) as (typeof STAGES)[number];
 
-/** The 13 critic launches, by stage; `lens` is the LENS line the skill passes (`fsloop-critic`). */
+/** The 13 critic launches, by stage; `lens` is the LENS line the skill passes (`fsloop-critic`); the words are
+ * `shared/states.ts`'s (LENS_WORDS). */
 export const LENSES = [
-  { key: "map.craft-assess", stage: "map", word: "Базовая оценка дизайна", lens: "craft assess" },
-  { key: "decompose.shape", stage: "decompose", word: "Форма новой поверхности", lens: "shape" },
-  { key: "decompose.design", stage: "decompose", word: "Проверка дизайна брифов", lens: "design" },
-  { key: "review.code", stage: "review", word: "Критик кода", lens: "code" },
-  { key: "review.runtime", stage: "review", word: "Критик работы системы", lens: "runtime" },
-  { key: "review.craft", stage: "review", word: "Критик дизайна", lens: "craft" },
-  { key: "review.parity", stage: "review", word: "Критик паритета", lens: "parity" },
-  { key: "verdict.craft-verdict", stage: "verdict", word: "Проверка правок дизайна", lens: "craft verdict" },
-  { key: "verdict.code-verdict", stage: "verdict", word: "Проверка правок кода", lens: "code verdict" },
-  { key: "assess.craft-assess", stage: "assess", word: "Слепая оценка дизайна", lens: "craft assess" },
-  { key: "assess.parity-assess", stage: "assess", word: "Критик паритета", lens: "parity assess" },
-  { key: "assess.improve", stage: "assess", word: "Поиск улучшений", lens: "improve" },
-  { key: "integrate.craft-verdict", stage: "integrate", word: "Проверка слияния", lens: "craft verdict" },
+  { key: "map.craft-assess", stage: "map", lens: "craft assess", ...LENS_WORDS["map.craft-assess"] },
+  { key: "decompose.shape", stage: "decompose", lens: "shape", ...LENS_WORDS["decompose.shape"] },
+  { key: "decompose.design", stage: "decompose", lens: "design", ...LENS_WORDS["decompose.design"] },
+  { key: "review.code", stage: "review", lens: "code", ...LENS_WORDS["review.code"] },
+  { key: "review.runtime", stage: "review", lens: "runtime", ...LENS_WORDS["review.runtime"] },
+  { key: "review.craft", stage: "review", lens: "craft", ...LENS_WORDS["review.craft"] },
+  { key: "review.parity", stage: "review", lens: "parity", ...LENS_WORDS["review.parity"] },
+  { key: "verdict.craft-verdict", stage: "verdict", lens: "craft verdict", ...LENS_WORDS["verdict.craft-verdict"] },
+  { key: "verdict.code-verdict", stage: "verdict", lens: "code verdict", ...LENS_WORDS["verdict.code-verdict"] },
+  { key: "assess.craft-assess", stage: "assess", lens: "craft assess", ...LENS_WORDS["assess.craft-assess"] },
+  { key: "assess.parity-assess", stage: "assess", lens: "parity assess", ...LENS_WORDS["assess.parity-assess"] },
+  { key: "assess.improve", stage: "assess", lens: "improve", ...LENS_WORDS["assess.improve"] },
+  { key: "integrate.craft-verdict", stage: "integrate", lens: "craft verdict", ...LENS_WORDS["integrate.craft-verdict"] },
 ] as const;
 export type LensKey = (typeof LENSES)[number]["key"];
 export const isLensKey = (v: unknown): v is LensKey => typeof v === "string" && LENSES.some((l) => l.key === v);
@@ -45,14 +47,16 @@ export const lensOf = (key: LensKey) => LENSES.find((l) => l.key === key) as (ty
 export const AB_LENSES: readonly LensKey[] = ["map.craft-assess", "review.craft", "assess.craft-assess"];
 
 export const ASSESSMENTS = [
-  { key: "A", word: "Оценка A", what: "разбор дизайна, баллы critique" },
-  { key: "B", word: "Оценка B", what: "детектор и кадры" },
+  { key: "A", ...ASSESSMENT_WORDS.A },
+  { key: "B", ...ASSESSMENT_WORDS.B },
 ] as const;
 export type AssessmentKey = (typeof ASSESSMENTS)[number]["key"];
 
 export const MODES = ["isolated", "inline", "off"] as const;
 export type Mode = (typeof MODES)[number];
 export const isMode = (v: unknown): v is Mode => typeof v === "string" && (MODES as readonly string[]).includes(v);
+/** The modes an assessment can take: A never «off» — critique's score is A's (surfaces/critics.md → LAW 6). */
+export const modesOf = (key: AssessmentKey): readonly Mode[] => (key === "A" ? ["isolated", "inline"] : MODES);
 
 /** A lens's latest choice: `false` — not launched; `null` — the skill's own condition. */
 export interface LensChoice {
@@ -83,19 +87,20 @@ export interface CriticLocks {
 
 const LOCK_TEXT: Record<LockReason, string> = {
   "review-gate": "гейт ревью ждёт отчёт критика кода — без него прогон встанет",
-  "verdict-gate": "гейт проверки ждёт оценку каждой исправленной находки",
-  source: "прогон переносит старую систему — гейты ждут критика паритета",
+  "verdict-gate": "гейт ждёт проверки каждой исправленной находки",
+  source: "прогон переносит старую систему — гейты ждут критика переноса",
   "next-pass": "следующий проход строится из найденных улучшений",
-  carried: "проход 2 доделывает находки прохода 1 — поиск улучшений запустится на приёмке прохода 2",
-  bar: "цель прогона меряется слепой оценкой дизайна",
+  carried: "проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения",
+  bar: "цель прогона меряется баллами слепого критика дизайна",
 };
 export const lockText = (reason: LockReason): string => LOCK_TEXT[reason];
 
-export function neverText(reason: NeverReason, stage: StageKey): string {
+/** Why a lens never runs here; a passed stage is named only off its row, which stands under its heading (ux 2). */
+export function neverText(reason: NeverReason, stage?: StageKey): string {
   if (reason === "no-source") return "прогон ничего не переносит из старой системы";
   if (reason === "no-passes") return "в прогоне нет проходов — приёмки не будет";
   if (reason === "no-next-pass") return "это последний проход — следующего не будет";
-  return `этап «${stageOf(stage).word}» в этом прогоне пройден`;
+  return stage ? `этап «${stageOf(stage).word}» в этом прогоне пройден` : "этап в этом прогоне пройден";
 }
 
 /** The assessments' default model as `agents/fsloop-critic.md` lens 4 names it: «sub-agent with `model: sonnet`». */
@@ -103,9 +108,6 @@ export function abDefaultFrom(agent: string): ModelWord | null {
   const model = /sub-agent with `model: ([a-z]+)`/.exec(agent)?.[1];
   return MODEL_WORDS.find((w) => w === model) ?? null;
 }
-
-/** The A row's «не запускать», never offered: critique's score is A's (LAW 6). */
-export const A_REQUIRED = "Без оценки A у критика дизайна нет баллов critique";
 
 /** A recorded launch, as much of it as the critics read. */
 export type CriticLaunch = Pick<Launch, "id" | "stage" | "agent" | "description" | "name" | "startedAt" | "sections"> & { children?: ChildLaunches & { models?: string[] } };
@@ -233,7 +235,9 @@ export function runCritics({
     const gated = choice ? stages.filter((s) => s.green === true && s.at !== null && stepOf(s.stage) === stage && Date.parse(s.at) > Date.parse(choice.at) && !mine.some((l) => l.stage === s.stage)) : [];
     const off = choice?.run === false;
     const applied: Applied | null = off ? (gated[0] ? { kind: "stage", stage: gated[0].stage, at: gated[0].at as string } : null) : since[0] ? { kind: "launch", ...named(since[0]) } : null;
-    const wrong = off ? since.at(-1) : undefined;
+    // the models' rule (verdict cand-1): a mismatch while the latest launch or gated stage goes against the choice
+    const latest = off ? since.at(-1) : undefined;
+    const wrong = latest && !gated.some((s) => Date.parse(s.at as string) > Date.parse(latest.startedAt ?? "")) ? latest : undefined;
     return {
       key,
       stage,
@@ -254,8 +258,10 @@ export function runCritics({
   const assessments = ASSESSMENTS.map(({ key }): AssessmentRow => {
     const choice = choices.assessments[key] ?? null;
     const since = (choice ? craft.filter((l) => after(l, choice.at)) : []).map((l) => ({ l, reason: abMiss(key, l, choices.assessments, abDefault) }));
-    const wrong = since.filter((x) => x.reason).at(-1);
-    // applied from the first launch since the choice that went as chosen, never one that contradicts it
+    // the models' rule (verdict cand-1): a mismatch while the latest launch whose sub-agents are known goes against the
+    // choice; applied from the first launch since the choice that went as chosen, never one that contradicts it
+    const last = since.filter((x) => x.l.children).at(-1);
+    const wrong = last?.reason ? last : undefined;
     const first = since.find((x) => !x.reason)?.l;
     return {
       key,
@@ -292,7 +298,8 @@ export const criticsFact = (c: RunCritics): CriticsFact => ({
   error: c.error,
 });
 
-/** The locks as the rows carry them, for the write's refusals. */
+/** The locks as the rows carry them, for the write's refusals (server/record.ts → `parseCriticLocks` reads them from
+ * run.json). */
 export const locksOf = (c: RunCritics): CriticLocks => ({
   locked: Object.fromEntries(c.lenses.flatMap((r) => (r.locked ? [[r.key, r.locked]] : []))),
   never: Object.fromEntries(c.lenses.flatMap((r) => (r.never ? [[r.key, r.never]] : []))),

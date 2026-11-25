@@ -101,6 +101,9 @@ export interface CountSelectProps {
   labelledBy?: string;
   /** What the closed trigger shows of the value, when it is more than the option's label (the operator's own mark). */
   display?: ReactNode;
+  /** The id of what tells the value's consequence — a setting row's second line —, read after the name; a blocked
+   * select is described by its reason instead. */
+  describedBy?: string;
   /** Why the value cannot change now: the select stays focusable and read-only, the reason in its tooltip (ui → Blocked
    * action). */
   blocked?: string;
@@ -111,12 +114,13 @@ export interface CountSelectProps {
 }
 
 /** A select over at most 7 options; a longer set is a combobox (throws, so a test catches the wrong choice). */
-export function CountSelect({ label, labelledBy, display, blocked, value, onValueChange, options, className }: CountSelectProps) {
+export function CountSelect({ label, labelledBy, display, describedBy, blocked, value, onValueChange, options, className }: CountSelectProps) {
   const valueId = useId();
   if (options.length > SELECT_MAX_OPTIONS) throw new Error(`CountSelect «${label}»: ${options.length} options, a select holds at most ${SELECT_MAX_OPTIONS} — use CountCombobox`);
   const named = labelledBy ? { "aria-labelledby": `${labelledBy} ${valueId}` } : { "aria-label": label };
+  const described = describedBy && blocked === undefined ? { "aria-describedby": describedBy } : {};
   const trigger = (
-    <Trigger {...named} className={cn(TRIGGER, blocked === undefined ? LIVE : BLOCKED, className)}>
+    <Trigger {...named} {...described} className={cn(TRIGGER, blocked === undefined ? LIVE : BLOCKED, className)}>
       <span className="flex min-w-0 items-center gap-1.5">
         {!labelledBy && <span className="text-muted-foreground">{label}:</span>}
         {/* the value's own label: the option's row would bring its count along */}
