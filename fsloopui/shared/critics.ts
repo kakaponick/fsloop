@@ -77,9 +77,9 @@ export interface CriticChoices {
 /** Why a lens cannot be turned off (surfaces/critics.md → LAW), and why one never runs in this run. */
 export const LOCK_REASONS = ["review-gate", "verdict-gate", "source", "next-pass", "carried", "bar"] as const;
 export type LockReason = (typeof LOCK_REASONS)[number];
-export const NEVER_REASONS = ["no-source", "no-passes", "no-next-pass", "stage-passed"] as const;
-/** `NEVER_REASONS` as `fsl.mjs` writes them, and one the page infers from them: «unasked» (`runCritics`). */
-export type NeverReason = (typeof NEVER_REASONS)[number] | "unasked";
+export const NEVER_REASONS = ["no-source", "no-passes", "no-next-pass", "stage-passed", "unasked"] as const;
+/** `NEVER_REASONS` as `fsl.mjs` `criticLocks` writes them; the page infers none of its own (runtime-3). */
+export type NeverReason = (typeof NEVER_REASONS)[number];
 /** run.json → `critics`, written by `fsl.mjs build` from the rules its gates check. */
 export interface CriticLocks {
   locked: Partial<Record<LensKey, LockReason>>;
@@ -230,9 +230,6 @@ export function runCritics({
 }): RunCritics {
   const stageNow = now?.stage ?? "";
   const keyed = byStart(launches).map((l) => ({ l, key: lensKeyOf(l) }));
-  // improve-6: an Assess either must search for improvements — the gate asks, `fsl.mjs` locks it — or may not, so a
-  // search the locks leave free (N = 2 with a carrying pass 1) is one no stage launches; a record with no locks says nothing
-  const unasked = (key: LensKey) => key === "assess.improve" && locks !== null && !locks.locked[key] && !locks.never[key];
   const lenses = LENSES.map(({ key, stage, word, lens }): LensRow => {
     const mine = keyed.filter((x) => x.key === key).map((x) => x.l);
     const choice = choices.lenses[key] ?? null;
@@ -249,7 +246,7 @@ export function runCritics({
       word,
       lens,
       locked: locks?.locked[key] ?? null,
-      never: locks?.never[key] ?? (unasked(key) ? "unasked" : null),
+      never: locks?.never[key] ?? null,
       choice,
       launches: mine.length,
       skipped: off ? gated.length : 0,

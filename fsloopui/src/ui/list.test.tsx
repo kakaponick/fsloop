@@ -11,7 +11,7 @@ import { applyStylesheet, textWidth, usedBlockSize } from "../app/layout-testing
 import { NOUNS } from "../../shared/text.ts";
 import { flatItem, FlatList } from "./flat-list.tsx";
 import { lineRoom } from "./line-testing.ts";
-import { codeLine, cutLine, ExpandRow, FOUND_INSIDE, GROUP_HEADING, GroupHeading, ListCaption, ListRow, MarginCell, ROW_RULE, rowLine, runLine, useOpenRows } from "./list.tsx";
+import { ASK_LINE, AskAfter, codeLine, cutLine, ExpandRow, FOUND_INSIDE, GROUP_HEADING, GroupHeading, ListCaption, ListRow, MarginCell, ROW_RULE, rowLine, runLine, useOpenRows } from "./list.tsx";
 import { ListPopover } from "./list-popover.tsx";
 import { copyItem, Menu } from "./menu.tsx";
 import { useReveal } from "./reveal.ts";
@@ -135,6 +135,31 @@ describe("p1-decompose-design-check#design-1: ListRow — the two-line row of ev
     expect(second.tabIndex).toBe(-1);
     // nothing inside the row takes focus
     expect(first.querySelectorAll("a, button, [tabindex]")).toHaveLength(0);
+  });
+});
+
+describe("AskAfter — the ask after a cause that gives way (code-9: beside ListRow's name/fact idiom)", () => {
+  test("u21 open-1 (models craft-1): a link inside the cause keeps its underline — the cause's clip stands 4 px above and below its line (`LINK_CLIP`), the ask still at its width", () => {
+    const view = render(
+      <span className={ASK_LINE}>
+        <AskAfter
+          cause={
+            <>
+              запуск «<a href="/r/fsloop/a64b4978?view=reports&report=p1-units-u18-implement">u18</a>» ушёл на opus
+            </>
+          }
+          ask="сообщите в сессии прогона"
+        />
+      </span>,
+    );
+    const cause = view.container.querySelector("[data-slot=ask-cause]") as HTMLElement;
+    expect(cause).toHaveClass("min-w-0", "truncate", "-my-1", "py-1");
+    expect(within(cause).getByRole("link", { name: "u18" })).toBeInTheDocument();
+    expect(view.container.querySelector("[data-slot=wait-ask]")).toHaveClass("shrink-0");
+  });
+
+  test("code-9: the shell's settings dialogs take it from `@/ui`, not from the run lead's module", () => {
+    expect(source("app/agent-settings.tsx")).not.toMatch(/from ["']\.\/facts\.tsx["']/);
   });
 });
 

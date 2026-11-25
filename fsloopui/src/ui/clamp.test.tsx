@@ -147,7 +147,9 @@ describe("clamp", () => {
     );
     expect(document.querySelector("[data-slot=clamp]")).toHaveClass("[--clamp-lines:1]");
     const trigger = screen.getByRole("button", { name: "ещё 1 · показать" });
-    expect(trigger.closest("[data-slot=clamp-end]")).toHaveTextContent(/^ещё 1 · показать$/);
+    // craft-5 · the caller's trigger stands apart from the line it ends, by the « · » its parts take — never in its name
+    expect(trigger.closest("[data-slot=clamp-end]")).toHaveTextContent(/^· ещё 1 · показать$/);
+    expect(trigger.previousElementSibling).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByText("первая причина")).toBeInTheDocument();
     await user.click(trigger);
     const region = screen.getByRole("region", { name: "«Ждёт вас»" });
@@ -157,6 +159,29 @@ describe("clamp", () => {
     await user.keyboard("{Enter}");
     await act(async () => {});
     expect(screen.getByRole("button", { name: "ещё 1 · показать" })).toHaveFocus();
+  });
+
+  test("craft-1 · a one-line clamp notices a cut inside its line — a part cut at its end, the caller knowing of no more: its trigger stands, and the keyboard opens the part whole", async () => {
+    // jsdom lays nothing out: the part marked wide is cut at its box, as `truncate` cuts a long cause
+    const widths = { scroll: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth"), client: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth") };
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: function (this: HTMLElement) { return this.hasAttribute("data-wide") ? 900 : 100; } });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 100 });
+    try {
+      const user = userEvent.setup();
+      const cause = "p2-assess-critic-code#code-2 has no decision row";
+      render(
+        <Clamp lines={1} what="«Ждёт вас»" trigger="показать">
+          {(open) => (open ? <p>{cause}</p> : <span data-wide className="truncate">{cause}</span>)}
+        </Clamp>,
+      );
+      const trigger = screen.getByRole("button", { name: "показать" });
+      await user.tab();
+      expect(trigger).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("region", { name: "«Ждёт вас»" })).toHaveTextContent(new RegExp(`^${cause}$`));
+    } finally {
+      for (const [name, d] of [["scrollWidth", widths.scroll], ["clientWidth", widths.client]] as const) if (d) Object.defineProperty(HTMLElement.prototype, name, d);
+    }
   });
 
   test("a card's clamp never offers the trigger: the full text is on the page it opens", () => {

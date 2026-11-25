@@ -33,6 +33,8 @@ export {
   ExpandChevron,
   ExpandRow,
   firstSentence,
+  ASK_LINE,
+  AskAfter,
   FOUND_INSIDE,
   GROUP_HEADING,
   GroupHeading,

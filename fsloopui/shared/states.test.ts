@@ -202,3 +202,26 @@ describe("a unit check's outcome (rules/ui → Conventions 1, code-10)", () => {
     expect(checkOutcome(null)).toBe("не записано");
   });
 });
+
+describe("a setting's word in «Модели агентов» and «Критики прогона»", () => {
+  test("p3 craft-4: one case for both dialogs — every role, lens and assessment word lowercase, as the stage headings above them", () => {
+    const words = [...Object.values(states.ROLE_WORDS), ...Object.values(states.LENS_WORDS).map((l) => l.word), ...Object.values(states.ASSESSMENT_WORDS).map((a) => a.word)];
+    expect(words.filter((w) => w[0] !== w[0].toLowerCase())).toEqual([]);
+    expect(Object.values(states.LENS_WORDS).map((l) => l.word)).toEqual([
+      "исходный дизайн",
+      "форма новой поверхности",
+      "дизайн брифов",
+      "код",
+      "работа системы",
+      "дизайн",
+      "перенос из старой системы",
+      "исправления дизайна",
+      "исправления кода",
+      "дизайн вслепую",
+      "перенос вслепую",
+      "поиск улучшений",
+      "дизайн после слияния",
+    ]);
+    expect(Object.values(states.ASSESSMENT_WORDS).map((a) => a.word)).toEqual(["разбор A", "разбор B"]);
+  });
+});

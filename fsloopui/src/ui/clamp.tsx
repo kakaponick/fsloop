@@ -6,7 +6,7 @@
 // `--clamp-lines`, so a caller may set them by its container — the run's goal: one line, two from a 60 rem header.
 // It is ui-sdk's collapsible: «развернуть» and «свернуть» are its triggers, the open region its panel, a scroll box
 // with a height cap. Its one-line form with the caller's trigger words holds «Ждёт вас»'s causes: the first on the
-// line, then «ещё N · показать».
+// line, then «ещё N · показать» — or «показать» alone where the one cause is cut at its end (craft-1).
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger, createCollapsibleController } from "@ui-sdk/react/collapsible";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -32,7 +32,8 @@ export interface ClampProps {
   what: string;
   /** The trigger's own words in place of «… развернуть» («ещё 2 · показать»): they name the button. */
   trigger?: string;
-  /** The caller knows the box holds more than its lines (more items than lines): the trigger stands unmeasured. */
+  /** The caller knows the box holds more than its lines (more items than lines): the trigger stands unmeasured.
+   * Otherwise it stands while the box cuts its lines or a part of a line (`cuts`). */
   hides?: boolean;
   className?: string;
 }
@@ -42,6 +43,9 @@ export const COLLAPSE = "свернуть";
 
 /** The trigger in the text's own type: its size and its line height. */
 const IN_TEXT = "text-[length:inherit] leading-[inherit] text-muted-foreground";
+
+/** The box hides text: lines past its height, or a part of its line cut at its end (a truncated cause, craft-1). */
+const cuts = (box: HTMLElement): boolean => box.scrollHeight > box.clientHeight + 1 || [...box.querySelectorAll<HTMLElement>("*")].some((part) => part.scrollWidth > part.clientWidth + 1);
 
 export function Clamp({ children: content, lines = 2, expandable = true, what, trigger, hides: known = false, className }: ClampProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -57,7 +61,7 @@ export function Clamp({ children: content, lines = 2, expandable = true, what, t
     const el = box.current;
     if (!el || open || !expandable) return;
     // A ResizeObserver reports the box once on observe, before the first paint, and on every resize after it.
-    const observer = new ResizeObserver(() => setHides(el.scrollHeight > el.clientHeight + 1));
+    const observer = new ResizeObserver(() => setHides(cuts(el)));
     observer.observe(el);
     return () => observer.disconnect();
   }, [open, expandable, content]);
@@ -96,7 +100,8 @@ export function Clamp({ children: content, lines = 2, expandable = true, what, t
             <>
               <span aria-hidden="true" data-slot="clamp-spacer" className={cn("float-right", SPACER)} />
               <span data-slot="clamp-end" className="float-right clear-both flex h-[1lh] items-baseline pl-1">
-                {trigger === undefined && <span aria-hidden="true">…&nbsp;</span>}
+                {/* the caller's trigger stands apart from the line it ends by the « · » its parts take (craft-5) */}
+                <span aria-hidden="true">{trigger === undefined ? "…" : "·"}&nbsp;</span>
                 <CollapsibleTrigger render={<LinkButton className={IN_TEXT} aria-label={trigger === undefined ? `Развернуть ${what}` : undefined} />}>{trigger ?? EXPAND}</CollapsibleTrigger>
               </span>
             </>

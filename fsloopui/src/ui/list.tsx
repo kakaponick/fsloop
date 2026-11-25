@@ -330,6 +330,25 @@ export function ListRow({ name, fact, second, secondId, third, tone, mark, whole
   );
 }
 
+/** The line that holds an ask (p3 design check — «What the operator must do is never what gets cut»; the ListRow
+ * name/fact idiom): the container of `AskAfter`, one line. */
+export const ASK_LINE = "flex min-w-0";
+
+/** The variable part — a cause, a launch name — in a span that truncates, then the ask or the fix as fixed words that
+ * keep their width; the caller's `ASK_LINE` box carries the whole in its title. The run lead's waits and the settings
+ * dialogs' lines use it. */
+export function AskAfter({ cause, ask }: { cause: ReactNode; ask: string }) {
+  return (
+    <>
+      <span data-slot="ask-cause" className={cn("min-w-0 truncate", LINK_CLIP)}>
+        {cause}
+      </span>
+      {/* the separator keeps to the ask, so a line never ends on it: no break inside it, its width kept */}
+      <span data-slot="wait-ask" className="shrink-0 whitespace-pre text-foreground">{` · ${ask}`}</span>
+    </>
+  );
+}
+
 /** The one mark of a row that opens in place, in its margin on its first line, turning as the row opens: a row of
  * lines draws it as a glyph (the row is the control), a row of cells inside its chevron button — so every expandable
  * row says it opens the same way (ux 0; craft-3, craft-2). */

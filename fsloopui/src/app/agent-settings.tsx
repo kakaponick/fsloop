@@ -10,14 +10,13 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { ServedRun } from "../../shared/model.ts";
 import { cn } from "@/lib/utils";
-import { AppDialog, Button, GROUP_HEADING, Hint, LINK_CLIP, Loading, MarginCell, notify, OwnMark, RETRY, ROW_RULE } from "../ui/index.ts";
+import { AppDialog, ASK_LINE, AskAfter, Button, GROUP_HEADING, Hint, LINK_CLIP, Loading, MarginCell, notify, OwnMark, RETRY, ROW_RULE } from "../ui/index.ts";
 import { useClock } from "./clock.tsx";
-import { ASK_LINE, AskAfter } from "./facts.tsx";
 import { LINK_CLASS, objectHref } from "./links.tsx";
-import { OWN_CHOICE, OWN_LEGEND, OWN_MARK, RESET_ALL, type AroundLaunch, type Unread } from "./words.ts";
+import { OWN_CHOICE, OWN_LEGEND, OWN_MARK, RESET_ALL, type AroundLaunch, type SettingsWords, type Unread } from "./words.ts";
 
 /** A chosen value after the pencil square, «ваш выбор» in its title (craft-1); a screen reader hears it from the
- * control's name (`ownLabel`). */
+ * control's name (`ownLabel`), or — read-only — from the value's own words (`SettingValue`'s `own`). */
 export const Own = ({ children }: { children: ReactNode }) => (
   <span className="inline-flex min-w-0 items-center gap-1.5">
     <span title={OWN_CHOICE} className="inline-flex">
@@ -31,10 +30,12 @@ export const Own = ({ children }: { children: ReactNode }) => (
  * `SettingRow`), so «исполнитель ваш выбор sonnet» and «отладчик opus» differ to a screen reader too (craft-1). */
 export const ownLabel = (wordId: string, own: boolean): string => (own ? `${wordId} ${wordId}-own` : wordId);
 
-/** A value where nothing changes — a closed run, an unread file, a lock's text: the trigger's box, drawn as text. */
-export function SettingValue({ children, className }: { children: ReactNode; className?: string }) {
+/** A value where nothing changes — a closed run, an unread file, a lock's text: the trigger's box, drawn as text. `own`:
+ * the operator's choice, said «ваш выбор» to a screen reader as a select's name says it (p3 craft-3). */
+export function SettingValue({ own = false, children, className }: { own?: boolean; children: ReactNode; className?: string }) {
   return (
     <span data-slot="setting-value" className={cn("inline-flex h-7 items-center truncate border border-transparent px-2.5 text-sm text-foreground", className)}>
+      {own && <span className="sr-only">{`${OWN_CHOICE} `}</span>}
       {children}
     </span>
   );
@@ -198,6 +199,15 @@ function Description({ text }: { text: string | Unread }) {
       <span className="sr-only">{OWN_MARK}</span> {OWN_LEGEND} {text}
     </span>
   );
+}
+
+/** The description and the reset's reason, in one order of causes for both dialogs (code-5): a closed run, then a
+ * settings file that cannot be read — a file that turns unreadable while the dialog is open is no closed run (models
+ * craft-4) —, then a reset with nothing to change. `run` null: not read yet. */
+export function settingsCauses(run: { closed: boolean; error: string | null } | null, words: SettingsWords, changes: number): { description: string | Unread; resetReason: string | null } {
+  if (run?.closed) return { description: words.closed, resetReason: words.closed };
+  if (run?.error) return { description: words.unread(run.error), resetReason: words.unreadReset };
+  return { description: words.description, resetReason: changes ? null : words.blocked };
 }
 
 export interface SettingsDialogProps {

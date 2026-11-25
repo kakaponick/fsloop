@@ -11,7 +11,7 @@ import type { ServedRun } from "../../shared/model.ts";
 import { after, MODEL_WORDS, ROLES, SETUP_ROLES, SETUP_STAGE, type Choice, type ModelWord, type RoleKey, type RoleModels } from "../../shared/models.ts";
 import { useApi } from "@/api";
 import { CountSelect, Dash, type CountOption } from "../ui/index.ts";
-import { launchLine, lineId, Own, ownLabel, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingValue, textLine, useSettingsSave, type Line } from "./agent-settings.tsx";
+import { launchLine, lineId, Own, ownLabel, settingsCauses, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingValue, textLine, useSettingsSave, type Line } from "./agent-settings.tsx";
 import {
   atDefault,
   BY_DEFAULT,
@@ -19,16 +19,12 @@ import {
   inRoleRow,
   missedLaunch,
   modelFailedCause,
-  MODELS_CLOSED,
-  MODELS_DESCRIPTION,
   MODELS_LABEL,
-  MODELS_UNREAD_RESET,
+  MODELS_SETTINGS,
   modelSaveFailed,
   modelsResetAsk,
-  modelsUnread,
   otherLaunches,
   PENDING,
-  RESET_ALL_BLOCKED,
   ROLE_DOES,
   runningOn,
   sinceLaunch,
@@ -79,7 +75,9 @@ function RoleRow({ role, choice, local, run, now, writable, onChoose, onLeave }:
       {writable ? (
         <CountSelect label={role.word} labelledBy={ownLabel(wordId, Boolean(choice?.model))} describedBy={lineId(wordId)} display={value} value={choice?.model ?? DEFAULT} options={options} onValueChange={(next) => onChoose(next === DEFAULT ? null : (next as ModelWord))} className={VALUE_BOX} />
       ) : (
-        <SettingValue className={VALUE_BOX}>{value}</SettingValue>
+        <SettingValue own={Boolean(choice?.model)} className={VALUE_BOX}>
+          {value}
+        </SettingValue>
       )}
     </SettingRow>
   );
@@ -108,9 +106,7 @@ export function ModelsDialog({ run, now, trigger }: ModelsDialogProps) {
 
   const rows = roles.map((role) => ({ role, ...shown(role.key) }));
   const off = rows.filter(({ choice }) => choice?.model).map(({ role }) => role.key);
-  const description = run?.closed ? MODELS_CLOSED : run?.models.error ? modelsUnread(run.models.error) : MODELS_DESCRIPTION;
-  // a reason per cause (craft-4): a file that turns unreadable while the dialog is open is no closed run
-  const resetReason = run?.closed ? MODELS_CLOSED : run?.models.error ? MODELS_UNREAD_RESET : off.length ? null : RESET_ALL_BLOCKED;
+  const { description, resetReason } = settingsCauses(run && { closed: Boolean(run.closed), error: run.models.error }, MODELS_SETTINGS, off.length);
 
   return (
     <SettingsDialog

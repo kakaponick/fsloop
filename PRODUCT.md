@@ -43,7 +43,7 @@ One word per concept on every surface (`rules/ui` → Copy 2). State words come 
 |---|---|
 | прогон | One fsloop run: a goal, its folder `.claude/fsloop/runs/<id>/`, its passes |
 | проход | One round of a run's stages; a run makes up to N of them («проход 2 из 3») |
-| этап | A stage of a pass: настройка проекта, карта, разведка, декомпозиция, юниты в работе, ревью, исправление, проверка исправлений, приёмка, интеграция, завершение. The words a new reader asks about («Журнал»'s caption explains them, `STAGE_MEANING`): карта — обзор и замеры проекта перед работой над целью; разведка — изучение внешнего сервиса или формата, нужного для цели; декомпозиция — разбивка цели прохода на юниты; приёмка — оценка итога прохода: прогон решает, нужен ли ещё проход |
+| этап | A stage of a pass: настройка проекта, карта, разведка, декомпозиция, юниты в работе, ревью, исправление, проверка исправлений, приёмка, интеграция, завершение. The words a new reader asks about («Журнал»'s caption explains them, the `STAGE` map's `meaning`): карта — обзор и замеры проекта перед работой над целью; разведка — изучение внешнего сервиса или формата, нужного для цели; декомпозиция — разбивка цели прохода на юниты; приёмка — оценка итога прохода: прогон решает, нужен ли ещё проход |
 | юнит | One piece of work a run cuts from its goal, with a brief, an implementer and a commit |
 | находка | One defect a critic or an implementer reported, with its rule, observation and fix |
 | отчёт критика | What a critic launch wrote: its findings, scores and the other parts of the report («части отчёта»: «Не проверено», «Идеи», «План правок», «Допущения» …) |

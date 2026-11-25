@@ -35,24 +35,24 @@ describe("the lens keys", () => {
     // craft-5: no «оценка» (the operator's verdict), «исправления» the one word for fixes, no row opens with «Критик» under
     // the title «Критики прогона»; review craft-2 cand-4: the two parity rows differ by more than their heading
     expect(LENSES.map((l) => [l.key, l.stage, l.word, l.critic])).toEqual([
-      ["map.craft-assess", "map", "Исходный дизайн", "критик исходного дизайна"],
-      ["decompose.shape", "decompose", "Форма новой поверхности", "критик формы новой поверхности"],
-      ["decompose.design", "decompose", "Дизайн брифов", "критик дизайна брифов"],
-      ["review.code", "review", "Код", "критик кода"],
-      ["review.runtime", "review", "Работа системы", "критик работы системы"],
-      ["review.craft", "review", "Дизайн", "критик дизайна"],
-      ["review.parity", "review", "Перенос из старой системы", "критик переноса"],
-      ["verdict.craft-verdict", "verdict", "Исправления дизайна", "критик исправлений дизайна"],
-      ["verdict.code-verdict", "verdict", "Исправления кода", "критик исправлений кода"],
-      ["assess.craft-assess", "assess", "Дизайн вслепую", "слепой критик дизайна"],
-      ["assess.parity-assess", "assess", "Перенос вслепую", "слепой критик переноса"],
-      ["assess.improve", "assess", "Поиск улучшений", "поиск улучшений"],
-      ["integrate.craft-verdict", "integrate", "Дизайн после слияния", "критик дизайна после слияния"],
+      ["map.craft-assess", "map", "исходный дизайн", "критик исходного дизайна"],
+      ["decompose.shape", "decompose", "форма новой поверхности", "критик формы новой поверхности"],
+      ["decompose.design", "decompose", "дизайн брифов", "критик дизайна брифов"],
+      ["review.code", "review", "код", "критик кода"],
+      ["review.runtime", "review", "работа системы", "критик работы системы"],
+      ["review.craft", "review", "дизайн", "критик дизайна"],
+      ["review.parity", "review", "перенос из старой системы", "критик переноса"],
+      ["verdict.craft-verdict", "verdict", "исправления дизайна", "критик исправлений дизайна"],
+      ["verdict.code-verdict", "verdict", "исправления кода", "критик исправлений кода"],
+      ["assess.craft-assess", "assess", "дизайн вслепую", "слепой критик дизайна"],
+      ["assess.parity-assess", "assess", "перенос вслепую", "слепой критик переноса"],
+      ["assess.improve", "assess", "поиск улучшений", "поиск улучшений"],
+      ["integrate.craft-verdict", "integrate", "дизайн после слияния", "критик дизайна после слияния"],
     ]);
     expect(STAGES.map((s) => s.word)).toEqual(["карта", "декомпозиция", "ревью", "проверка исправлений", "приёмка", "интеграция"]);
     expect(ASSESSMENTS.map((a) => [a.key, a.word, a.what])).toEqual([
-      ["A", "Разбор A", "эвристики и баллы critique"],
-      ["B", "Разбор B", "детектор и кадры"],
+      ["A", "разбор A", "эвристики и баллы critique"],
+      ["B", "разбор B", "детектор и кадры"],
     ]);
     for (const word of [...LENSES.map((l) => l.word), ...ASSESSMENTS.map((a) => a.word)]) expect(word).not.toMatch(/оценк|правк|^Критик/i);
   });
@@ -82,18 +82,21 @@ describe("the lens keys", () => {
       "no-passes": "в прогоне нет проходов — приёмки не будет",
       "no-next-pass": "это последний проход — следующего не будет",
       "stage-passed": "этап в этом прогоне пройден",
+      unasked: "ни одна приёмка прогона его не ждёт",
     });
     // the server's refusal stands under no heading: it names the stage
     expect(neverText("stage-passed", "map")).toBe("этап «карта» в этом прогоне пройден");
-    expect(neverText("unasked")).toBe("ни одна приёмка прогона его не ждёт");
-    for (const text of [...LOCK_REASONS.map(lockText), ...NEVER_REASONS.map((r) => neverText(r)), neverText("unasked")]) expect(text).not.toMatch(/гейт/i);
+    for (const text of [...LOCK_REASONS.map(lockText), ...NEVER_REASONS.map((r) => neverText(r))]) expect(text).not.toMatch(/гейт/i);
   });
 });
 
 describe("which critics the run's shape launches", () => {
   /** run.json → critics as `fsl.mjs build` writes it at pass 1 of 2 with no source, while pass 1 carries findings to
-   * pass 2: the search neither locked (pass 1's Assess refuses it, it carries) nor shut (pass 1 is not the last). */
-  const CARRYING = { locked: { "review.code": "review-gate", "verdict.craft-verdict": "verdict-gate", "verdict.code-verdict": "verdict-gate" }, never: { "review.parity": "no-source", "assess.parity-assess": "no-source" } } as const;
+   * pass 2: pass 1's Assess may not search and pass 2's is the last, so `criticLocks` shuts the search as «unasked». */
+  const CARRYING = {
+    locked: { "review.code": "review-gate", "verdict.craft-verdict": "verdict-gate", "verdict.code-verdict": "verdict-gate" },
+    never: { "review.parity": "no-source", "assess.parity-assess": "no-source", "assess.improve": "unasked" },
+  } as const;
 
   test("improve-6: at N = 2 with a carrying pass 1 no Assess launches the improvement search — the dialog offers no row for it, nor for a lens with no source", () => {
     const run = runCritics({ ...base, locks: CARRYING, now: { stage: "p1-review" } });
@@ -101,9 +104,11 @@ describe("which critics the run's shape launches", () => {
     expect(launchedLenses(run.lenses).map((r) => r.key)).toEqual(["map.craft-assess", "decompose.shape", "decompose.design", "review.code", "review.runtime", "review.craft", "verdict.craft-verdict", "verdict.code-verdict", "assess.craft-assess", "integrate.craft-verdict"]);
     // the write refuses «off» on it for the same reason (`locksOf` → server/critics.ts)
     expect(locksOf(run).never["assess.improve"]).toBe("unasked");
-    // where an Assess asks for the search it stays, locked; a record written before the locks infers nothing
-    const asked = runCritics({ ...base, locks: { ...CARRYING, locked: { ...CARRYING.locked, "assess.improve": "next-pass" } } });
-    expect(asked.lenses.find((r) => r.key === "assess.improve")).toMatchObject({ locked: "next-pass", never: null });
+  });
+
+  test("runtime-3: the page reads why the search never runs from the locks `fsl.mjs` wrote — a search they leave free is a free row, never inferred unasked", () => {
+    const free = { locked: CARRYING.locked, never: { "review.parity": "no-source", "assess.parity-assess": "no-source" } } as const;
+    expect(runCritics({ ...base, locks: free }).lenses.find((r) => r.key === "assess.improve")).toMatchObject({ locked: null, never: null });
     expect(runCritics({ ...base, locks: null }).lenses.find((r) => r.key === "assess.improve")).toMatchObject({ locked: null, never: null });
   });
 

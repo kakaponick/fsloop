@@ -2458,7 +2458,7 @@ export const CRITIC_KEYS = ["map.craft-assess", "decompose.shape", "decompose.de
 /** Why `criticLocks` locks a critic launch on, and why one never runs in this run — the reasons run.json → `critics`
  * carries; fsloopUI reads them through these lists (fsloopui/server/record.ts). */
 export const LOCK_REASONS = /** @type {const} */ (["review-gate", "verdict-gate", "source", "next-pass", "carried", "bar"]);
-export const NEVER_REASONS = /** @type {const} */ (["no-source", "no-passes", "no-next-pass", "stage-passed"]);
+export const NEVER_REASONS = /** @type {const} */ (["no-source", "no-passes", "no-next-pass", "stage-passed", "unasked"]);
 
 /** run.json → `critics`: the critic launches a setting in `critics.json` may not turn off, and those that no longer run
  * in this run, each with its reason — from the rules the gates check (surfaces/critics.md → LAW). `stage` is where the
@@ -2509,6 +2509,8 @@ export function criticLocks(run, stage, closed) {
   // allows it, and pass 2's Assess launches it over any «off» saved before — so that «off» is refused at pass 1 too
   if (searchDue(run, pass)) lock("assess.improve", "next-pass");
   else if (pass === 1 && firstPassCarries(run) && searchDue(run, 2)) lock("assess.improve", "carried");
+  // N 2 with a carrying pass 1: pass 1's Assess may not search and pass 2's is the last — no Assess launches it
+  else if (improveDue(run, pass)) shut("assess.improve", "unasked");
   // the Assess that ends the passes judges the goal's bar (assess.md → Passes), read from common.md's `Bar:` line
   if (run.common.bar) lock("assess.craft-assess", "bar");
   return { locked, never };
@@ -2753,7 +2755,8 @@ const mdTable = (header, rows) =>
 const fate = (f) =>
   [f.status === "fixed" && f.closedBy ? `fixed (${f.closedBy})` : f.status, f.supersededBy ? `→ ${f.effectiveStatus} (${f.supersededBy})` : ""].filter(Boolean).join(" ");
 
-/** The report's tables that the run folder already holds, written between markers in report.md. */
+/** The report's tables that the run folder already holds, written between markers in report.md. «Decisions» is a
+ * reader's: the journal's cells as run.json hands them (`shownCell`), code marks kept for report.md to draw. */
 export function reportTables(json) {
   const sections = [
     ["Decisions", mdTable(["#", "stage", "question", "decision", "why"], json.journal.map((r) => [r.n, r.stage, r.question, r.decision, r.why]))],

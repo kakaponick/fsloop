@@ -3,8 +3,8 @@
 // numbers, times and spans from shared/text.ts. Each function is tested against a literal.
 import { LIVENESS, livenessOf, type LivenessValue } from "../../shared/liveness.ts";
 import type { Outcome, Pass, RunCard, RunSpend } from "../../shared/model.ts";
-import type { AssessmentKey, CriticsFact, LensKey, Mode } from "../../shared/critics.ts";
-import { familyOf, MODEL_WORDS, type ModelsFact, type RoleKey, type RoleModels } from "../../shared/models.ts";
+import type { AssessmentKey, LensKey, Mode } from "../../shared/critics.ts";
+import { familyOf, MODEL_WORDS, type RoleKey, type RoleModels } from "../../shared/models.ts";
 import { LAUNCH_STATE, NOT_RECORDED, PASS_OUTCOME, stageOf, UNIT_STATE, type PassOutcome, type Tone } from "../../shared/states.ts";
 import { addSpend, ago, count, genitive, mskDateTime, mskTime, NOUNS, num, plural, tokens, type Forms, type Spend } from "../../shared/text.ts";
 import { glossaryFrom, type GlossaryEntry } from "../ui/tooltip.tsx";
@@ -47,10 +47,8 @@ export const RUN_FACTS = "Прогон";
 export const RUN_VIEWS = "Разделы прогона";
 export const RUN_VIEW = "Раздел прогона";
 
-/** The band's button below 980 px: what waits on the operator, else how many runs the list holds; `RUNS` alone before
- * the list is read. */
-export const bandLabel = (total: number, waiting: number): string => `${RUNS} · ${bandCount(total, waiting)}`;
-/** The band button's count after «Прогоны · »: «2 ждут вас» (after its amber dot), else «70». */
+/** The band button's count after «Прогоны · », below 980 px: «2 ждут вас» (after its amber dot), else «70» — how
+ * many runs the list holds; `RUNS` alone before the list is read. */
 export const bandCount = (total: number, waiting: number): string => (waiting ? `${num(waiting)} ${waitingVerb(waiting)}` : num(total));
 
 export interface SettingsPart {
@@ -195,8 +193,8 @@ export interface WaitCause {
 function settingAlerts(card: Pick<RunCard, "closed" | "agentModels" | "critics">): string[] {
   if (card.closed) return [];
   const alerts: string[] = [];
-  if (card.agentModels.missed && !card.agentModels.error) alerts.push(`${MODELS_LABEL}: ${modelsRow(card.agentModels).text}`);
-  if (card.critics.missed && !card.critics.error) alerts.push(`${CRITICS_TITLE}: ${criticsRow(card.critics).text}`);
+  if (card.agentModels.missed && !card.agentModels.error) alerts.push(`${MODELS_LABEL}: ${missedText(card.agentModels.missed, ROLE_FORMS, NOT_ON_CHOSEN)}`);
+  if (card.critics.missed && !card.critics.error) alerts.push(`${CRITICS_TITLE}: ${missedText(card.critics.missed, SETTING_FORMS, DID_NOT_WORK)}`);
   return alerts;
 }
 
@@ -205,7 +203,7 @@ function settingAlerts(card: Pick<RunCard, "closed" | "agentModels" | "critics">
 function settingAlert(card: Pick<RunCard, "closed" | "agentModels" | "critics">): string | null {
   if (card.closed) return null;
   const n = (card.agentModels.error ? 0 : card.agentModels.missed) + (card.critics.error ? 0 : card.critics.missed);
-  return n ? `${count(n, SETTING_FORMS)} ${plural(n, ["не сработала", "не сработали", "не сработали"])}` : null;
+  return n ? missedText(n, SETTING_FORMS, DID_NOT_WORK) : null;
 }
 
 export function waitCauses(card: Pick<RunCard, "redGate" | "blocked">): WaitCause[] {
@@ -399,7 +397,7 @@ export function runRow(card: RunCard, group: Group, now: number, { lost = false,
   if (card.closed) {
     const verdict = outcomeLine(card.outcome);
     const at = card.updatedAt ?? card.lastWriteAt;
-    return face(verdict.tone, at ? ago(at, now) : null, at ? `закрыт ${mskTime(at, now)}` : null, verdictShort(card.outcome), false, verdict.text, verdict.text);
+    return face(verdict.tone, at ? ago(at, now) : null, at ? `закрыт ${mskDateTime(at)}` : null, verdictShort(card.outcome), false, verdict.text, verdict.text);
   }
   const live = livenessShown(card, now, lost);
   const wait = waitsShort(card);
@@ -520,20 +518,11 @@ export const BY_DEFAULT = "по умолчанию";
 const ROLE_FORMS: Forms = ["роль", "роли", "ролей"];
 const RUN_FORMS: Forms = ["запуск", "запуска", "запусков"];
 
-/** The header row's value (surfaces/models.md → LEADS): «все по умолчанию», «2 роли не по умолчанию», or — amber —
- * «1 роль не на выбранной модели»; its title names each choice: «fsloop-implement — sonnet; fsloop-debug — haiku». */
-export function modelsRow(fact: ModelsFact): { text: string; tone: Tone | null; title: string } {
-  const title = fact.chosen.length ? fact.chosen.map((c) => `${c.role} — ${c.model}`).join("; ") : "все роли — по умолчанию";
-  return { ...settingsSummary(fact.chosen.length, fact.missed, ROLE_FORMS, ["не на выбранной модели", "не на выбранной модели", "не на выбранной модели"]), title };
-}
-
-/** A settings dialog's fact row (agent-settings.tsx → SettingsFact): «все по умолчанию», «2 роли не по умолчанию», or —
- * amber — what a launch contradicted, «1 настройка не сработала». */
-export function settingsSummary(changed: number, missed: number, noun: Forms, missedWords: Forms): { text: string; tone: Tone | null } {
-  if (missed) return { text: `${count(missed, noun)} ${plural(missed, missedWords)}`, tone: "warning" };
-  if (changed) return { text: `${count(changed, noun)} не по умолчанию`, tone: null };
-  return { text: "все по умолчанию", tone: null };
-}
+/** What a launch contradicted, in a «Ждёт вас» cause (code-11: its one reader): «1 роль не на выбранной модели»,
+ * «2 настройки не сработали». */
+const missedText = (missed: number, noun: Forms, words: Forms): string => `${count(missed, noun)} ${plural(missed, words)}`;
+const NOT_ON_CHOSEN: Forms = ["не на выбранной модели", "не на выбранной модели", "не на выбранной модели"];
+const DID_NOT_WORK: Forms = ["не сработала", "не сработали", "не сработали"];
 
 /** What the pencil square says in both dialogs' descriptions, after the square itself: line 2 at rest says what a
  * setting does, so the default is told once here, not on every row (critics craft-2). */
@@ -558,6 +547,16 @@ export const modelsUnread = (cause: string): Unread => unread("models.json", "м
 /** The reset's reason while the file cannot be read (models craft-4: a reason per cause). */
 const unreadReset = (file: string): string => `${file} не прочитан — исправьте или удалите его: без файла всё по умолчанию`;
 export const MODELS_UNREAD_RESET = unreadReset("models.json");
+
+/** A settings dialog's words for what holds its settings, per cause (agent-settings.tsx → `settingsCauses`): its own
+ * line, a closed run, a file that cannot be read, and a reset with nothing to change. */
+export interface SettingsWords {
+  description: string;
+  closed: string;
+  unread: (cause: string) => Unread;
+  unreadReset: string;
+  blocked: string;
+}
 
 /** What each role does, its row's line 2 at rest (critics craft-2: one form at rest across the family). */
 export const ROLE_DOES: Record<RoleKey, string> = {
@@ -631,6 +630,7 @@ const resetAsk = (n: number, noun: Forms): string => `Вернуть ${count(n, 
 export const modelsResetAsk = (n: number): string => resetAsk(n, ROLE_FORMS);
 /** The reset's reason while it cannot run (ui → Blocked action). */
 export const RESET_ALL_BLOCKED = "Все роли уже по умолчанию — менять нечего";
+export const MODELS_SETTINGS: SettingsWords = { description: MODELS_DESCRIPTION, closed: MODELS_CLOSED, unread: modelsUnread, unreadReset: MODELS_UNREAD_RESET, blocked: RESET_ALL_BLOCKED };
 
 /** The failed save's toast title, naming what did not save (models craft-2; ≤ 60 characters): «Модель не сохранилась:
  * исполнитель», the reset's «Модели не сохранились: 3 роли»; its cause without the server's own repeat of it. */
@@ -642,13 +642,6 @@ export const modelFailedCause = (cause: string): string => cause.replace(/^Мо�
 export const CRITICS_TITLE = "Критики прогона";
 
 const SETTING_FORMS: Forms = ["настройка", "настройки", "настроек"];
-
-/** The fact row's value: «все по умолчанию», «2 настройки не по умолчанию», or — amber — «1 настройка не сработала»;
- * its title names what differs. */
-export function criticsRow(fact: CriticsFact): { text: string; tone: Tone | null; title: string } {
-  const title = fact.changed ? `не по умолчанию: ${count(fact.changed, SETTING_FORMS)}${fact.missed ? `; не сработали: ${num(fact.missed)}` : ""}` : "все критики — по умолчанию";
-  return { ...settingsSummary(fact.changed, fact.missed, SETTING_FORMS, ["не сработала", "не сработали", "не сработали"]), title };
-}
 
 /** The dialog's description after the legend (craft-3): when a choice acts and that a running critic keeps its setup —
  * the headings already say the stages and A/B; why nothing changes on a closed run. */
@@ -691,6 +684,11 @@ export const LENS_DOES: Record<LensKey, { does: string; lost: string }> = {
 /** Applied, the stage being the heading the row stands under and «выключен» its trigger (craft-2): «с прохода 2 · 10:42
  * МСК»; Integrate has no pass — «с 10:42 МСК». */
 export const offSince = (pass: number | null, at: string, now: number): string => (pass === null ? `с ${mskTime(at, now)}` : `с прохода ${num(pass)} · ${mskTime(at, now)}`);
+
+/** A lens turned off, pending or applied: from when, then what is lost (p3 craft-2) — last, so a cut takes it first:
+ * «со следующего ревью — код юнитов никто не проверит», «с прохода 1 · 07:00 МСК — брифы с интерфейсом не сверят между
+ * собой». */
+export const offLine = (key: LensKey, from: string): string => `${from} — ${LENS_DOES[key].lost}`;
 
 /** The mismatch of a lens turned off, in the models' one frame (`missedLaunch`, verdict craft-5): «запуск «» + the
  * launch + «» всё равно прошёл», then `TELL_THE_RUN`. */
@@ -735,8 +733,9 @@ export function abMissed(m: { reason: "mode" | "model"; children: number; models
 }
 
 export const RESET_ALL_CRITICS_BLOCKED = "Всё уже по умолчанию — менять нечего";
+export const CRITICS_SETTINGS: SettingsWords = { description: CRITICS_DESCRIPTION, closed: CRITICS_CLOSED, unread: criticsUnread, unreadReset: CRITICS_UNREAD_RESET, blocked: RESET_ALL_CRITICS_BLOCKED };
 
-/** The failed save's toast title, naming what did not save (≤ 60 characters): «Настройка не сохранилась: Дизайн
+/** The failed save's toast title, naming what did not save (≤ 60 characters): «Настройка не сохранилась: дизайн
  * вслепую», the reset's «Критики не сохранились: 3 настройки»; its cause without the server's own repeat of it. */
 export const criticsSaveFailed = (words: readonly string[]): string => (words.length === 1 ? `Настройка не сохранилась: ${words[0]}` : `Критики не сохранились: ${count(words.length, SETTING_FORMS)}`);
 export const criticsFailedCause = (cause: string): string => cause.replace(/^Критики не сохранились:\s*/, "") || "сервер не ответил";

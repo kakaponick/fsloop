@@ -15,7 +15,7 @@ import { openFindings } from "../finding/open.ts";
 import type { RunCard } from "../../shared/model.ts";
 import { NOT_RECORDED } from "../../shared/states.ts";
 import { duration, mskDateTime, mskTime } from "../../shared/text.ts";
-import { Clamp, Dash, Dot, LINK_CLIP, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
+import { ASK_LINE, AskAfter, Clamp, Dash, Dot, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
 import type { LoadedRun } from "../views/index.ts";
 import { cn } from "@/lib/utils";
 import { resolverFor, routerLink } from "./links.tsx";
@@ -103,29 +103,12 @@ function Liveness({ live, lastWriteAt, now }: { live: LivenessValue & { lost: bo
   );
 }
 
-/** The line that holds an ask (p3 design check — «What the operator must do is never what gets cut»; the ListRow
- * name/fact idiom): the container of `AskAfter`, one line. */
-export const ASK_LINE = "flex min-w-0";
-
-/** The variable part — a cause, a launch name — in a span that truncates, then the ask or the fix as fixed words that
- * keep their width; the caller's `ASK_LINE` box carries the whole in its title. The lead's waits use it (craft-1). */
-export function AskAfter({ cause, ask }: { cause: ReactNode; ask: string }) {
-  return (
-    <>
-      <span data-slot="ask-cause" className={cn("min-w-0 truncate", LINK_CLIP)}>
-        {cause}
-      </span>
-      {/* the separator keeps to the ask, so a line never ends on it: no break inside it, its width kept */}
-      <span data-slot="wait-ask" className="shrink-0 whitespace-pre text-foreground">{` · ${ask}`}</span>
-    </>
-  );
-}
-
 /** What waits under the lead, in Clamp's one-line form: the first cause leads the line, then what is asked and where
  * («решите в сессии прогона») at its own width, so a cut takes the cause and never the ask (craft-1) — the whole in
- * its title —, then «ещё N · показать» when more than one waits, so a cause that arrives
- * live moves nothing (rules/ui → Strict 1). The operator's click opens every cause whole, as fsloop wrote it, its ids
- * linked once the run is read, and the ask once after them, in Clamp's capped region. */
+ * its title —, then «ещё N · показать» when more than one waits, so a cause that arrives live moves nothing (rules/ui
+ * → Strict 1), or «показать» alone where the one cause is cut (p3 craft-1: Clamp notices the cut). The operator's
+ * click or Enter opens every cause whole, as fsloop wrote it, its ids linked once the run is read, and the ask once
+ * after them, in Clamp's capped region. */
 function Waits({ causes, ask, run }: { causes: WaitCause[]; ask: string; run: LoadedRun | null }) {
   // craft-1 · the first cause gives way and the ask keeps its width (`AskAfter`); every other cause is a line below
   // the clamp's one, until the operator opens it

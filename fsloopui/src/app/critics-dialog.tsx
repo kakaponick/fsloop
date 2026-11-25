@@ -31,7 +31,7 @@ import type { ServedRun } from "../../shared/model.ts";
 import { after, MODEL_WORDS, type ModelWord } from "../../shared/models.ts";
 import { useApi, type CriticsBody } from "@/api";
 import { CountSelect, GROUP_HEADING, GroupHeading, type CountOption } from "../ui/index.ts";
-import { launchLine, lineId, Own, ownLabel, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingValue, textLine, useSettingsSave, type Line } from "./agent-settings.tsx";
+import { launchLine, lineId, Own, ownLabel, settingsCauses, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingValue, textLine, useSettingsSave, type Line } from "./agent-settings.tsx";
 import {
   AB_DOES,
   AB_GROUP,
@@ -39,14 +39,11 @@ import {
   abMissed,
   abSpend,
   BY_DEFAULT,
-  CRITICS_CLOSED,
-  CRITICS_DESCRIPTION,
+  CRITICS_SETTINGS,
   CRITICS_TITLE,
-  CRITICS_UNREAD_RESET,
   criticsFailedCause,
   criticsResetAsk,
   criticsSaveFailed,
-  criticsUnread,
   INLINE_LINE,
   inlineModel,
   LENS_DOES,
@@ -58,8 +55,8 @@ import {
   MODE_LABEL,
   MODE_WORD,
   MODEL_LABEL,
+  offLine,
   offSince,
-  RESET_ALL_CRITICS_BLOCKED,
   runningOn,
   sinceLaunch,
   TELL_THE_RUN,
@@ -97,11 +94,11 @@ function lensLine(row: LensRow, choice: LensChoice | null, local: boolean, run: 
   if (!choice) return text("rest", [LENS_DOES[row.key].does, lensLaunches(row.launches)].filter(Boolean).join(" · "));
   const off = choice.run === false;
   if (!local && off && row.missed) return { ...launchLine("changed", run, row.missed, lensMissed, onLeave, TELL_THE_RUN), missed: true };
-  if (!local && off && row.applied?.kind === "stage") return text("changed", offSince(passOf(row.applied.stage), row.applied.at, now));
+  if (!local && off && row.applied?.kind === "stage") return text("changed", offLine(row.key, offSince(passOf(row.applied.stage), row.applied.at, now)));
   if (!local && !off && row.applied?.kind === "launch") return launchLine("changed", run, row.applied, sinceLaunch(row.applied.startedAt, now), onLeave);
   const stage = stageOf(row.stage);
   const running = row.running.filter((r) => !after(r, choice.at)).map((r) => r.name);
-  return text("changed", [off ? `${stage.next} — ${LENS_DOES[row.key].lost}` : stage.next, running.length ? runningOn(running) : null].filter(Boolean).join(" · "));
+  return text("changed", [off ? offLine(row.key, stage.next) : stage.next, running.length ? runningOn(running) : null].filter(Boolean).join(" · "));
 }
 
 const LENS_OPTIONS: CountOption[] = [
@@ -118,7 +115,12 @@ function LensRowView({ row, choice, local, run, now, writable, onChoose, onLeave
   if (row.locked) control = <SettingValue className={LENS_BOX}>{LENS_LOCKED}</SettingValue>;
   else if (writable)
     control = <CountSelect label={row.word} labelledBy={ownLabel(wordId, off)} describedBy={lineId(wordId)} display={value} value={off ? OFF : RUN} options={LENS_OPTIONS} onValueChange={(next) => onChoose(next === OFF ? false : null)} className={LENS_BOX} />;
-  else control = <SettingValue className={LENS_BOX}>{value}</SettingValue>;
+  else
+    control = (
+      <SettingValue own={off} className={LENS_BOX}>
+        {value}
+      </SettingValue>
+    );
   return (
     <SettingRow setting={row.key} word={row.word} wordId={wordId} alias={row.lens} line={line.body} title={line.title} ink={line.ink} ask={line.ask} missed={line.missed === true}>
       {control}
@@ -190,7 +192,12 @@ function AssessmentRowView({
         className={MODEL_BOX}
       />
     );
-  else modelBox = <SettingValue className={MODEL_BOX}>{modelValue}</SettingValue>;
+  else
+    modelBox = (
+      <SettingValue own={model !== null} className={MODEL_BOX}>
+        {modelValue}
+      </SettingValue>
+    );
 
   return (
     <SettingRow setting={row.key} word={word} wordId={wordId} line={line.body} title={line.title} ink={line.ink} ask={line.ask} missed={line.missed === true} across>
@@ -212,7 +219,9 @@ function AssessmentRowView({
           className={MODE_BOX}
         />
       ) : (
-        <SettingValue className={MODE_BOX}>{modeValue}</SettingValue>
+        <SettingValue own={mode !== null} className={MODE_BOX}>
+          {modeValue}
+        </SettingValue>
       )}
       {modelBox}
     </SettingRow>
@@ -262,8 +271,7 @@ export function CriticsDialog({ run, now, trigger }: CriticsDialogProps) {
     assessments.map(({ row, choice }) => ({ ...row, choice: abChoice(choice) })),
   );
   const changed = Object.fromEntries(discards.map((key): [Key, Change] => [key, key === "A" || key === "B" ? { mode: null, model: null } : null]));
-  const description = run?.closed ? CRITICS_CLOSED : run?.critics.error ? criticsUnread(run.critics.error) : CRITICS_DESCRIPTION;
-  const resetReason = run?.closed ? CRITICS_CLOSED : run?.critics.error ? CRITICS_UNREAD_RESET : discards.length ? null : RESET_ALL_CRITICS_BLOCKED;
+  const { description, resetReason } = settingsCauses(run && { closed: Boolean(run.closed), error: run.critics.error }, CRITICS_SETTINGS, discards.length);
   const critic = run?.models.roles.find((r) => r.key === "fsloop-critic");
   const criticModel = critic ? (critic.choice?.model ?? critic.default) : null;
   const onLeave = () => setOpen(false);

@@ -459,6 +459,12 @@ describe("parity coverage", () => {
     assert.ok(reportTables(json).includes("## Parity (source slices)"));
   });
 
+  test("code-20: the report's «Decisions» table reads the journal as run.json hands it a reader — its code marks kept, so report.md draws them as code; its stars gone", () => {
+    const row = "| 1 | p1-decompose | keep `LINE_ROOM`? | **drop** `LINE_ROOM` | `runLine` cuts to the room | |";
+    const tables = reportTables(build(runFolder({ journal: [row] }).run));
+    assert.ok(tables.includes("| 1 | p1-decompose | keep `LINE_ROOM`? | drop `LINE_ROOM` | `runLine` cuts to the room |"), tables);
+  });
+
   test("a run with no Source has no parity in run.json", () => {
     assert.equal(build(runFolder({ source: false }).run).parity, undefined);
   });
@@ -1420,9 +1426,9 @@ describe("the critics' locks in run.json (surfaces/critics.md → LAW, CONTRACT 
   // a run of N 4 at p1-assess whose code critic raised one finding, decided by `rows` of findings/p1-review.md
   const PASS1 = ["p1-map", "p1-spike", "p1-decompose", "p1-units", "p1-review", "p1-fix", "p1-verdict"];
   const CODE = "- code-1 [standards] minor high local src/a.ts:3 — code.md Names — rename it";
-  const atAssess = (rows) => {
+  const atAssess = (rows, N = 4) => {
     const codeCritic = { ...critic("p1-review", "critic code"), report: criticReport("code").replace("FINDINGS (ranked):\n- —", `FINDINGS (ranked):\n${CODE}`) };
-    const { dir } = runFolder({ source: false, N: 4, head: [BAR], journal: [], gates: PASS1, launches: [codeCritic] });
+    const { dir } = runFolder({ source: false, N, head: [BAR], journal: [], gates: PASS1, launches: [codeCritic] });
     mkdirSync(join(dir, "findings"), { recursive: true });
     writeFileSync(join(dir, "findings", "p1-review.md"), ["| finding | decision | ref | repeat | why | severity | evidence |", "|---|---|---|---|---|---|---|", ...rows, ""].join("\n"));
     return reload(dir);
@@ -1445,11 +1451,37 @@ describe("the critics' locks in run.json (surfaces/critics.md → LAW, CONTRACT 
     assert.ok(has(gate(none, "p1-assess"), 'no "critic improve" report'));
   });
 
+  test("runtime-3: the improvement search is never left free — locked where an Assess asks for it, else shut with its reason — for every N and carry at pass 1; N 2 with a carrying pass 1 shuts it as unasked: pass 1's Assess may not search and pass 2's is the last", () => {
+    const seen = [];
+    for (const N of [null, 1, 2, 3, 4])
+      for (const [carry, rows] of [["carries", [CARRIED]], ["clean", [DROPPED]]]) {
+        const { locked, never } = build(atAssess(rows, N)).critics;
+        const key = "assess.improve";
+        assert.ok(Boolean(locked[key]) !== Boolean(never[key]), `N ${N}, ${carry}: locked ${locked[key]}, never ${never[key]}`);
+        seen.push(`${N ?? "—"} ${carry} ${locked[key] ?? never[key]}`);
+      }
+    assert.deepEqual(seen, [
+      "— carries no-passes",
+      "— clean no-passes",
+      "1 carries no-next-pass",
+      "1 clean no-next-pass",
+      "2 carries unasked",
+      "2 clean next-pass",
+      "3 carries carried",
+      "3 clean next-pass",
+      "4 carries carried",
+      "4 clean next-pass",
+    ]);
+    // the same shape at pass 2, its last: no next pass to search for
+    assert.equal(build(runFolder({ source: false, N: 2, journal: [], gates: [...PASS1, "p1-assess", "p2-map"] }).run).critics.never["assess.improve"], "no-next-pass");
+  });
+
   test("every reason build writes is one fsloopUI reads: record.ts keeps only the lists' members, so a reason outside them would vanish and the page offer to turn off what a gate requires", () => {
     const PASS = ["p1-map", "p1-spike", "p1-decompose", "p1-units"];
     const shapes = [
       atAssess([CARRIED]),
       atAssess([DROPPED]),
+      atAssess([CARRIED], 2),
       runFolder({ source: false, N: 4, head: [BAR], journal: [] }).run,
       runFolder({ ...committed(), gates: PASS }).run,
       runFolder({ source: false, N: 1, journal: [], gates: ["p1-map"] }).run,

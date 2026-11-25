@@ -212,25 +212,26 @@ export const ROLE_WORDS = {
  * its stage's heading in «Критики прогона», whose title already says «критики»; `critic` names it where nothing else
  * does — a refusal of the server. None says «оценка», the operator's verdict; «исправления» is the one word for fixes. */
 export const LENS_WORDS = {
-  "map.craft-assess": { word: "Исходный дизайн", critic: "критик исходного дизайна" },
-  "decompose.shape": { word: "Форма новой поверхности", critic: "критик формы новой поверхности" },
-  "decompose.design": { word: "Дизайн брифов", critic: "критик дизайна брифов" },
-  "review.code": { word: "Код", critic: "критик кода" },
-  "review.runtime": { word: "Работа системы", critic: "критик работы системы" },
-  "review.craft": { word: "Дизайн", critic: "критик дизайна" },
-  "review.parity": { word: "Перенос из старой системы", critic: "критик переноса" },
-  "verdict.craft-verdict": { word: "Исправления дизайна", critic: "критик исправлений дизайна" },
-  "verdict.code-verdict": { word: "Исправления кода", critic: "критик исправлений кода" },
-  "assess.craft-assess": { word: "Дизайн вслепую", critic: "слепой критик дизайна" },
-  "assess.parity-assess": { word: "Перенос вслепую", critic: "слепой критик переноса" },
-  "assess.improve": { word: "Поиск улучшений", critic: "поиск улучшений" },
-  "integrate.craft-verdict": { word: "Дизайн после слияния", critic: "критик дизайна после слияния" },
+  "map.craft-assess": { word: "исходный дизайн", critic: "критик исходного дизайна" },
+  "decompose.shape": { word: "форма новой поверхности", critic: "критик формы новой поверхности" },
+  "decompose.design": { word: "дизайн брифов", critic: "критик дизайна брифов" },
+  "review.code": { word: "код", critic: "критик кода" },
+  "review.runtime": { word: "работа системы", critic: "критик работы системы" },
+  "review.craft": { word: "дизайн", critic: "критик дизайна" },
+  "review.parity": { word: "перенос из старой системы", critic: "критик переноса" },
+  "verdict.craft-verdict": { word: "исправления дизайна", critic: "критик исправлений дизайна" },
+  "verdict.code-verdict": { word: "исправления кода", critic: "критик исправлений кода" },
+  "assess.craft-assess": { word: "дизайн вслепую", critic: "слепой критик дизайна" },
+  "assess.parity-assess": { word: "перенос вслепую", critic: "слепой критик переноса" },
+  "assess.improve": { word: "поиск улучшений", critic: "поиск улучшений" },
+  "integrate.craft-verdict": { word: "дизайн после слияния", critic: "критик дизайна после слияния" },
 } as const;
 
-/** The design critic's two parts of its critique, A and B: the row's word and, at rest, what it does. */
+/** The design critic's two parts of its critique, A and B: the row's word and, at rest, what it does. Every setting's
+ * word — a role's, a lens's, an assessment's — is lowercase, as the stage headings above them (p3 craft-4). */
 export const ASSESSMENT_WORDS = {
-  A: { word: "Разбор A", what: "эвристики и баллы critique" },
-  B: { word: "Разбор B", what: "детектор и кадры" },
+  A: { word: "разбор A", what: "эвристики и баллы critique" },
+  B: { word: "разбор B", what: "детектор и кадры" },
 } as const;
 
 function kindOf(l: LaunchLike): Kind | null {

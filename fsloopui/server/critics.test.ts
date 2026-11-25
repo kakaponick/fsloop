@@ -104,7 +104,7 @@ describe("writeCritics", () => {
   });
 
   test("improve-6: «Поиск улучшений» off where no Assess of the run launches it is refused 409 with that reason", () => {
-    // shared/critics.ts → `locksOf` at N = 2 with a carrying pass 1: the search not locked, inferred never to run
+    // run.json → critics as `fsl.mjs` `criticLocks` writes it at N = 2 with a carrying pass 1: the search shut, unasked
     const locked = Object.fromEntries(Object.entries(LOCKS.locked).filter(([key]) => key !== "assess.improve"));
     const unasked: CriticLocks = { locked, never: { ...LOCKS.never, "assess.improve": "unasked" } };
     const dir = runDir();

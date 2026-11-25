@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { glossaryLines } from "../ui/index.ts";
 import { arrange, GROUPS } from "./held.ts";
 import {
-  bandLabel,
+  bandCount,
   GROUP_LABEL,
   livenessShown,
   OPEN_GLOSSARY,
@@ -90,18 +90,18 @@ describe("a run's row, in words built once (words.ts)", () => {
     expect(runRow(met, "closed", NOW)).toEqual({
       tone: "success",
       fact: "2 д назад",
-      factTitle: "закрыт 14.11 19:41 МСК",
+      factTitle: "закрыт 14.11.2026 19:41 МСК",
       second: { text: `цель достигнута · ${goal}`, title: `цель достигнута · коммиты отправлены · ${settings}\n${goal}` },
       loud: false,
       third: null,
       // craft-7 · the name carries the settings, and the goal the line starts
-      label: `tga · a1 · закрыт 14.11 19:41 МСК · цель достигнута · коммиты отправлены · ${settings} · ${goal}`,
+      label: `tga · a1 · закрыт 14.11.2026 19:41 МСК · цель достигнута · коммиты отправлены · ${settings} · ${goal}`,
     });
     // a failed stage check on a closed run asks nothing: no amber
     expect(runRow({ ...met, redGate: GATE, outcome: { pushed: false, goalMet: false, held: [] } }, "closed", NOW)).toMatchObject({
       tone: "neutral",
       second: { text: `цель не достигнута · не отправлены · ${goal}`, title: `цель не достигнута · коммиты не отправлены · ${settings}\n${goal}` },
-      label: `tga · a1 · закрыт 14.11 19:41 МСК · цель не достигнута · коммиты не отправлены · ${settings} · ${goal}`,
+      label: `tga · a1 · закрыт 14.11.2026 19:41 МСК · цель не достигнута · коммиты не отправлены · ${settings} · ${goal}`,
     });
     // no goal recorded: the verdict alone
     expect(runRow({ ...met, goal: null }, "closed", NOW).second).toEqual({ text: "цель достигнута", title: `цель достигнута · коммиты отправлены · ${settings}` });
@@ -163,7 +163,7 @@ describe("a run's row, in words built once (words.ts)", () => {
       ...glossaryLines(WAITS_GLOSSARY),
       ...glossaryLines(OPEN_GLOSSARY),
       runRow(card({ redGate: GATE }), "waiting", NOW).label,
-      bandLabel(70, 2),
+      bandCount(70, 2),
     ];
     for (const s of shown) expect(s, s).not.toMatch(/гейт|gate|red/i);
   });
@@ -191,11 +191,11 @@ describe("a run's row, in words built once (words.ts)", () => {
     }
   });
 
-  test("the band's button below 980 px: «Прогоны · 2 ждут вас», else how many runs", () => {
-    expect(bandLabel(70, 2)).toBe("Прогоны · 2 ждут вас");
-    expect(bandLabel(70, 1)).toBe("Прогоны · 1 ждёт вас");
-    expect(bandLabel(70, 0)).toBe("Прогоны · 70");
-    expect(bandLabel(0, 0)).toBe("Прогоны · 0");
+  test("the band's button below 980 px: «Прогоны · » then «2 ждут вас», else how many runs (code-12: its count is `bandCount`)", () => {
+    expect(bandCount(70, 2)).toBe("2 ждут вас");
+    expect(bandCount(70, 1)).toBe("1 ждёт вас");
+    expect(bandCount(70, 0)).toBe("70");
+    expect(bandCount(0, 0)).toBe("0");
   });
 
   test("the search: every word in the project, the id or the goal; liveness while lost", () => {
@@ -310,7 +310,8 @@ describe("the sidebar over the fixture root of 63", () => {
     const calm = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(24)}`) as HTMLElement;
     expect(calm.querySelectorAll("[data-slot=list-line] [title]")[1]).toHaveAttribute("title", "ревью · проход 1 из 2 · 0 из 1 юнита закоммичено · 1 в работе");
     expect(closedLines[1]).toMatch(/^цель не достигнута · не отправлены · /);
-    expect(closed.querySelector("[title^='закрыт ']")).toHaveAttribute("title", expect.stringMatching(/^закрыт \d\d:\d\d МСК$/));
+    // code-15 · a moment's title is `mskDateTime`, its year kept within the year («A moment and a span»)
+    expect(closed.querySelector("[title^='закрыт ']")).toHaveAttribute("title", expect.stringMatching(/^закрыт \d\d\.\d\d\.\d{4} \d\d:\d\d МСК$/));
     // nothing focusable inside a row: one link as a whole
     for (const r of rows()) expect(r.querySelectorAll("a, button, input, [tabindex]")).toHaveLength(0);
     expect(sidebar().textContent).not.toMatch(/гейт/);
@@ -337,7 +338,7 @@ describe("the sidebar over the fixture root of 63", () => {
     const c = runRow(hangar, "closed", NOW);
     expect(c.second.text).toBe("цель достигнута · не отправлены");
     expect(c.second.title).toMatch(/^цель достигнута · коммиты не отправлены · inline · /);
-    expect(c.label).toBe("tga · a1 · закрыт 14.11 19:41 МСК · цель достигнута · коммиты не отправлены · inline · до 3 юнитов сразу · агенты прогона на claude-opus-5-5");
+    expect(c.label).toBe("tga · a1 · закрыт 14.11.2026 19:41 МСК · цель достигнута · коммиты не отправлены · inline · до 3 юнитов сразу · агенты прогона на claude-opus-5-5");
     // the widest real settings — fsloop a64b4978: worktree, N 4, K 6 — with the mirror on (craft-verdict-1)
     const o = runRow(card({ mode: "worktree", N: 4, K: 6, mirror: true, lastWriteAt: iso(NOW - MIN) }), "open", NOW);
     expect(o.third?.text).toBe("worktree · до 6 юнитов сразу · .spike");

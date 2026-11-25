@@ -8,6 +8,8 @@
 import "../ui/test-setup.ts";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, test, vi } from "vitest";
@@ -126,6 +128,20 @@ describe("the dialog of the run's agent models", () => {
     expect(trigger(own)).toHaveTextContent(/^sonnet$/);
     expect(line(own)).not.toHaveTextContent("по умолчанию");
     expect(line(plain)).toHaveTextContent(/^чинит красные тесты и проверки$/);
+  });
+
+  test("p3 craft-3: read-only — a closed run — the operator's own value says «ваш выбор» to a screen reader too, in its own text; a default value does not", async () => {
+    const { dialog } = await open(runOf({ closed: true, choices: { "fsloop-implement": { model: "sonnet", at: at(40) } }, running: [] }));
+    const own = row(dialog, "исполнитель").querySelector("[data-slot=setting-value]") as HTMLElement;
+    expect(own).toHaveTextContent(/^ваш выбор sonnet$/);
+    expect(own.querySelector(".sr-only")).toHaveTextContent(/^ваш выбор$/);
+    expect(row(dialog, "отладчик").querySelector("[data-slot=setting-value]")).toHaveTextContent(/^opus$/);
+  });
+
+  test("code-5: the description and the reset's reason come from agent-settings.tsx's one order of causes, with this dialog's words", () => {
+    const src = readFileSync(join(process.cwd(), "src", "app", "models-dialog.tsx"), "utf8").replace(/\r\n/g, "\n");
+    expect(src).toMatch(/settingsCauses\(.*MODELS_SETTINGS/);
+    expect(src).not.toMatch(/MODELS_CLOSED|MODELS_UNREAD_RESET|RESET_ALL_BLOCKED/);
   });
 
   test("(3–5) a choice is saved at once: the pencil square, «со следующего запуска» and the running launch's line; the trigger keeps its width", async () => {
@@ -334,7 +350,8 @@ describe("the dialog of the run's agent models", () => {
     expect(within(dialog).queryByRole("combobox")).toBeNull();
     expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent(/^квадрат — ваш выбор, без него — по умолчанию\. Прогон закрыт — модели больше не меняются$/);
     const first = row(dialog, "исполнитель");
-    expect(first.querySelector("[data-slot=setting-value]")).toHaveTextContent(/^sonnet$/);
+    // p3 craft-3 · read-only, the operator's own says «ваш выбор» in its own text
+    expect(first.querySelector("[data-slot=setting-value]")).toHaveTextContent(/^ваш выбор sonnet$/);
     expect(first.querySelector("[data-slot=setting-value] [data-slot=own-mark]")).not.toBeNull();
     const reset = within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" });
     expect(reset).toHaveAttribute("aria-disabled", "true");
