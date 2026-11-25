@@ -64,4 +64,15 @@ CANDIDATES:
 - A run row's context menu with «Скопировать путь к папке прогона», which needs a row menu on the flat list.
 - The two October runs that wait on a stage check but have been silent about 32 days could read «ждёт вас с 23.10» on line 2, so an abandoned wait reads as such.
 - At 1440 the sidebar could show a second-level day heading in «Закрытые» («сегодня», «вчера», «22.11») instead of each row's age, if the age column proves noisy.
+REVERSED (pass 3, u16, u19, u23 — the code and `DESIGN.md` → Sidebar, Run Page Header, Tabs with Counts, Group Heading, List Caption, Row Expanded in Place rule over the text above):
+- Sidebar, an open row: L3 «worktree · до 3 юнитов сразу · .spike» — no pass cap (line 2 says the pass; «до 4 проходов» and the models stay in the title). A waiting row's L2 «проверка этапа не пройдена · и юнит u23» / «… · и 2 юнита», the whole wait its title.
+- Sidebar, a closed row: L2 the verdict («не отправлены» only when not pushed), then the start of the goal, cut at the line's end; the mode and the other settings in the title, the goal on its own line there.
+- «Открытые»' glossary: the liveness words, «серая полоса слева», then init, inline, worktree and «.spike» — 8 entries. «молчит» is amber up to a day, neutral past it.
+- «Ждут вас»'s count is a button: it brings the group's first run under the heading and focuses it. The head keeps the list's scrollbar gutter. The band's button reads «Прогоны · ● 2 ждут вас».
+- Header, a closed run's lead line: «осталось N находок major+ · не отправлены · закрыт 2 д назад», then the why — the run's own, else the last pass's outcome; with neither, the line ends on when it closed (no «в записи прогона нет причины»).
+- Header, the waiting lead line: the first cause gives way, « · решите в сессии прогона» keeps its width, the whole in the title; «ещё N · показать» only when more than one cause waits.
+- «Подробнее» holds no «Модели агентов» or «Критики» row; «Рабочая копия» and «Сессии» stand only when recorded. «Модели агентов» and «Критики прогона» are `LinkButton`s at the tab strip's free right end, the strip one 40 px row; the header and the strip keep the view's scrollbar room on their right.
+- VIEWS Отчёты: see `fsloopui-src-views-reports-index-tsx.md`.
+- VIEWS Соглашения: L2 ends on a clause past 112 characters, then «…», the sentence whole in its title; the group heading «Соглашения проверки дизайна, проход N»; the open row's «Место в коде»; filtered to none by the search alone → «Сбросить поиск».
+- VIEWS Журнал: no «Этап» filter — the toolbar holds the search alone; the caption «Что прогон решил без вас, по этапам.» carries the one stage glossary on «этапам»; the question and the decision show their code in mono; «показать» on the held strip reveals the first row it placed. The in-view part is gone from the code (`InView`).
 ```

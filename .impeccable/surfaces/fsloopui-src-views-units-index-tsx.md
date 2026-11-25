@@ -41,3 +41,8 @@ ASSUMPTIONS:
 CANDIDATES:
 - `fsl.mjs` could record when each unit entered its state (`units[].since`), so the state's age comes from the run's own record.
 - `fsl.mjs` could normalize `units[].kind`: 10 of 867 real units carry brief prose in it.
+
+REVERSED (pass 3, u17 — the code and `DESIGN.md` → Adaptive Toolbar, Fact List, Status Bar rule over the text above):
+- ACTIONS → Toolbar: a closed run whose units all hold one state draws no «Вид» and no «Состояние» (every slice would be the whole or empty); the «Проход» filter stays.
+- WALK (5): where the row does not show «Коммит» (it yielded or is hidden), the detail names the commit — «Коммит», the sha whole; the detail keeps the rows and labels it opened with until it is opened again.
+- BLOCKS → status bar: on a closed run the bar draws nothing while every slot is empty, and the table's box takes its 32 px. A row the keys bring under the sticky header lands at the header's foot.

@@ -142,3 +142,12 @@ REVERSED (pass 2, f21, j49/j51 — the code and `DESIGN.md` → Finding Row, Fin
 - Filters in order Серьёзность, Состояние, Юнит, Охват, Правка, Отчёт, Оценка; «Отчёт» and «Оценка» fold first. A run with unrated findings opens on «Вид: Без оценки» until the user picks a view.
 - «Решение прогона» says «решение: …» only where the state does not follow from the decision; the run's why reads «почему» beside its first line; «Кадры находки» follow the text in the text column, the side column holds only the decision and the verdict.
 - Before a verdict the status line is empty, its box kept (no «Оценки ещё нет» prompt); a key's rating is announced «<id>: <verdict>».
+
+REVERSED (pass 3, u17, u23 — the code and `DESIGN.md` → Finding Row, Data Table, Adaptive Toolbar, Status Bar, View State, Verdict Control rule over the text above and the pass 2 block):
+- «ID» 96 px (min 88): «…#craft-1» — the local part whole after one glyph of the report part's ellipsis, the whole id in the title; its glossary «…#craft-1 — id находки в её отчёте; отчёт и весь id — в подсказке ячейки». «Находка» is 627 px at 1440 (at least 88 characters of a cut sentence) and 423 px at 900 (at least 57), the critic's inline code in mono, the title plain text. «Охват» is «Охват правки», a column only.
+- Filters in order Серьёзность, Состояние, Оценка, Отчёт, Юнит — «Юнит» and «Отчёт» fold first; «Охват» and «Правка» are no filters, and a stored value of either is dropped on read. «…» carries its dot only while a folded filter holds a value the chosen «Вид» does not name.
+- The opening view is «Вид: Без оценки» only while some of the run's findings are rated and some are not; otherwise «Все».
+- The header's box is «Выбрать все <N> находок по фильтрам»: every row the filters keep, on every page.
+- Verdict: in the detail the note and its status line show once a verdict is chosen (or while a failed write's note waits) — before it, the empty reserved line and the four toggles. Pressing the pressed verdict clears it, in the detail and in «Оценить…» (on every finding that shares it; the dialog closes); a clear keeps no note; keys 1–4 never clear.
+- Status bar: the pager's steps are 28 px; on a closed run with every slot empty the bar draws nothing.
+- «показать» on the held strip reveals the first row it placed, on its page, under the sticky header, focused; a glossary header's term is named «Сортировать: <label>».

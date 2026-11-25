@@ -43,7 +43,7 @@ One word per concept on every surface (`rules/ui` → Copy 2). State words come 
 |---|---|
 | прогон | One fsloop run: a goal, its folder `.claude/fsloop/runs/<id>/`, its passes |
 | проход | One round of a run's stages; a run makes up to N of them («проход 2 из 3») |
-| этап | A stage of a pass: настройка проекта, карта, разведка, декомпозиция, юниты в работе, ревью, исправление, проверка исправлений, приёмка, интеграция, завершение |
+| этап | A stage of a pass: настройка проекта, карта, разведка, декомпозиция, юниты в работе, ревью, исправление, проверка исправлений, приёмка, интеграция, завершение. The words a new reader asks about («Журнал»'s caption explains them, `STAGE_MEANING`): карта — обзор и замеры проекта перед работой над целью; разведка — изучение внешнего сервиса или формата, нужного для цели; декомпозиция — разбивка цели прохода на юниты; приёмка — оценка итога прохода: прогон решает, нужен ли ещё проход |
 | юнит | One piece of work a run cuts from its goal, with a brief, an implementer and a commit |
 | находка | One defect a critic or an implementer reported, with its rule, observation and fix |
 | отчёт критика | What a critic launch wrote: its findings, scores and the other parts of the report («части отчёта»: «Не проверено», «Идеи», «План правок», «Допущения» …) |
@@ -57,7 +57,8 @@ One word per concept on every surface (`rules/ui` → Copy 2). State words come 
 | сессия прогона | The Claude Code session the run works in; the run takes the operator's decisions there — fsloopUI writes none of them («решите в сессии прогона») |
 | разбор | One of the design critic's two parts of its critique: разбор A — heuristics and scores, разбор B — detector and frames; never «оценка», which is the operator's |
 | навык | An fsloop skill, a folder `skills/<name>` («навык impeccable») |
-| программа | impeccable's own `impeccable` command, which its scripts run, versioned by `scripts/VERSION` — a scale apart from the skill's version («навык 4.7.0 … с программой 0.1.14») |
+| программа | impeccable's own `impeccable` command, which its scripts run, versioned by `scripts/VERSION` — a scale apart from the skill's version («навык 4.7.0 · программа 0.1.16») |
+| планка | The bar a surface's scores are held to in «Отчёты»: the one the run recorded, else impeccable's floor of «отлично» (audit from 18 of 20, critique from 36 of 40) — one word in the lead, the headings and the «Оценки» glossary, which says whose bar it is |
 | critical | A finding that breaks work or data: read first |
 | major | A finding that breaks a rule so that the user will notice |
 | minor | A small breach of a rule, fixed when convenient |
@@ -68,7 +69,7 @@ State words:
 - **Находка** — без решения · кандидат · ждёт юнита · исправляется · заблокирована · исправлена · закрыта · не исправлена · повторилась · открыта · дубликат · отклонена · отброшена.
 - **Запуск агента** — работает · завершён · нет отчёта.
 - **Проход** — следующий проход (the findings it took to fix go to the next pass) · нечего исправлять (it took no finding to fix: the run makes no more passes) · предел проходов (the run's last pass: the findings left stay open) · без продвижения (the critical and major findings did not fall since the pass before: the run makes no more passes).
-- **Активность прогона** — работает (a write in the last 5 minutes) · тихо (5–30 minutes) · молчит (over 30 minutes) · закрыт · не записано.
+- **Активность прогона** — работает (a write in the last 5 minutes) · тихо (5–30 minutes) · молчит (over 30 minutes; amber up to a day, past a day neutral — nothing left to check) · закрыт · не записано.
 - **Окружение агента** (`shared/env.ts`) — установлен (a launch finds it in every place) · устарел (works, but a newer version is out) · сбой (a hook a settings file registers whose script is missing: it fails on its events) · не установлен (fsloop does not work without it; neutral where it is optional) · сломан (a launch finds it but cannot use it).
 - **Absent values** — «—» (no value exists), «не найден» (an id the folder does not hold), «не записано» (a field the folder lacks).
 
@@ -84,7 +85,7 @@ State words:
 | Соглашения | Which shared design solutions this run agreed for its interface |
 | Журнал | What the run decided without me, why, and on what basis |
 | Модели агентов (диалог) | Which model does each fsloop agent role of this run use now, which of those did I choose instead of the default, and from which launch does my choice apply |
-| Критики прогона (диалог) | Which critics does this run launch at each stage, which of them did I turn off, which can't be turned off and why, and how does the design critic run its reviews A and B (разборы) |
+| Критики прогона (диалог) | Which critics does this run still launch at each stage, what each checks, which of them did I turn off, which can't be turned off and why, and how does the design critic run its reviews A and B (разборы) |
 | Окружение агента | Всё ли, что нужно fsloop, установлено на этой машине и откуда берётся; что лежит в папках skills, agents и hooks |
 | Набор компонентов (`/kit`, dev) | How each shared part of fsloopUI looks and behaves in its states, at production's sizes |
 

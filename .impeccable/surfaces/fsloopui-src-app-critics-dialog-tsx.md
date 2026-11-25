@@ -132,4 +132,13 @@ REVERSED (pass 2, f20, j49/j51 — the code and `DESIGN.md` → Run Settings rul
 - WALK (10), LAW (6) and FORK: A's list holds only the two modes it can take; no disabled «не запускать».
 - A select lists its values with the default marked «— по умолчанию»; the reset arms in place — «Вернуть N настроек по умолчанию?» on the first click, the reset on the second.
 
+REVERSED (pass 3, u21 — the code and `DESIGN.md` → Run Settings rule over the text above and the pass 2 block):
+- The dialog opens from «Критики прогона» at the tab strip's free right end; «Подробнее» holds no fact row for it (`SettingsFact` is gone).
+- The description: the legend «■ — ваш выбор, без него — по умолчанию.», then «Выбор сохраняется сразу и действует со следующего запуска критика; критик, который уже работает, закончит по прежней настройке». An unread critics.json: «critics.json в папке прогона не прочитан — критики не меняются», then its cause giving way to «исправьте или удалите файл».
+- A lens the run never launches has no row — no «не запускается» —, and a stage left with no row has no heading; a free `assess.improve` is one of them («unasked»), and the server refuses turning it off with «ни одна приёмка прогона его не ждёт».
+- Line 2 at rest says what the critic checks (`LENS_DOES`), then « · N запусков» only above 0; A and B what each review does (`AB_DOES`); «по умолчанию» only after a return to the default. A mismatch reads «запуск «<launch>» всё равно прошёл · сообщите в сессии прогона», the launch part giving way, the ask at its width.
+- A lock's reason is in plain words, no «гейт»: «ревью не пройдёт без отчёта критика кода — прогон остановится» and its siblings.
+- Headings and margin carry no rule (`ruled={false}`). The reset counts and writes only what it will change, its blocked reason per cause; a failed save's toast «Настройка не сохранилась: <настройка>», a reset's «Критики не сохранились: N настроек».
+- A dialog opened before the run is read holds the rows' box at the loading height until it closes.
+
 I read these files: `C:/Users/kakaponick/Desktop/dev/fsloop/.claude/fsloop/runs/a64b4978/common.md`, `surfaces/models.md`, `units/u13/brief.md`, `journal.md`; `C:/Users/kakaponick/Desktop/dev/fsloop/skills/fsloop/loop.md`, `assess.md`, `fsl.mjs` (gate, `checkParityCritics`, `childSpend`), `run.md` → Models; `C:/Users/kakaponick/Desktop/dev/fsloop/agents/fsloop-critic.md`; `C:/Users/kakaponick/.claude_hasanfallahdost/skills/fsloop/ui.md`, `law/ui.md`, `law/ux.md`; impeccable's `shape.md`, `new-work.md` §1–3, `critique.md`; `C:/Users/kakaponick/Desktop/dev/fsl/a64b4978/PRODUCT.md`, `DESIGN.md`, `.claude/rules/ui.md`; and the 70 `launches.md` files under `C:/Users/kakaponick/Desktop/dev/*/.claude/fsloop/runs/`.

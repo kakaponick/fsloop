@@ -168,3 +168,9 @@ REVERSED (pass 2, f27, j49/j51 — the code and `DESIGN.md` → Fact List, Envir
 - Reader: where the version is recorded, the folder's contents and size, «Изменён» and «Не показаны» sit behind «Подробнее»; «Версия» shows only for a row folded into «Установлены».
 - Tree: a root names its kind once per group, plural over several; a link shows no target on its row, the target whole in its title and the reader; focus frames the item's own label row, never its open group; an opened item is announced «Открыто: …», except one chosen in the narrow popover, whose focus on the reader's title says it.
 - The sidebar's foot row reads «N проблем(а/ы)» while something waits.
+
+REVERSED (pass 3, u20 — the code and `DESIGN.md` → Fact List, Environment Tree rule over the text above and the pass 2 block):
+- No «Перечитать» — WALK (8), the page main action and the pass 2 block's «the h1 and «Перечитать»»: the page reads again on entering it and when the tab or the window comes back, one read at a time, values changing in place; a failed re-read stands at the identity line's right with «Повторить».
+- Each root names its kind in one word — «аккаунт» for every config folder, ~/.claude included, «проект», «плагин» —, its title saying it whole; this reverses «once per group, plural over several».
+- The reader's «Состояние» drops the state word, which the status row says: its dot, what the state means and the step that clears it, the step's command in xs mono («обновите навык командой `npx skills update` и копии проектов»). Impeccable's «Где находит запуск» reads «навык X · программа Y» per place and carries the glossary of «программа»; a copy whose skill version is under the release is «устарел», project copies included.
+- A press that folds a folder the open address lies in leaves the reader where it is; Back and Forward to a popover pick are announced.
