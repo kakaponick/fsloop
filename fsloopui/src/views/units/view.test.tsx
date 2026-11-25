@@ -75,6 +75,16 @@ describe("u17: what the row does not say, the detail says; a closed run whose un
     expect(document.querySelector("[data-slot=status-bar]")).toBeNull();
   });
 
+  test("p3-review-critic-code#code-2 (Strict 1): a search on that run inserts no bar — the table's box keeps its 32 px", async () => {
+    const user = userEvent.setup({ delay: null });
+    const one = { ...run, closed: true, units: run.units.map((u) => ({ ...u, state: "committed" as const })) };
+    renderRun(fx, one, runPath(KEY, { view: "units" }));
+    await loaded();
+    await user.type(screen.getByPlaceholderText(SEARCH.placeholder), "u1");
+    await waitFor(() => expect(bodyRows().length).toBeLessThan(42));
+    expect(document.querySelector("[data-slot=status-bar]")).toBeNull();
+  });
+
   test("distill: a closed run with units in more than one state keeps «Вид» and «Состояние»", async () => {
     renderRun(fx, { ...run, closed: true }, runPath(KEY, { view: "units" }));
     await loaded();

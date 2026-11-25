@@ -119,11 +119,14 @@ describe("filters", () => {
     // «Охват» and «Правка» left the findings' toolbar; a browser that kept a value of theirs still holds it
     const defined = ["severity", "state", "verdict", "report", "unit"];
     const stored = { cause: ["local"], command: ["/impeccable layout"], verdict: ["none"] };
-    expect(normalizeFilters(stored, defined)).toEqual({ verdict: ["none"] });
-    expect(presetOf(stored, presets, defined)?.id).toBe("unrated");
-    expect(presetOf({ cause: ["local"] }, presets, defined)?.id).toBe("all");
-    expect(sameFilters({ command: ["/impeccable layout"] }, {}, defined)).toBe(true);
-    expect(activeFilterCount(stored, defined)).toBe(1);
+    // the table reads its stored filters through `normalizeFilters` with its ids (data-table.tsx), and the rest read
+    // what it kept (code-14: `defined` lives on `normalizeFilters` alone)
+    const kept = normalizeFilters(stored, defined);
+    expect(kept).toEqual({ verdict: ["none"] });
+    expect(presetOf(kept, presets)?.id).toBe("unrated");
+    expect(presetOf(normalizeFilters({ cause: ["local"] }, defined), presets)?.id).toBe("all");
+    expect(sameFilters(normalizeFilters({ command: ["/impeccable layout"] }, defined), {})).toBe(true);
+    expect(activeFilterCount(kept)).toBe(1);
     // a caller that names no ids keeps every key, as before
     expect(presetOf(stored, presets)).toBeNull();
     expect(activeFilterCount(stored)).toBe(3);

@@ -9,12 +9,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NOUNS } from "../../shared/text.ts";
 import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
 import { OPEN_FRAME } from "../ui/marks.tsx";
+import { revealIn } from "../ui/reveal.ts";
 import { UiProvider } from "../ui/provider.tsx";
 import { observeResizes } from "../ui/resize-testing.ts";
 import { drawnShadows, LIGHT } from "../ui/test-marks.ts";
 import { COLLAPSE_BLOCKED, collapseAllLabel } from "./collapse-all.tsx";
 import { columnMoveText } from "./columns-menu.tsx";
-import { arrivedText, DataTable, revealRow, selectAllText, type DataTableProps, type TableColumn, type TableHandle } from "./data-table.tsx";
+import { arrivedText, DataTable, selectAllText, type DataTableProps, type TableColumn, type TableHandle } from "./data-table.tsx";
 import { filterSummary, presetFills } from "./filters.tsx";
 import type { FilterDef, Preset, SearchDef } from "./query.ts";
 import { copyAction, type RowAction } from "./row-menu.tsx";
@@ -1371,7 +1372,8 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
         return rect(0, 0);
       });
       const user = userEvent.setup();
-      renderUi(view({ defaultPaged: false, rows: FEW }));
+      const handle = createRef<TableHandle>();
+      renderUi(view({ defaultPaged: false, rows: FEW, handle }));
       // f-013 ends at 548, inside the box's 550; f-014 ends at 580 → 30 px past it, plus the 8 px gap
       act(() => row("f-013").focus());
       await user.keyboard("{ArrowDown}");
@@ -1390,15 +1392,19 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
       expect(row("f-010")).toHaveFocus();
       expect(box().scrollTop).toBe(288);
       expect(row("f-010").getBoundingClientRect().top).toBe(132);
-      // u14: the same reveal is the kit's export, `revealRow`, which a view calls for a row it moves focus to (the
+      // u14: the same reveal is the kit's handle, `reveal(id)`, which a view calls for a row it moves focus to (the
       // verdict keys) — one rule, never a copy at the view
       box().scrollTop = 0;
-      act(() => revealRow(row("f-014")));
+      act(() => void handle.current?.reveal("f-014"));
       expect(row("f-014")).toHaveFocus();
       expect(box().scrollTop).toBe(38);
       box().scrollTop = 320;
-      act(() => revealRow(row("f-010")));
+      act(() => void handle.current?.reveal("f-010"));
       expect(row("f-010")).toHaveFocus();
+      expect(box().scrollTop).toBe(288);
+      // p3-review-critic-code#code-4: that rule is `revealIn`'s own `head`, gapless — the rows are ruled — never a copy
+      box().scrollTop = 320;
+      act(() => revealIn(box(), row("f-010"), { head: 32, flush: true }));
       expect(box().scrollTop).toBe(288);
       expect(into).not.toHaveBeenCalled();
     } finally {
@@ -1936,6 +1942,9 @@ describe("f17: the table kit's shared form, distilled", () => {
     const term = header("Серьёзность").querySelector("[data-slot=glossary-term]") as HTMLElement;
     expect(term).toHaveAccessibleName("Сортировать: Серьёзность");
     expect(term).toHaveTextContent(/^Серьёзность$/);
+    // p3-review-critic-craft-2#craft-2: the pointer's icon beside it is out of the accessibility tree — a screen reader
+    // meets the sort once, on the term
+    expect(within(header("Серьёзность")).getAllByRole("button", { name: "Сортировать: Серьёзность" })).toEqual([term]);
     expect(within(header("Отчёт")).getByRole("button")).toHaveAccessibleName("Сортировать: Отчёт");
   });
 

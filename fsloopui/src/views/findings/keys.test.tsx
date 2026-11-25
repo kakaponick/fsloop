@@ -8,11 +8,13 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { criticReport, lines } from "../../../fixtures/make.ts";
 import { readRun } from "../../../server/run.ts";
+import { appendVerdicts } from "../../../server/verdict.ts";
 import { applyStylesheet, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { writePref } from "@/ui";
 import { runKey as viewKey, tableKey } from "@/table/view-state.ts";
 import { FINDINGS_TABLE } from "@/finding/facets.ts";
+import { clearedText } from "@/finding/words.ts";
 import { findingsApp, keyOf, MIN, NOW, renderFindings } from "./testing.tsx";
 import { ALL_RATED, VERDICT_KEYS } from "./verdict.tsx";
 
@@ -314,6 +316,30 @@ describe("f5 craft-1: a verdict set from the row menu marks the row beside its s
     expect(verdictMark(id)).toHaveTextContent(/^Ваша оценка: не та серьёзность$/);
     expect(verdictMark(id)?.querySelector("[data-slot=own-mark]")).not.toBeNull();
     await waitFor(() => expect(sentFor(id)).toHaveLength(before + 1));
+    view.unmount();
+  });
+});
+
+describe("p3-review-critic-code#code-18 (rules/ui → Conventions 6): one choice behaves one way", () => {
+  test("the key of the verdict a finding holds clears it, as its pressed toggle does — focus stays on the row, now without one", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
+    await waitFor(() => expect(bodyRows().length).toBeGreaterThan(4), { timeout: 4000 });
+    const id = ids()[4];
+    // the case's own setup: the finding holds «не согласен», written as the server writes it, and re-read by the view;
+    // the clear leaves it as it was before, without a verdict
+    appendVerdicts(app.fx.dirOf(N), { findings: [id], verdict: "disagree" }, new Date(NOW).toISOString());
+    app.fx.pulse();
+    app.fx.pulse();
+    await waitFor(() => expect(verdictMark(id)).toHaveTextContent(/^Ваша оценка: не согласен$/));
+    const before = sentFor(id).length;
+    row(id).focus();
+    await user.keyboard("2");
+    expect(verdictMark(id)).toBeNull();
+    expect(document.activeElement).toBe(row(id));
+    // announced once, as a toggle's clear is (`ui` → Every async action surfaces its full lifecycle)
+    await waitFor(() => expect(document.querySelector("[data-ui-sdk-announcer][aria-live=polite]")?.textContent).toBe(clearedText(1)));
+    await waitFor(() => expect(sentFor(id).slice(before)).toEqual([{ run: KEY, findings: [id], verdict: null, note: null }]));
     view.unmount();
   });
 });

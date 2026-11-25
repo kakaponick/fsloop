@@ -26,6 +26,9 @@ export interface RevealOptions {
    * past the view's end by as little as shows it; one in view stays. The one rule of the table's rows and the report
    * rail (code-4); `gap` and `nearest` are its own. */
   head?: number;
+  /** With `head`: the object comes to the heading's very foot, no `REVEAL_GAP` — rows ruled one from the next need no
+   * room to be told apart (the table's rows, code-4). */
+  flush?: boolean;
 }
 
 /** Scrolls `scroller` — and only it — so `el` stands `gap` under its top (or, `nearest`, just inside its view; or,
@@ -34,7 +37,7 @@ export function revealIn(scroller: HTMLElement, el: HTMLElement, options: Reveal
   const { head } = options;
   if (head !== undefined) {
     const under = el.getBoundingClientRect().top < scroller.getBoundingClientRect().top + head;
-    return revealIn(scroller, el, under ? { gap: head + REVEAL_GAP, focus: options.focus } : { nearest: true, focus: options.focus });
+    return revealIn(scroller, el, under ? { gap: head + (options.flush ? 0 : REVEAL_GAP), focus: options.focus } : { nearest: true, focus: options.focus });
   }
   const { gap = REVEAL_GAP, nearest = false, focus = true } = options;
   const box = scroller.getBoundingClientRect();

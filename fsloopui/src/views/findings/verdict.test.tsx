@@ -9,8 +9,10 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test } from "vitest";
 import { criticReport, lines } from "../../../fixtures/make.ts";
 import { readRun } from "../../../server/run.ts";
+import { appendVerdicts } from "../../../server/verdict.ts";
+import type { Verdict } from "../../../shared/states.ts";
 import { runPath } from "../../app/routes.ts";
-import { DIALOG_PROMPT, failedCause, NOTE_SAVE, NOTE_UNSAVED, NOTE_UNSAVED_FIRST, ratedText, SAVE_FAILED, SECTION, verdictLine, verdictTitle, verdictValue } from "@/finding";
+import { clearedText, DIALOG_PROMPT, failedCause, NOTE_SAVE, NOTE_UNSAVED, NOTE_UNSAVED_FIRST, ratedText, SAVE_FAILED, SECTION, verdictLine, verdictTitle, verdictValue } from "@/finding";
 import { shortIds } from "@/finding/cells.tsx";
 import { FINDINGS_TABLE } from "@/finding/facets.ts";
 import { tableKey } from "@/table/view-state.ts";
@@ -44,6 +46,18 @@ const writeNote = async (user: ReturnType<typeof userEvent.setup>, scope: HTMLEl
  * the columns menu (craft-1); «—» while the row has none. */
 const verdictOf = (id: string) => row(id).querySelector("td[data-col=severity] [data-slot=verdict-mark]")?.textContent ?? "—";
 const linesOf = (id: string) => app.human(N).filter((l) => l.finding === id);
+/** A case's own setup (p3-review-critic-code#code-19): finding `id` holds `verdict` with `note`, written to human.jsonl
+ * as the server writes it, and the view's run re-reads it — no case inherits a row's state from another. */
+async function holds(view: ReturnType<typeof renderFindings>, id: string, verdict: Verdict, note: string | null = null) {
+  appendVerdicts(app.fx.dirOf(N), { findings: [id], verdict, note }, AT);
+  app.fx.app.pulse();
+  app.fx.app.pulse();
+  await waitFor(() => {
+    const s = view.store.getSnapshot().runs[KEY];
+    const v = s?.status === "ready" ? s.run.findings.find((f) => f.id === id)?.verdict : null;
+    expect([v?.verdict, v?.note]).toEqual([verdict, note]);
+  });
+}
 
 describe("the verdict's words", () => {
   test("the saved line, the dialog's title, the failure's cause", () => {
@@ -56,6 +70,13 @@ describe("the verdict's words", () => {
     expect(failedCause("Оценка не сохранилась: EACCES: permission denied")).toBe("EACCES: permission denied");
     expect(failedCause("")).toBe("сервер не ответил");
     expect(TOTAL).toBe(18);
+  });
+
+  test("p3-review-critic-craft-2 (f35, the coordinator's judge-1): what a screen reader hears when a verdict is cleared — on one finding, on a selection", () => {
+    expect(clearedText(1)).toBe("Оценка снята");
+    expect(clearedText(12)).toBe("Оценка снята с 12 находок");
+    expect(clearedText(21)).toBe("Оценка снята с 21 находки");
+    expect(clearedText(12).split(" ")).toHaveLength(5);
   });
 
   test("p3-review-critic-craft#craft-4: the line of the list's last finding rated by a key — its value and time first, then the list's words", () => {
@@ -271,23 +292,20 @@ describe("setting a verdict over u1's handler", () => {
 
   test("p1-map-craft-findings#craft-4: the note is ui-sdk's field — its status line is the field's description; the keys go toggles → note → «Сохранить заметку», the primary button, and Enter writes", async () => {
     const user = userEvent.setup({ delay: null });
-    renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
+    const view = renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
     await loaded();
-    // every row of the page is another case's too: this one reads only the lines it writes
     const id = bodyRows()[0].dataset.rowId as string;
+    // the case's own setup (code-19): the row holds «согласен», with no note
+    await holds(view, id, "agree");
     await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
     const d = () => detail(id);
     const before = linesOf(id).length;
     const mine = () => linesOf(id).slice(before);
-    // the choice by the keyboard: onto the group's one stop, → to «не согласен», Enter. A row the file's first case
-    // rated «согласен» is already there — a press would clear it (craft-5) — so focus alone puts the keys on it
-    const agree = within(d()).getByRole("button", { name: "согласен" });
-    const held = agree.getAttribute("aria-pressed") === "true";
-    if (held) act(() => agree.focus());
-    else await user.click(agree);
-    const first = held ? [] : ["agree"];
+    // the choice by the keyboard: onto the group's one stop, the pressed «согласен» — a press would clear it (craft-5),
+    // so focus alone puts the keys on it —, → to «не согласен», Enter
+    act(() => within(d()).getByRole("button", { name: "согласен" }).focus());
     await user.keyboard("{ArrowRight}{Enter}");
-    await waitFor(() => expect(mine().map((l) => l.verdict)).toEqual([...first, "disagree"]));
+    await waitFor(() => expect(mine().map((l) => l.verdict)).toEqual(["disagree"]));
     // Tab leaves the group for the note, whose label names it
     await user.tab();
     const note = within(d()).getByRole("textbox", { name: "Заметка к оценке" });
@@ -304,7 +322,7 @@ describe("setting a verdict over u1's handler", () => {
     // the operator's own commit: the primary button, pencil
     expect(save).toHaveClass("bg-pencil", "text-primary-foreground");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(mine().map((l) => l.verdict)).toEqual([...first, "disagree", "disagree"]));
+    await waitFor(() => expect(mine().map((l) => l.verdict)).toEqual(["disagree", "disagree"]));
     expect(mine().at(-1)?.note).toBe("место другое");
     expect(note).toHaveAccessibleDescription("");
   });
@@ -377,6 +395,8 @@ describe("p2-assess-craft-findings#craft-5, p3-decompose-design-check#design-11:
     expect(verdictOf(id)).toBe("—");
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(/^$/);
     expect(toggle(choice)).toHaveAttribute("aria-pressed", "false");
+    // the clear is announced once, as its key's is (`ui` → Every async action surfaces its full lifecycle)
+    await waitFor(() => expect(document.querySelector("[data-ui-sdk-announcer][aria-live=polite]")?.textContent).toBe(clearedText(1)));
     await waitFor(() => expect(mine()).toEqual([expect.objectContaining({ verdict: value }), CLEARED(id)]));
   });
 
@@ -404,5 +424,48 @@ describe("p2-assess-craft-findings#craft-5, p3-decompose-design-check#design-11:
     await waitFor(() => expect(stored()).toBeNull());
     expect(linesOf(id).at(-1)).toEqual(CLEARED(id));
     expect(verdictOf(id)).toBe("—");
+  });
+
+  /** «Оценить…» from finding `id`'s row menu; its note field. */
+  async function dialogOf(user: ReturnType<typeof userEvent.setup>, id: string) {
+    fireEvent.contextMenu(row(id));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Оценить…" }));
+    const dialog = await screen.findByRole("dialog");
+    return { dialog, field: within(dialog).getByLabelText("Заметка к оценке") };
+  }
+
+  test("p3-review-critic-craft-2#craft-1, p3-review-critic-code#code-1: in «Оценить…» the note changed and the held verdict pressed saves the note with that verdict — nothing is cleared, nothing typed is lost", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
+    await loaded();
+    const id = bodyRows()[5].dataset.rowId as string;
+    await holds(view, id, "agree", "первая заметка");
+    const before = linesOf(id).length;
+    const { dialog, field } = await dialogOf(user, id);
+    expect(field).toHaveValue("первая заметка");
+    await user.clear(field);
+    await user.paste("вторая заметка");
+    await user.click(within(dialog).getByRole("button", { name: "согласен" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(verdictOf(id)).toBe("Ваша оценка: согласен");
+    await waitFor(() => expect(linesOf(id).slice(before)).toEqual([{ finding: id, verdict: "agree", note: "вторая заметка", at: AT }]));
+  });
+
+  test("p3-review-critic-craft-2#craft-1: in «Оценить…» the note unchanged, the held verdict pressed clears it — and the note stays as the finding's draft: its detail holds it, not saved yet", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
+    await loaded();
+    const id = bodyRows()[6].dataset.rowId as string;
+    await holds(view, id, "disagree", "своя заметка");
+    const before = linesOf(id).length;
+    const { dialog, field } = await dialogOf(user, id);
+    expect(field).toHaveValue("своя заметка");
+    await user.click(within(dialog).getByRole("button", { name: "не согласен" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(verdictOf(id)).toBe("—");
+    await waitFor(() => expect(linesOf(id).slice(before)).toEqual([CLEARED(id)]));
+    await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
+    expect(within(detail(id)).getByLabelText("Заметка к оценке")).toHaveValue("своя заметка");
+    expect(detail(id).querySelector("[data-slot=note-status]")).toHaveTextContent(NOTE_UNSAVED_FIRST);
   });
 });

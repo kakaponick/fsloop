@@ -193,6 +193,14 @@ function Findings({ run }: { run: LoadedRun }) {
     const id = own ?? current;
     const finding = id ? rows.find((f) => f.id === id) : undefined;
     if (!id || !finding) return;
+    // the key of the verdict the finding holds clears it, as its pressed toggle does (rules/ui → Conventions 6;
+    // code-18): the finding now has none, so focus stays on it and the walk does not move on
+    if (finding.verdict?.verdict === verdict) {
+      verdicts.save([id], null, "");
+      setListRated(null);
+      walk.current = null;
+      return;
+    }
     // the note goes with it, as a choice in the detail takes it: the draft, else the saved one
     verdicts.save([id], verdict, verdicts.draft(id) ?? finding.verdict?.note ?? "");
     // focus moves on: a screen reader hears what was saved on the row it left (assess craft-6)

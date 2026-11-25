@@ -166,12 +166,13 @@ export function normalizeFilters(filters: Filters, defined?: readonly string[]):
   return out;
 }
 
-export const sameFilters = (a: Filters, b: Filters, defined?: readonly string[]): boolean => JSON.stringify(normalizeFilters(a, defined)) === JSON.stringify(normalizeFilters(b, defined));
+export const sameFilters = (a: Filters, b: Filters): boolean => JSON.stringify(normalizeFilters(a)) === JSON.stringify(normalizeFilters(b));
 
-/** The preset whose filters equal the current ones, or null — «Свой набор». */
-export const presetOf = (filters: Filters, presets: readonly Preset[], defined?: readonly string[]): Preset | null => presets.find((p) => sameFilters(p.filters, filters, defined)) ?? null;
+/** The preset whose filters equal the current ones, or null — «Свой набор». A caller that drops removed filters passes
+ * what `normalizeFilters` with its ids kept. */
+export const presetOf = (filters: Filters, presets: readonly Preset[]): Preset | null => presets.find((p) => sameFilters(p.filters, filters)) ?? null;
 
-export const activeFilterCount = (filters: Filters, defined?: readonly string[]): number => Object.keys(normalizeFilters(filters, defined)).length;
+export const activeFilterCount = (filters: Filters): number => Object.keys(normalizeFilters(filters)).length;
 
 export function runQuery<R>({ rows, rowId, columns, filters, search, state, include, presets = [] }: QueryInput<R>): QueryResult<R> {
   const toks = tokens(state.search);

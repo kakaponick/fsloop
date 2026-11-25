@@ -3,18 +3,21 @@
 // line «согласен · 19:41 МСК» under the detail's heading «Ваша оценка». It is the user's own state, so it is
 // optimistic: the rows show it at once, the write follows; a failed write reverts the rows, keeps the note in its
 // field and raises a toast with «Повторить» that stays until closed. A later verdict replaces the earlier one;
-// pressing the pressed verdict clears it — in the detail and in the dialog — with no control of its own (craft-5,
-// design-11). A note being typed is a draft in the view's store, by finding id: it outlives a collapse, a page
+// pressing the pressed verdict clears it — in the detail, in the dialog and by its key — with no control of its own
+// (craft-5, design-11, code-18); in the dialog, with the note changed, it saves the note with it (craft-1). A note being typed is a draft in the view's store, by finding id: it outlives a collapse, a page
 // change and a live re-render, and the detail says, in a line reserved for it, while the note is not saved (ux 4).
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { Finding, UserVerdict } from "../../../shared/model.ts";
+import type { Finding, UserVerdict, WrittenVerdict } from "../../../shared/model.ts";
 import { VERDICT, type Verdict } from "../../../shared/states.ts";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { useApi, type WrittenVerdict } from "@/api";
+// ui-sdk's announcer ships from core's root alone (rules/ui → Components 1)
+import { announce } from "@ui-sdk/core";
+import { useApi } from "@/api";
 import { cn } from "@/lib/utils";
 import { AppDialog, Button, ChoiceToggles, FIELD, notify, RETRY, useShortcut } from "@/ui";
 import {
+  clearedText,
   DIALOG_PROMPT,
   failedCause,
   NOTE_LABEL,
@@ -116,6 +119,9 @@ export function useVerdicts(runKey: string, now: number): Verdicts {
     };
     setOverlay((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, mine])) }));
     setVersion((v) => v + 1);
+    // a clear is announced once, here, whichever control made it — the toggle, the key, the dialog: the pressed state
+    // and the row's square go silently (`ui` → Every async action surfaces its full lifecycle)
+    if (verdict === null) announce(clearedText(ids.length));
     void (async () => {
       let saved: WrittenVerdict | null = null;
       let cause = "";
@@ -286,6 +292,9 @@ export function VerdictDialog({ rows, verdicts, now, onClose }: { rows: readonly
   const sameDraft = rows?.every((r) => verdicts.draft(r.id) === draft);
   const [note, setNote] = useState<string | null>(null);
   const text = note ?? (sameDraft && draft !== undefined ? draft : rows?.length === 1 ? (first?.verdict?.note ?? "") : "");
+  // the note the findings already share, saved: what a press of the held verdict compares the field with
+  const savedNote = rows?.every((r) => (r.verdict?.note ?? "") === (first?.verdict?.note ?? "")) ? (first?.verdict?.note ?? "") : null;
+  const noteChanged = savedNote === null ? text.trim() !== "" : text.trim() !== savedNote;
   const close = () => {
     setNote(null);
     onClose();
@@ -305,9 +314,14 @@ export function VerdictDialog({ rows, verdicts, now, onClose }: { rows: readonly
           note={text}
           onNoteChange={setNote}
           onChoose={(v) => {
-            // the verdict every finding of the dialog shares, pressed again, clears it on all of them
-            if (v === shared) verdicts.save(ids, null, "");
-            else verdicts.save(ids, v, text);
+            // the verdict every finding of the dialog shares, pressed again: with a note changed it is the natural save —
+            // the note goes with that verdict; else it clears the verdict on all of them, and the note's text stays as
+            // their draft, so nothing typed is lost (craft-1; DESIGN.md → Verdict Control; ux 4)
+            if (v !== shared || noteChanged) verdicts.save(ids, v, text);
+            else {
+              verdicts.save(ids, null, "");
+              if (text.trim()) for (const id of ids) verdicts.setDraft(id, text);
+            }
             close();
           }}
           order="note-first"

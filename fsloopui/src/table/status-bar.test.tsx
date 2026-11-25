@@ -23,11 +23,18 @@ describe("p2-assess-craft-units#craft-2: a closed run's bar with nothing to say 
     expect(bar()).toBeNull();
   });
 
-  test("a slot with a fact keeps the bar: a selection, a filter that narrows, a strip entry, a pager, an open run's age; a closed run's bar while it loads keeps its box", () => {
+  test("p3-review-critic-code#code-2 (Strict 1): a search or a filter that narrows that list inserts no bar — whether the bar stands never hangs on what the operator types", () => {
+    const { rerender } = render(<StatusBar counted closed shown={39} total={39} noun={NOUNS.unit} strip={ONE_STATE} selected={{ count: 0, noun: UNIT }} {...AGE} />);
+    expect(bar()).toBeNull();
+    rerender(<StatusBar counted closed shown={3} total={39} noun={NOUNS.unit} strip={ONE_STATE} selected={{ count: 0, noun: UNIT }} {...AGE} />);
+    expect(bar()).toBeNull();
+  });
+
+  test("a slot with a fact keeps the bar: a selection, a filter that narrows an open run's list, a strip entry, a pager, an open run's age; a closed run's bar while it loads keeps its box", () => {
     const base = { counted: true, closed: true, noun: NOUNS.unit, strip: ONE_STATE, selected: { count: 0, noun: UNIT }, ...AGE } as const;
     const { rerender } = render(<StatusBar {...base} shown={39} total={39} selected={{ count: 2, noun: UNIT }} />);
     expect(bar()).toHaveTextContent("Выбрано 2 юнита");
-    rerender(<StatusBar {...base} shown={3} total={39} />);
+    rerender(<StatusBar {...base} closed={false} shown={3} total={39} />);
     expect(bar()).toHaveTextContent("3 из 39 юнитов");
     rerender(<StatusBar {...base} shown={39} total={39} strip={{ entries: [{ key: "committed", tone: "success", label: "закоммичен", count: 38 }, { key: "blocked", tone: "warning", label: "заблокирован", count: 1 }] }} />);
     expect(bar()).toHaveTextContent("закоммичен");

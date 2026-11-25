@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { addSpend, ago, capital, count, duration, mskDateTime, mskTime, NOUNS, ofCount, plural, spendBy, tokens } from "./text.ts";
+import { accusative, addSpend, ago, capital, count, duration, mskDateTime, mskTime, NOUNS, ofCount, plural, spendBy, tokens } from "./text.ts";
 
 // Words as a reader counts them: a no-break space binds a grouped number into one.
 const words = (s: string) => s.split(/[ \t\n]+/).filter(Boolean).length;
@@ -25,6 +25,13 @@ describe("plural (rules/ui → Copy 3)", () => {
     expect(s).toBe("12 345 находок");
     expect(words(s)).toBe(2);
     expect(count(8617, NOUNS.finding)).toBe("8617 находок");
+  });
+
+  test("p3-review-critic-code#code-10: a noun an action takes after its number is accusative — a feminine noun's «1» form turns, the rest read as counted", () => {
+    expect([1, 3, 5, 21, 111].map((n) => `${n} ${accusative(n, NOUNS.finding, "f")}`)).toEqual(["1 находку", "3 находки", "5 находок", "21 находку", "111 находок"]);
+    expect([1, 2, 21].map((n) => `${n} ${accusative(n, NOUNS.unit, "m")}`)).toEqual(["1 юнит", "2 юнита", "21 юнит"]);
+    // a feminine noun whose «1» form ends in a soft sign keeps it: «1 запись»
+    expect(accusative(1, NOUNS.entry, "f")).toBe("запись");
   });
 
   test("after «из» the noun is genitive: singular after a number ending in 1, plural otherwise (frame-counter-genitive)", () => {

@@ -24,7 +24,8 @@ import type { LoadedRun, ViewProps } from "../index.ts";
 import { columnsFor, createTitleCuts, TitleCutsProvider } from "./columns.tsx";
 import { UnitDetail } from "./detail.tsx";
 import { useUnitMarks } from "./marks.ts";
-import { checksOf, DEFAULT_SORT, emptyFor, filtersFor, PRESETS, SEARCH, statesOf, stripStates, unitRows, unitsFailure, UNITS_TABLE, unitStrip, type UnitRow } from "./query.ts";import { OPEN_FINDINGS, tableLabel, UNITS_PART } from "./words.ts";
+import { checksOf, DEFAULT_SORT, emptyFor, filtersFor, PRESETS, SEARCH, statesOf, stripStates, unitRows, unitsFailure, UNITS_TABLE, unitStrip, type UnitRow } from "./query.ts";
+import { OPEN_FINDINGS, tableLabel, UNITS_PART } from "./words.ts";
 
 const NOUN: HeldNoun = { forms: NOUNS.unit, gender: "m" };
 const rowId = (u: UnitRow) => u.id;

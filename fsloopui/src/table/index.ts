@@ -4,7 +4,7 @@
 export { assertLayout, clampWidth, defaultColumns, fitsRegion, FRAME, headerWidth, mergeWidths, placeColumns, SELECT_WIDTH, SLACK_MIN, tableMinWidth, toggleColumn, type ColumnFit, type ColumnLayout, type ColumnsState, type Placed } from "./columns.ts";
 export { CollapseAll, COLLAPSE_BLOCKED, collapseAllLabel, type CollapseAllProps } from "./collapse-all.tsx";
 export { ColumnsMenu, COLUMNS_LABEL, YIELDED, type ColumnsMenuProps } from "./columns-menu.tsx";
-export { arrivedText, CLOSE_LABEL, DataTable, OPEN_LABEL, revealRow, type CellContext, type DataTableProps, type EmptyWhen, type PartFailure, type TableColumn, type TableHandle, type TableNotice } from "./data-table.tsx";
+export { arrivedText, CLOSE_LABEL, DataTable, OPEN_LABEL, type CellContext, type DataTableProps, type EmptyWhen, type PartFailure, type TableColumn, type TableHandle, type TableNotice } from "./data-table.tsx";
 export { ANY, ANY_LABEL, CUSTOM_LABEL, FilterControl, filterSummary, isSelectFilter, PRESET_LABEL, presetFills, PresetSelect } from "./filters.tsx";
 // the packing and the hits are `src/ui`'s (f16); a view that reads the kit finds them here too
 export { pack, type PackItem, type PackKind } from "@/ui/pack.ts";

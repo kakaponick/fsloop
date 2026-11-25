@@ -327,9 +327,10 @@ export function StatusBar({ pager, strip, counts, shown, total, counted = false,
     }
   };
   // a closed run's bar with nothing to say draws nothing (units craft-2; ux goal → Compact, ux 0 rung 2): no pager, no
-  // strip entry, no view counts, nothing filtered out of a total its tab counts, nothing selected — and no live change
-  // can fill a slot on a closed run, so the table's box takes the 32 px. While it loads it keeps its box (Strict 1).
-  const silent = closed && loaded && !pager && !strip?.entries.length && !strip?.groups?.length && !counts && counted && shown === total && !selected?.count;
+  // strip entry, no view counts, a total its tab counts, nothing selected — and no live change can fill a slot on a
+  // closed run, so the table's box takes the 32 px. A search or a filter never decides it: typing would insert the bar
+  // and shrink the table (code-2; Strict 1) — the rows themselves show what they keep. While it loads it keeps its box.
+  const silent = closed && loaded && !pager && !strip?.entries.length && !strip?.groups?.length && !counts && counted && !selected?.count;
   if (silent) return null;
   const start = order.start.map((name) => slot(name, false));
   // the end group opens at the bar's right end: its first slot that holds something takes the slack

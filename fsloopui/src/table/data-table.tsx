@@ -13,7 +13,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { mergeProps, usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithRef, type FocusEvent as ReactFocusEvent, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
-import { capital, num, plural } from "../../shared/text.ts";
+import { accusative, capital, num } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { Button, CLOSE, EmptyState, ExpandChevron, FOCUS_ROW, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, PartFailed, ScrollBox, TARGET_MARK, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
 import { clampWidth, mergeWidths, placeColumns, RESIZE_STEP, sameColumns, sameWidths, tableMinWidth, type ColumnLayout } from "./columns.ts";
@@ -135,7 +135,7 @@ export interface DataTableProps<R> {
 export interface TableHandle {
   /** The ids of the rows the page shows, first to last, as the table last rendered them. */
   pageRows: () => readonly string[];
-  /** Focus on the row with this id, brought into the table's own box by the kit's one row reveal (`revealRow`); false
+  /** Focus on the row with this id, brought into the table's own box by the kit's one row reveal (`revealIn`'s gapless `head`); false
    * when the page does not show it. */
   reveal: (id: string) => boolean;
   /** The row whose own line or open detail holds focus now; null — focus is on no row. */
@@ -160,16 +160,9 @@ const ARRIVED: Record<HeldNoun["gender"], string> ={ m: "появился", f: "
  * «Находка … появилась.» — the noun and its agreement the table's own. */
 const arrivedWords = (noun: HeldNoun) => ({ word: capital(noun.forms[0]), verb: ARRIVED[noun.gender] });
 export const arrivedText = (noun: HeldNoun, id: string): string => `${arrivedWords(noun).word} ${id} ${arrivedWords(noun).verb}.`;
-/** The noun after a number as an object takes it: a feminine noun's «1» form turns («21 находку»), the others read as
- * counted. */
-const accusative = (n: number, noun: HeldNoun): string => {
-  const word = plural(n, noun.forms);
-  return noun.gender === "f" && word === noun.forms[0] ? word.replace(/а$/, "у").replace(/я$/, "ю") : word;
-};
-
 /** The header box's name (improve-3; the design check of pass 3: a control's name says what it acts on, and is true):
  * the rows it selects are every row the filters keep, on every page — «Выбрать все 60 находок по фильтрам». */
-export const selectAllText = (n: number, noun: HeldNoun): string => `Выбрать ${n === 1 ? "" : "все "}${num(n)} ${accusative(n, noun)} по фильтрам`;
+export const selectAllText = (n: number, noun: HeldNoun): string => `Выбрать ${n === 1 ? "" : "все "}${num(n)} ${accusative(n, noun.forms, noun.gender)} по фильтрам`;
 export const SELECT_ROW = "Выбрать строку";
 
 /** A collapsed row's and the header's height (DESIGN.md → Data Table: h-8), until the table measures its own. */
@@ -195,20 +188,6 @@ const sortIcon = (dir: false | "asc" | "desc") => (dir === "desc" ? <ArrowDownIc
 /** A header's sort control: `@/ui`'s Button in its header variant (the header's ink, ink-1 on hover, the full focus
  * ring: j23, code-46); the cell sizes it. */
 const SORT = { variant: "header", size: "none" } as const;
-
-/** Focus on a table row, brought into the table's own box (improve-3): only that box scrolls, through `revealIn` — a
- * row under the sticky header to just under it, a row past the box's end by as little as brings it in, a row in view
- * not at all — never `scrollIntoView`, which also scrolls the page around the table. The table's arrows use it, and so
- * does a view that moves focus to a row of its own accord (the verdict keys of «Находки»). */
-export function revealRow(tr: HTMLElement): void {
-  const box = tr.closest<HTMLElement>("[data-slot=table-scroll]");
-  if (!box) return tr.focus({ preventScroll: true });
-  const head = box.querySelector("thead")?.getBoundingClientRect().height || ROW_HEIGHT;
-  // a row under the sticky header lands at its foot, with no sliver of the row above cut under it (units craft-3;
-  // rules/ui → Run conventions «A sticky heading in a scroller»): the rows are ruled, so no gap is needed to tell them
-  const under = tr.getBoundingClientRect().top < box.getBoundingClientRect().top + head;
-  revealIn(box, tr, under ? { gap: head } : { head });
-}
 
 /** The first row the held strip's click places, in the order it places them: a new row, or a kept row that leaves
  * its held place; null when the click only removes rows that left. */
@@ -586,10 +565,19 @@ export function DataTable<R>(props: DataTableProps<R>) {
   const onFocusOut = (event: ReactFocusEvent<HTMLDivElement>) => {
     if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setAside(false);
   };
-  /** Focus moved to a row by the keyboard or by a view: the kit's one row reveal (`revealRow`). */
+  /** Focus moved to a row by the keyboard (the rows' `onReveal`) or by a view (the handle's `reveal`), brought into the
+   * table's own box (improve-3): only that box scrolls, through `revealIn` — never `scrollIntoView`, which also scrolls
+   * the page around the table. A row under the sticky header lands at its foot with no sliver of the row above cut under
+   * it (units craft-3; rules/ui → Run conventions «A sticky heading in a scroller»): `revealIn`'s own `head` rule,
+   * gapless — the rows are ruled (code-4). */
+  const revealTr = (tr: HTMLElement): void => {
+    const box = tr.closest<HTMLElement>("[data-slot=table-scroll]");
+    if (!box) return tr.focus({ preventScroll: true });
+    revealIn(box, tr, { head: box.querySelector("thead")?.getBoundingClientRect().height || ROW_HEIGHT, flush: true });
+  };
   const revealRowId = (rid: string): boolean => {
     const el = rowEls.current.get(rid);
-    if (el) revealRow(el);
+    if (el) revealTr(el);
     return Boolean(el);
   };
   /** Turns to page `p`; the first row of the page turned to, or nothing when the page stays. */
@@ -827,7 +815,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
       if (row) runPinned(row);
     },
     onTurn: turn,
-    onReveal: revealRow,
+    onReveal: revealTr,
     onStop: setStop,
   });
   // after every render the rows hold one Tab stop, whatever the render added or dropped
@@ -1196,7 +1184,9 @@ function HeaderCell<R>({ column, sort, onSort, width, onResizeStart, onResizeKey
                 underline's 4 px offset inside it, so the term keeps its mark (craft-4), centred in the 32 px header */}
             <GlossaryTooltip term={column.label} entries={column.glossary} label={sortable ? sortLabel : undefined} className={cn("truncate py-1", sortable && "cursor-pointer")} />
             {sortable && (
-              <Button {...SORT} tabIndex={-1} aria-label={sortLabel} onClick={onSort} className="size-4">
+              // the pointer's alone: out of the Tab order and of the accessibility tree — the term carries the name and
+              // the sort (craft-2)
+              <Button {...SORT} tabIndex={-1} aria-hidden onClick={onSort} className="size-4">
                 {sortIcon(dir)}
               </Button>
             )}

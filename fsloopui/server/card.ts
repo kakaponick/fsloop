@@ -21,7 +21,7 @@ export function goalLine(goal: string | null): string | null {
  * (shell craft-2). */
 export function goalWhyOf(run: Pick<Run, "closed" | "outcome">): string | null {
   const o = run.outcome;
-  if (!run.closed || !o || o.goalMet !== false || !("why" in o) || typeof o.why !== "string") return null;
+  if (!run.closed || !o || o.goalMet !== false || typeof o.why !== "string") return null;
   return o.why;
 }
 

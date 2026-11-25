@@ -54,6 +54,13 @@ export function genitive(n: number, forms: Forms): string {
   return a % 10 === 1 && a % 100 !== 11 ? forms[1] : forms[2];
 }
 
+/** The noun after a number as an action's object takes it, accusative: a feminine noun's «1» form turns («выбрать 21
+ * находку»), the others read as counted («2 юнита», «1 запись»). */
+export function accusative(n: number, forms: Forms, gender: "m" | "f" | "n"): string {
+  const word = plural(n, forms);
+  return gender === "f" && word === forms[0] ? word.replace(/а$/, "у").replace(/я$/, "ю") : word;
+}
+
 /** «из 21 кадра» — «из», the number, the noun in the genitive. */
 export const ofCount = (n: number, forms: Forms): string => `из ${num(n)} ${genitive(n, forms)}`;
 

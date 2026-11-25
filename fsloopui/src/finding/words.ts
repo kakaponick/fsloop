@@ -3,7 +3,7 @@
 // fact line's labels. State words come from shared/states.ts, never from here.
 import type { Finding, UserVerdict } from "../../shared/model.ts";
 import { NOT_RECORDED, VERDICT, type Verdict } from "../../shared/states.ts";
-import { count, mskTime } from "../../shared/text.ts";
+import { count, genitive, mskTime, NOUNS, num } from "../../shared/text.ts";
 
 /** The detail's sections, in reading order (surfaces/findings.md → BLOCKS → FindingDetail). */
 export const SECTION = {
@@ -94,6 +94,11 @@ export const verdictTitle = (ids: readonly string[]): string => (ids.length === 
 /** What a screen reader hears when a key rates a finding and focus moves on (assess craft-6): «settings-roles#craft-1:
  * согласен» — the id as its row shows it. */
 export const ratedText = (id: string, verdict: Verdict): string => `${id}: ${VERDICT[verdict].compact}`;
+
+/** What a screen reader hears when the pressed verdict is pressed again — by its toggle, its key or in «Оценить…» —
+ * and cleared (rules/ui → Conventions 6; `ui` → Every async action surfaces its full lifecycle): «Оценка снята» on the
+ * finding in focus, «Оценка снята с 12 находок» on a selection. */
+export const clearedText = (n: number): string => (n === 1 ? "Оценка снята" : `Оценка снята с ${num(n)} ${genitive(n, NOUNS.finding)}`);
 
 /** The row menu's item that opens the dialog. */
 export const RATE_ACTION = "Оценить…";

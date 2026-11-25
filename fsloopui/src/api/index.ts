@@ -2,7 +2,7 @@
 // frame's address and the agent's environment. Every call goes through a transport — the browser's `fetch` and `EventSource` in the app, the
 // server's own handler in the tests — and every refusal reads as an Error carrying the server's own words.
 import { createContext, createElement, useContext, type ReactNode } from "react";
-import type { RunCard, ServedRun, UserVerdict } from "../../shared/model.ts";
+import type { RunCard, ServedRun, WrittenVerdict } from "../../shared/model.ts";
 import type { AssessmentKey, CriticChoices, LensKey, Mode } from "../../shared/critics.ts";
 import type { Choices, ModelWord, RoleKey } from "../../shared/models.ts";
 import type { Verdict } from "../../shared/states.ts";
@@ -58,9 +58,6 @@ export interface VerdictBody {
   verdict: Verdict | null;
   note: string | null;
 }
-
-/** The line the server wrote to human.jsonl: a verdict, or the cleared form — `verdict: null`, no note. */
-export type WrittenVerdict = Omit<UserVerdict, "verdict"> & { verdict: Verdict | null };
 
 export interface ModelsBody {
   run: string;

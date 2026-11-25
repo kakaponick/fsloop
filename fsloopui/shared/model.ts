@@ -44,6 +44,11 @@ export interface UserVerdict {
   at: string | null;
 }
 
+/** A line as written to human.jsonl: a verdict, or `verdict: null` — the cleared form, which ends the verdict before
+ * it with no note (rules/ui → Conventions 6: pressing the pressed verdict clears it). The server writes it, the client
+ * reads it back (code-3). */
+export type WrittenVerdict = Omit<UserVerdict, "verdict"> & { verdict: Verdict | null };
+
 /** A finding's text, split once: the rule it cites, what the critic saw, the fix with its command, the
  * operator's question it closes. A line with no split keeps its whole text in `observation`; `rule` and
  * `observation` are never the same string. */
@@ -277,6 +282,8 @@ export interface Outcome {
   pushed: boolean;
   goalMet: boolean | null;
   held: string[];
+  /** Why a goal was not met, in the run's own words (outcome.goal.line), present only when the record says it. */
+  why?: string;
 }
 
 export interface Stage {

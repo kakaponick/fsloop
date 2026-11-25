@@ -8,7 +8,7 @@ import type { FindingStatus, Verdict } from "../../shared/states.ts";
 /** The findings view's table id: its view state is kept under it. */
 export const FINDINGS_TABLE = "findings";
 
-/** A value a finding carries when its field is absent: «не записано», «без оценки», «без команды». */
+/** A value a finding carries when its field is absent: «не записано», «без оценки», «без юнита». */
 export const NONE = "none";
 /** The severity filter's «major и выше»: critical and major together. */
 export const MAJOR_UP = "major+";
@@ -26,7 +26,7 @@ export const DONE_STATES: readonly FindingStatus[] = ["fixed", "closed"];
 /** The «Отчёт» value of the run's own findings (the second table of findings/<stage>.md): «прогон». */
 export const OWN = "run";
 
-type FindingLike = Pick<Finding, "severity" | "effectiveStatus" | "launch" | "source" | "units" | "verdict" | "cause" | "fixCommand">;
+type FindingLike = Pick<Finding, "severity" | "effectiveStatus" | "launch" | "source" | "units" | "verdict">;
 
 /** Per filter id, the values a finding carries; a finding may carry several (its units, «major и выше»). */
 export const FACETS = {
@@ -35,8 +35,6 @@ export const FACETS = {
   report: (f: FindingLike): string[] => [f.launch ?? (f.source === "own" ? OWN : NONE)],
   unit: (f: FindingLike): string[] => (f.units.length ? f.units : [NONE]),
   verdict: (f: FindingLike): string[] => (f.verdict ? (DISPUTING.includes(f.verdict.verdict) ? [f.verdict.verdict, OBJECTED] : [f.verdict.verdict]) : [NONE]),
-  cause: (f: FindingLike): string[] => [f.cause ?? NONE],
-  command: (f: FindingLike): string[] => [f.fixCommand ?? NONE],
 } as const;
 
 export type FacetId = keyof typeof FACETS;

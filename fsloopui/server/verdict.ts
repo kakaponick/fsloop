@@ -3,7 +3,7 @@
 import { appendFileSync, closeSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { HUMAN_VERDICTS } from "../../skills/fsloop/fsl.mjs";
-import type { UserVerdict } from "../shared/model.ts";
+import type { WrittenVerdict } from "../shared/model.ts";
 import type { Verdict } from "../shared/states.ts";
 
 export const isVerdict = (v: unknown): v is Verdict => typeof v === "string" && HUMAN_VERDICTS.includes(v);
@@ -26,10 +26,6 @@ function endsMidLine(path: string): boolean {
     closeSync(fd);
   }
 }
-
-/** A line as written: a verdict, or `verdict: null` — the cleared form, which ends the verdict before it with no note
- * (rules/ui → Conventions 6: pressing the pressed verdict clears it). */
-export type WrittenVerdict = Omit<UserVerdict, "verdict"> & { verdict: Verdict | null };
 
 /** Appends `{finding, verdict, note, at}`; earlier lines stay, the latest one is the finding's verdict. */
 export function appendVerdict(runDir: string, { finding, verdict, note }: { finding: string; verdict: Verdict | null; note?: string | null }, at = new Date().toISOString()): WrittenVerdict {
