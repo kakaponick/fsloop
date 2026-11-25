@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { OUTCOMES as FSL_OUTCOMES, STEPS as FSL_STEPS } from "../../skills/fsloop/fsl.mjs";
 import { LIVENESS } from "./liveness.ts";
 import { duration, MINUTE } from "./text.ts";
-import { agentKind, CHECK_OUTCOME, checkOutcome, DECISION, FINDING_STATUS, LAUNCH_STATE, launchName, launchNames, launchState, launchTook, PASS_OUTCOME, reportWord, SEVERITY, stageOf, STAGE_WORDS, STEPS, UNIT_STATE, VERDICT } from "./states.ts";
+import { agentKind, CHECK_OUTCOME, checkOutcome, DECISION, FINDING_STATUS, LAUNCH_STATE, launchName, launchNames, launchState, launchTook, PASS_OUTCOME, reportWord, SEVERITY, stageOf, STAGE_MEANING, STAGE_WORDS, STEPS, UNIT_STATE, VERDICT } from "./states.ts";
 
 describe("glossary lines (ui → Glossary → Bound)", () => {
   test("every value of every state map reads «value — meaning» in 80 characters or fewer", () => {
@@ -20,6 +20,18 @@ describe("glossary lines (ui → Glossary → Bound)", () => {
 describe("the stage map (common.md → Design conventions)", () => {
   test("covers fsl.mjs's steps plus init, integrate and finish", () => {
     expect(Object.keys(STAGE_WORDS).sort()).toEqual([...FSL_STEPS, "init", "integrate", "finish"].sort());
+  });
+
+  test("p2-assess-craft-journal#craft-1: the stage words that leave a question carry their glossary meaning — карта, разведка, декомпозиция, приёмка, in a pass's order — each line in 80 characters", () => {
+    expect(Object.keys(STAGE_MEANING)).toEqual(["map", "spike", "decompose", "assess"]);
+    const lines = Object.entries(STAGE_MEANING).map(([k, meaning]) => `${STAGE_WORDS[k as keyof typeof STAGE_MEANING]} — ${meaning}`);
+    expect(lines).toEqual([
+      "карта — обзор и замеры проекта перед работой над целью",
+      "разведка — изучение внешнего сервиса или формата, нужного для цели",
+      "декомпозиция — разбивка цели прохода на юниты",
+      "приёмка — оценка итога прохода: прогон решает, нужен ли ещё проход",
+    ]);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(80);
   });
 
   test("the stage order lives beside the words: a pass's steps as fsloop runs them (code-verdict cand-2)", () => {

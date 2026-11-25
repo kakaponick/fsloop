@@ -210,6 +210,20 @@ export function revealRow(tr: HTMLElement): void {
   revealIn(box, tr, under ? { gap: head } : { head });
 }
 
+/** The first row the held strip's click places, in the order it places them: a new row, or a kept row that leaves
+ * its held place; null when the click only removes rows that left. */
+function firstPlaced(held: readonly string[], result: readonly string[]): string | null {
+  const was = new Set(held);
+  const now = new Set(result);
+  const kept = held.filter((id) => now.has(id));
+  let k = 0;
+  for (const id of result) {
+    if (!was.has(id) || kept[k] !== id) return id;
+    k++;
+  }
+  return null;
+}
+
 /** An element inside a row that handles its own click. */
 const ownClick = (target: EventTarget | null, row: HTMLElement): boolean => {
   const el = target instanceof Element ? target.closest("a, button, input, textarea, select, label, [role='checkbox'], [role='separator'], [data-no-row-click]") : null;
@@ -587,6 +601,15 @@ export function DataTable<R>(props: DataTableProps<R>) {
     if (scroller.current) scroller.current.scrollTop = 0;
     return pageOf(display, next, size).rows[0];
   };
+  // «показать» brings its result into view (design-10, as the journal's craft-3): the first row it placed — on its page,
+  // under the sticky header, focused — the motion the operator's own click causes (Strict 1)
+  const placing = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const rid = placing.current;
+    if (rid === null || revealRowId(rid)) return void (placing.current = null);
+    const at = display.indexOf(rid);
+    if (at < 0 || goPage(pageOfIndex(at, size)) === undefined) placing.current = null;
+  });
   /** A page turned from a row (the roving group's `move`): focus lands on the new page's first row; ←/→ at an end keep
    * it where it is, Home/End without pages are the box's own. */
   const turn = (key: string, from: string): string | undefined => {
@@ -1083,7 +1106,17 @@ export function DataTable<R>(props: DataTableProps<R>) {
       <div ref={region} data-slot="table-region" className="relative min-h-0 flex-1">
         {body}
       </div>
-      {!closed && <HeldStrip counts={held.counts} noun={noun} onApply={() => setFrozen({ key: queryKey, ids: resultIds })} className="-mt-2 border-t-0" />}
+      {!closed && (
+        <HeldStrip
+          counts={held.counts}
+          noun={noun}
+          onApply={() => {
+            placing.current = firstPlaced(frozenIds, resultIds);
+            setFrozen({ key: queryKey, ids: resultIds });
+          }}
+          className="-mt-2 border-t-0"
+        />
+      )}
       <StatusBar
         counted
         closed={closed}
@@ -1161,7 +1194,7 @@ function HeaderCell<R>({ column, sort, onSort, width, onResizeStart, onResizeKey
           <>
             {/* the box that truncates the term clips at its padding edge: 4 px above and below hold the dotted
                 underline's 4 px offset inside it, so the term keeps its mark (craft-4), centred in the 32 px header */}
-            <GlossaryTooltip term={column.label} entries={column.glossary} className={cn("truncate py-1", sortable && "cursor-pointer")} />
+            <GlossaryTooltip term={column.label} entries={column.glossary} label={sortable ? sortLabel : undefined} className={cn("truncate py-1", sortable && "cursor-pointer")} />
             {sortable && (
               <Button {...SORT} tabIndex={-1} aria-label={sortLabel} onClick={onSort} className="size-4">
                 {sortIcon(dir)}

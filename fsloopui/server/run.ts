@@ -111,6 +111,8 @@ function readHuman(runDir: string, errors: FileError[]): Map<string, UserVerdict
     }
     const o = typeof h === "object" && h !== null ? (h as Record<string, unknown>) : {};
     const finding = typeof o.finding === "string" ? o.finding : null;
+    // `verdict: null` is the cleared form: it ends the verdicts before it, so the finding has none until the next
+    if (finding && o.verdict === null) return void out.set(finding, []);
     if (!finding || !HUMAN_VERDICTS.includes(o.verdict as string)) return;
     const list = out.get(finding) ?? [];
     list.push({ verdict: o.verdict as Verdict, note: typeof o.note === "string" && o.note ? o.note : null, at: typeof o.at === "string" ? o.at : null });

@@ -86,10 +86,13 @@ export interface GlossaryTooltipProps {
   /** The term as the header shows it, with a dotted underline. */
   term: string;
   entries: readonly GlossaryEntry[];
+  /** The trigger's name for a screen reader where pressing it acts — a glossary header's sort, «Сортировать: <term>»
+   * (improve-18); none — the term names it. */
+  label?: string;
   className?: string;
 }
 
-export function GlossaryTooltip({ term, entries, className }: GlossaryTooltipProps) {
+export function GlossaryTooltip({ term, entries, label, className }: GlossaryTooltipProps) {
   const lines = glossaryLines(entries);
   return (
     <Tooltip delay={HINT_DELAY} container={tipHost()}>
@@ -97,6 +100,7 @@ export function GlossaryTooltip({ term, entries, className }: GlossaryTooltipPro
         render={
           <button
             type="button"
+            aria-label={label}
             data-slot="glossary-term"
             className={cn("cursor-help rounded-sm underline decoration-muted-foreground decoration-dotted underline-offset-4", CONTROL_FOCUS, className)}
           />

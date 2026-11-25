@@ -54,9 +54,13 @@ export interface RunList {
 export interface VerdictBody {
   run: string;
   findings: string[];
-  verdict: Verdict;
+  /** null clears the findings' verdict (rules/ui → Conventions 6: pressing the pressed verdict). */
+  verdict: Verdict | null;
   note: string | null;
 }
+
+/** The line the server wrote to human.jsonl: a verdict, or the cleared form — `verdict: null`, no note. */
+export type WrittenVerdict = Omit<UserVerdict, "verdict"> & { verdict: Verdict | null };
 
 export interface ModelsBody {
   run: string;
@@ -89,8 +93,8 @@ export interface Api {
   run(key: string): Promise<ServedRun | null>;
   /** Opens the tick stream; the function it returns closes it. */
   events(handlers: StreamHandlers): () => void;
-  /** Saves the user's verdict on the findings named; returns it as the server saved it. */
-  verdict(body: VerdictBody): Promise<UserVerdict>;
+  /** Saves the user's verdict on the findings named, or clears it; returns the line as the server wrote it. */
+  verdict(body: VerdictBody): Promise<WrittenVerdict>;
   /** Saves the operator's models for the roles named; returns the run's whole roles map as the server saved it. */
   models(body: ModelsBody): Promise<SavedModels>;
   /** Saves the operator's critics for the settings named; returns the run's whole critics.json as the server saved it. */
@@ -207,7 +211,7 @@ export function createApi(transport: Transport): Api {
     async verdict(body) {
       const res = await transport.post("/api/verdict", body);
       if (!res.ok) return refused(res);
-      return ((await res.json()) as { verdict: UserVerdict }).verdict;
+      return ((await res.json()) as { verdict: WrittenVerdict }).verdict;
     },
     async models(body) {
       const res = await transport.post("/api/models", body);

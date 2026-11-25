@@ -60,6 +60,26 @@ const widest = (values: Iterable<string>) => Math.max(...[...values].map(textWid
 const CAUSES = ["local", "component", "token", "conceptual"] as const;
 
 describe("the view's configuration at the production shape", () => {
+  test("p2-assess-craft-findings#craft-4: the sentence cell draws the critic's inline code in mono, through the search's highlight, with or without a frame count; the cell's title is the plain text", () => {
+    // the frame's own sentence (reports/p2-assess-craft-findings.md)
+    const summary = "Two constants read the same: `READ_LABEL = TITLE` beside `AppSidebar`";
+    const plain = "Two constants read the same: READ_LABEL = TITLE beside AppSidebar";
+    const column = COLUMNS.find((c) => c.id === "summary") as (typeof COLUMNS)[number];
+    const hl = (text: string | null | undefined) => (text ? <mark>{text}</mark> : null);
+    for (const frames of [[], ["shots/p2-assess-findings.png"]]) {
+      const f = { ...run.findings[0], summary, frames } as Finding;
+      const { container, unmount } = render(<MemoryRouter>{column.cell(f, { tokens: [], hl })}</MemoryRouter>);
+      expect([...container.querySelectorAll("code")].map((c) => [c.textContent, c.className])).toEqual([
+        ["READ_LABEL = TITLE", "font-mono"],
+        ["AppSidebar", "font-mono"],
+      ]);
+      expect([...container.querySelectorAll("code > mark")].map((m) => m.textContent)).toEqual(["READ_LABEL = TITLE", "AppSidebar"]);
+      expect(container.textContent).not.toContain("`");
+      expect(column.text?.(f)).toBe(plain);
+      unmount();
+    }
+  });
+
   test("craft-2, cand-2 (verdict), craft-10: «Отчёт» and «Состояние» clear the widest value of the maximum run, whole at 1280 and 1440", () => {
     expect(textWidth("code · проход 1 · прие…")).toBeGreaterThan(160 - CELL_PAD);
     // the values the frames show cut no longer meet their old widths

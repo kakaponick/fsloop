@@ -1,5 +1,7 @@
 // «Журнал»'s own words (common.md → Design conventions: where a view keeps its words). The state words — a stage,
 // a pass — come from `shared/states.ts`; a decision's noun from `shared/text.ts`.
+import { STAGE_MEANING, STAGE_WORDS } from "../../../shared/states.ts";
+import type { GlossaryEntry } from "@/ui";
 
 /** What failed, when the journal cannot be read: «Журнал решений не прочитан: <причина>»; the list's name too. */
 export const JOURNAL_PART = "Журнал решений";
@@ -16,6 +18,16 @@ export const LABELS = { why: "Почему", refs: "Основание" } as con
  * letters and no Cyrillic; otherwise the page's own. */
 export const writtenLang = (text: string): "en" | undefined => (/[а-яё]/i.test(text) || !/[a-z]/i.test(text) ? undefined : "en");
 
-/** One line of xs ink-3 above the list (ux 0, ux 1): what the list is. That a row opens is its chevron's, and what it
- * opens into its own labels' «Почему», «Основание» (p1-assess craft-4). */
-export const CAPTION = "Что прогон решил без вас.";
+/** One line of xs ink-3 above the list (ux 0, ux 1): what the list is, by stage — the one place the journal names the
+ * whole set of stages, so the stage glossary stands on its word (journal craft-1, design-3). That a row opens is its
+ * chevron's, and what it opens into its own labels' «Почему», «Основание» (p1-assess craft-4). */
+export const CAPTION = { lead: "Что прогон решил без вас, по ", term: "этапам", end: "." } as const;
+/** The caption whole, its title. */
+export const CAPTION_TEXT = `${CAPTION.lead}${CAPTION.term}${CAPTION.end}`;
+
+/** The stage words a new reader cannot read alone, with their meanings from the stage map (ui → Glossary), then the
+ * pass the headings pair each stage with («проход 2 · карта»; PRODUCT.md → Glossary «проход»). */
+export const STAGE_GLOSSARY: readonly GlossaryEntry[] = [
+  ...(Object.keys(STAGE_MEANING) as (keyof typeof STAGE_MEANING)[]).map((k) => ({ value: STAGE_WORDS[k], meaning: STAGE_MEANING[k] })),
+  { value: "проход", meaning: "один круг этапов; прогон повторяет его, пока есть что исправлять" },
+];

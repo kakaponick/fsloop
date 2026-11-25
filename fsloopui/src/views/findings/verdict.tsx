@@ -2,15 +2,16 @@
 // control in the finding's detail and in the «Оценить…» dialog: the four verdicts, an optional note, the saved
 // line «согласен · 19:41 МСК» under the detail's heading «Ваша оценка». It is the user's own state, so it is
 // optimistic: the rows show it at once, the write follows; a failed write reverts the rows, keeps the note in its
-// field and raises a toast with «Повторить» that stays until closed. A later verdict replaces the earlier one; none
-// is ever cleared. A note being typed is a draft in the view's store, by finding id: it outlives a collapse, a page
+// field and raises a toast with «Повторить» that stays until closed. A later verdict replaces the earlier one;
+// pressing the pressed verdict clears it — in the detail and in the dialog — with no control of its own (craft-5,
+// design-11). A note being typed is a draft in the view's store, by finding id: it outlives a collapse, a page
 // change and a live re-render, and the detail says, in a line reserved for it, while the note is not saved (ux 4).
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { Finding, UserVerdict } from "../../../shared/model.ts";
 import { VERDICT, type Verdict } from "../../../shared/states.ts";
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/react/field";
 import { Textarea } from "@ui-sdk/react/textarea";
-import { useApi } from "@/api";
+import { useApi, type WrittenVerdict } from "@/api";
 import { cn } from "@/lib/utils";
 import { AppDialog, Button, ChoiceToggles, FIELD, notify, RETRY, useShortcut } from "@/ui";
 import {
@@ -82,7 +83,8 @@ export interface Verdicts {
   draft: (id: string) => string | undefined;
   setDraft: (id: string, text: string) => void;
   subscribe: (listener: () => void) => () => void;
-  save: (ids: readonly string[], verdict: Verdict, note: string) => void;
+  /** Saves `verdict` with the note on the findings named; null clears their verdict and keeps no note. */
+  save: (ids: readonly string[], verdict: Verdict | null, note: string) => void;
   /** Changes whenever a shown verdict does: a key for the rows' memo. */
   version: number;
 }
@@ -94,15 +96,16 @@ export const useDraft = (verdicts: Pick<Verdicts, "draft" | "subscribe">, id: st
 export function useVerdicts(runKey: string, now: number): Verdicts {
   // the write goes through the API module: `POST /api/verdict`, or the tests' own handler
   const api = useApi();
-  const [overlay, setOverlay] = useState<Readonly<Record<string, UserVerdict>>>({});
+  // a cleared verdict is laid over too, as `verdict: null`, until the run re-reads its cleared line
+  const [overlay, setOverlay] = useState<Readonly<Record<string, WrittenVerdict>>>({});
   const [drafts] = useState(createDrafts);
   const [version, setVersion] = useState(0);
 
-  function save(ids: readonly string[], verdict: Verdict, note: string) {
-    const kept = note.trim() || null;
-    const mine: UserVerdict = { verdict, note: kept, at: new Date(now).toISOString() };
+  function save(ids: readonly string[], verdict: Verdict | null, note: string) {
+    const kept = verdict === null ? null : note.trim() || null;
+    const mine: WrittenVerdict = { verdict, note: kept, at: new Date(now).toISOString() };
     // settles this write's own entries only: a later verdict on the same finding keeps its place
-    const settle = (o: Readonly<Record<string, UserVerdict>>, put: UserVerdict | null) => {
+    const settle = (o: Readonly<Record<string, WrittenVerdict>>, put: WrittenVerdict | null) => {
       const next = { ...o };
       for (const id of ids) {
         if (next[id] !== mine) continue;
@@ -114,7 +117,7 @@ export function useVerdicts(runKey: string, now: number): Verdicts {
     setOverlay((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, mine])) }));
     setVersion((v) => v + 1);
     void (async () => {
-      let saved: UserVerdict | null = null;
+      let saved: WrittenVerdict | null = null;
       let cause = "";
       try {
         saved = await api.verdict({ run: runKey, findings: [...ids], verdict, note: kept });
@@ -127,9 +130,9 @@ export function useVerdicts(runKey: string, now: number): Verdicts {
         // the saved note is the field's text now; a text typed on since stays a draft
         for (const id of ids) if (drafts.get(id) === note) drafts.set(id, undefined);
       } else {
-        // the rows go back to what the run holds; the note stays in its field for another try
+        // the rows go back to what the run holds; the note stays in its field for another try (a clear carries none)
         setOverlay((o) => settle(o, null));
-        for (const id of ids) drafts.set(id, note);
+        if (verdict !== null) for (const id of ids) drafts.set(id, note);
         notify.error(SAVE_FAILED, { cause: failedCause(cause), action: { label: RETRY, onClick: () => save(ids, verdict, note) } });
       }
       setVersion((v) => v + 1);
@@ -141,7 +144,8 @@ export function useVerdicts(runKey: string, now: number): Verdicts {
       const o = overlay[f.id];
       const s = f.verdict;
       if (!o) return s;
-      return !s || !s.at || !o.at || o.at >= s.at ? o : s;
+      const mine = !s || !s.at || !o.at || o.at >= s.at;
+      return !mine ? s : o.verdict === null ? null : { ...o, verdict: o.verdict };
     },
     draft: drafts.get,
     setDraft: drafts.set,
@@ -160,7 +164,8 @@ export interface VerdictControlProps {
   lead: string;
   note: string;
   onNoteChange: (text: string) => void;
-  /** Saves the verdict with the note; choosing the pressed verdict again saves a changed note. */
+  /** Every press, the pressed verdict's included: the caller saves a new verdict with the note, and clears the pressed
+   * one (rules/ui → Conventions 6) — the detail's note keeps its own save. */
   onChoose: (verdict: Verdict) => void;
   /** The detail: the choices right under the line, the note after them, and the note's reserved status line.
    * The dialog («note-first»): the note is written first, then a choice saves it and closes. */
@@ -254,6 +259,8 @@ export function FindingVerdict({ finding, verdicts, now, listRated = false }: { 
   const note = draft ?? saved?.note ?? "";
   const unsaved = note.trim() !== (saved?.note ?? "");
   const save = (v: Verdict) => verdicts.save([finding.id], v, note);
+  // the pressed verdict pressed again clears it; a draft typed and not saved stays in its field
+  const choose = (v: Verdict) => (v === saved?.verdict ? verdicts.save([finding.id], null, "") : save(v));
   return (
     <VerdictControl
       value={saved?.verdict ?? null}
@@ -261,7 +268,7 @@ export function FindingVerdict({ finding, verdicts, now, listRated = false }: { 
       lead={saved && listRated ? allRatedLine(saved, now) : saved ? verdictValue(saved, now) : ""}
       note={note}
       onNoteChange={(text) => verdicts.setDraft(finding.id, text)}
-      onChoose={save}
+      onChoose={choose}
       noteStatus={{ unsaved, onSave: saved ? () => save(saved.verdict) : null }}
       // the note follows the choice (improve-12; rules/ui → Conventions 6), or a note a failed write left to keep
       withNote={Boolean(saved) || draft !== undefined}
@@ -298,7 +305,9 @@ export function VerdictDialog({ rows, verdicts, now, onClose }: { rows: readonly
           note={text}
           onNoteChange={setNote}
           onChoose={(v) => {
-            verdicts.save(ids, v, text);
+            // the verdict every finding of the dialog shares, pressed again, clears it on all of them
+            if (v === shared) verdicts.save(ids, null, "");
+            else verdicts.save(ids, v, text);
             close();
           }}
           order="note-first"

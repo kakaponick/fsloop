@@ -32,6 +32,25 @@ async function columns(f: Finding, host?: string): Promise<{ severity: number; i
   return { severity: px(severity), id: px(id), sentence, state: px(state), gap: Number.parseFloat(style.columnGap) };
 }
 
+describe("the finding row's sentence (p2-assess-craft-findings#craft-4)", () => {
+  test("the critic's inline code in mono, the marks gone; the plain text whole in the title", () => {
+    const f = finding("p2-assess-craft-findings#craft-4", { summary: "Two constants read the same: `READ_LABEL = TITLE` beside `AppSidebar`" });
+    const run = { key: "admin/a5b5ec85", findings: [f], units: [], launches: [], journal: [] };
+    const { container } = render(
+      <MemoryRouter>
+        <FindingRow run={run} finding={f} />
+      </MemoryRouter>,
+    );
+    const sentence = container.querySelector("[data-slot=finding-row] > :nth-child(3)") as HTMLElement;
+    expect([...sentence.querySelectorAll("code")].map((c) => [c.textContent, c.className])).toEqual([
+      ["READ_LABEL = TITLE", "font-mono"],
+      ["AppSidebar", "font-mono"],
+    ]);
+    expect(sentence).toHaveTextContent(/^Two constants read the same: READ_LABEL = TITLE beside AppSidebar$/);
+    expect(sentence).toHaveAttribute("title", "Two constants read the same: READ_LABEL = TITLE beside AppSidebar");
+  });
+});
+
 describe("the finding row holds its id and state whole at their real widest values", () => {
   test("p1-verdict-critic-craft-verdict-3#craft-1, p1-review-critic-craft-3#craft-10: in a report's list — «improve-14» and «исправлена · f2» (and a three-character unit, «исправлена · u12») whole; severity at «critical»; the sentence takes the slack", async () => {
     const f = finding("p1-assess-critic-improve#improve-14");

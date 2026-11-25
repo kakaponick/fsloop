@@ -19,7 +19,7 @@ import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports
 import { applyStylesheet, innerWidth, leftEdge, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { JournalView, SEARCH } from "./index.tsx";
 import { refObject } from "./ref-link.tsx";
-import { CAPTION, LABELS, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
+import { CAPTION_TEXT, LABELS, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
 
 const N = 40; // 143 entries
 const SMALL = 24;
@@ -475,7 +475,8 @@ describe("keyboard, caption and the entry's address", () => {
     const view = renderView(fx, KEY, path(), JournalView);
     await loaded();
     const stops = () => [...scroller().querySelectorAll<HTMLElement>("a[href], button, input, [tabindex]")].filter((el) => el.tabIndex >= 0);
-    expect(stops()).toEqual([row(1)]);
+    // before the list, the caption's stage glossary is its own stop (craft-1): a glossary opens on focus too
+    expect(stops()).toEqual([scroller().querySelector("[data-slot=list-caption] [data-slot=glossary-term]"), row(1)]);
     row(4).focus();
     await user.keyboard("{ArrowDown}");
     expect(document.activeElement).toBe(row(5));
@@ -520,19 +521,42 @@ describe("keyboard, caption and the entry's address", () => {
     await loaded();
     const caption = scroller().firstElementChild as HTMLElement;
     expect(caption).toHaveAttribute("data-slot", "list-caption");
-    // p1-review-critic-code-2#code-28: the caption's words, written here, and their count — never the constant itself
-    expect(caption).toHaveTextContent(/^Что прогон решил без вас\.$/);
-    expect(caption.textContent?.match(/[а-яё]+/gi)).toHaveLength(5);
+    // p1-review-critic-code-2#code-28: the caption's words, written here, and their count — never the constant itself;
+    // p2-assess-craft-journal#craft-1: it names the stages, the one place the journal names the whole set
+    expect(caption).toHaveTextContent(/^Что прогон решил без вас, по этапам\.$/);
+    expect(caption.textContent?.match(/[а-яё]+/gi)).toHaveLength(7);
+    expect(caption.querySelector("[title]")).toHaveAttribute("title", "Что прогон решил без вас, по этапам.");
     expect(caption.nextElementSibling).toHaveAttribute("data-slot", "entry-missing");
     await applyStylesheet();
     // at 900: the page 900 less the view region's gutter (15) and the view's 2 × 16 px — the list is the view's one column
     const column = 900 - SCROLLBAR - 2 * 16;
     const text = caption.lastElementChild as HTMLElement;
     const room = innerWidth(text, scroller(), column) - 24;
-    expect(textWidth(CAPTION, { size: 12 })).toBeLessThanOrEqual(room);
+    expect(textWidth(CAPTION_TEXT, { size: 12 })).toBeLessThanOrEqual(room);
     // the not-found line's text starts on the rows' content edge, after the margin
     const line = scroller().querySelector("[data-slot=entry-missing]") as HTMLElement;
     expect(leftEdge(line, scroller()) + px(getComputedStyle(line).paddingLeft)).toBe(32);
+  });
+
+  test("p2-assess-craft-journal#craft-1, p3-decompose-design-check#design-3: the one stage glossary, on the caption's «этапам» — the four stage words that leave a question, with their meanings; no heading carries one", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderView(fx, KEY, path(), JournalView);
+    await loaded();
+    const caption = scroller().querySelector("[data-slot=list-caption]") as HTMLElement;
+    const term = within(caption).getByRole("button", { name: "этапам" });
+    expect(term).toHaveAttribute("data-slot", "glossary-term");
+    expect(scroller().querySelectorAll("[data-slot=glossary-term]")).toHaveLength(1);
+    await user.tab();
+    act(() => term.focus());
+    const tip = await screen.findByRole("tooltip");
+    expect([...tip.querySelectorAll("span")].map((s) => s.textContent)).toEqual([
+      "карта — обзор и замеры проекта перед работой над целью",
+      "разведка — изучение внешнего сервиса или формата, нужного для цели",
+      "декомпозиция — разбивка цели прохода на юниты",
+      "приёмка — оценка итога прохода: прогон решает, нужен ли ещё проход",
+      // the headings read «проход k · <этап>»: how the stages and a pass relate (cold-read)
+      "проход — один круг этапов; прогон повторяет его, пока есть что исправлять",
+    ]);
   });
 });
 

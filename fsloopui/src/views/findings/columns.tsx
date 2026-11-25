@@ -7,7 +7,7 @@
 // column the user showed yields first, then «Оценка», then «Состояние» (table #10, rules/ui → Layout 1).
 import type { Finding } from "../../../shared/model.ts";
 import { FINDING_STATUS, SEVERITY, stageOf, VERDICT } from "../../../shared/states.ts";
-import { Dash, glossaryFrom, NotRecorded, stateWord, type GlossaryEntry } from "@/ui";
+import { codeLine, Dash, glossaryFrom, NotRecorded, rowLine, stateWord, type GlossaryEntry } from "@/ui";
 import type { TableColumn } from "@/table";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { FindingId, FrameCount, SeverityCell, severityState, StateCell, stateText, VerdictCell, VerdictMark } from "@/finding/cells.tsx";
@@ -59,16 +59,17 @@ export const COLUMNS: readonly TableColumn<Finding>[] = [
     id: "summary",
     label: "Находка",
     min: SENTENCE_MIN,
+    // the critic's inline code in mono, as the open article draws it; the title the plain text (craft-4)
     cell: (f, c) =>
       f.frames.length ? (
         <span className="flex min-w-0 items-center gap-2">
-          <span className="min-w-0 truncate">{c.hl(f.summary)}</span>
+          <span className="min-w-0 truncate">{codeLine(f.summary, c.hl).text}</span>
           <FrameCount frames={f.frames.length} />
         </span>
       ) : (
-        c.hl(f.summary)
+        codeLine(f.summary, c.hl).text
       ),
-    text: (f) => f.summary,
+    text: (f) => rowLine(f.summary),
   },
   {
     id: "id",

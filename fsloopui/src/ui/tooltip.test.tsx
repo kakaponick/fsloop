@@ -4,7 +4,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 import { Button } from "./button.tsx";
-import { Hint } from "./tooltip.tsx";
+import { GlossaryTooltip, Hint } from "./tooltip.tsx";
 
 async function hintOf(keys: readonly string[]) {
   const user = userEvent.setup({ delay: null });
@@ -18,6 +18,17 @@ async function hintOf(keys: readonly string[]) {
   const trigger = screen.getByRole("button", { name: "Действие" });
   return { tip, trigger, view };
 }
+
+describe("GlossaryTooltip's name (p2-assess-critic-improve#improve-18)", () => {
+  const entries = [{ value: "critical", meaning: "ломает работу или данные: читать первой" }];
+  test("a `label` names the trigger for a screen reader — what pressing it does — while the term stays its face; none — the term names it", () => {
+    const { rerender } = render(<GlossaryTooltip term="Серьёзность" entries={entries} label="Сортировать: Серьёзность" />);
+    const trigger = screen.getByRole("button", { name: "Сортировать: Серьёзность" });
+    expect(trigger).toHaveTextContent(/^Серьёзность$/);
+    rerender(<GlossaryTooltip term="Серьёзность" entries={entries} />);
+    expect(screen.getByRole("button", { name: "Серьёзность" })).toHaveAttribute("data-slot", "glossary-term");
+  });
+});
 
 describe("Hint's keys", () => {
   test.each([

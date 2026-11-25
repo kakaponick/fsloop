@@ -6,6 +6,7 @@ import { build, collect, HUMAN_VERDICTS } from "../../skills/fsloop/fsl.mjs";
 import { criticReport, writeRun } from "../fixtures/make.ts";
 import { createApp } from "./http.ts";
 import { readRun } from "./run.ts";
+import { appendVerdicts } from "./verdict.ts";
 
 const NOW = Date.parse("2026-11-16T10:00:00Z");
 const temp = mkdtempSync(join(tmpdir(), "fsloopui-verdict-"));
@@ -98,5 +99,31 @@ describe("POST /api/verdict", () => {
     expect((await post({ run: "app/nope", finding: FINDING, verdict: "agree" })).status).toBe(404);
     expect((await app.handle(new Request("http://127.0.0.1:4747/api/verdict", { method: "POST", headers: { "content-type": "application/json" }, body: "{" }))).status).toBe(400);
     expect(lines()).toHaveLength(before);
+  });
+});
+
+describe("a verdict cleared (p2-assess-craft-findings#craft-5, p3-decompose-design-check#design-11, p3-units-u17-implement#open-1)", () => {
+  test("appendVerdicts writes the cleared form — `verdict: null`, no note — and readRun reads the finding back with no verdict; fsl.mjs's reader ends its verdict the same way", () => {
+    const at = "2026-11-16T10:05:00.000Z";
+    expect(appendVerdicts(dir, { findings: [SECOND], verdict: "agree", note: "kept" }, "2026-11-16T10:04:00.000Z")).toEqual({ verdict: "agree", note: "kept", at: "2026-11-16T10:04:00.000Z" });
+    expect(readRun(dir).findings.find((f) => f.id === SECOND)?.verdict?.verdict).toBe("agree");
+    expect(appendVerdicts(dir, { findings: [SECOND], verdict: null, note: "dropped with the verdict" }, at)).toEqual({ verdict: null, note: null, at });
+    expect(JSON.parse(lines().at(-1) ?? "")).toEqual({ finding: SECOND, verdict: null, note: null, at });
+    const read = readRun(dir).findings.find((f) => f.id === SECOND);
+    expect(read?.verdict).toBeNull();
+    expect(read?.verdicts).toEqual([]);
+    expect(build(collect(dir, { git: () => null })).findings.find((f) => f.id === SECOND)?.human?.at(-1)).toEqual({ verdict: null, note: null, at });
+    // a verdict after the clear is the finding's again
+    appendVerdicts(dir, { findings: [SECOND], verdict: "disagree" }, "2026-11-16T10:06:00.000Z");
+    expect(readRun(dir).findings.find((f) => f.id === SECOND)?.verdict?.verdict).toBe("disagree");
+  });
+
+  test("POST /api/verdict with `verdict: null` clears: 200 with the cleared line, which the next read serves as no verdict", async () => {
+    const res = await post({ run: `app/${ID}`, finding: FINDING, verdict: null, note: null });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ verdict: { verdict: null, note: null, at: "2026-11-16T10:00:00.000Z" } });
+    expect(JSON.parse(lines().at(-1) ?? "")).toEqual({ finding: FINDING, verdict: null, note: null, at: "2026-11-16T10:00:00.000Z" });
+    const served = await (await app.handle(new Request(`http://127.0.0.1:4747/api/run?run=app/${ID}`))).json();
+    expect(served.findings.find((f: { id: string }) => f.id === FINDING).verdict).toBeNull();
   });
 });

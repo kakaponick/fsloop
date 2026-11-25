@@ -4,7 +4,7 @@
 // failing write reverts the rows, keeps the note and raises «Оценка не сохранилась» with «Повторить»; a later
 // verdict replaces the earlier one.
 import "../../ui/test-setup.ts";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test } from "vitest";
 import { criticReport, lines } from "../../../fixtures/make.ts";
@@ -275,15 +275,19 @@ describe("setting a verdict over u1's handler", () => {
     await loaded();
     // every row of the page is another case's too: this one reads only the lines it writes
     const id = bodyRows()[0].dataset.rowId as string;
-    const before = linesOf(id).length;
-    const mine = () => linesOf(id).slice(before);
     await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
     const d = () => detail(id);
-    // the choice by the keyboard: onto the group's one stop, → to «не согласен», Enter
-    await user.click(within(d()).getByRole("button", { name: "согласен" }));
-    await waitFor(() => expect(mine()).toHaveLength(1));
+    const before = linesOf(id).length;
+    const mine = () => linesOf(id).slice(before);
+    // the choice by the keyboard: onto the group's one stop, → to «не согласен», Enter. A row the file's first case
+    // rated «согласен» is already there — a press would clear it (craft-5) — so focus alone puts the keys on it
+    const agree = within(d()).getByRole("button", { name: "согласен" });
+    const held = agree.getAttribute("aria-pressed") === "true";
+    if (held) act(() => agree.focus());
+    else await user.click(agree);
+    const first = held ? [] : ["agree"];
     await user.keyboard("{ArrowRight}{Enter}");
-    await waitFor(() => expect(mine().map((l) => l.verdict)).toEqual(["agree", "disagree"]));
+    await waitFor(() => expect(mine().map((l) => l.verdict)).toEqual([...first, "disagree"]));
     // Tab leaves the group for the note, whose label names it
     await user.tab();
     const note = within(d()).getByRole("textbox", { name: "Заметка к оценке" });
@@ -300,8 +304,8 @@ describe("setting a verdict over u1's handler", () => {
     // the operator's own commit: the primary button, pencil
     expect(save).toHaveClass("bg-pencil", "text-primary-foreground");
     await user.keyboard("{Enter}");
-    await waitFor(() => expect(mine().map((l) => l.verdict)).toEqual(["agree", "disagree", "disagree"]));
-    expect(mine()[2].note).toBe("место другое");
+    await waitFor(() => expect(mine().map((l) => l.verdict)).toEqual([...first, "disagree", "disagree"]));
+    expect(mine().at(-1)?.note).toBe("место другое");
     expect(note).toHaveAccessibleDescription("");
   });
 
@@ -345,5 +349,60 @@ describe("setting a verdict over u1's handler", () => {
       expect(s?.status === "ready" ? s.run.findings.find((f) => f.id === id)?.verdict?.verdict : null).toBe("wrong-severity");
     });
     expect(verdictOf(id)).toBe("Ваша оценка: не та серьёзность");
+  });
+
+});
+
+describe("p2-assess-craft-findings#craft-5, p3-decompose-design-check#design-11: pressing the pressed verdict clears it", () => {
+  const CLEARED = (id: string) => ({ finding: id, verdict: null, note: null, at: AT });
+  /** The findings view with row `n`'s detail open, and a choice the row does not hold — another case may have rated
+   * it — pressed once: set at once on the row; its write follows, in order before any later one. */
+  async function rated(n: number) {
+    const user = userEvent.setup({ delay: null });
+    const view = renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
+    await loaded();
+    const id = bodyRows()[n].dataset.rowId as string;
+    const before = linesOf(id).length;
+    await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
+    const toggle = (name: string) => within(detail(id)).getByRole("button", { name });
+    const choice = toggle("ложная находка").getAttribute("aria-pressed") === "true" ? "не согласен" : "ложная находка";
+    await user.click(toggle(choice));
+    expect(toggle(choice)).toHaveAttribute("aria-pressed", "true");
+    return { user, view, id, toggle, choice, value: choice === "ложная находка" ? "false-positive" : "disagree", mine: () => linesOf(id).slice(before) };
+  }
+
+  test("in the detail: at once — no verdict on the row, the line empty, no toggle pressed — then one cleared line in human.jsonl after the verdict's", async () => {
+    const { user, id, toggle, choice, value, mine } = await rated(14);
+    await user.click(toggle(choice));
+    expect(verdictOf(id)).toBe("—");
+    expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(/^$/);
+    expect(toggle(choice)).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(mine()).toEqual([expect.objectContaining({ verdict: value }), CLEARED(id)]));
+  });
+
+  test("in «Оценить…» from the row menu: the pressed choice clears and closes, as a choice there saves and closes", async () => {
+    const { user, id, choice, value, mine } = await rated(13);
+    fireEvent.contextMenu(row(id));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Оценить…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: choice })).toHaveAttribute("aria-pressed", "true");
+    await user.click(within(dialog).getByRole("button", { name: choice }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(verdictOf(id)).toBe("—");
+    await waitFor(() => expect(mine()).toEqual([expect.objectContaining({ verdict: value }), CLEARED(id)]));
+  });
+
+  test("read back: once the run re-reads human.jsonl, the finding holds no verdict and its row shows none", async () => {
+    const { user, view, id, toggle, choice, value } = await rated(12);
+    const stored = () => {
+      const s = view.store.getSnapshot().runs[KEY];
+      return s?.status === "ready" ? s.run.findings.find((f) => f.id === id)?.verdict : undefined;
+    };
+    // the run holds the verdict first, so the clear's read-back is the run's and not the state before it
+    await waitFor(() => expect(stored()?.verdict).toBe(value));
+    await user.click(toggle(choice));
+    await waitFor(() => expect(stored()).toBeNull());
+    expect(linesOf(id).at(-1)).toEqual(CLEARED(id));
+    expect(verdictOf(id)).toBe("—");
   });
 });

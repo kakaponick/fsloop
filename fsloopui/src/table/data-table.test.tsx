@@ -1171,6 +1171,31 @@ describe("live data (rules/ui → Live data 2–3; Conventions 12)", () => {
     expect(strip).toBeEmptyDOMElement();
   });
 
+  test("p3-decompose-design-check#design-10: «показать» brings the first row it placed under the sticky header, focused — the table's own box alone scrolls", async () => {
+    // the box at 100 px, 450 px inside, its sticky header 32 px; rows 32 px each, moving as the box scrolls
+    const box = () => document.querySelector("[data-slot=table-scroll]") as HTMLElement;
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const rect = (top: number, height: number) => ({ top, bottom: top + height, height, width: 0, x: 0, y: top, left: 0, right: 0, toJSON: () => ({}) }) as DOMRect;
+      if (this.dataset.slot === "table-scroll") return rect(100, 450);
+      if (this.tagName === "THEAD") return rect(100, 32);
+      if (this.tagName === "TR" && this.parentElement?.tagName === "TBODY") return rect(132 + [...this.parentElement.children].indexOf(this) * 32 - box().scrollTop, 32);
+      return rect(0, 0);
+    });
+    const user = userEvent.setup();
+    const sort = { id: "severity", desc: false };
+    const { rerender, container } = renderUi(view({ defaultPaged: false, rows: FEW, defaultSort: sort }));
+    // critical first: f-001, f-011; a new critical finding is placed third, above the rows in view
+    box().scrollTop = 320;
+    rerender(view({ defaultPaged: false, rows: [...FEW, { ...make(1, 20)[0], severity: "critical" as const }], defaultSort: sort }));
+    const strip = container.querySelector("[data-slot=held-strip]") as HTMLElement;
+    expect(within(strip).getByRole("button")).toHaveAccessibleName("1 новая находка · показать");
+    await user.click(within(strip).getByRole("button"));
+    expect(pageIds().slice(0, 3)).toEqual(["f-001", "f-011", "f-021"]);
+    expect(row("f-021")).toHaveFocus();
+    expect(row("f-021").getBoundingClientRect().top).toBe(132);
+    expect(box().scrollTop).toBe(64);
+  });
+
   test("a row asked for by id shows even when filtered out, marked, on its page", async () => {
     window.localStorage.setItem("fsloopui:table:findings:run:tga/a098a7d4", JSON.stringify({ filters: { severity: ["minor"] }, search: "" }));
     const onPageChange = vi.fn();
@@ -1383,7 +1408,8 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
 
   test("p3-verdict-critic-craft-verdict#craft-4: a header's glossary term shows its dotted underline — the box that truncates it holds the underline's offset inside, above and below alike, within the header's 32 px", async () => {
     renderUi(view({ columns: GLOSSED }));
-    const term = within(header("Серьёзность")).getByRole("button", { name: "Серьёзность" });
+    // the term's one Tab stop, named by its sort as the pointer's icon beside it is (improve-18)
+    const term = header("Серьёзность").querySelector("[data-slot=glossary-term]") as HTMLElement;
     await applyStylesheet();
     const s = getComputedStyle(term);
     const px = (v: string) => Number.parseFloat(v) || 0;
@@ -1903,6 +1929,14 @@ describe("f17: the table kit's shared form, distilled", () => {
     expect(th).toHaveAttribute("aria-sort", "ascending");
     await user.keyboard(" ");
     expect(th).toHaveAttribute("aria-sort", "descending");
+  });
+
+  test("p2-assess-critic-improve#improve-18: a glossary header's one Tab stop names its sort, as the plain sortable header's does — «Сортировать: <label>»", () => {
+    renderUi(view({ columns: GLOSSED }));
+    const term = header("Серьёзность").querySelector("[data-slot=glossary-term]") as HTMLElement;
+    expect(term).toHaveAccessibleName("Сортировать: Серьёзность");
+    expect(term).toHaveTextContent(/^Серьёзность$/);
+    expect(within(header("Отчёт")).getByRole("button")).toHaveAccessibleName("Сортировать: Отчёт");
   });
 
   test("p1-assess-craft-units#craft-7: «all» reads one way across the kit — «Вид: Все», «Состояние: Все», «Юнит: Все»", () => {

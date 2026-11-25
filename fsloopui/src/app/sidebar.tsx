@@ -261,6 +261,14 @@ function RunList({ groups, arrived, now, lost, openKey, query, onReset, onPick, 
     snapToRow(box, box.dataset.pinned === "true");
   }, [openKey]);
 
+  // craft-6 · the pinned «Ждут вас» heading's count is the button to its runs (ui → Page chrome: a count is the button
+  // to its list): its first run comes under the heading, focused — the motion the operator's own press causes (Strict 1)
+  const revealWaiting = () => {
+    const box = scroller.current;
+    const first = box?.querySelector<HTMLElement>("[data-flat-item]");
+    if (box && first) revealIn(box, first, { head: GROUP_HEADING.height });
+  };
+
   return (
     <div ref={scroller} data-slot="sidebar-list" data-head={head} data-pinned={pinned} className={cn(LIST, pinned && PINNED.scrollPad)}>
       {none ? (
@@ -272,7 +280,7 @@ function RunList({ groups, arrived, now, lost, openKey, query, onReset, onPick, 
           {GROUPS.map((g) =>
             shown[g].length ? (
               <Fragment key={g}>
-                <GroupHeading ground={ground} level={2} label={LABEL[g]} count={groups[g].length} shown={shown[g].length} noun={NOUNS.run} className={cn(pinned && g !== "waiting" && PINNED.heading)} />
+                <GroupHeading ground={ground} level={2} label={LABEL[g]} count={groups[g].length} shown={shown[g].length} noun={NOUNS.run} onCount={g === "waiting" ? revealWaiting : undefined} className={cn(pinned && g !== "waiting" && PINNED.heading)} />
                 {shown[g].map(({ key, card, gone }) => (
                   <RunRow
                     key={key}

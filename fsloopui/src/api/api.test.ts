@@ -105,6 +105,14 @@ describe("verdict(body)", () => {
     expect(fake.calls).toEqual([{ method: "POST", path: "/api/verdict", body }]);
   });
 
+  test("craft-5: `verdict: null` clears — the body posted as it is, the cleared line returned as the server wrote it", async () => {
+    const cleared = { verdict: null, note: null, at: "2026-11-16T16:42:00.000Z" };
+    const fake = fakeTransport(() => json(200, { verdict: cleared }));
+    const body = { run: KEY, findings: ["craft-18"], verdict: null, note: null };
+    expect(await createApi(fake.transport).verdict(body)).toEqual(cleared);
+    expect(fake.calls).toEqual([{ method: "POST", path: "/api/verdict", body }]);
+  });
+
   test("a write the server refused throws its words", async () => {
     const fake = fakeTransport(() => json(500, { error: "Оценка не сохранилась: EACCES: permission denied, open 'human.jsonl'" }));
     await expect(createApi(fake.transport).verdict({ run: KEY, findings: ["craft-18"], verdict: "agree", note: null })).rejects.toThrow("Оценка не сохранилась: EACCES: permission denied, open 'human.jsonl'");

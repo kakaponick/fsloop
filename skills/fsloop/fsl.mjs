@@ -65,6 +65,10 @@ const cell = (row, ...names) => {
   return "";
 };
 
+/** A cell of running text a reader shows as written: its code marks kept (fsloopUI draws them in mono), its stars gone.
+ * Only what run.json hands a reader takes it; every rule of the run reads `cell`. */
+const shownCell = (row, name) => (row[name] ?? "").replace(/\*/g, "").trim();
+
 const HEAD = /^([A-Z][A-Z ]*[A-Z])(?: \([^)]*\))?:\s*(.*)$/;
 
 /** Each `NAME:` section of an agent's final block: its value and its `- ` items, with their line numbers. An item
@@ -860,6 +864,7 @@ export function collect(runDir, { git: runGit = git } = {}) {
     decision: cell(r, "decision"),
     why: cell(r, "why"),
     refs: cell(r, "refs"),
+    shown: { question: shownCell(r, "question"), decision: shownCell(r, "decision"), why: shownCell(r, "why") },
   }));
 
   const passes = parseTable(read(join(runDir, "passes.md"))).map((r) => ({
@@ -871,7 +876,8 @@ export function collect(runDir, { git: runGit = git } = {}) {
 
   const gates = readJsonl(join(runDir, "gates.jsonl"));
   const decisionLog = readJsonl(join(runDir, "decisions.jsonl"));
-  const human = readJsonl(join(runDir, "human.jsonl")).filter((h) => HUMAN_VERDICTS.includes(h.verdict) && (h.finding || h.launch || h.journal));
+  // `verdict: null` is the cleared form: the newest line of an object wins, so it ends the verdict before it
+  const human = readJsonl(join(runDir, "human.jsonl")).filter((h) => (HUMAN_VERDICTS.includes(h.verdict) || h.verdict === null) && (h.finding || h.launch || h.journal));
 
   // A VERDICT line names a finding by its id, or by the short id its pass's review gave it once.
   for (const v of verdicts) {
@@ -2632,7 +2638,7 @@ export function build(run) {
     logs: run.logs,
     marks: run.marks,
     timeline: timelineOf(run),
-    journal: run.journal.map((r) => ({ ...r, refs: refsOf(r).map((id) => ({ id, kind: refKind(run, id) })), human: humanFor("journal", r.n) })),
+    journal: run.journal.map(({ shown, ...r }) => ({ ...r, ...shown, refs: refsOf(r).map((id) => ({ id, kind: refKind(run, id) })), human: humanFor("journal", r.n) })),
   };
 }
 

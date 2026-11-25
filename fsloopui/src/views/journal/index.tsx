@@ -32,6 +32,7 @@ import {
   FlatList,
   focusListStop,
   folderFailure,
+  GlossaryTooltip,
   GROUP_HEADING,
   GroupHeading,
   HeldStrip,
@@ -58,7 +59,7 @@ import { isoOf } from "../../app/time.ts";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { isRef, RefLink } from "./ref-link.tsx";
-import { CAPTION, JOURNAL_PART, LABELS, SEARCH_PLACEHOLDER, TOOLBAR_LABEL, writtenLang } from "./words.ts";
+import { CAPTION, CAPTION_TEXT, JOURNAL_PART, LABELS, SEARCH_PLACEHOLDER, STAGE_GLOSSARY, TOOLBAR_LABEL, writtenLang } from "./words.ts";
 
 /** The journal's noun: an entry is one decision of the run (PRODUCT.md → Glossary: журнал решений). */
 const DECISION_NOUN = NOUNS.decision;
@@ -179,7 +180,14 @@ function Journal({ run }: { run: LoadedRun }) {
           <PartFailed what={JOURNAL_PART} cause={failure.cause} className="mt-4" />
         ) : (
           <>
-            {run.journal.length > 0 && <ListCaption>{CAPTION}</ListCaption>}
+            {/* the one stage glossary, on the caption's word for the set — never on a heading (craft-1, design-3) */}
+            {run.journal.length > 0 && (
+              <ListCaption title={CAPTION_TEXT}>
+                {CAPTION.lead}
+                <GlossaryTooltip term={CAPTION.term} entries={STAGE_GLOSSARY} />
+                {CAPTION.end}
+              </ListCaption>
+            )}
             {missing && (
               <MissingLine
                 kind="entry"

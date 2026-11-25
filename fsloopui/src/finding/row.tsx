@@ -9,6 +9,7 @@
 // `p2-decompose-design-check#design-5`, which two passes' design checks keep whole (assess craft-2).
 import type { Finding, Run } from "../../shared/model.ts";
 import { cn } from "@/lib/utils";
+import { codeLine } from "@/ui";
 import { ObjectLink } from "../app/links.tsx";
 import { FindingId, SeverityCell, StateCell, stateTextIn } from "./cells.tsx";
 
@@ -21,6 +22,8 @@ const GRID = { local: "grid-cols-[3.75rem_4.5rem_minmax(0,1fr)_7.75rem]", run: "
  * (`FindingId`), and its state leaves that unit out («исправлена», not «исправлена · u22»), since the page already
  * names it (ux 2). */
 export function FindingRow({ run, finding: f, host, className }: { run: RowRun; finding: Finding; host?: string; className?: string }) {
+  // the critic's inline code in mono, the plain text in the title — the findings table's sentence cell (craft-4)
+  const sentence = codeLine(f.summary);
   return (
     <div data-slot="finding-row" className={cn("grid h-8 items-center gap-x-1.5", host ? GRID.run : GRID.local, className)}>
       <SeverityCell finding={f} />
@@ -29,8 +32,8 @@ export function FindingRow({ run, finding: f, host, className }: { run: RowRun; 
           {host ? <FindingId id={f.id} /> : <span className="font-mono text-xs">{f.local}</span>}
         </ObjectLink>
       </span>
-      <span className="min-w-0 truncate" title={f.summary}>
-        {f.summary}
+      <span className="min-w-0 truncate" title={sentence.title}>
+        {sentence.text}
       </span>
       <span className="min-w-0" title={stateTextIn(f, host)}>
         <StateCell finding={f} host={host} />

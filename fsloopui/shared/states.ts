@@ -40,6 +40,16 @@ export const STAGE_WORDS = {
 
 export type Step = keyof typeof STAGE_WORDS;
 
+/** The glossary meaning of the stage words a new reader cannot read alone (rules/ui → Conventions 1; ui → Glossary:
+ * only the values that leave a question), in a pass's order; the others name their work plainly. Beside the words, not
+ * in them: every surface reads a stage's word as a string. «Журнал» shows them once, on its caption (journal craft-1). */
+export const STAGE_MEANING = {
+  map: "обзор и замеры проекта перед работой над целью",
+  spike: "изучение внешнего сервиса или формата, нужного для цели",
+  decompose: "разбивка цели прохода на юниты",
+  assess: "оценка итога прохода: прогон решает, нужен ли ещё проход",
+} as const satisfies Partial<Record<Step, string>>;
+
 /** The stages in a pass's order: the map's keys, the one order every view compares stages by. */
 export const STEPS = Object.keys(STAGE_WORDS) as Step[];
 

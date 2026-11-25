@@ -300,7 +300,9 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
     const key = String(body.run ?? "");
     const run = store.run(key);
     if (!run) return notFound(key);
-    if (!isVerdict(body.verdict)) return json(400, { error: `Оценка ${String(body.verdict)} неизвестна: ${(HUMAN_VERDICTS as Verdict[]).map((v) => VERDICT[v].compact).join(", ")}` });
+    // `null` clears the verdict (rules/ui → Conventions 6)
+    const verdict = body.verdict === null ? null : isVerdict(body.verdict) ? body.verdict : undefined;
+    if (verdict === undefined) return json(400, { error: `Оценка ${String(body.verdict)} неизвестна: ${(HUMAN_VERDICTS as Verdict[]).map((v) => VERDICT[v].compact).join(", ")}` });
     // One finding (`finding`) or a selection (`findings`, ux 6): every id must be the run's, or nothing is written.
     const many = Array.isArray(body.findings);
     const ids = many ? (body.findings as unknown[]).map(String) : [String(body.finding ?? "")];
@@ -311,7 +313,7 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
     const note = body.note ?? null;
     if (note !== null && (typeof note !== "string" || note.length > NOTE_MAX)) return json(400, { error: `Заметка — текст не длиннее ${NOTE_MAX} символов` });
     try {
-      const saved = appendVerdicts(run.dir, { findings: [...new Set(ids)], verdict: body.verdict, note }, new Date(now()).toISOString());
+      const saved = appendVerdicts(run.dir, { findings: [...new Set(ids)], verdict, note }, new Date(now()).toISOString());
       reread(key, "a verdict");
       return json(200, many ? { verdict: saved, findings: [...new Set(ids)] } : { verdict: saved });
     } catch (e) {

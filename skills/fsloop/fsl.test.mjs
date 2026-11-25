@@ -1522,6 +1522,37 @@ describe("save — the sub-agents' models", () => {
   });
 });
 
+describe("what fsloopUI reads of run.json (u23 of run a64b4978)", () => {
+  test("p3-units-u19-implement#open-1: a journal row's question, decision and why keep their code marks in run.json, the stars go; what the gates read of the row stays as it was", () => {
+    const row = "| 2 | p1-decompose | Does `READ_LABEL = TITLE` stay **whole**? | drop `AppSidebar` from the slice | `DataTableRegion` owns it | u1 |";
+    const { run } = runFolder({ journal: [DROP_ROW, row] });
+    const entry = build(run).journal.find((j) => j.n === "2");
+    assert.equal(entry.question, "Does `READ_LABEL = TITLE` stay whole?");
+    assert.equal(entry.decision, "drop `AppSidebar` from the slice");
+    assert.equal(entry.why, "`DataTableRegion` owns it");
+    assert.equal(entry.stage, "p1-decompose");
+    const read = run.journal.find((j) => j.n === "2");
+    assert.equal(read.decision, "drop AppSidebar from the slice", "the drop/defer rules read the row as before");
+    assert.equal(read.question, "Does READ_LABEL = TITLE stay whole?");
+  });
+
+  test("p3-units-u17-implement#open-1: a human.jsonl line with `verdict: null` clears the verdict before it — the newest line wins", () => {
+    const { dir } = runFolder();
+    const at = (m) => `2026-11-24T10:0${m}:00.000Z`;
+    const lines = [
+      { journal: "1", verdict: "disagree", note: "not this", at: at(1) },
+      { journal: "1", verdict: null, note: null, at: at(2) },
+      { journal: "1", verdict: "made-up", note: null, at: at(3) },
+    ];
+    writeFileSync(join(dir, "human.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const human = build(reload(dir)).journal.find((j) => j.n === "1").human;
+    assert.deepEqual(human, [
+      { verdict: "disagree", note: "not this", at: at(1) },
+      { verdict: null, note: null, at: at(2) },
+    ]);
+  });
+});
+
 describe("transcripts under several Claude configs", () => {
   test("every ~/.claude* projects folder is read, the current config first, each once", () => {
     const home = mkdtempSync(join(tmpdir(), "fsl-home-"));

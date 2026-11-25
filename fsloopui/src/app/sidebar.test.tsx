@@ -448,6 +448,36 @@ describe("the sidebar over the fixture root of 63", () => {
     }
   });
 
+  test("p2-assess-craft-shell#craft-6, p3-decompose-design-check#design-4: the pinned «Ждут вас» heading's count is the button to its runs — a click and Enter bring the first waiting run under the heading, focused; no other heading's count is a control", async () => {
+    serveRealShape(fx);
+    const restore = layOutList(740);
+    try {
+      const user = userEvent.setup({ delay: null });
+      renderShell(fx.transport, { path: `/r/${REAL.key}` });
+      await ready();
+      // the closed run opened by URL has scrolled the waiting runs out of view
+      await waitFor(() => expect(list().scrollTop).toBeGreaterThan(0));
+      const [waiting, ...rest] = [...list().querySelectorAll<HTMLElement>("[data-slot=group-heading]")];
+      const count = within(waiting).getByRole("button", { name: "2 прогона" });
+      expect(count).toHaveTextContent(/^2$/);
+      for (const h of rest) expect(within(h).queryByRole("button", { name: /прогон/ })).toBeNull();
+      const first = rows()[0];
+      expect(first.getBoundingClientRect().bottom).toBeLessThanOrEqual(list().getBoundingClientRect().top + 56);
+      await user.click(count);
+      expect(list().scrollTop).toBe(0);
+      expect(first.getBoundingClientRect().top).toBe(list().getBoundingClientRect().top + 28);
+      expect(first).toHaveFocus();
+      // by the keyboard: Enter on the count
+      list().scrollTop = 1200;
+      act(() => count.focus());
+      await user.keyboard("{Enter}");
+      expect(list().scrollTop).toBe(0);
+      expect(first).toHaveFocus();
+    } finally {
+      restore();
+    }
+  });
+
   test("the search narrows every group, the heading reads «1 из 53»; none — the filtered empty state with «Сбросить поиск»", async () => {
     const user = userEvent.setup();
     renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
