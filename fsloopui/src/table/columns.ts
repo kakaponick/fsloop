@@ -118,20 +118,6 @@ export function toggleColumn(columns: readonly ColumnLayout[], state: ColumnsSta
   return { order, hidden: visible || primary ? hidden.filter((h) => h !== id) : [...hidden.filter((h) => h !== id), id] };
 }
 
-/** Moves one column by `delta` places (the keyboard path of reordering), or to the index of another (a drop). */
-export function moveColumn(columns: readonly ColumnLayout[], state: ColumnsState | null | undefined, id: string, to: number | { before: string }): ColumnsState {
-  const placed = placeColumns(columns, state);
-  const order = placed.map((p) => p.column.id);
-  const hidden = placed.filter((p) => !p.visible).map((p) => p.column.id);
-  const from = order.indexOf(id);
-  if (from === -1) return { order, hidden };
-  order.splice(from, 1);
-  let at = typeof to === "number" ? Math.min(Math.max(0, from + to), order.length) : order.indexOf(to.before);
-  if (at === -1) at = order.length;
-  order.splice(at, 0, id);
-  return { order, hidden };
-}
-
 export function sameColumns(columns: readonly ColumnLayout[], state: ColumnsState | null | undefined): boolean {
   const a = placeColumns(columns, state);
   const b = placeColumns(columns, null);

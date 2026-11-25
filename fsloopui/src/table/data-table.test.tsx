@@ -14,7 +14,7 @@ import { observeResizes } from "../ui/resize-testing.ts";
 import { drawnShadows, LIGHT } from "../ui/test-marks.ts";
 import { COLLAPSE_BLOCKED, collapseAllLabel } from "./collapse-all.tsx";
 import { columnMoveText } from "./columns-menu.tsx";
-import { arrivedText, DataTable, revealRow, SELECT_ALL, type DataTableProps, type TableColumn, type TableHandle } from "./data-table.tsx";
+import { arrivedText, DataTable, revealRow, selectAllText, type DataTableProps, type TableColumn, type TableHandle } from "./data-table.tsx";
 import { filterSummary, presetFills } from "./filters.tsx";
 import type { FilterDef, Preset, SearchDef } from "./query.ts";
 import { copyAction, type RowAction } from "./row-menu.tsx";
@@ -329,7 +329,7 @@ describe("selection (table #5; the design check)", () => {
     expect(row("f-006").dataset.state).toBe("selected");
     await user.click(within(row("f-008")).getByText("f-008"));
     expect(row("f-008").dataset.state).toBeUndefined();
-    expect(screen.getByRole("checkbox", { name: "Выбрать все строки по фильтрам" })).toHaveAttribute("aria-checked", "mixed");
+    expect(screen.getByRole("checkbox", { name: "Выбрать все 60 находок по фильтрам" })).toHaveAttribute("aria-checked", "mixed");
   });
 
   test("drag over the checkbox column selects the rows it crosses", async () => {
@@ -354,17 +354,30 @@ describe("selection (table #5; the design check)", () => {
     }
   });
 
-  test("select all takes the filtered set across pages; a search clears the selection", async () => {
+  test("p2-assess-critic-improve#improve-3: select-all names the set it acts on — every row the filters keep, on every page, not the page shown — and takes exactly that set; a search clears the selection", async () => {
     const user = userEvent.setup();
-    renderUi(view());
-    await user.click(screen.getByRole("checkbox", { name: "Выбрать все строки по фильтрам" }));
-    expect(screen.getByRole("checkbox", { name: "Выбрать все строки по фильтрам" })).toHaveAttribute("aria-checked", "true");
+    const first = renderUi(view());
+    // 60 rows the filters keep, 50 of them on the page: the name counts the 60
+    expect(pageIds()).toHaveLength(50);
+    const all = screen.getByRole("checkbox", { name: "Выбрать все 60 находок по фильтрам" });
+    await user.click(all);
+    expect(all).toHaveAttribute("aria-checked", "true");
     fireEvent.contextMenu(row("f-002"));
     expect(within(await screen.findByRole("menu")).getByText("60 находок")).toBeInTheDocument();
     await user.keyboard("{Escape}");
+    first.unmount();
+    // a filter narrows the set: the name follows it, and the box takes those rows and no others
+    window.localStorage.setItem("fsloopui:table:findings:run:tga/a098a7d4", JSON.stringify({ filters: { severity: ["critical"] }, search: "" }));
+    renderUi(view());
+    const six = screen.getByRole("checkbox", { name: "Выбрать все 6 находок по фильтрам" });
+    await user.click(six);
+    expect(pageIds().every((id) => row(id as string).dataset.state === "selected")).toBe(true);
+    fireEvent.contextMenu(row("f-011"));
+    expect(within(await screen.findByRole("menu")).getByText("6 находок")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
-    await user.paste("f-00");
-    expect(screen.getByRole("checkbox", { name: "Выбрать все строки по фильтрам" })).toHaveAttribute("aria-checked", "false");
+    await user.paste("f-01");
+    expect(screen.getByRole("checkbox", { name: "Выбрать 1 находку по фильтрам" })).toHaveAttribute("aria-checked", "false");
   });
 });
 
@@ -872,6 +885,46 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
     expect(await screen.findAllByRole("option")).not.toHaveLength(0);
     expect(readFileSync(join(__dirname, "toolbar.tsx"), "utf8")).not.toMatch(/onOverflowKey|focusables/);
   });
+
+  test("p2-assess-craft-findings#craft-3, design-8: a folded value the chosen «Вид» names puts no dot on «…»; a stored value of a filter the view no longer defines is dropped on read", async () => {
+    const callbacks: (() => void)[] = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          callbacks.push(cb);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const WIDTHS: Record<string, number> = { preset: 110, search: 192, "filter-severity": 150, "filter-status": 150, "filter-unit": 110, columns: 28 };
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const w = this.dataset.slot === "adaptive-toolbar" ? 560 : (WIDTHS[this.dataset.toolbarItem ?? ""] ?? 0);
+      return { width: w, height: 28, x: 0, y: 0, top: 0, left: 0, right: w, bottom: 28, toJSON: () => ({}) } as DOMRect;
+    });
+    // «Кандидаты» holds «Состояние: candidate»; «cause» is a filter this table never had (a removed one, kept by the browser)
+    window.localStorage.setItem("fsloopui:table:findings:run:tga/a098a7d4", JSON.stringify({ filters: { status: ["candidate"], cause: ["local"] }, search: "" }));
+    const { container } = renderUi(view());
+    act(() => callbacks.forEach((cb) => cb()));
+    // the stale key is no filter: the view is named, never «Свой набор»
+    expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Кандидаты$/);
+    // «Состояние» folded into «…», its value the one «Вид: Кандидаты» already says: no dot, no «есть выбранные»
+    const items = [...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem);
+    expect(items).not.toContain("filter-status");
+    const more = container.querySelector("[data-slot=toolbar-overflow]") as HTMLElement;
+    expect(within(more).getByRole("button")).toHaveAccessibleName("Ещё фильтры");
+    expect(more.querySelector("[data-slot=dot]")).toBeNull();
+  });
+});
+
+describe("p2-assess-craft-units#craft-1: a row's detail knows the columns its row shows", () => {
+  test("a column hidden in the columns menu — or yielded to the box — is not among them, so the detail can say what the row does not", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ rows: FEW, detail: (r, at) => <p data-slot="probe-detail">{`${r.id}: ${at.columns.join(" ")}`}</p> }));
+    await user.click(within(row("f-001")).getByText("f-001"));
+    expect(document.querySelector("[data-slot=probe-detail]")).toHaveTextContent(/^f-001: severity id summary report state$/);
+  });
 });
 
 describe("the status bar (table #8; the design check)", () => {
@@ -920,7 +973,7 @@ describe("the status bar (table #8; the design check)", () => {
     await user.click(within(row("f-001")).getByRole("checkbox"));
     expect(slot()).toHaveTextContent(/^Выбрана 1 находка$/);
     await waitFor(() => expect([...document.querySelectorAll("[data-ui-sdk-announcer]")].map((region) => region.textContent).join(" ")).toContain("Выбрана 1 находка"));
-    await user.click(screen.getByRole("checkbox", { name: "Выбрать все строки по фильтрам" }));
+    await user.click(screen.getByRole("checkbox", { name: "Выбрать все 60 находок по фильтрам" }));
     expect(slot()).toHaveTextContent(/^Выбрано 60 находок$/);
     expect(order()).toEqual(["pager", "selected", "age"]);
   });
@@ -1303,13 +1356,15 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
       await user.keyboard("{ArrowUp}");
       expect(row("f-013")).toHaveFocus();
       expect(box().scrollTop).toBe(38);
-      // f-010 under the sticky header (its top at 100 when scrolled by 320): to 8 px under the header's bottom
+      // p2-assess-craft-units#craft-3: f-010 under the sticky header (its top at 100 when scrolled by 320) lands at the
+      // header's foot — no sliver of f-009 cut under the header (rules/ui → Run conventions «A sticky heading in a
+      // scroller»)
       box().scrollTop = 320;
       act(() => row("f-011").focus());
       await user.keyboard("{ArrowUp}");
       expect(row("f-010")).toHaveFocus();
-      expect(box().scrollTop).toBe(280);
-      expect(row("f-010").getBoundingClientRect().top).toBe(140);
+      expect(box().scrollTop).toBe(288);
+      expect(row("f-010").getBoundingClientRect().top).toBe(132);
       // u14: the same reveal is the kit's export, `revealRow`, which a view calls for a row it moves focus to (the
       // verdict keys) — one rule, never a copy at the view
       box().scrollTop = 0;
@@ -1319,7 +1374,7 @@ describe("p2-assess-critic-improve#improve-3: the table kit, read at a glance", 
       box().scrollTop = 320;
       act(() => revealRow(row("f-010")));
       expect(row("f-010")).toHaveFocus();
-      expect(box().scrollTop).toBe(280);
+      expect(box().scrollTop).toBe(288);
       expect(into).not.toHaveBeenCalled();
     } finally {
       proto.scrollIntoView = before;
@@ -1689,7 +1744,7 @@ describe("u4: the kit on ui-sdk, in the «Поля» world (craft-4, design-9, d
     await user.click(box);
     expect(box).toHaveAttribute("data-checked");
     expect(row("f-001").dataset.state).toBe("selected");
-    const all = screen.getByRole("checkbox", { name: SELECT_ALL });
+    const all = screen.getByRole("checkbox", { name: selectAllText(20, NOUN) });
     expect(all).toHaveAttribute("data-indeterminate");
     await applyStylesheet();
     // the pencil of the light theme (#3552d4): a checked box is the operator's own
@@ -1791,6 +1846,11 @@ describe("u4: the kit on ui-sdk, in the «Поля» world (craft-4, design-9, d
     const next = within(bar).getByRole("button", { name: "Следующая страница" });
     // ui-sdk's pagination step drawn as `@/ui`'s button
     expect(prev.closest("[data-slot=pagination-item]")?.parentElement).toHaveAttribute("data-slot", "pagination-list");
+    // p2-assess-craft-findings#craft-6: the steps share the 28 px of the «Строк» select beside them — one height for
+    // the group (ui → Type, density and component sizes)
+    expect(prev).toHaveClass("size-7");
+    expect(next).toHaveClass("size-7");
+    expect(within(bar).getByRole("combobox", { name: "Строк" })).toHaveClass("h-7");
     expect(prev).toHaveAttribute("aria-disabled", "true");
     expect(next).not.toHaveAttribute("aria-disabled");
     await user.click(next);
@@ -1912,7 +1972,7 @@ describe("f31: the table kit takes its behaviour from UI SDK (p2-fix-critic-ui-s
   test("code-3: select-all toggles — the header's box, and Ctrl+A on a row, select every row the filters keep and clear them again", async () => {
     const user = userEvent.setup();
     renderUi(view());
-    const all = screen.getByRole("checkbox", { name: SELECT_ALL });
+    const all = screen.getByRole("checkbox", { name: selectAllText(60, NOUN) });
     await user.click(all);
     expect(all).toHaveAttribute("aria-checked", "true");
     expect(selectedIds()).toHaveLength(50);

@@ -168,6 +168,9 @@ export interface VerdictControlProps {
   /** The note's status in the detail: whether its text differs from the saved one, and how to save it alone. */
   noteStatus?: { unsaved: boolean; onSave: (() => void) | null };
   autoFocusNote?: boolean;
+  /** Whether the note shows: the detail draws it once a verdict is chosen — or a note waits to be kept — so a finding
+   * opened to read holds no empty field (improve-12); the dialog always. */
+  withNote?: boolean;
   /** The detail's keys, one per verdict in its order, each shown as a `Kbd` cap in its own toggle's tooltip
    * (Conventions 11). The dialog has none: its note takes the keys. */
   keys?: readonly string[];
@@ -176,7 +179,7 @@ export interface VerdictControlProps {
 /** The note: the product's one field, its textarea form — a 64 px field the user may drag taller, up to 160 px. */
 const NOTE_FIELD = cn(FIELD.textarea, "field-sizing-fixed h-16 max-h-40 min-h-16 w-full resize-y");
 
-export function VerdictControl({ value, lead, note, onNoteChange, onChoose, order = "choice-first", noteStatus, autoFocusNote = false, keys }: VerdictControlProps) {
+export function VerdictControl({ value, lead, note, onNoteChange, onChoose, order = "choice-first", noteStatus, autoFocusNote = false, withNote = true, keys }: VerdictControlProps) {
   // the shared choice toggles (improve-2): the pressed verdict in ink; each toggle's own key in its own tooltip
   const choice: ReactNode = (
     <div data-slot="verdict-choice" className="flex min-w-0 flex-col gap-1.5">
@@ -188,8 +191,9 @@ export function VerdictControl({ value, lead, note, onNoteChange, onChoose, orde
     </div>
   );
   // ui-sdk's field: the label names the note, and the note's status line is its description, so the field itself says
-  // when its text is not saved (ux 4)
-  const field: ReactNode = (
+  // when its text is not saved (ux 4); in the detail it comes after the choice, under the toggles, so nothing clicked
+  // moves (Strict 1)
+  const field: ReactNode = withNote && (
     <Field className="flex min-w-0 flex-col gap-1">
       <FieldLabel className="w-fit text-xs text-muted-foreground">{NOTE_LABEL}</FieldLabel>
       <Textarea
@@ -241,8 +245,8 @@ export const ALL_RATED = "в этом списке всё оценено";
  * the list's words (craft-4). */
 export const allRatedLine = (v: Pick<UserVerdict, "verdict" | "at">, now: number | string): string => `${verdictValue(v, now)} · ${ALL_RATED}`;
 
-/** The detail's verdict, under the article's heading «Ваша оценка»: the choices first, then the note — the saved
- * one, or the draft being typed, with the line that says it is not saved yet. `listRated` — this finding's key rated
+/** The detail's verdict, under the article's heading «Ваша оценка»: the choices first, then — once a verdict is chosen —
+ * the note: the saved one, or the draft being typed, with the line that says it is not saved yet. `listRated` — this finding's key rated
  * the list's last one without a verdict: its line adds so after the saved value until the next choice. */
 export function FindingVerdict({ finding, verdicts, now, listRated = false }: { finding: Finding; verdicts: Verdicts; now: number; listRated?: boolean }) {
   const saved = finding.verdict;
@@ -259,6 +263,8 @@ export function FindingVerdict({ finding, verdicts, now, listRated = false }: { 
       onNoteChange={(text) => verdicts.setDraft(finding.id, text)}
       onChoose={save}
       noteStatus={{ unsaved, onSave: saved ? () => save(saved.verdict) : null }}
+      // the note follows the choice (improve-12; rules/ui → Conventions 6), or a note a failed write left to keep
+      withNote={Boolean(saved) || draft !== undefined}
       keys={VERDICT_KEYS}
     />
   );

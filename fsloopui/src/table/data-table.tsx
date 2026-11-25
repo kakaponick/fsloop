@@ -13,7 +13,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react
 import { mergeProps, usePart, usePrimitive } from "@ui-sdk/react/primitive";
 import { ArrowDownIcon, ArrowUpDownIcon, ArrowUpIcon } from "lucide-react";
 import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithRef, type FocusEvent as ReactFocusEvent, type Ref, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from "react";
-import { capital } from "../../shared/text.ts";
+import { capital, num, plural } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { Button, CLOSE, EmptyState, ExpandChevron, FOCUS_ROW, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, PartFailed, ScrollBox, TARGET_MARK, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
 import { clampWidth, mergeWidths, placeColumns, RESIZE_STEP, sameColumns, sameWidths, tableMinWidth, type ColumnLayout } from "./columns.ts";
@@ -78,8 +78,10 @@ export interface DataTableProps<R> {
   search: SearchDef<R>;
   /** The row menu's items; «Открыть» comes first when rows expand. */
   actions?: readonly RowAction<R>[];
-  /** The row's detail, expanded in place under it (Tables 3). */
-  detail?: (row: R) => ReactNode;
+  /** The row's detail, expanded in place under it (Tables 3); `columns` — the ids of the columns its row shows, a column
+   * hidden in the columns menu or yielded to the box left out, so a detail can say what the row does not (units
+   * craft-1). */
+  detail?: (row: R, at: { columns: readonly string[] }) => ReactNode;
   defaultSort?: SortSpec | null;
   /** Pages on by default (50 a page); the units table shows every row. */
   defaultPaged?: boolean;
@@ -158,7 +160,16 @@ const ARRIVED: Record<HeldNoun["gender"], string> ={ m: "появился", f: "
  * «Находка … появилась.» — the noun and its agreement the table's own. */
 const arrivedWords = (noun: HeldNoun) => ({ word: capital(noun.forms[0]), verb: ARRIVED[noun.gender] });
 export const arrivedText = (noun: HeldNoun, id: string): string => `${arrivedWords(noun).word} ${id} ${arrivedWords(noun).verb}.`;
-export const SELECT_ALL = "Выбрать все строки по фильтрам";
+/** The noun after a number as an object takes it: a feminine noun's «1» form turns («21 находку»), the others read as
+ * counted. */
+const accusative = (n: number, noun: HeldNoun): string => {
+  const word = plural(n, noun.forms);
+  return noun.gender === "f" && word === noun.forms[0] ? word.replace(/а$/, "у").replace(/я$/, "ю") : word;
+};
+
+/** The header box's name (improve-3; the design check of pass 3: a control's name says what it acts on, and is true):
+ * the rows it selects are every row the filters keep, on every page — «Выбрать все 60 находок по фильтрам». */
+export const selectAllText = (n: number, noun: HeldNoun): string => `Выбрать ${n === 1 ? "" : "все "}${num(n)} ${accusative(n, noun)} по фильтрам`;
 export const SELECT_ROW = "Выбрать строку";
 
 /** A collapsed row's and the header's height (DESIGN.md → Data Table: h-8), until the table measures its own. */
@@ -192,7 +203,11 @@ const SORT = { variant: "header", size: "none" } as const;
 export function revealRow(tr: HTMLElement): void {
   const box = tr.closest<HTMLElement>("[data-slot=table-scroll]");
   if (!box) return tr.focus({ preventScroll: true });
-  revealIn(box, tr, { head: box.querySelector("thead")?.getBoundingClientRect().height || ROW_HEIGHT });
+  const head = box.querySelector("thead")?.getBoundingClientRect().height || ROW_HEIGHT;
+  // a row under the sticky header lands at its foot, with no sliver of the row above cut under it (units craft-3;
+  // rules/ui → Run conventions «A sticky heading in a scroller»): the rows are ruled, so no gap is needed to tell them
+  const under = tr.getBoundingClientRect().top < box.getBoundingClientRect().top + head;
+  revealIn(box, tr, under ? { gap: head } : { head });
 }
 
 /** An element inside a row that handles its own click. */
@@ -356,6 +371,11 @@ export function DataTable<R>(props: DataTableProps<R>) {
   const { id, runKey, label, rows, failed, rowId, rowTitle, noun, columns, filters = [], presets = [], search, actions = [], detail, defaultSort = null, defaultPaged = true, empty, counts, barOrder, toolbarEnd, collapseAll, notice, marks, updatedAt, now, closed = false, searchShortcut = true, className } = props;
   const [tprefs, setT] = useTableView(id, { sort: defaultSort, paged: defaultPaged });
   const [rprefs, setR] = useRunView(id, runKey);
+  // the stored filters as the view defines them: a value of a filter the view no longer has is dropped on read
+  // (design-8: a filter removed), so neither «Вид» nor «…» counts a filter the toolbar cannot show
+  const filterIds = useMemo(() => filters.map((f) => f.id), [filters]);
+  const chosen = normalizeFilters(rprefs.filters, filterIds);
+  const named = presetOf(chosen, presets);
   // the row the notice's «Открыть» brought in (craft-2): shown, opened and marked as a link's row is, while the caller
   // names none of its own
   const [opened, setOpened] = useState<string | null>(null);
@@ -719,6 +739,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
   });
   const leaf = model.getVisibleLeafColumns().map((c) => c.id);
   const ordered = leaf.map((x) => visible.find((c) => c.id === x)).filter((c): c is TableColumn<R> => c !== undefined);
+  const shownColumns = ordered.map((c) => c.id);
   const slack = ordered.find((c) => c.width === undefined);
   const minWidth = tableMinWidth(ordered, widths);
   const changed = !sameColumns(columns, tprefs.columns) || !sameWidths(columns, stored) || tprefs.paged !== defaultPaged;
@@ -728,7 +749,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
   // ── toolbar ────────────────────────────────────────────────────────────────────────────────
   const items: ToolbarItem[] = [];
   if (presets.length)
-    items.push({ id: "preset", kind: "sticky", values: [...presets.map((p) => `${PRESET_LABEL}: ${p.label}`), `${PRESET_LABEL}: ${CUSTOM_LABEL}`], node: <PresetSelect presets={presets} filters={rprefs.filters} counts={result?.presetCounts} onChoose={(p) => setQuery({ filters: p.filters })} /> });
+    items.push({ id: "preset", kind: "sticky", values: [...presets.map((p) => `${PRESET_LABEL}: ${p.label}`), `${PRESET_LABEL}: ${CUSTOM_LABEL}`], node: <PresetSelect presets={presets} filters={chosen} counts={result?.presetCounts} onChoose={(p) => setQuery({ filters: p.filters })} /> });
   items.push({
     id: "search",
     kind: "pinned",
@@ -739,9 +760,11 @@ export function DataTable<R>(props: DataTableProps<R>) {
     items.push({
       id: `filter-${f.id}`,
       kind: "ordinary",
-      active: Boolean(rprefs.filters[f.id]?.length),
+      // a folded value marks «…» only where the chosen «Вид» does not already name it (craft-3; table #14: no filter
+      // acts unseen)
+      active: Boolean(chosen[f.id]) && named === null,
       // a filter's trigger hugs the value the user picked (table #11): no reserve
-      node: <FilterControl def={f} value={rprefs.filters[f.id] ?? []} counts={result?.counts[f.id]} onChange={(v) => setQuery({ filters: { ...rprefs.filters, [f.id]: v } })} />,
+      node: <FilterControl def={f} value={rprefs.filters[f.id] ?? []} counts={result?.counts[f.id]} onChange={(v) => setQuery({ filters: { ...chosen, [f.id]: v } })} />,
     });
   // the right cluster: the view's facts, then «Свернуть все» where rows expand — always in its box (Strict 1)
   const collapse = detail && collapseAll ? <CollapseAll what={collapseAll} open={openState.length > 0} onCollapse={() => setOpen([])} /> : null;
@@ -959,7 +982,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
                 <tr {...(panel as ComponentPropsWithRef<"tr">)} data-detail-for={rid}>
                   <td colSpan={ordered.length + (slack ? 1 : 2)} className={cn("border-b bg-muted p-0 whitespace-normal", rid === target ? OPEN_FRAME.target : OPEN_FRAME.muted, OPEN_FRAME.detail)}>
                     <div data-slot="row-detail" className="sticky left-0 px-4 py-3" style={boxWidth === null ? undefined : { width: boxWidth }}>
-                      {detail(row)}
+                      {detail(row, { columns: shownColumns })}
                     </div>
                   </td>
                 </tr>
@@ -998,7 +1021,6 @@ export function DataTable<R>(props: DataTableProps<R>) {
     // a named view with filters of its own names itself and what fills it; its filters are the view, so only the
     // search is listed beside it (rules/ui → Conventions 16; improve-4). A view that holds rows the search alone hides
     // names the search as the cause, and its way out clears the search and keeps the view (craft-6).
-    const named = presetOf(rprefs.filters, presets);
     const term = rprefs.search.trim();
     const hid = term && result.unsearched > 0 ? { search: term, count: result.unsearched } : undefined;
     const view = named && Object.keys(normalizeFilters(named.filters)).length ? { label: named.label, fills: presetFills(named, filters), hid } : undefined;
@@ -1007,7 +1029,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
         <EmptyState
           form="filtered"
           noun={noun.forms}
-          filters={filterSummary(filters, view ? {} : rprefs.filters, rprefs.search)}
+          filters={filterSummary(filters, view ? {} : chosen, rprefs.search)}
           view={view}
           onlySearch={Boolean(view?.hid)}
           onReset={() => setQuery(view?.hid ? { search: "" } : { filters: {}, search: "" })}
@@ -1038,7 +1060,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
           <thead className="sticky top-0 z-10 bg-background">
             <tr>
               <th className={cn(MARGIN_CELL, "h-8 border-b border-b-rule")}>
-                <KitCheckbox aria-label={SELECT_ALL} checked={allSelected ? true : someSelected ? "indeterminate" : false} onCheckedChange={(_, details) => rowsKit.api.selection.toggleAll({ reason: "item-press", event: details.event })} className="mx-auto" />
+                <KitCheckbox aria-label={selectAllText(display.length, noun)} checked={allSelected ? true : someSelected ? "indeterminate" : false} onCheckedChange={(_, details) => rowsKit.api.selection.toggleAll({ reason: "item-press", event: details.event })} className="mx-auto" />
               </th>
               {ordered.map((c) => (
                 <HeaderCell key={c.id} column={c} sort={tprefs.sort} onSort={() => setSort(nextSort(tprefs.sort, c.id))} width={widths[c.id]} onResizeStart={startResize} onResizeKey={(delta) => setWidth(c, (widths[c.id] ?? 0) + delta)} onResizeReset={() => setWidth(c, null)} />

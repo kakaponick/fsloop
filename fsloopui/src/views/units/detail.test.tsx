@@ -109,6 +109,25 @@ describe("a unit's detail at the production limits", () => {
     expect(within(value("Ждёт юнитов")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["u23заблокирован", "юнит u77 не найден"]);
   });
 
+  test("p2-assess-craft-units#craft-1: where the row does not show «Коммит» — yielded at 900, or hidden — the opened unit names its commit, whole; where the row shows it, the fact stays out (ux 2)", () => {
+    const done: Unit = { ...unit, state: "committed", title: "part 22", kind: "backend", sha: "c0ffee16aa", commits: ["c0ffee16aa"], tree: null, blockedBy: [], blockedWhy: null };
+    expect(unitFacts(run, done, undefined, true).map((f) => f.label)).toEqual(["Вид работы", "Бриф юнита"]);
+    expect(unitFacts(run, done, undefined, false).map((f) => f.label)).toEqual(["Вид работы", "Коммит", "Бриф юнита"]);
+    render(
+      <UiProvider>
+        <MemoryRouter>
+          <UnitDetail run={run} unit={done} checks={checks} now={NOW} commitInRow={false} />
+        </MemoryRouter>
+      </UiProvider>,
+    );
+    const dt = [...document.querySelectorAll("[data-slot=fact-list] dt")].find((d) => d.textContent === "Коммит");
+    expect(dt?.nextElementSibling).toHaveTextContent(/^c0ffee16aa$/);
+    // commits past the row's one stay «Коммиты» either way; a unit with no commit has no such fact
+    const two: Unit = { ...done, commits: ["c0ffee16aa", "c0ffee17bb"] };
+    expect(unitFacts(run, two, undefined, false).map((f) => f.label)).toContain("Коммиты");
+    expect(unitFacts(run, { ...done, sha: null, commits: [] }, undefined, false).map((f) => f.label)).toEqual(["Вид работы", "Бриф юнита"]);
+  });
+
   test("craft-12: only facts the row does not show and that hold for the unit's state", () => {
     // committed, a short title, one commit, no tree: the row says it all but the kind and the brief
     const done: Unit = { ...unit, state: "committed", title: "part 22", kind: "backend", sha: "c0ffee16", commits: ["c0ffee16"], tree: null, blockedBy: ["u23"], blockedWhy: "stale" };

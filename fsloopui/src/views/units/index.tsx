@@ -13,7 +13,7 @@ import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { NOUNS } from "../../../shared/text.ts";
 import { MissingLine, VIEW_FRAME, type HeldNoun } from "@/ui";
-import { copyAction, DataTable, type BarOrder, type RowAction, type TableNotice } from "@/table";
+import { copyAction, DataTable, type BarOrder, type Preset, type RowAction, type TableNotice } from "@/table";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { countFindings } from "@/finding/facets.ts";
 import { openFindings } from "@/finding/open.ts";
@@ -24,8 +24,7 @@ import type { LoadedRun, ViewProps } from "../index.ts";
 import { columnsFor, createTitleCuts, TitleCutsProvider } from "./columns.tsx";
 import { UnitDetail } from "./detail.tsx";
 import { useUnitMarks } from "./marks.ts";
-import { checksOf, DEFAULT_SORT, emptyFor, filtersFor, PRESETS, SEARCH, statesOf, stripStates, unitRows, unitsFailure, UNITS_TABLE, unitStrip, type UnitRow } from "./query.ts";
-import { OPEN_FINDINGS, tableLabel, UNITS_PART } from "./words.ts";
+import { checksOf, DEFAULT_SORT, emptyFor, filtersFor, PRESETS, SEARCH, statesOf, stripStates, unitRows, unitsFailure, UNITS_TABLE, unitStrip, type UnitRow } from "./query.ts";import { OPEN_FINDINGS, tableLabel, UNITS_PART } from "./words.ts";
 
 const NOUN: HeldNoun = { forms: NOUNS.unit, gender: "m" };
 const rowId = (u: UnitRow) => u.id;
@@ -41,6 +40,9 @@ export function UnitsView({ run }: ViewProps) {
  * data's age stay packed at the right end, apart from the strip's width. */
 export const BAR_ORDER: BarOrder = { start: ["shown", "paging"], end: ["selected", "age"] };
 
+/** No «Вид»: a closed run whose units hold one state (a module-level constant, as the table asks). */
+const NO_PRESETS: readonly Preset[] = [];
+
 function Units({ run }: { run: LoadedRun }) {
   const now = useNow();
   const updated = useUpdatedAt();
@@ -55,7 +57,11 @@ function Units({ run }: { run: LoadedRun }) {
   // the titles the rows' cells cut, measured by the cells, read by each opened unit's head (craft-4)
   const [cuts] = useState(createTitleCuts);
   const withPass = columns.some((c) => c.id === "pass");
-  const filters = useMemo(() => filtersFor(run, withPass), [run, withPass]);
+  // a closed run whose units all hold one state (tga/a098a7d4: 39 committed): every «Вид» slice and every state the
+  // filter offers is the whole list or none of it, and no live change can bring another — neither is drawn (distill:
+  // ux 2, ux 0 rung 2). A value a browser kept for the state filter is dropped on read (`normalizeFilters`, design-8).
+  const oneState = run.closed === true && statesOf(run.units).length <= 1;
+  const filters = useMemo(() => filtersFor(run, withPass).filter((f) => !(oneState && f.id === "state")), [run, withPass, oneState]);
   const empty = useMemo(() => emptyFor(run), [run]);
   // the strip's entries: the states of the first read in the map's order, then each new one at the end (Strict 1)
   const [seen, setSeen] = useState(() => statesOf(run.units));
@@ -157,10 +163,11 @@ function Units({ run }: { run: LoadedRun }) {
           noun={NOUN}
           columns={columns}
           filters={filters}
-          presets={PRESETS}
+          presets={oneState ? NO_PRESETS : PRESETS}
           search={SEARCH}
           actions={actions}
-          detail={(u) => <UnitDetail run={run} unit={u} checks={checksOf(u)} now={now} />}
+          // the commit where the row does not show it — «Коммит» yields at 900 or the user hid it (craft-1)
+          detail={(u, at) => <UnitDetail run={run} unit={u} checks={checksOf(u)} now={now} commitInRow={at.columns.includes("sha")} />}
           defaultSort={DEFAULT_SORT}
           defaultPaged={false}
           empty={empty}

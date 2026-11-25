@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { assertLayout, clampWidth, fitsRegion, FRAME, headerWidth, mergeWidths, moveColumn, placeColumns, sameColumns, SELECT_WIDTH, tableMinWidth, toggleColumn, type ColumnLayout } from "./columns.ts";
+import { assertLayout, clampWidth, fitsRegion, FRAME, headerWidth, mergeWidths, placeColumns, sameColumns, SELECT_WIDTH, tableMinWidth, toggleColumn, type ColumnLayout } from "./columns.ts";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { pack } from "@/ui/pack.ts";
@@ -25,14 +25,11 @@ describe("placement (table #3)", () => {
     expect(order({ order: ["summary", "gone", "id", "severity", "state", "verdict"], hidden: ["verdict"] })).toEqual(["summary", "report", "id", "severity", "state", "verdict-", "location-"]);
   });
 
-  test("hide, show and move; the primary column never hides", () => {
+  test("hide and show; the primary column never hides", () => {
     const hidden = toggleColumn(COLS, null, "state", false);
     expect(order(hidden)).toEqual(["severity", "id", "summary", "report", "state-", "verdict", "location-"]);
     expect(order(toggleColumn(COLS, hidden, "location", true))).toEqual(["severity", "id", "summary", "report", "state-", "verdict", "location"]);
     expect(order(toggleColumn(COLS, null, "id", false))).toEqual(order(null));
-    expect(order(moveColumn(COLS, null, "verdict", -2))).toEqual(["severity", "id", "summary", "verdict", "report", "state", "location-"]);
-    expect(order(moveColumn(COLS, null, "severity", -1))).toEqual(order(null));
-    expect(order(moveColumn(COLS, null, "severity", { before: "state" }))).toEqual(["id", "summary", "report", "severity", "state", "verdict", "location-"]);
   });
 
   test("whether the placement differs from the defaults", () => {

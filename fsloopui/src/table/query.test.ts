@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { hitRanges } from "@/ui/hits.ts";
-import { ALL_ROWS, nextSort, pageOf, pageOfIndex, presetDetail, presetOf, runQuery, tokens, type FilterDef, type Preset, type QueryState, type SearchDef, type SortColumn } from "./query.ts";
+import { activeFilterCount, ALL_ROWS, nextSort, normalizeFilters, pageOf, pageOfIndex, presetDetail, presetOf, runQuery, sameFilters, tokens,type FilterDef, type Preset, type QueryState, type SearchDef, type SortColumn } from "./query.ts";
 
 interface Row {
   id: string;
@@ -109,6 +109,24 @@ describe("filters", () => {
     expect(presetOf({ status: ["fixed"] }, presets)).toBeNull();
     const r = runQuery({ rows: ROWS, rowId: (x) => x.id, columns: COLUMNS, filters: FILTERS, search: SEARCH, state: state({ search: "row" }), presets });
     expect(r.presetCounts).toEqual({ all: 5, fix: 2 });
+  });
+
+  test("p3-decompose-design-check#design-8: a stored filter key the view no longer defines is dropped on read — no «Свой набор» and no active filter the toolbar cannot show", () => {
+    const presets: Preset[] = [
+      { id: "all", label: "Все", filters: {} },
+      { id: "unrated", label: "Без оценки", filters: { verdict: ["none"] } },
+    ];
+    // «Охват» and «Правка» left the findings' toolbar; a browser that kept a value of theirs still holds it
+    const defined = ["severity", "state", "verdict", "report", "unit"];
+    const stored = { cause: ["local"], command: ["/impeccable layout"], verdict: ["none"] };
+    expect(normalizeFilters(stored, defined)).toEqual({ verdict: ["none"] });
+    expect(presetOf(stored, presets, defined)?.id).toBe("unrated");
+    expect(presetOf({ cause: ["local"] }, presets, defined)?.id).toBe("all");
+    expect(sameFilters({ command: ["/impeccable layout"] }, {}, defined)).toBe(true);
+    expect(activeFilterCount(stored, defined)).toBe(1);
+    // a caller that names no ids keeps every key, as before
+    expect(presetOf(stored, presets)).toBeNull();
+    expect(activeFilterCount(stored)).toBe(3);
   });
 
   test("p3-review-critic-craft-2#craft-6: the rows the filters keep before the search — what a search alone hides", () => {

@@ -93,11 +93,15 @@ describe("cand-4 (craft review): verdict keys", () => {
     // ui-sdk opens a tooltip on the element's real focus, never on a bare focus event
     act(() => toggle.focus());
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Оценить клавишей3$/);
+    // in the note — which the choice brings under the toggles (improve-12) — a digit is text
+    expect(within(detail(d) as HTMLElement).queryByLabelText("Заметка к оценке")).toBeNull();
+    await user.click(toggle);
+    await waitFor(() => expect(sentFor(d)).toHaveLength(1));
     const note = within(detail(d) as HTMLElement).getByLabelText("Заметка к оценке");
     await user.click(note);
     await user.keyboard("3");
     expect(note).toHaveValue("3");
-    expect(sentFor(d)).toEqual([]);
+    expect(sentFor(d)).toHaveLength(1);
     view.unmount();
   });
 });

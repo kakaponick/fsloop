@@ -64,9 +64,11 @@ export function emptyFor(run: Pick<Run, "closed" | "mode" | "now">): EmptyWhen {
 
 const UNRATED = PRESETS.find((p) => p.id === "unrated") as Preset;
 
-/** The slice a run's findings open on before the user chose one (map cand-2): «Без оценки» while a finding waits for his
- * verdict — the list the keys walk —, else none: «Все». */
-export const openingFilters = (findings: readonly Pick<Finding, "verdict">[]): Preset["filters"] | null => (findings.some((f) => !f.verdict) ? UNRATED.filters : null);
+/** The slice a run's findings open on before the user chose one (map cand-2): «Без оценки» once he has rated a finding
+ * and others wait for his verdict — the list the keys walk —, else none: «Все». A run none of whose findings is rated
+ * opens on «Все», «Без оценки» being the whole (improve-11; ux 2); the keys step to the next unrated finding there too. */
+export const openingFilters = (findings: readonly Pick<Finding, "verdict">[]): Preset["filters"] | null =>
+  findings.some((f) => f.verdict) && findings.some((f) => !f.verdict) ? UNRATED.filters : null;
 
 /** A page turn the keys asked for, settled once the table shows the asked page: the rated finding and whether its
  * detail was open, the page asked, the rows of the page before it, the page the key was pressed on, and whether the

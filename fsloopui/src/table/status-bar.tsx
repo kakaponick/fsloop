@@ -54,8 +54,9 @@ export interface PagerProps {
   onPageSize: (size: PageSize) => void;
 }
 
-/** A step of the pager: `@/ui`'s 24 px ghost button; at its end it stays in its place, focusable and inert, dimmed. */
-const STEP = <Button variant="ghost" size="icon-xs" />;
+/** A step of the pager: `@/ui`'s 28 px ghost button, the height of the «Строк» select beside it — one height for the
+ * group (craft-6); at its end it stays in its place, focusable and inert, dimmed. */
+const STEP = <Button variant="ghost" size="icon-sm" />;
 
 export function Pager({ page, pageCount, onPage, pageSize, onPageSize, className }: PagerProps & { className?: string }) {
   return (
@@ -325,6 +326,11 @@ export function StatusBar({ pager, strip, counts, shown, total, counted = false,
         ) : null;
     }
   };
+  // a closed run's bar with nothing to say draws nothing (units craft-2; ux goal → Compact, ux 0 rung 2): no pager, no
+  // strip entry, no view counts, nothing filtered out of a total its tab counts, nothing selected — and no live change
+  // can fill a slot on a closed run, so the table's box takes the 32 px. While it loads it keeps its box (Strict 1).
+  const silent = closed && loaded && !pager && !strip?.entries.length && !strip?.groups?.length && !counts && counted && shown === total && !selected?.count;
+  if (silent) return null;
   const start = order.start.map((name) => slot(name, false));
   // the end group opens at the bar's right end: its first slot that holds something takes the slack
   const end: ReactNode[] = [];

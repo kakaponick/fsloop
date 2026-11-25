@@ -1,10 +1,10 @@
 // The findings table's columns in the shared idiom (surfaces/shell.md → VIEWS «Находки»; DESIGN.md → Finding Row): the
 // checkbox margin, «Серьёзность», then «Находка» — the sentence, the content, the one width-free column — then the
-// compact «ID» and «Состояние». Each fixed column clears its header, its sort icon and its widest ordinary value. The
-// operator's verdict is the pencil square beside the severity, on every row at every width; «Оценка», its word, waits
-// in the columns menu (craft-1, verdict-3 craft-2; ux 2). At 1440 the sentence keeps 523 px, at least 73 characters of a
-// sentence it cuts; at 900 319 px, at least 40, the run's decision still on the row. A column the user showed yields
-// first, then «Оценка», then «Состояние» (table #10, rules/ui → Layout 1).
+// compact «ID» at its local part's width and «Состояние». Each fixed column clears its header, its sort icon and its
+// widest ordinary value. The operator's verdict is the pencil square beside the severity, on every row at every width;
+// «Оценка», its word, waits in the columns menu (craft-1, verdict-3 craft-2; ux 2). At 1440 the sentence keeps 627 px,
+// at least 88 characters of a sentence it cuts; at 900 423 px, at least 57, the run's decision still on the row. A
+// column the user showed yields first, then «Оценка», then «Состояние» (table #10, rules/ui → Layout 1).
 import type { Finding } from "../../../shared/model.ts";
 import { FINDING_STATUS, SEVERITY, stageOf, VERDICT } from "../../../shared/states.ts";
 import { Dash, glossaryFrom, NotRecorded, stateWord, type GlossaryEntry } from "@/ui";
@@ -73,12 +73,12 @@ export const COLUMNS: readonly TableColumn<Finding>[] = [
   {
     id: "id",
     label: "ID",
-    // the compact id (f5 craft-2): 25 characters of mono whole, the 90th percentile of the largest real run's findings
-    // (tga/a098a7d4: 20 in the median, 31 at the widest) — decided against the sentence's 73 characters at 1440
-    // (code-55); a longer report part truncates, the local id keeps its width
-    width: 200,
+    // the compact id at its local part's width (craft-1, design-6): «#design-12», 10 mono characters, the widest local id
+    // of the largest real run (tga/a098a7d4, 1054 findings), and one glyph of the report part's ellipsis — the report
+    // part truncates, whole in the title; the sentence takes the 104 px it had. Wider by the handle, for the report part
+    width: 96,
     resizable: true,
-    min: 160,
+    min: 88,
     max: 480,
     primary: true,
     rank: idRank,
@@ -94,8 +94,9 @@ export const COLUMNS: readonly TableColumn<Finding>[] = [
   { id: "verdict", label: "Оценка", width: 136, hidden: true, yields: 6, rank: verdictRank, glossary: VERDICT_GLOSSARY, cell: (f) => <VerdictCell finding={f} />, text: (f) => (f.verdict ? VERDICT[f.verdict.verdict].compact : undefined) },
   { id: "location", label: "Место", width: 220, resizable: true, min: 120, max: 480, hidden: true, yields: 1, rank: (f) => f.location, cell: (f, c) => (f.location ? <span className="font-mono text-xs">{c.hl(f.location)}</span> : <NotRecorded />), text: (f) => f.location },
   { id: "confidence", label: "Уверенность", width: 116, hidden: true, yields: 2, rank: confidenceRank, glossary: CONFIDENCE_GLOSSARY, cell: (f) => f.confidence ?? <Dash />, text: (f) => f.confidence },
-  // the words its filter and the detail read, the raw value in the title (verdict-3 cand-1; ux 1): «правка в общем
-  // компоненте», 187 px, and the cell's padding
-  { id: "cause", label: "Охват", width: 204, hidden: true, yields: 3, rank: (f) => f.cause, glossary: CAUSE_GLOSSARY, cell: (f) => (f.cause ? <CauseCell cause={f.cause} /> : <Dash />), text: (f) => (f.cause ? enumFact(CAUSE, FACT.cause, f.cause).text : undefined) },
+  // the words the detail's fact line reads, the raw value in the title (verdict-3 cand-1; ux 1): «правка в общем
+  // компоненте», 187 px, and the cell's padding; its one label names whose reach it is, header and columns menu alike
+  // (craft-2: no ownerless «Охват»)
+  { id: "cause", label: "Охват правки", width: 204, hidden: true, yields: 3, rank: (f) => f.cause, glossary: CAUSE_GLOSSARY, cell: (f) => (f.cause ? <CauseCell cause={f.cause} /> : <Dash />), text: (f) => (f.cause ? enumFact(CAUSE, FACT.cause, f.cause).text : undefined) },
   { id: "stage", label: "Этап", width: 200, hidden: true, yields: 4, rank: stageRank, cell: (f) => stageOf(f.stage).full, text: (f) => stageOf(f.stage).full },
 ];

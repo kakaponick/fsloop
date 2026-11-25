@@ -2,6 +2,7 @@
 // literal, with its word count.
 import { describe, expect, test } from "vitest";
 import { NOUNS } from "../../shared/text.ts";
+import { selectAllText } from "./data-table.tsx";
 import { filterSummary } from "./filters.tsx";
 import { menuHeader } from "./row-menu.tsx";
 import { ageText, ofTotal, selectedText, shownText } from "./status-bar.tsx";
@@ -39,6 +40,20 @@ test("the selection: «Выбрано N <noun>», the verb agreed with the numbe
   expect(selectedText(42, { forms: NOUNS.unit, gender: "m" })).toBe("Выбрано 42 юнита");
   expect(words(selectedText(12_345, { forms: NOUNS.finding, gender: "f" }))).toBe(3);
   expect(selectedText(12_345, { forms: NOUNS.finding, gender: "f" })).toBe(`Выбрано 12${NBSP}345 находок`);
+});
+
+test("p2-assess-critic-improve#improve-3: select-all names its set — «Выбрать все <N> <noun> по фильтрам», the noun after the number in the accusative", () => {
+  const finding = { forms: NOUNS.finding, gender: "f" as const };
+  const unit = { forms: NOUNS.unit, gender: "m" as const };
+  expect(selectAllText(1054, finding)).toBe("Выбрать все 1054 находки по фильтрам");
+  expect(selectAllText(60, finding)).toBe("Выбрать все 60 находок по фильтрам");
+  expect(selectAllText(21, finding)).toBe("Выбрать все 21 находку по фильтрам");
+  expect(selectAllText(11, finding)).toBe("Выбрать все 11 находок по фильтрам");
+  expect(selectAllText(1, finding)).toBe("Выбрать 1 находку по фильтрам");
+  expect(selectAllText(42, unit)).toBe("Выбрать все 42 юнита по фильтрам");
+  expect(selectAllText(1, unit)).toBe("Выбрать 1 юнит по фильтрам");
+  expect(words(selectAllText(12_345, finding))).toBe(6);
+  expect(selectAllText(12_345, finding)).toBe(`Выбрать все 12${NBSP}345 находок по фильтрам`);
 });
 
 test("the data's age: «обновлено <compact past>»", () => {

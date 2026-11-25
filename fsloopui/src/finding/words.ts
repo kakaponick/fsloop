@@ -23,8 +23,8 @@ export const SECTION = {
 export const DECISION_WHY = "почему";
 
 /** The «ID» header's glossary (ux 0: an internal id is explained in place): the form the cells show, true on every row —
- * a whole id included (verdict-3 craft-7). */
-export const ID_GLOSSARY: readonly { value: string; meaning: string }[] = [{ value: "settings-roles#craft-1", meaning: "отчёт и номер находки; полный id — в подсказке ячейки" }];
+ * the local part whole after the report part's ellipsis at the column's width (craft-1, design-6). */
+export const ID_GLOSSARY: readonly { value: string; meaning: string }[] = [{ value: "…#craft-1", meaning: "id находки в её отчёте; отчёт и весь id — в подсказке ячейки" }];
 
 /** The fact line's labels: «уверенность критика», «охват правки» (the raw value's title — the line's own words name
  * them: «критик скорее уверен», «правка в общем компоненте»), «отчёт …», «этап проход 1 · карта», «место src/…». */

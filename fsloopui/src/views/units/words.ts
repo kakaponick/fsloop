@@ -33,6 +33,7 @@ export const FACT = {
   waits: "Ждёт юнитов",
   why: "Причина блокировки",
   tree: "Рабочая копия",
+  commit: "Коммит",
   commits: "Коммиты",
   brief: "Бриф юнита",
 } as const;

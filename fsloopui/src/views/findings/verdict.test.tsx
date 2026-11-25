@@ -89,14 +89,17 @@ describe("setting a verdict over u1's handler", () => {
     const line = detail(id).querySelector("[data-slot=verdict-line]") as HTMLElement;
     expect(line).toHaveTextContent(/^$/);
     expect(line).toHaveClass("h-5", "truncate");
-    await writeNote(user, detail(id), "верно, проверил");
     await user.click(within(detail(id)).getByRole("button", { name: "согласен" }));
     // at once, before the write returns
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(/^согласен · 19:41 МСК$/);
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toBe(line);
     expect(line).toHaveClass("h-5");
     expect(verdictOf(id)).toBe("Ваша оценка: согласен");
-    await waitFor(() => expect(linesOf(id)).toEqual([{ finding: id, verdict: "agree", note: "верно, проверил", at: AT }]));
+    await waitFor(() => expect(linesOf(id)).toEqual([{ finding: id, verdict: "agree", note: null, at: AT }]));
+    // the note the choice brought, saved with its own button
+    await writeNote(user, detail(id), "верно, проверил");
+    await user.click(within(detail(id)).getByRole("button", { name: NOTE_SAVE }));
+    await waitFor(() => expect(linesOf(id).at(-1)).toEqual({ finding: id, verdict: "agree", note: "верно, проверил", at: AT }));
     view.unmount();
 
     // a re-read: the run comes from the server again, the link opens the finding with its verdict and note
@@ -144,21 +147,27 @@ describe("setting a verdict over u1's handler", () => {
     for (const id of twelve) expect(verdictOf(id)).toBe("Ваша оценка: не согласен");
   });
 
-  test("a failing write reverts the row, keeps the note, and «Повторить» on the toast writes it", async () => {
+  test("a failing write reverts the row, keeps the note — the detail holds it, not saved yet — and «Повторить» on the toast writes it", async () => {
     const user = userEvent.setup({ delay: null });
     renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
     await loaded();
     const id = bodyRows()[16].dataset.rowId as string;
     expect(verdictOf(id)).toBe("—");
-    await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
     app.fail("Оценка не сохранилась: EACCES: permission denied, open 'human.jsonl'");
-    await writeNote(user, detail(id), "ложная: место другое");
-    await user.click(within(detail(id)).getByRole("button", { name: "ложная находка" }));
+    // the note written first, in «Оценить…», whose choice saves and closes
+    fireEvent.contextMenu(row(id));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Оценить…" }));
+    const dialog = await screen.findByRole("dialog");
+    await writeNote(user, dialog, "ложная: место другое");
+    await user.click(within(dialog).getByRole("button", { name: "ложная находка" }));
     const toast = (await screen.findByText(SAVE_FAILED)).closest("[data-slot=toast]") as HTMLElement;
     expect(toast).toHaveTextContent("EACCES: permission denied, open 'human.jsonl'");
     expect(verdictOf(id)).toBe("—");
+    // the opened finding has no verdict, yet its note waits in its field (improve-12: the field shows with a note to keep)
+    await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(/^$/);
     expect(within(detail(id)).getByLabelText("Заметка к оценке")).toHaveValue("ложная: место другое");
+    expect(detail(id).querySelector("[data-slot=note-status]")).toHaveTextContent(NOTE_UNSAVED_FIRST);
     expect(linesOf(id)).toEqual([]);
     app.fail(null);
     await user.click(within(toast).getByRole("button", { name: "Повторить" }));
@@ -166,7 +175,7 @@ describe("setting a verdict over u1's handler", () => {
     await waitFor(() => expect(linesOf(id)).toEqual([{ finding: id, verdict: "false-positive", note: "ложная: место другое", at: AT }]));
   });
 
-  test("craft-9, craft-20: «Ваша оценка» heads the block, the four choices right under its line, the note after them, no hint; every box reserved", async () => {
+  test("craft-9, craft-20, p2-assess-critic-improve#improve-12: «Ваша оценка» heads the block, the four choices right under its line; the note only once a verdict is chosen, after them, so nothing clicked moves; every box reserved", async () => {
     const user = userEvent.setup({ delay: null });
     renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
     await loaded();
@@ -177,15 +186,20 @@ describe("setting a verdict over u1's handler", () => {
     const line = d.querySelector("[data-slot=verdict-line]") as HTMLElement;
     const group = d.querySelector("[data-slot=toggle-group]") as HTMLElement;
     const radios = within(group).getAllByRole("button");
-    const note = within(d).getByLabelText("Заметка к оценке");
-    const status = d.querySelector("[data-slot=note-status]") as HTMLElement;
     expect(radios.map((r) => r.textContent)).toEqual(["согласен", "не согласен", "не та серьёзность", "ложная находка"]);
-    // reading order: heading → the line → the four choices → the note → its status
-    const order = [heading, line, radios[0], radios[3], note, status];
-    for (let i = 1; i < order.length; i++) expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, `${i}`).toBeTruthy();
     // assess craft-4: before a verdict the line says nothing — the four unpressed choices say there is none and where
     // one is chosen; its box stays (Strict 1)
     expect(line).toHaveTextContent(/^$/);
+    // improve-12: a finding opened to read holds no empty 64 px field — the note follows the choice (Conventions 6)
+    expect(within(d).queryByLabelText("Заметка к оценке")).toBeNull();
+    expect(d.querySelector("[data-slot=note-status]")).toBeNull();
+    // the choice brings the note under the toggles: everything above it, the toggle clicked included, stays
+    await user.click(radios[0]);
+    const note = within(d).getByLabelText("Заметка к оценке");
+    const status = d.querySelector("[data-slot=note-status]") as HTMLElement;
+    // reading order: heading → the line → the four choices → the note → its status
+    const order = [heading, line, radios[0], radios[3], note, status];
+    for (let i = 1; i < order.length; i++) expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING, `${i}`).toBeTruthy();
     // improve-2 (2): the group follows the line itself — each toggle holds its own key's tooltip, no box around them
     expect(line.nextElementSibling).toBe(group);
     // the hint is gone: what it said is now the note's own status line
@@ -197,6 +211,7 @@ describe("setting a verdict over u1's handler", () => {
     expect(note).toHaveClass(...FIELD.textarea.split(" "));
     expect(status).toHaveClass("h-6");
     expect(status).toHaveTextContent(/^$/);
+    await waitFor(() => expect(linesOf(id)).toHaveLength(1));
   });
 
   test("improve-2 (1, 2), design-10: the detail's toggles are the shared choice toggles — Tab onto «согласен» opens its own tooltip «Оценить клавишей 1»; the pressed one is ink", async () => {
@@ -208,13 +223,13 @@ describe("setting a verdict over u1's handler", () => {
     await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
     expect(VERDICT_KEY_HINT).toBe("Оценить клавишей");
     expect(VERDICT_KEY_HINT.split(" ")).toHaveLength(2);
-    // the note's field, then Shift+Tab back onto the group's one stop: with nothing pressed, its first toggle
+    // the choice brings the note (improve-12); from its field Shift+Tab goes back onto the group's one stop, the pressed
+    // toggle
+    await user.click(within(detail(id)).getByRole("button", { name: "не согласен" }));
     await user.click(within(detail(id)).getByLabelText("Заметка к оценке"));
     await user.tab({ shift: true });
-    const agree = within(detail(id)).getByRole("button", { name: "согласен" });
-    expect(agree).toHaveFocus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Оценить клавишей1$/);
-    await user.click(within(detail(id)).getByRole("button", { name: "не согласен" }));
+    expect(within(detail(id)).getByRole("button", { name: "не согласен" })).toHaveFocus();
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Оценить клавишей2$/);
     // the theme's pencil, whatever its value: read off a span that wears the token
     const pencil = document.body.appendChild(Object.assign(document.createElement("span"), { className: "bg-pencil" }));
     await applyStylesheet();
@@ -233,30 +248,24 @@ describe("setting a verdict over u1's handler", () => {
     const status = () => detail(id).querySelector("[data-slot=note-status]") as HTMLElement;
     const field = () => within(detail(id)).getByLabelText("Заметка к оценке");
     await user.click(summary());
+    // the note follows the choice (improve-12)
+    await user.click(within(detail(id)).getByRole("button", { name: "согласен" }));
+    await waitFor(() => expect(linesOf(id)).toEqual([{ finding: id, verdict: "agree", note: null, at: AT }]));
     await writeNote(user, detail(id), "черновик");
-    expect(status()).toHaveTextContent(NOTE_UNSAVED_FIRST);
-    expect(within(status()).queryByRole("button")).toBeNull();
+    expect(status()).toHaveTextContent(NOTE_UNSAVED);
     // collapsed and expanded again: the draft is the view's, not the row's
     await user.click(summary());
     expect(detail(id)).toBeUndefined();
     await user.click(summary());
     expect(field()).toHaveValue("черновик");
-    expect(status()).toHaveTextContent(NOTE_UNSAVED_FIRST);
-    expect(status()).toHaveClass("h-6");
-    // the choice saves the draft with it
-    await user.click(within(detail(id)).getByRole("button", { name: "согласен" }));
-    expect(status()).toHaveTextContent(/^$/);
-    await waitFor(() => expect(linesOf(id)).toEqual([{ finding: id, verdict: "agree", note: "черновик", at: AT }]));
-    // a changed note after the choice: the line says so and its button saves it with the same verdict
-    await user.clear(field());
-    await user.paste("черновик, проверил ещё раз");
     expect(status()).toHaveTextContent(NOTE_UNSAVED);
     expect(status()).toHaveClass("h-6");
+    // its button saves it with the same verdict
     await user.click(within(status()).getByRole("button", { name: NOTE_SAVE }));
     expect(status()).toHaveTextContent(/^$/);
     await waitFor(() => expect(linesOf(id).map((l) => [l.verdict, l.note])).toEqual([
+      ["agree", null],
       ["agree", "черновик"],
-      ["agree", "черновик, проверил ещё раз"],
     ]));
   });
 
@@ -321,12 +330,16 @@ describe("setting a verdict over u1's handler", () => {
     const view = renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
     await loaded();
     const id = bodyRows()[17].dataset.rowId as string;
+    // every row of the page is another case's too (the keys' case rates the first one left without a verdict): this one
+    // reads only the lines it writes
+    const before = linesOf(id).length;
+    const mine = () => linesOf(id).slice(before);
     await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
     await user.click(within(detail(id)).getByRole("button", { name: "согласен" }));
-    await waitFor(() => expect(linesOf(id)).toHaveLength(1));
+    await waitFor(() => expect(mine()).toHaveLength(1));
     await user.click(within(detail(id)).getByRole("button", { name: "не та серьёзность" }));
     expect(detail(id).querySelector("[data-slot=verdict-line]")).toHaveTextContent(/^не та серьёзность · 19:41 МСК$/);
-    await waitFor(() => expect(linesOf(id).map((l) => l.verdict)).toEqual(["agree", "wrong-severity"]));
+    await waitFor(() => expect(mine().map((l) => l.verdict)).toEqual(["agree", "wrong-severity"]));
     await waitFor(() => {
       const s = view.store.getSnapshot().runs[KEY];
       expect(s?.status === "ready" ? s.run.findings.find((f) => f.id === id)?.verdict?.verdict : null).toBe("wrong-severity");

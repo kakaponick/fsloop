@@ -11,15 +11,15 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { UNIT_STATE_PLURAL, type UnitState } from "../../../shared/states.ts";
 import { NOUNS } from "../../../shared/text.ts";
-import { emptyStateText, glossaryLines, missingText, readPref } from "@/ui";
+import { emptyStateText, glossaryLines, missingText, readPref, writePref } from "@/ui";
 import { assertLayout, fitsRegion, FRAME, headerWidth, isSelectFilter, mergeWidths, pack, placeColumns, presetDetail, runQuery, SELECT_WIDTH, StatusBar, tableMinWidth, type FilterDef, type PackItem } from "@/table";
 import { GAP, OVERFLOW_WIDTH } from "../../table/toolbar.tsx";
-import { runKey as viewKey, type RunPrefs } from "../../table/view-state.ts";
+import { runKey as viewKey, tableKey, type RunPrefs } from "../../table/view-state.ts";
 import { applyStylesheet, contentWidth, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { COLUMNS, columnsFor, STATE_GLOSSARY } from "./columns.tsx";
 import { BAR_ORDER } from "./index.tsx";
-import { closingIds, DEFAULT_SORT, emptyFor, filtersFor, PRESETS, SEARCH, stateDetail, statesOf, stripStates, unitRows, unitStrip, type UnitRow } from "./query.ts";
+import { closingIds, DEFAULT_SORT, emptyFor, filtersFor, PRESETS, SEARCH, stateDetail, statesOf, stripStates, unitRows, unitStrip, UNITS_TABLE, type UnitRow } from "./query.ts";
 import { fixtureApp, keyOf, loadedRun, NOW, renderRun, renderUnits } from "./testing.tsx";
 import { stateWord } from "./words.ts";
 
@@ -52,6 +52,36 @@ const cell = (id: string, col: string) => row(id).querySelector(`td[data-col=${c
 const detail = (id: string) => document.querySelector(`tr[data-detail-for="${id}"]`) as HTMLElement;
 const loaded = () => waitFor(() => expect(bodyRows()).toHaveLength(42), { timeout: 4000 });
 const sortColumns = COLUMNS.flatMap((c) => (c.rank ? [{ id: c.id, rank: c.rank }] : []));
+
+describe("u17: what the row does not say, the detail says; a closed run whose units hold one state asks nothing", () => {
+  test("p2-assess-craft-units#craft-1: with «Коммит» out of the row (hidden in the columns menu, as it yields at 900), the opened unit names its commit", async () => {
+    const done = run.units.find((u) => u.state === "committed" && u.sha && u.commits.every((c) => c === u.sha)) as (typeof run.units)[number];
+    writePref(tableKey(UNITS_TABLE), { columns: { order: COLUMNS.map((c) => c.id), hidden: ["sha"] } });
+    renderUnits(fx, KEY, runPath(KEY, { view: "units", unit: done.id }));
+    await loaded();
+    await waitFor(() => expect(detail(done.id)).toBeTruthy());
+    const dt = [...detail(done.id).querySelectorAll("[data-slot=fact-list] dt")].find((d) => d.textContent === "Коммит");
+    expect(dt?.nextElementSibling).toHaveTextContent(done.sha as string);
+  });
+
+  test("distill (ux 2, ux 0 rung 2): a closed run whose units all hold one state draws no «Вид» and no «Состояние» — every slice is the whole or empty — and no status bar (craft-2)", async () => {
+    const one = { ...run, closed: true, units: run.units.map((u) => ({ ...u, state: "committed" as const })) };
+    renderRun(fx, one, runPath(KEY, { view: "units" }));
+    await loaded();
+    expect(screen.queryByRole("combobox", { name: "Вид" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: /^Состояние/ })).toBeNull();
+    // the pass still slices the run
+    expect(screen.getByRole("combobox", { name: /^Проход/ })).toBeInTheDocument();
+    expect(document.querySelector("[data-slot=status-bar]")).toBeNull();
+  });
+
+  test("distill: a closed run with units in more than one state keeps «Вид» and «Состояние»", async () => {
+    renderRun(fx, { ...run, closed: true }, runPath(KEY, { view: "units" }));
+    await loaded();
+    expect(screen.getByRole("combobox", { name: "Вид" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /^Состояние/ })).toBeInTheDocument();
+  });
+});
 
 describe("the view's configuration at the production shape", () => {
   test("craft-5: every header clears its width at the platform face — «Юнит» and «Проход» no longer clipped", () => {

@@ -1,7 +1,7 @@
 // fsloopUI's table machinery (DESIGN.md → Data Table; ui → Roles: data table, adaptive toolbar, status bar): the
 // table, its toolbar, search with history, filter controls, columns and row menus, the status bar and the view-state
 // store — also for views without a table. A view imports from here, never a second copy.
-export { assertLayout, clampWidth, defaultColumns, fitsRegion, FRAME, headerWidth, mergeWidths, moveColumn, placeColumns, SELECT_WIDTH, SLACK_MIN, tableMinWidth, toggleColumn, type ColumnFit, type ColumnLayout, type ColumnsState, type Placed } from "./columns.ts";
+export { assertLayout, clampWidth, defaultColumns, fitsRegion, FRAME, headerWidth, mergeWidths, placeColumns, SELECT_WIDTH, SLACK_MIN, tableMinWidth, toggleColumn, type ColumnFit, type ColumnLayout, type ColumnsState, type Placed } from "./columns.ts";
 export { CollapseAll, COLLAPSE_BLOCKED, collapseAllLabel, type CollapseAllProps } from "./collapse-all.tsx";
 export { ColumnsMenu, COLUMNS_LABEL, YIELDED, type ColumnsMenuProps } from "./columns-menu.tsx";
 export { arrivedText, CLOSE_LABEL, DataTable, OPEN_LABEL, revealRow, type CellContext, type DataTableProps, type EmptyWhen, type PartFailure, type TableColumn, type TableHandle, type TableNotice } from "./data-table.tsx";

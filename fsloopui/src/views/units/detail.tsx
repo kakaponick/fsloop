@@ -34,6 +34,9 @@ export interface UnitDetailProps {
   checks: readonly UnitCheck[] | null;
   /** The shared clock. */
   now: number;
+  /** Whether the unit's row shows «Коммит»; where it does not — yielded to the box or hidden — the detail names the
+   * commit (craft-1). A detail no table holds: the row's say. */
+  commitInRow?: boolean;
 }
 
 /** The lists' columns: one template per list, shared by its header row and its lines so they align. */
@@ -120,21 +123,25 @@ type FactKey = keyof typeof FACT;
 /** Each fact in the list's order: whether it holds for the unit as it is now, and its value — null when it has none.
  * What asks for action opens the list as its outcome rows (ux 9 → Facts: it is outcome, not a fact; craft-1): what
  * the unit still waits for and why it is blocked, then the facts. The title is the detail's head, never a fact. */
-function factRows(run: DetailRun, u: Unit): { key: FactKey; holds: boolean; value: ReactNode; outcome?: boolean }[] {
+function factRows(run: DetailRun, u: Unit, commitInRow: boolean): { key: FactKey; holds: boolean; value: ReactNode; outcome?: boolean; label?: string }[] {
   const failed = briefFailure(run, u);
   const open = u.state !== "committed";
   const waits = waitsOf(run.units, u);
+  const commits = u.commits.length ? u.commits : u.sha ? [u.sha] : [];
   return [
     { key: "waits", holds: waits.length > 0, value: waits.length ? <Waits run={run} ids={waits} /> : null, outcome: true },
     { key: "why", holds: Boolean(open && u.blockedWhy), value: open && u.blockedWhy ? u.blockedWhy : null, outcome: true },
     { key: "kind", holds: true, value: u.kind ?? <NotRecorded /> },
     { key: "tree", holds: Boolean(u.tree), value: u.tree ? <Mono>{u.tree}</Mono> : null },
     {
+      // the commits past the row's one; and where the row does not show «Коммит» — yielded to a narrow box, or hidden —
+      // the unit's commit itself, so «с каким коммитом?» is answered where the user looks (craft-1; ux 2)
       key: "commits",
-      holds: u.commits.some((c) => c !== u.sha),
-      value: u.commits.length ? (
+      holds: u.commits.some((c) => c !== u.sha) || (!commitInRow && commits.length > 0),
+      label: commits.length === 1 ? FACT.commit : FACT.commits,
+      value: commits.length ? (
         <span className="flex flex-wrap gap-x-3">
-          {u.commits.map((c) => (
+          {commits.map((c) => (
             <Mono key={c}>{c}</Mono>
           ))}
         </span>
@@ -146,12 +153,13 @@ function factRows(run: DetailRun, u: Unit): { key: FactKey; holds: boolean; valu
 
 /** The facts the row does not show, and only those that hold for the unit's state (ux 2): what it still waits for and
  * why it is blocked while it is not committed — first, as its outcome —, its own working copy, the commits beyond the
- * one in the row; the kind and the brief always. With `kept` — an open detail's facts — the rows are the ones it
+ * one in the row — or the unit's commit where the row does not show it (`commitInRow`) —; the kind and the brief always.
+ * With `kept` — an open detail's facts and their labels — the rows are the ones it opened with, under the labels they
  * opened with, whatever holds now: a value that emptied reads «—» in place (Strict 1). */
-export function unitFacts(run: DetailRun, u: Unit, kept?: ReadonlySet<string>): Fact[] {
-  return factRows(run, u)
+export function unitFacts(run: DetailRun, u: Unit, kept?: ReadonlyMap<string, string>, commitInRow = true): Fact[] {
+  return factRows(run, u, commitInRow)
     .filter((r) => (kept ? kept.has(r.key) : r.holds))
-    .map((r) => ({ key: r.key, label: FACT[r.key], value: r.value ?? <Dash />, outcome: r.outcome }));
+    .map((r) => ({ key: r.key, label: kept?.get(r.key) ?? r.label ?? FACT[r.key], value: r.value ?? <Dash />, outcome: r.outcome }));
 }
 
 /** «Закрывает N находок»: the findings the run gave the unit — the same set its row counts (Conventions 3) — as the
@@ -296,11 +304,11 @@ function Checks({ unit, checks, now, id }: { unit: Unit; checks: readonly UnitCh
   );
 }
 
-export function UnitDetail({ run, unit, checks, now }: UnitDetailProps) {
+export function UnitDetail({ run, unit, checks, now, commitInRow = true }: UnitDetailProps) {
   const base = `unit-${unit.id}`;
   const headed = useTitleCut(unit.id) || !unit.title;
-  // the fact rows this open shows, whatever a live change makes of them (Strict 1)
-  const [kept] = useState<ReadonlySet<string>>(() => new Set(factRows(run, unit).flatMap((r) => (r.holds ? [r.key] : []))));
+  // the fact rows this open shows, whatever a live change or a resize makes of them (Strict 1)
+  const [kept] = useState<ReadonlyMap<string, string>>(() => new Map(factRows(run, unit, commitInRow).flatMap((r) => (r.holds ? [[r.key, r.label ?? FACT[r.key]] as const] : []))));
   // how the unit was produced (ux 9 → Provenance): open while it is in work, waits or is blocked; once committed,
   // behind one «Подробнее». Decided once per open, so a unit committed under an open detail folds nothing (Strict 1).
   const [folded] = useState(() => unit.state === "committed");
@@ -319,7 +327,7 @@ export function UnitDetail({ run, unit, checks, now }: UnitDetailProps) {
               {unit.title || <NotRecorded />}
             </h3>
           )}
-          <FactList facts={unitFacts(run, unit, kept)} foldKey="unit" label={`Юнит ${unit.id}: факты`} />
+          <FactList facts={unitFacts(run, unit, kept, commitInRow)} foldKey="unit" label={`Юнит ${unit.id}: факты`} />
         </div>
         <Closes run={run} unit={unit} id={`${base}-closes`} now={now} />
         {folded ? (

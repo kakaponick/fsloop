@@ -157,19 +157,21 @@ export function nextSort(current: SortSpec | null, id: string): SortSpec {
   return { id, desc: true };
 }
 
-/** The filters with empty choices dropped, so «все» equals an absent key. */
-export function normalizeFilters(filters: Filters): Record<string, string[]> {
+/** The filters with empty choices dropped, so «все» equals an absent key; with `defined` — the ids of the filters the
+ * view defines — a stored key of a filter the view no longer has is dropped on read too (design-8: a removed filter),
+ * so no «Свой набор» and no active filter stands for a control the toolbar cannot show. */
+export function normalizeFilters(filters: Filters, defined?: readonly string[]): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  for (const [k, v] of Object.entries(filters)) if (v && v.length) out[k] = [...v].sort();
+  for (const [k, v] of Object.entries(filters)) if (v && v.length && (!defined || defined.includes(k))) out[k] = [...v].sort();
   return out;
 }
 
-export const sameFilters = (a: Filters, b: Filters): boolean => JSON.stringify(normalizeFilters(a)) === JSON.stringify(normalizeFilters(b));
+export const sameFilters = (a: Filters, b: Filters, defined?: readonly string[]): boolean => JSON.stringify(normalizeFilters(a, defined)) === JSON.stringify(normalizeFilters(b, defined));
 
 /** The preset whose filters equal the current ones, or null — «Свой набор». */
-export const presetOf = (filters: Filters, presets: readonly Preset[]): Preset | null => presets.find((p) => sameFilters(p.filters, filters)) ?? null;
+export const presetOf = (filters: Filters, presets: readonly Preset[], defined?: readonly string[]): Preset | null => presets.find((p) => sameFilters(p.filters, filters, defined)) ?? null;
 
-export const activeFilterCount = (filters: Filters): number => Object.keys(normalizeFilters(filters)).length;
+export const activeFilterCount = (filters: Filters, defined?: readonly string[]): number => Object.keys(normalizeFilters(filters, defined)).length;
 
 export function runQuery<R>({ rows, rowId, columns, filters, search, state, include, presets = [] }: QueryInput<R>): QueryResult<R> {
   const toks = tokens(state.search);

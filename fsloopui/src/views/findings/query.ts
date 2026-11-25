@@ -6,7 +6,6 @@ import { FINDING_STATUS, NOT_RECORDED, SEVERITY, stageOf, STEPS, VERDICT, type F
 import type { FilterDef, Preset, SearchDef } from "@/table";
 // From the file, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { DISPUTING, DONE_STATES, FACETS, FIX_STATES, MAJOR_UP, NONE, OBJECTED, OWN } from "@/finding/facets.ts";
-import { CAUSE } from "@/finding/words.ts";
 
 // ── ranks (table #2: states by rank, never by alphabet) ─────────────────────────────────────────
 
@@ -59,8 +58,6 @@ export const SEARCH: SearchDef<Finding> = {
 
 // ── filters (table #11): options over the run, counts from the query ───────────────────────────
 
-export const CAUSES = ["local", "component", "token", "conceptual"] as const;
-
 type FilterRun = Pick<Run, "findings" | "launches" | "units">;
 
 /** The «Отчёт» options: every launch that holds a finding, in the run's order, by its name — the run's launch names
@@ -73,10 +70,12 @@ export function reportOptions(run: FilterRun): { value: string; label: string }[
   return out;
 }
 
-/** The filters in toolbar order: the toolbar folds right to left, so «Отчёт» and «Оценка» come last and fold first
- * (assess cand-1): «Вид» already slices by the verdict («Без оценки», «С возражением») and the id names the report. */
+/** The filters in the order of the surface's question (improve-1; PRODUCT.md → Surfaces «Находки»): what was found,
+ * what the run decided, which I dispute, then where it came from — the toolbar folds right to left, so «Юнит» and
+ * «Отчёт» fold first. «Охват правки» and «Правка» are no filters (improve-1, design-7: no count link sets them, «интерфейс
+ * перегружен»); their columns stay in the columns menu, and a value a browser kept for them is dropped on read
+ * (`normalizeFilters`, design-8). */
 export function filtersFor(run: FilterRun): FilterDef<Finding>[] {
-  const commands = [...new Set(run.findings.map((f) => f.fixCommand).filter((c): c is string => Boolean(c)))].sort();
   const unitIds = [...new Set([...run.units.map((u) => u.id), ...run.findings.flatMap((f) => f.units)])];
   const title = new Map(run.units.map((u) => [u.id, u.title]));
   return [
@@ -87,16 +86,13 @@ export function filtersFor(run: FilterRun): FilterDef<Finding>[] {
       options: [{ value: MAJOR_UP, label: "major и выше" }, ...(["critical", "major", "minor"] as const).map((v) => ({ value: v, label: SEVERITY[v].compact })), { value: NONE, label: NOT_RECORDED }],
     },
     { id: "state", label: "Состояние", values: FACETS.state, options: (Object.keys(FINDING_STATUS) as FindingStatus[]).map((v) => ({ value: v, label: FINDING_STATUS[v].compact })), placeholder: "Найти состояние" },
-    { id: "unit", label: "Юнит", values: FACETS.unit, options: [...unitIds.map((id) => ({ value: id, label: title.has(id) ? `${id} «${title.get(id)}»` : id })), { value: NONE, label: "без юнита" }], placeholder: "Найти юнит" },
-    // the detail's words for the fix's reach, never the critic's raw value (f5 craft-3; ux 1)
-    { id: "cause", label: "Охват", values: FACETS.cause, options: [...CAUSES.map((v) => ({ value: v, label: CAUSE[v].fact })), { value: NONE, label: NOT_RECORDED }] },
-    { id: "command", label: "Правка", values: FACETS.command, options: [...commands.map((v) => ({ value: v, label: v })), { value: NONE, label: "без команды" }], placeholder: "Найти команду" },
-    { id: "report", label: "Отчёт", values: FACETS.report, options: reportOptions(run), placeholder: "Найти отчёт" },
     {
       id: "verdict",
       label: "Оценка",
       values: FACETS.verdict,
       options: [{ value: OBJECTED, label: "с возражением" }, ...(Object.keys(VERDICT) as Verdict[]).map((v) => ({ value: v, label: VERDICT[v].compact })), { value: NONE, label: "без оценки" }],
     },
+    { id: "report", label: "Отчёт", values: FACETS.report, options: reportOptions(run), placeholder: "Найти отчёт" },
+    { id: "unit", label: "Юнит", values: FACETS.unit, options: [...unitIds.map((id) => ({ value: id, label: title.has(id) ? `${id} «${title.get(id)}»` : id })), { value: NONE, label: "без юнита" }], placeholder: "Найти юнит" },
   ];
 }
