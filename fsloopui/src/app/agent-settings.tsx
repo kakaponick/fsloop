@@ -1,19 +1,20 @@
 // The parts the run's agent-settings dialogs share — «Модели агентов» and «Критики прогона» (surfaces/critics.md →
-// BLOCKS «The family's shared part»): the fact row that opens one, the dialog with its reserved description and its
-// reset, a setting's 44 px row, the read-only value, the pencil square, a line's launch as a link to its report
-// (`LaunchSince`), the loading box at the rows' height, and the optimistic save. Both dialogs are one
-// family because they are built from these: they save the same way (at once, reverting with a toast on failure — rules/ui
-// → Conventions 6; ui → Toggles) and mark the operator's departures from default the same way (DESIGN.md → The Pencil
-// Rule). Nothing in them moves on a change (rules/ui → Strict 1): rows keep their order and height, a value its box.
+// BLOCKS «The family's shared part»): the dialog with its reserved description and its reset, a setting's 44 px row,
+// the read-only value, the pencil square, a line's launch as a link to its report (`LaunchSince`), the loading box at
+// the rows' height, and the optimistic save. Both dialogs are one family because they are built from these: they save
+// the same way (at once, reverting with a toast on failure — rules/ui → Conventions 6; ui → Toggles), mark the
+// operator's departures from default the same way (DESIGN.md → The Pencil Rule) and say what a setting does on its
+// line 2 at rest. Nothing in them moves on a change (rules/ui → Strict 1): rows keep their order and height, a value
+// its box.
 import { useState, type ReactElement, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { ServedRun } from "../../shared/model.ts";
-import type { Tone } from "../../shared/states.ts";
 import { cn } from "@/lib/utils";
-import { AppDialog, Button, Dot, GROUP_HEADING, Hint, Loading, MarginCell, notify, OwnMark, PartFailed, partFailedText, RETRY, ROW_RULE } from "../ui/index.ts";
+import { AppDialog, Button, GROUP_HEADING, Hint, LINK_CLIP, Loading, MarginCell, notify, OwnMark, RETRY, ROW_RULE } from "../ui/index.ts";
 import { useClock } from "./clock.tsx";
+import { ASK_LINE, AskAfter } from "./facts.tsx";
 import { LINK_CLASS, objectHref } from "./links.tsx";
-import { OWN_CHOICE, RESET_ALL, type AroundLaunch } from "./words.ts";
+import { OWN_CHOICE, OWN_LEGEND, OWN_MARK, RESET_ALL, type AroundLaunch, type Unread } from "./words.ts";
 
 /** A chosen value after the pencil square, «ваш выбор» in its title (craft-1); a screen reader hears it from the
  * control's name (`ownLabel`). */
@@ -47,11 +48,13 @@ const INK: Record<LineInk, string> = { rest: "text-muted-foreground", changed: "
 /** The id of a row's second line, from its word's: a row's select is described by it (`CountSelect` → `describedBy`). */
 export const lineId = (wordId: string): string => `${wordId}-line`;
 
-/** A row's second line: its ink, its whole text for the title, what it draws. */
+/** A row's second line: its ink, its whole text for the title, what it draws, and — a launch that went against the
+ * choice — what the operator does about it, kept whole after the part that gives way (improve-14). */
 export interface Line {
   ink: LineInk;
   title: string;
   body: ReactNode;
+  ask?: string;
 }
 export const textLine = (ink: LineInk, text: string): Line => ({ ink, title: text, body: text });
 
@@ -75,11 +78,10 @@ export function LaunchSince({ run, launch, words, onLeave }: { run: ServedRun; l
   );
 }
 
-export const launchLine = (ink: LineInk, run: ServedRun, launch: { id: string; name: string }, words: AroundLaunch, onLeave: () => void): Line => ({
-  ink,
-  title: `${words.before}${launch.name}${words.after}`,
-  body: <LaunchSince run={run} launch={launch} words={words} onLeave={onLeave} />,
-});
+export const launchLine = (ink: LineInk, run: ServedRun, launch: { id: string; name: string }, words: AroundLaunch, onLeave: () => void, ask?: string): Line => {
+  const said = `${words.before}${launch.name}${words.after}`;
+  return { ink, title: ask ? `${said} · ${ask}` : said, body: <LaunchSince run={run} launch={launch} words={words} onLeave={onLeave} />, ask };
+};
 
 /** A setting's row, 44 px (DESIGN.md → Layout, Heights); a row whose line 2 runs across it, 52: 4 + 28 + 16 + 4. */
 export const SETTING_ROW = 44;
@@ -105,10 +107,11 @@ export interface SettingRowProps {
   wordId?: string;
   /** The word's other name, in its title only — the role's agent id, the lens: one name per row (craft-3, craft-4). */
   alias?: string;
-  /** Line 2, the status; `title` its whole text. */
+  /** Line 2, the status; `title` its whole text; `ask` what the operator does, kept whole at its end. */
   line: ReactNode;
   title: string;
   ink: LineInk;
+  ask?: string;
   /** A launch contradicted the choice: the amber dot in the margin. */
   missed: boolean;
   /** The controls take line 1 beside the word and line 2 runs across the row, 52 px: for a row whose controls would
@@ -118,11 +121,12 @@ export interface SettingRowProps {
   children: ReactNode;
 }
 
-/** A setting's row: 44 px on the list row's metrics — the margin holding only the amber dot of a mismatch, its rule
- * dropped (it would run down rows that hold nothing: craft-9), line 1 the word with the control(s) at the right, line 2
- * the status, one line cut at the end and whole in its title. It rules itself (`ROW_RULE`), the list's last row not, so
- * nothing round the list draws a rule of its own. `across`: the controls on line 1, line 2 under the whole row. */
-export function SettingRow({ setting, word, wordId, alias, line, title, ink, missed, across = false, children }: SettingRowProps) {
+/** A setting's row: 44 px on the list row's metrics — the margin holding only the amber dot of a mismatch, with no
+ * rule (a list of settings has no row state to rule: p3 design check, critics craft-5), line 1 the word with the
+ * control(s) at the right, line 2 the status, one line cut at the end and whole in its title — a link in it underlined
+ * inside the clip (`LINK_CLIP`, models craft-1). It rules itself (`ROW_RULE`), the list's last row not, so nothing round
+ * the list draws a rule of its own. `across`: the controls on line 1, line 2 under the whole row. */
+export function SettingRow({ setting, word, wordId, alias, line, title, ink, ask, missed, across = false, children }: SettingRowProps) {
   const name = (
     <>
       <span id={wordId} data-slot="setting-word" title={alias} className={cn("block h-5 truncate text-sm font-semibold text-foreground", across && "min-w-0 flex-1")}>
@@ -136,15 +140,15 @@ export function SettingRow({ setting, word, wordId, alias, line, title, ink, mis
     </>
   );
   const second = (
-    <span id={wordId && lineId(wordId)} data-slot="setting-line" title={title} className={cn("block h-4 truncate text-xs", INK[ink], across && "pr-3")}>
-      {line}
+    <span id={wordId && lineId(wordId)} data-slot="setting-line" title={title} className={cn("text-xs", ask ? ASK_LINE : "block truncate", LINK_CLIP, INK[ink], across && "pr-3")}>
+      {ask ? <AskAfter cause={line} ask={ask} /> : line}
     </span>
   );
   const controls = <span className="flex shrink-0 items-center gap-2">{children}</span>;
   return (
     <li data-slot="setting-row" data-key={setting} className={cn("flex min-w-0 items-stretch", ROW_RULE, "last:after:hidden", across ? "h-13" : "h-11")}>
       {/* the dot sits on line 1's centre: 4 + 10 beside a 20 px line, 4 + 14 beside the 28 px controls */}
-      <MarginCell data-slot="setting-margin" tone={missed ? "warning" : undefined} className={cn("border-r-0", across ? "py-2" : "py-1")} />
+      <MarginCell data-slot="setting-margin" ruled={false} tone={missed ? "warning" : undefined} className={across ? "py-2" : "py-1"} />
       {across ? (
         <span className="flex min-w-0 flex-1 flex-col py-1 pl-2">
           <span data-slot="setting-head" className="flex h-7 min-w-0 items-center gap-2">
@@ -173,19 +177,45 @@ export const SettingList = ({ children, className }: { children: ReactNode; clas
   </ul>
 );
 
+/** The description: the pencil square's legend, then the dialog's own line — or, a settings file that cannot be read,
+ * what failed and, on line 2, its cause giving way to the fix (models craft-3). Two lines reserved, so no state of it
+ * moves a row. */
+function Description({ text }: { text: string | Unread }) {
+  if (typeof text !== "string")
+    return (
+      <span data-slot="settings-description" title={`${text.lead}: ${text.cause} · ${text.ask}`} className="block min-h-10">
+        <span className="block truncate">{text.lead}</span>
+        <span className={ASK_LINE}>
+          <AskAfter cause={text.cause} ask={text.ask} />
+        </span>
+      </span>
+    );
+  return (
+    <span data-slot="settings-description" title={`■ ${OWN_LEGEND} ${text}`} className="line-clamp-2 block min-h-10">
+      <span title={OWN_CHOICE} className="inline-flex align-middle">
+        <OwnMark />
+      </span>
+      <span className="sr-only">{OWN_MARK}</span> {OWN_LEGEND} {text}
+    </span>
+  );
+}
+
 export interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The row's «изменить» / «показать»: it opens the dialog and takes focus back on close. */
+  /** The control that opens the dialog, named by its title; it takes focus back on close. */
   trigger: ReactElement;
   title: string;
-  /** One running line, two lines reserved for the longest of its texts, so a closing run's shorter one moves no row. */
-  description: string;
+  /** The dialog's line after the pencil square's legend, or the unread file's failure. */
+  description: string | Unread;
   /** Whether the operator can change the settings now; null — the run is not read yet. The reset appears once the run
    * first reads writable and stays for the rest of the visit; until the run is read its box is reserved, and a box
    * once reserved stays until the dialog closes, so a run that reads unwritable moves nothing (verdict-2 code-1). */
   writable: boolean | null;
-  /** Why «Вернуть все по умолчанию» cannot run now; null — it can. */
+  /** The height of every row the dialog can hold: «Загрузка…» stands in it while the run is unread, and the rows that
+   * land keep it for the rest of the visit — a run whose rows are fewer (improve-5) moves nothing (Strict 1). */
+  loadingHeight: number;
+  /** Why «Вернуть все по умолчанию» cannot run now, per cause (models craft-4); null — it can. */
   resetReason: string | null;
   /** The reset armed in place, naming what it discards («Вернуть 2 настройки по умолчанию?»): the first click arms it,
    * the second resets, leaving the button disarms it (ui → Destructive action, inside a modal; craft-10). None — one
@@ -195,14 +225,18 @@ export interface SettingsDialogProps {
   /** The body's scroll pad where a heading sticks in it (AppDialog's `scrollPad`). */
   scrollPad?: string;
   className?: string;
+  /** The rows, drawn once the run is read. */
   children: ReactNode;
 }
 
-export function SettingsDialog({ open, onOpenChange, trigger, title, description, writable, resetReason, resetAsk, onReset, scrollPad, className, children }: SettingsDialogProps) {
+export function SettingsDialog({ open, onOpenChange, trigger, title, description, writable, loadingHeight, resetReason, resetAsk, onReset, scrollPad, className, children }: SettingsDialogProps) {
   // the footer of this visit: its box reserved while the run is unread, the reset once it reads writable — never less
   const [footer, setFooter] = useState<"box" | "reset" | null>(null);
   const want = writable ? "reset" : writable === null ? "box" : null;
   if (open && want && footer !== "reset" && footer !== want) setFooter(want);
+  // the rows' box of this visit: held at the loading height once the dialog opened on an unread run
+  const [held, setHeld] = useState(false);
+  if (open && writable === null && !held) setHeld(true);
   const [armed, setArmed] = useState(false);
   if (armed && resetReason) setArmed(false);
   const asking = armed && resetAsk !== undefined;
@@ -216,17 +250,14 @@ export function SettingsDialog({ open, onOpenChange, trigger, title, description
       onOpenChange={(next) => {
         if (!next) {
           setFooter(null);
+          setHeld(false);
           setArmed(false);
         }
         onOpenChange(next);
       }}
       trigger={trigger}
       title={title}
-      description={
-        <span data-slot="settings-description" title={description} className="line-clamp-2 block min-h-10">
-          {description}
-        </span>
-      }
+      description={<Description text={description} />}
       scrollPad={scrollPad}
       className={className}
       footer={
@@ -243,32 +274,14 @@ export function SettingsDialog({ open, onOpenChange, trigger, title, description
         )
       }
     >
-      {children}
-    </AppDialog>
-  );
-}
-
-/** The fact row's value: what the settings are — «все по умолчанию», the count off default, or the amber count a
- * launch contradicted; a file that cannot be read fails in its place — then « · » and the dialog's own control. One
- * line from the card, so it stands before the run is read; the control keeps its place at the line's end. */
-export function SettingsFact({ slot, file, error, summary, dialog }: { slot: string; file: string; error: string | null; summary: { text: string; tone: Tone | null; title: string }; dialog: ReactNode }) {
-  return (
-    <span className="flex h-5 min-w-0 items-center">
-      {error ? (
-        <span data-slot={slot} title={partFailedText(file, error)} className="min-w-0 truncate">
-          <PartFailed what={file} cause={error} className="min-h-0 max-w-full flex-nowrap [&>span:last-child]:truncate" />
-        </span>
+      {writable === null ? (
+        <SettingsLoading height={loadingHeight} />
       ) : (
-        <span data-slot={slot} title={summary.title} className="flex min-w-0 items-center gap-2">
-          {summary.tone && <Dot tone={summary.tone} />}
-          <span className="min-w-0 truncate">{summary.text}</span>
-        </span>
+        <div data-slot="settings-rows" style={held ? { minHeight: loadingHeight } : undefined}>
+          {children}
+        </div>
       )}
-      <span aria-hidden="true" className="shrink-0 whitespace-pre text-muted-foreground">
-        {" · "}
-      </span>
-      {dialog}
-    </span>
+    </AppDialog>
   );
 }
 
@@ -278,7 +291,8 @@ const readBack = (saved: { at: string } | null | undefined, mine: { at: string }
 /** The optimistic save of a settings dialog: a change shows at once, as the overlay over the run's saved choices, until
  * the run reads it back (its `at` as new as the operator's) — then the entry is dropped and the run's choice stands; a
  * failed write takes its own entries back — a later choice on the same key keeps its place — and raises the failure's
- * toast with «Повторить». The optimistic `at` is read from the clock at the moment of the choice. */
+ * toast, titled by what did not save (models craft-2), with «Повторить». The optimistic `at` is read from the clock at
+ * the moment of the choice. */
 export function useSettingsSave<Change, C extends { at: string }, K extends string = string>({
   saved,
   choiceOf,
@@ -290,7 +304,7 @@ export function useSettingsSave<Change, C extends { at: string }, K extends stri
   choiceOf: (key: K, change: Change, at: string) => C;
   /** The write; it returns the saved choices by key. */
   write: (changes: Partial<Record<K, Change>>) => Promise<Partial<Record<K, C>>>;
-  failed: { title: string; cause: (message: string) => string };
+  failed: { title: (keys: K[]) => string; cause: (message: string) => string };
 }) {
   const clock = useClock();
   const [overlay, setOverlay] = useState<Partial<Record<K, C>>>({});
@@ -325,7 +339,7 @@ export function useSettingsSave<Change, C extends { at: string }, K extends stri
         setOverlay((o) => settle(o, saved));
       } catch (e) {
         setOverlay((o) => settle(o, null));
-        notify.error(failed.title, { cause: failed.cause(e instanceof Error ? e.message : String(e)), action: { label: RETRY, onClick: () => save(changes) } });
+        notify.error(failed.title(keysOf(changes)), { cause: failed.cause(e instanceof Error ? e.message : String(e)), action: { label: RETRY, onClick: () => save(changes) } });
       }
     })();
   }

@@ -12,7 +12,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, test, vi } from "vitest";
-import { runCritics, type CriticChoices, type CriticLaunch, type CriticLocks, type LockReason, type NeverReason } from "../../shared/critics.ts";
+import { LENSES, runCritics, stageOf, type CriticChoices, type CriticLaunch, type CriticLocks, type LockReason, type NeverReason } from "../../shared/critics.ts";
 import type { ServedRun } from "../../shared/model.ts";
 import { roleModels } from "../../shared/models.ts";
 import { ApiProvider, type Api, type CriticsBody, type SavedCritics } from "@/api";
@@ -21,7 +21,7 @@ import { UiProvider } from "../ui/provider.tsx";
 import { ClockProvider } from "./clock.tsx";
 import { CriticsDialog } from "./critics-dialog.tsx";
 import { textWidth } from "./layout-testing.ts";
-import { abMissed, INLINE_LINE, lensMissed } from "./words.ts";
+import { AB_DOES, abMissed, criticsSaveFailed, INLINE_LINE, LENS_DOES, lensMissed, TELL_THE_RUN } from "./words.ts";
 
 /** 24.11.2026 12:00 МСК. */
 const NOW = Date.parse("2026-11-24T09:00:00Z");
@@ -105,12 +105,15 @@ const trigger = (r: HTMLElement, name?: RegExp) => (name ? within(r).getByRole("
 const options = () => screen.getAllByRole("option").map((o) => o.textContent);
 
 describe("the dialog of the run's critics", () => {
-  test("(2) the title, the description, the six stages and A/B in the run's order, 13 lens rows and 2 assessments", async () => {
+  test("(2) craft-1, craft-3, improve-4, improve-5: the title, the description, the six stages and A/B in the run's order, the 11 lenses this run launches and 2 assessments; at rest line 2 says what the critic does, then its launches if any", async () => {
     const { dialog } = await open(runOf());
-    // craft-8, craft-13: one line that says what the rows do not — that the A/B group closes the list below the fold
-    const description = "Критики по этапам прогона, в конце — разборы A и B критика дизайна";
-    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent(new RegExp(`^${description}$`));
-    expect(textWidth(description)).toBeLessThanOrEqual(720 - 2 - 32 - 32);
+    // craft-3: no repeat of the title and the headings — the pencil square's legend, then that a choice saves at once,
+    // acts from the next launch and leaves a running critic as it is, in the two lines reserved
+    const legend = "— ваш выбор, без него — по умолчанию.";
+    const said = "Выбор сохраняется сразу и действует со следующего запуска критика; критик, который уже работает, закончит по прежней настройке";
+    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent(new RegExp(`^квадрат ${legend} ${said}$`));
+    expect(textWidth(`■ ${legend} ${said}`)).toBeLessThanOrEqual(2 * (720 - 2 - 32 - 32) - 60);
+    expect(textWidth(`■ ${legend} ${said}`)).toBeGreaterThan(720 - 2 - 32 - 32);
     const headings = [...dialog.querySelectorAll("[data-slot=group-heading]")].map((h) => [h.querySelector("h3 span")?.textContent, h.querySelector("[data-slot=group-count]")?.textContent]);
     expect(headings).toEqual([
       ["карта", ""],
@@ -128,27 +131,43 @@ describe("the dialog of the run's critics", () => {
       "review.code",
       "review.runtime",
       "review.craft",
-      "review.parity",
       "verdict.craft-verdict",
       "verdict.code-verdict",
       "assess.craft-assess",
-      "assess.parity-assess",
       "assess.improve",
       "integrate.craft-verdict",
       "A",
       "B",
     ]);
+    // improve-5: no source — the two parity critics never run here, so they have no row
+    expect(row(dialog, "review.parity")).toBeNull();
+    expect(dialog).not.toHaveTextContent("не запускается");
     const map = row(dialog, "map.craft-assess");
-    // craft-4: the lens id is the word's title, never line 2's lead; line 2 holds the launches alone
+    // craft-4: the lens id is the word's title, never line 2's lead
     expect(map.querySelector("[data-slot=setting-word]")).toHaveTextContent(/^Исходный дизайн$/);
     expect(map.querySelector("[data-slot=setting-word]")).toHaveAttribute("title", "craft assess");
     expect(trigger(map)).toHaveTextContent(/^запускать$/);
-    expect(line(map)).toHaveTextContent(/^2 запуска$/);
+    // craft-1: what the critic checks, before any click; the count after it, only above 0 (improve-4)
+    expect(line(map)).toHaveTextContent(/^снимает и оценивает поверхности до правок · 2 запуска$/);
     expect(dialog.querySelector("[data-slot=setting-line] .font-mono")).toBeNull();
-    expect(line(row(dialog, "review.runtime"))).toHaveTextContent(/^0 запусков$/);
+    expect(line(row(dialog, "review.runtime"))).toHaveTextContent(/^проверяет серверную часть юнитов$/);
+    expect(dialog).not.toHaveTextContent("0 запусков");
     expect(line(map)).toHaveClass("text-muted-foreground");
     // the spend of the assessments: 6 sub-agents of three craft launches
     expect([...dialog.querySelectorAll("[data-slot=group-heading]")].at(-1)?.querySelector("p")).toHaveTextContent(/^в этом прогоне 6 разборов · 6,3 млн токенов$/);
+  });
+
+  test("craft-1: each lens's two forms — what it does at rest, what is lost once off — come from one map; the rest form with a launch count reads whole beside the value box", () => {
+    expect(Object.keys(LENS_DOES)).toHaveLength(13);
+    const over = Object.values(LENS_DOES).filter(({ does }) => textWidth(`${does} · 12 запусков`, { size: 12 }) > LENS_ROOM);
+    expect(over).toEqual([]);
+    for (const [key, { does, lost }] of Object.entries(LENS_DOES)) {
+      expect(does).not.toMatch(/гейт|^\d/);
+      const lens = LENSES.find((l) => l.key === key);
+      expect(textWidth(`${lens && stageOf(lens.stage).next} — ${lost}`, { size: 12 })).toBeLessThanOrEqual(LENS_ROOM);
+    }
+    expect(LENS_DOES["review.runtime"]).toEqual({ does: "проверяет серверную часть юнитов", lost: "серверную часть юнитов никто не проверит" });
+    for (const does of Object.values(AB_DOES)) expect(textWidth(does, { size: 12 })).toBeLessThanOrEqual(ACROSS_ROOM);
   });
 
   test("craft-11: no group is a landmark of its own — its h3 names it", async () => {
@@ -177,15 +196,15 @@ describe("the dialog of the run's critics", () => {
     expect(calls).toEqual([{ run: KEY, lenses: { "review.runtime": false } }]);
   });
 
-  test("craft-12: each select is described by its row's line 2 — the launches at rest, the consequence once changed", async () => {
+  test("craft-12: each select is described by its row's line 2 — what it does and its launches at rest, the consequence once changed", async () => {
     const { user, dialog } = await open(runOf());
     const map = row(dialog, "map.craft-assess");
     expect(trigger(map)).toHaveAccessibleName("Исходный дизайн запускать");
-    expect(trigger(map)).toHaveAccessibleDescription("2 запуска");
+    expect(trigger(map)).toHaveAccessibleDescription("снимает и оценивает поверхности до правок · 2 запуска");
     await user.click(trigger(map));
     await user.click(screen.getByRole("option", { name: /^не запускать/ }));
     expect(trigger(map)).toHaveAccessibleDescription("со следующей карты — у поверхностей не будет базовых находок");
-    expect(trigger(row(dialog, "A"), /^Разбор A Запуск/)).toHaveAccessibleDescription("эвристики и баллы critique");
+    expect(trigger(row(dialog, "A"), /^Разбор A Запуск/)).toHaveAccessibleDescription("ставит интерфейсу баллы по правилам дизайна");
   });
 
   test("(5) a critic of that lens already running keeps its setup, and its line says so", async () => {
@@ -208,20 +227,22 @@ describe("the dialog of the run's critics", () => {
     expect(within(craft).getByRole("link", { name: "critic craft" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-review-critic-craft`);
   });
 
-  test("(7) verdict craft-5: not applied — a lens off, yet launched after the choice: the amber margin dot, the models' one frame for a mismatch, the launch a link", async () => {
+  test("(7) verdict craft-5, improve-14: not applied — a lens off, yet launched after the choice: the amber margin dot, the models' one frame for a mismatch, the launch a link, what to do kept whole after it", async () => {
     const { dialog } = await open(runOf({ choices: { lenses: { "review.craft": { run: false, at: at(18) } }, assessments: {} } }));
     const craft = row(dialog, "review.craft");
     expect(craft.querySelector("[data-slot=setting-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    expect(line(craft)).toHaveTextContent(/^запуск «critic craft» всё равно прошёл — сообщите в сессии прогона$/);
+    expect(line(craft)).toHaveTextContent(/^запуск «critic craft» всё равно прошёл · сообщите в сессии прогона$/);
     expect(within(line(craft)).getByRole("link", { name: "critic craft" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-review-critic-craft`);
     // two inks, as in «Модели агентов»: the amber dot marks the mismatch
     expect(line(craft)).toHaveClass("text-ink-2");
     expect(textWidth(line(craft).textContent ?? "", { size: 12 })).toBeLessThanOrEqual(LENS_ROOM);
-    // tga a098a7d4's longest critic launch name: the line keeps one line, cut at its end, whole in its title
+    // tga a098a7d4's longest critic launch name: the line keeps one line; the launch's part gives way, the ask keeps its
+    // width, the whole in the title
     const around = lensMissed;
-    expect(`${around.before}verdict · craft integrate · запуск 2${around.after}`).toBe("запуск «verdict · craft integrate · запуск 2» всё равно прошёл — сообщите в сессии прогона");
-    expect(line(craft)).toHaveClass("truncate");
-    expect(line(craft)).toHaveAttribute("title", "запуск «critic craft» всё равно прошёл — сообщите в сессии прогона");
+    expect(`${around.before}verdict · craft integrate · запуск 2${around.after} · ${TELL_THE_RUN}`).toBe("запуск «verdict · craft integrate · запуск 2» всё равно прошёл · сообщите в сессии прогона");
+    expect(line(craft).querySelector("[data-slot=ask-cause]")).toHaveClass("min-w-0", "truncate");
+    expect(line(craft).querySelector("[data-slot=wait-ask]")).toHaveClass("shrink-0");
+    expect(line(craft)).toHaveAttribute("title", "запуск «critic craft» всё равно прошёл · сообщите в сессии прогона");
   });
 
   test("craft-15: each heading in the dialog stands between two rules, so it opens its group and never reads as the foot of the row above", async () => {
@@ -229,6 +250,8 @@ describe("the dialog of the run's critics", () => {
     const headings = [...dialog.querySelectorAll("[data-slot=group-heading]")];
     expect(headings).toHaveLength(7);
     for (const h of headings) expect(h).toHaveClass("border-t", "border-b", "border-rule");
+    // craft-5: over a list of settings the heading's margin drops its rule, as its rows' do — no orphan tick
+    for (const h of headings) expect(h.querySelector("[data-slot=list-margin]")?.className).not.toMatch(/border-r/);
   });
 
   test("code-16: before the run is read, the loading box has the rows' height — 13 lens rows of 44 px and 2 assessments of 52 under 6 headings of 28 and one of 48, and the list's border", async () => {
@@ -253,16 +276,17 @@ describe("the dialog of the run's critics", () => {
       around(abMissed({ reason: "mode", children: 0, models: [] })),
       around(abMissed({ reason: "model", children: 2, models: ["claude-opus-4-5", "claude-sonnet-4-5"] })),
     ];
-    // verdict craft-5: the models' one frame for a launch that went against the choice; cand-3: DEGRADED in its meaning
+    // verdict craft-5: the models' one frame for a launch that went against the choice, then what to do (improve-14);
+    // cand-3: DEGRADED in its meaning
     expect(lines).toEqual([
       "отчёт помечается DEGRADED — разбор без независимого взгляда; модель — в «Модели агентов»",
-      "запуск «craft · notifications» ушёл с 12 отдельными агентами — сообщите в сессии прогона",
-      "запуск «craft · notifications» ушёл с 1 отдельным агентом — сообщите в сессии прогона",
-      "запуск «craft · notifications» ушёл без отдельных агентов — сообщите в сессии прогона",
-      "запуск «craft · notifications» вёл разбор на opus, sonnet — сообщите в сессии прогона",
+      "запуск «craft · notifications» ушёл с 12 отдельными агентами",
+      "запуск «craft · notifications» ушёл с 1 отдельным агентом",
+      "запуск «craft · notifications» ушёл без отдельных агентов",
+      "запуск «craft · notifications» вёл разбор на opus, sonnet",
     ]);
-    expect(lines.map((l) => l.split(" ").length)).toEqual([13, 14, 14, 13, 14]);
-    for (const l of lines) expect(textWidth(l, { size: 12 })).toBeLessThanOrEqual(ACROSS_ROOM);
+    expect(lines.map((l) => l.split(" ").length)).toEqual([13, 9, 9, 8, 9]);
+    for (const l of lines) expect(textWidth(l === INLINE_LINE ? l : `${l} · ${TELL_THE_RUN}`, { size: 12 })).toBeLessThanOrEqual(ACROSS_ROOM);
   });
 
   test("code-42: the body takes the A/B heading's exported scroll pad through AppDialog, with no structural selector", async () => {
@@ -276,16 +300,17 @@ describe("the dialog of the run's critics", () => {
     const { dialog } = await open(runOf({ choices: { lenses: {}, assessments: { A: { ...both, mode: "inline" }, B: both } } }));
     const a = row(dialog, "A");
     expect(a.querySelector("[data-slot=setting-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    expect(line(a)).toHaveTextContent(/^запуск «critic craft» ушёл с 2 отдельными агентами — сообщите в сессии прогона$/);
+    expect(line(a)).toHaveTextContent(/^запуск «critic craft» ушёл с 2 отдельными агентами · сообщите в сессии прогона$/);
     expect(within(line(a)).getByRole("link", { name: "critic craft" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-review-critic-craft`);
     expect(line(a)).toHaveClass("text-ink-2");
   });
 
-  // craft-1, craft-2: a lens a gate needs reads «обязателен» as text, its line 2 the reason alone — no dead select
+  // craft-1, craft-2: a lens a gate needs reads «обязателен» as text, its line 2 the reason alone in plain words
+  // (craft-6: no «гейт») — no dead select
   test.each<[LockReason, string, string]>([
-    ["review-gate", "review.code", "гейт ревью ждёт отчёт критика кода — без него прогон встанет"],
-    ["verdict-gate", "verdict.craft-verdict", "гейт ждёт проверки каждой исправленной находки"],
-    ["source", "review.parity", "прогон переносит старую систему — гейты ждут критика переноса"],
+    ["review-gate", "review.code", "ревью не пройдёт без отчёта критика кода — прогон остановится"],
+    ["verdict-gate", "verdict.craft-verdict", "прогон не пойдёт дальше, пока не проверено каждое исправление"],
+    ["source", "review.parity", "прогон переносит старую систему — без сверки переноса этап не пройдёт"],
     ["next-pass", "assess.improve", "следующий проход строится из найденных улучшений"],
     ["carried", "assess.improve", "проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения"],
     ["bar", "assess.craft-assess", "цель прогона меряется баллами слепого критика дизайна"],
@@ -299,19 +324,29 @@ describe("the dialog of the run's critics", () => {
     expect(textWidth(text, { size: 12 })).toBeLessThanOrEqual(LENS_ROOM);
   });
 
-  test.each<[NeverReason, string, string]>([
-    ["no-source", "review.parity", "прогон ничего не переносит из старой системы"],
-    ["no-passes", "assess.improve", "в прогоне нет проходов — приёмки не будет"],
-    ["no-next-pass", "assess.improve", "это последний проход — следующего не будет"],
-    // the heading names the stage: line 2 does not repeat it
-    ["stage-passed", "map.craft-assess", "этап в этом прогоне пройден"],
-  ])("(9) craft-1: never runs for %s — «не запускается» as text, the reason on line 2", async (reason, key, text) => {
-    const { dialog } = await open(runOf({ locks: { locked: {}, never: { [key]: reason } } }));
-    const r = row(dialog, key);
-    expect(within(r).queryByRole("combobox")).toBeNull();
-    expect(value(r)).toHaveTextContent(/^не запускается$/);
-    expect(line(r)).toHaveTextContent(new RegExp(`^${text}$`));
-    expect(textWidth(text, { size: 12 })).toBeLessThanOrEqual(LENS_ROOM);
+  test.each<[NeverReason, string]>([
+    ["no-source", "review.parity"],
+    ["no-passes", "assess.improve"],
+    ["no-next-pass", "assess.improve"],
+    ["stage-passed", "decompose.shape"],
+  ])("(9) improve-5, craft-4: a lens that never runs here (%s) has no row — no value that shares «не запускать»'s verb", async (reason, key) => {
+    const { dialog } = await open(runOf({ locks: { locked: { ...LOCKS.locked, "assess.improve": "next-pass" }, never: { [key]: reason } } }));
+    expect(row(dialog, key)).toBeNull();
+    expect(dialog).not.toHaveTextContent("не запускается");
+  });
+
+  test("improve-5: a stage whose every lens never runs here has no heading; the rest keep theirs", async () => {
+    const never: CriticLocks["never"] = { "map.craft-assess": "stage-passed", "decompose.shape": "stage-passed", "decompose.design": "stage-passed" };
+    const { dialog } = await open(runOf({ locks: { locked: LOCKS.locked, never } }));
+    const headings = [...dialog.querySelectorAll("[data-slot=group-heading]")].map((h) => h.querySelector("h3 span")?.textContent);
+    expect(headings).toEqual(["ревью", "проверка исправлений", "приёмка", "интеграция", "Разборы A и B критика дизайна"]);
+  });
+
+  test("improve-6: at N = 2 with a carrying pass 1 the locks leave «Поиск улучшений» free, yet no Assess launches it — no row for it", async () => {
+    const carrying: CriticLocks = { locked: { "review.code": "review-gate", "verdict.craft-verdict": "verdict-gate", "verdict.code-verdict": "verdict-gate" }, never: { "review.parity": "no-source", "assess.parity-assess": "no-source" } };
+    const { dialog } = await open(runOf({ locks: carrying }));
+    expect(row(dialog, "assess.improve")).toBeNull();
+    expect(rows(dialog).map((r) => r.getAttribute("data-key"))).toContain("assess.craft-assess");
   });
 
   test("(10) craft-6, craft-7: A/B's values alone, each select named by its row and field; the default model the marked value, A offering no «не запускать»; in context the model is the critic's, as plain text", async () => {
@@ -319,8 +354,9 @@ describe("the dialog of the run's critics", () => {
     const { user, dialog } = await open(runOf(), api);
     const a = row(dialog, "A");
     expect(a.querySelector("[data-slot=setting-word]")).toHaveTextContent(/^Разбор A$/);
-    expect(line(a)).toHaveTextContent(/^эвристики и баллы critique$/);
-    expect(line(row(dialog, "B"))).toHaveTextContent(/^детектор и кадры$/);
+    // craft-1: what each review does, plainly
+    expect(line(a)).toHaveTextContent(/^ставит интерфейсу баллы по правилам дизайна$/);
+    expect(line(row(dialog, "B"))).toHaveTextContent(/^ищет дефекты автопроверкой и по кадрам страниц$/);
     expect(trigger(a, /^Разбор A Запуск/)).toHaveTextContent(/^отдельным агентом$/);
     expect(trigger(a, /^Разбор A Модель/)).toHaveTextContent(/^sonnet$/);
     expect(trigger(row(dialog, "B"), /^Разбор B Запуск/)).toBeInTheDocument();
@@ -364,11 +400,11 @@ describe("the dialog of the run's critics", () => {
     expect(mode).toBeLessThan(select("в контексте критика") + 8);
     const lens = boxWidth(trigger(row(dialog, "review.runtime")));
     expect(lens).toBeGreaterThanOrEqual(select("не запускать"));
-    expect(boxWidth(value(row(dialog, "review.parity")))).toBe(lens);
+    expect(boxWidth(value(row(dialog, "review.code")))).toBe(lens);
     expect(boxWidth(trigger(row(dialog, "A"), /Модель/))).toBeGreaterThanOrEqual(textWidth("как у критика · sonnet") + 20 + 2);
   });
 
-  test("(11) a failed save goes back to the saved value and raises «Критики не сохранились» with its cause and «Повторить»", async () => {
+  test("(11) a failed save goes back to the saved value and raises «Настройка не сохранилась: Дизайн» — the lens named — with its cause and «Повторить»", async () => {
     let fail = true;
     const { api, calls } = fakeApi(async (body) => {
       if (fail) throw new Error("Прогон fsloop/a64b4978 закрыт — критики не меняются");
@@ -378,8 +414,10 @@ describe("the dialog of the run's critics", () => {
     const craft = row(dialog, "review.craft");
     await user.click(trigger(craft));
     await user.click(screen.getByRole("option", { name: /^не запускать/ }));
-    const toast = (await screen.findByText("Критики не сохранились")).closest("[data-slot=toast]") as HTMLElement;
+    const toast = (await screen.findByText("Настройка не сохранилась: Дизайн")).closest("[data-slot=toast]") as HTMLElement;
     expect(toast).toHaveTextContent("Прогон fsloop/a64b4978 закрыт — критики не меняются");
+    expect(criticsSaveFailed(["Перенос из старой системы"]).length).toBeLessThanOrEqual(60);
+    expect(criticsSaveFailed(["Код", "Разбор B"])).toBe("Критики не сохранились: 2 настройки");
     await waitFor(() => expect(trigger(craft)).toHaveTextContent(/^запускать$/));
     fail = false;
     await user.click(within(toast).getByRole("button", { name: "Повторить" }));
@@ -387,9 +425,10 @@ describe("the dialog of the run's critics", () => {
     expect(calls).toHaveLength(2);
   });
 
-  test("(12) craft-10: «Вернуть все по умолчанию» arms in place with the count it discards, then writes all at once — blocked while nothing differs", async () => {
+  test("(12) craft-10, improve-15: «Вернуть все по умолчанию» arms in place with the count it discards — never a locked lens's stale «off» —, then writes all at once — blocked while nothing differs", async () => {
     const { api, calls } = fakeApi();
-    const choices: CriticChoices = { lenses: { "review.runtime": { run: false, at: at(40) }, "map.craft-assess": { run: null, at: at(41) } }, assessments: { B: { mode: "off", model: null, at: at(40) } } };
+    // «Код» was turned off before a gate locked it: the reset cannot change it, so it neither counts nor writes it
+    const choices: CriticChoices = { lenses: { "review.runtime": { run: false, at: at(40) }, "map.craft-assess": { run: null, at: at(41) }, "review.code": { run: false, at: at(39) } }, assessments: { B: { mode: "off", model: null, at: at(40) } } };
     const { user, dialog } = await open(runOf({ choices }), api);
     const reset = within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" });
     expect(reset).not.toHaveAttribute("aria-disabled");
@@ -417,13 +456,24 @@ describe("the dialog of the run's critics", () => {
     const { dialog, rerender } = await open(runOf({ choices }));
     rerender(runOf({ choices, closed: true }));
     expect(within(dialog).queryByRole("combobox")).toBeNull();
-    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent("Прогон закрыт — критики больше не меняются");
+    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent(/^квадрат — ваш выбор, без него — по умолчанию\. Прогон закрыт — критики больше не меняются$/);
     const runtime = row(dialog, "review.runtime");
     expect(value(runtime)).toHaveTextContent(/^не запускать$/);
     expect(runtime.querySelector("[data-slot=setting-value] [data-slot=own-mark]")).not.toBeNull();
     expect(value(row(dialog, "review.code"))).toHaveTextContent(/^обязателен$/);
-    expect(line(row(dialog, "review.code"))).toHaveTextContent(/^гейт ревью ждёт отчёт критика кода — без него прогон встанет$/);
+    expect(line(row(dialog, "review.code"))).toHaveTextContent(/^ревью не пройдёт без отчёта критика кода — прогон остановится$/);
     expect(within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  test("craft-4 (models', one family): critics.json turns unreadable while the dialog is open — the reset is blocked for that cause", async () => {
+    const choices: CriticChoices = { lenses: { "review.runtime": { run: false, at: at(40) } }, assessments: {} };
+    const { user, dialog, rerender } = await open(runOf({ choices }));
+    rerender(runOf({ error: "Unexpected end of JSON input" }));
+    const reset = within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" });
+    expect(reset).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Shift}");
+    act(() => reset.focus());
+    expect(await screen.findByText("critics.json не прочитан — исправьте или удалите его: без файла всё по умолчанию")).toBeInTheDocument();
   });
 
   test("(14) a closed run opens read-only: what ran per stage and what was off from when, no footer", async () => {
@@ -431,15 +481,18 @@ describe("the dialog of the run's critics", () => {
     expect(within(dialog).queryByRole("combobox")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Вернуть все по умолчанию" })).toBeNull();
     expect(value(row(dialog, "review.craft"))).toHaveTextContent(/^запускать$/);
-    expect(value(row(dialog, "review.parity"))).toHaveTextContent(/^не запускается$/);
-    expect(line(row(dialog, "review.parity"))).toHaveTextContent(/^прогон ничего не переносит из старой системы$/);
+    expect(row(dialog, "review.parity")).toBeNull();
     expect(line(row(dialog, "review.runtime"))).toHaveTextContent(/^с прохода 1 · 11:30 МСК$/);
   });
 
-  test("(15) craft-9: critics.json cannot be read — the defaults read-only with the locks' reasons, the description names the file and its cause", async () => {
+  test("(15) craft-9, craft-3 (models', one family): critics.json cannot be read — the defaults read-only with the locks' reasons; the description says what failed, then its cause giving way to the fix", async () => {
     const { dialog } = await open(runOf({ error: "Unexpected end of JSON input" }));
     expect(within(dialog).queryByRole("combobox")).toBeNull();
-    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent("critics.json в папке прогона не прочитан: Unexpected end of JSON input — исправьте или удалите файл, чтобы менять критиков");
+    const description = dialog.querySelector("[data-slot=settings-description]") as HTMLElement;
+    expect(description.firstElementChild).toHaveTextContent(/^critics\.json в папке прогона не прочитан — критики не меняются$/);
+    expect(description.querySelector("[data-slot=ask-cause]")).toHaveTextContent(/^Unexpected end of JSON input$/);
+    expect(description.querySelector("[data-slot=wait-ask]")).toHaveTextContent(/^· исправьте или удалите файл$/);
+    expect(description.querySelector("[data-slot=wait-ask]")).toHaveClass("shrink-0");
     expect(line(row(dialog, "assess.improve"))).toHaveTextContent(/^следующий проход строится из найденных улучшений$/);
   });
 

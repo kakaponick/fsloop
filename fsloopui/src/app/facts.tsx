@@ -15,7 +15,7 @@ import { openFindings } from "../finding/open.ts";
 import type { RunCard } from "../../shared/model.ts";
 import { NOT_RECORDED } from "../../shared/states.ts";
 import { duration, mskDateTime, mskTime } from "../../shared/text.ts";
-import { Clamp, Dash, Dot, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
+import { Clamp, Dash, Dot, LINK_CLIP, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
 import type { LoadedRun } from "../views/index.ts";
 import { cn } from "@/lib/utils";
 import { resolverFor, routerLink } from "./links.tsx";
@@ -112,7 +112,7 @@ export const ASK_LINE = "flex min-w-0";
 export function AskAfter({ cause, ask }: { cause: ReactNode; ask: string }) {
   return (
     <>
-      <span data-slot="ask-cause" className="min-w-0 truncate">
+      <span data-slot="ask-cause" className={cn("min-w-0 truncate", LINK_CLIP)}>
         {cause}
       </span>
       {/* the separator keeps to the ask, so a line never ends on it: no break inside it, its width kept */}

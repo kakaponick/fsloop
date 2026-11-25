@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { glossaryLines } from "../ui/index.ts";
 import { PASS_OUTCOME } from "../../shared/states.ts";
 import { readPref } from "../ui/storage.ts";
-import { pathEnds, runFacts } from "./facts.tsx";
+import { ASK_LINE, AskAfter, pathEnds, runFacts } from "./facts.tsx";
 import { ObjectLink, objectHref, resolverFor } from "./links.tsx";
 import { commitsLine, dataAgeText, emptyRootText, GOAL_WHAT, IN_RUN_SESSION, leadText, lostText, outcomeLine, passesLine, PASSES_GLOSSARY, runLead, runNotFound, runPart, settingsGlossary, spendLine, tabTitle, WAITS_ASK, waitsMoreText } from "./words.ts";
 import { fixtureApp, keyOf, makeCard, MIN, NOW, renderShell, type FixtureApp } from "./testing.tsx";
@@ -715,5 +715,28 @@ describe("a run that closes while its page is open", () => {
     } finally {
       if (offsetHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
     }
+  });
+});
+
+describe("AskAfter", () => {
+  test("u21 open-1 (models craft-1): a link inside the cause keeps its underline — the cause's clip stands 4 px above and below its line (`LINK_CLIP`), the ask still at its width", () => {
+    const view = render(
+      <MemoryRouter>
+        <span className={ASK_LINE}>
+          <AskAfter
+            cause={
+              <>
+                запуск «<a href="/r/fsloop/a64b4978?view=reports&report=p1-units-u18-implement">u18</a>» ушёл на opus
+              </>
+            }
+            ask="сообщите в сессии прогона"
+          />
+        </span>
+      </MemoryRouter>,
+    );
+    const cause = view.container.querySelector("[data-slot=ask-cause]") as HTMLElement;
+    expect(cause).toHaveClass("min-w-0", "truncate", "-my-1", "py-1");
+    expect(within(cause).getByRole("link", { name: "u18" })).toBeInTheDocument();
+    expect(view.container.querySelector("[data-slot=wait-ask]")).toHaveClass("shrink-0");
   });
 });

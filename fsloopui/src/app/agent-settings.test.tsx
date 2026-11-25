@@ -42,7 +42,7 @@ function setup(saved: Saved) {
         saved: s,
         choiceOf: (_, model, at) => ({ model, at }),
         write,
-        failed: { title: "Модель не сохранилась", cause: (m) => m },
+        failed: { title: (keys) => `Модель не сохранилась: ${keys.join(", ")}`, cause: (m) => m },
       }),
     { initialProps: { saved }, wrapper },
   );
@@ -69,7 +69,7 @@ describe("useSettingsSave", () => {
     expect(hook.result.current.shown("critic")).toEqual({ choice: null, local: false });
   });
 
-  test("a failed write takes the choice back to the saved one and raises the toast with «Повторить», which writes again", async () => {
+  test("a failed write takes the choice back to the saved one and raises the toast, titled by the keys that did not save (models craft-2), with «Повторить», which writes again", async () => {
     vi.spyOn(Date, "now").mockReturnValue(T);
     const user = userEvent.setup();
     const saved = { model: "haiku", at: iso(-600) };
@@ -77,7 +77,7 @@ describe("useSettingsSave", () => {
     act(() => hook.result.current.save({ critic: "sonnet" }));
     await act(async () => calls[0].reject(new Error("Прогон закрыт — модели не меняются")));
     expect(hook.result.current.shown("critic")).toEqual({ choice: saved, local: false });
-    const toast = (await screen.findByText("Модель не сохранилась")).closest("[data-slot=toast]") as HTMLElement;
+    const toast = (await screen.findByText("Модель не сохранилась: critic")).closest("[data-slot=toast]") as HTMLElement;
     expect(toast).toHaveTextContent("Прогон закрыт — модели не меняются");
     await user.click(within(toast).getByRole("button", { name: "Повторить" }));
     expect(write).toHaveBeenCalledTimes(2);

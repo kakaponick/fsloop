@@ -19,6 +19,7 @@ import { UiProvider } from "../ui/provider.tsx";
 import { ClockProvider } from "./clock.tsx";
 import { textWidth } from "./layout-testing.ts";
 import { ModelsDialog } from "./models-dialog.tsx";
+import { modelSaveFailed, ROLE_DOES } from "./words.ts";
 
 /** 24.11.2026 12:00 МСК. */
 const NOW = Date.parse("2026-11-24T09:00:00Z");
@@ -74,29 +75,44 @@ const trigger = (r: HTMLElement) => within(r).getByRole("combobox");
 const boxWidth = (el: Element) => Number(/(?:^|\s)w-(\d+)(?:\s|$)/.exec(el.className)?.[1]) * 4;
 
 describe("the dialog of the run's agent models", () => {
-  test("(2) the title, the description, then the nine roles in their fixed order, each named once, with its model; at rest line 2 says only «по умолчанию» and a state", async () => {
+  test("(2) critics craft-2, craft-3: the title, the description — the pencil square's legend, then when a choice acts —, then the roles the run still launches in their fixed order, each named once, with its model; at rest line 2 says what the role does, then only a state", async () => {
     const { dialog } = await open(runOf());
-    // cand-4, craft-8: the rows carry their own «со следующего запуска»; the description says what a default is
-    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent(/^По умолчанию роль идёт на модели своего агента, если прогон не выберет для запуска другую; запуск, который уже идёт, доработает на прежней модели$/);
-    expect(rows(dialog).map((r) => r.querySelector("[data-slot=setting-word]")?.textContent)).toEqual(["исполнитель", "критик", "отладчик", "карта", "разведка", "проверка текстов интерфейса", "проверка продакшена", "рецепт съёмки кадров", "проверка снятых кадров"]);
+    // the default is said once, by the legend, not «по умолчанию» on every row; the rows carry their «со следующего запуска»
+    const description = dialog.querySelector("[data-slot=settings-description]") as HTMLElement;
+    const legend = "— ваш выбор, без него — по умолчанию.";
+    const said = "Выбор сохраняется сразу и действует со следующего запуска роли; уже идущий запуск закончит на прежней модели";
+    expect(description).toHaveTextContent(new RegExp(`^квадрат ${legend} ${said}$`));
+    expect(description.querySelector("[data-slot=own-mark]")).toHaveClass("bg-pencil");
+    expect(description.querySelector(".sr-only")).toHaveTextContent(/^квадрат$/);
+    expect(description).toHaveClass("line-clamp-2", "min-h-10");
+    // two lines of the 640 px dialog, less its border, padding and the close button's room (2 + 32 + 32), at 13 px
+    expect(textWidth(`■ ${legend} ${said}`)).toBeLessThanOrEqual(2 * (640 - 2 - 32 - 32) - 60);
+    expect(rows(dialog).map((r) => r.querySelector("[data-slot=setting-word]")?.textContent)).toEqual(["исполнитель", "критик", "отладчик", "карта", "разведка", "проверка текстов интерфейса", "проверка продакшена"]);
     const first = row(dialog, "исполнитель");
     expect(trigger(first)).toHaveTextContent(/^opus$/);
     // craft-3: one name per role — the agent id is the word's title, never a second name on line 2
     expect(first.querySelector("[data-slot=setting-word]")).toHaveAttribute("title", "fsloop-implement");
     expect(dialog.querySelector("[data-slot=setting-line] .font-mono")).toBeNull();
-    // craft-2: no absence, no launches on the trigger's own model — the 16 on opus are the open list's counts
-    expect(line(first)).toHaveTextContent(/^по умолчанию · запуск u19 работает$/);
-    expect(line(row(dialog, "отладчик"))).toHaveTextContent(/^по умолчанию$/);
-    expect(line(row(dialog, "карта"))).toHaveTextContent(/^по умолчанию$/);
+    // craft-2: no launches on the trigger's own model — the 16 on opus are the open list's counts
+    expect(line(first)).toHaveTextContent(/^пишет код юнитов по брифам · запуск u19 работает$/);
+    expect(line(row(dialog, "отладчик"))).toHaveTextContent(/^чинит красные тесты и проверки$/);
+    expect(line(row(dialog, "карта"))).toHaveTextContent(/^обходит код проекта до плана$/);
     expect(line(first)).toHaveClass("text-muted-foreground");
     expect(dialog.querySelector("[data-slot=setting-row] [data-slot=dot]")).toBeNull();
+  });
+
+  test("critics craft-2: each role's line at rest, with its widest running state after it, reads whole beside the 100 px box", () => {
+    const room = 640 - 2 - 32 - 24 - 8 - 12 - 100;
+    for (const does of Object.values(ROLE_DOES)) expect(does.split(" ").length).toBeLessThanOrEqual(6);
+    const over = Object.values(ROLE_DOES).filter((does) => textWidth(`${does} · запуск u19 и ещё 2 работают`, { size: 12 }) > room);
+    expect(over).toEqual([]);
   });
 
   test("craft-8 at tga a098a7d4's shape: the map at its default sonnet ran on opus — its row says so", async () => {
     const map = { id: "p1-map-map", agent: "Explore", stage: "p1-map", name: "карта", model: "claude-opus-5-5", startedAt: at(0) };
     const { dialog } = await open(runOf({ launches: [...BASE.slice(0, 16), map], running: [] }));
     expect(trigger(row(dialog, "карта"))).toHaveTextContent(/^sonnet$/);
-    expect(line(row(dialog, "карта"))).toHaveTextContent(/^по умолчанию · 1 запуск на opus$/);
+    expect(line(row(dialog, "карта"))).toHaveTextContent(/^обходит код проекта до плана · 1 запуск на opus$/);
   });
 
   test("craft-1: a role at its default and one the operator chose read differently on the row and to a screen reader", async () => {
@@ -109,7 +125,7 @@ describe("the dialog of the run's agent models", () => {
     // the hidden words are the name's only: the row and the trigger read as before
     expect(trigger(own)).toHaveTextContent(/^sonnet$/);
     expect(line(own)).not.toHaveTextContent("по умолчанию");
-    expect(line(plain)).toHaveTextContent(/^по умолчанию$/);
+    expect(line(plain)).toHaveTextContent(/^чинит красные тесты и проверки$/);
   });
 
   test("(3–5) a choice is saved at once: the pencil square, «со следующего запуска» and the running launch's line; the trigger keeps its width", async () => {
@@ -137,14 +153,19 @@ describe("the dialog of the run's agent models", () => {
     expect(line(first)).toHaveTextContent(/^с запуска u17 · 11:42 МСК$/);
     expect(within(line(first)).getByRole("link", { name: "u17" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-units-u17-implement`);
     expect(trigger(first).querySelector("[data-slot=own-mark]")).not.toBeNull();
+    // craft-1: the link's underline stays inside the line's clip — 4 px above and below its 16 px, the row still 44 px
+    expect(line(first)).toHaveClass("-my-1", "py-1", "truncate");
+    expect(line(first)).not.toHaveClass("h-4");
+    expect(first).toHaveClass("h-11");
   });
 
-  test("(7) craft-7, cand-2: the role's latest launch went on another model — the amber dot, the launch set off in quotes with the next step, line 2 in the changed ink", async () => {
+  test("(7) craft-7, cand-2, improve-14: the role's latest launch went on another model — the amber dot, the launch set off in quotes, then what to do at its own width, line 2 in the changed ink", async () => {
     const choices = { "fsloop-implement": { model: "sonnet" as const, at: at(40) } };
     const { dialog } = await open(runOf({ choices, launches: [...BASE, implement(17, 42, "claude-sonnet-5-5"), implement(18, 50, "claude-opus-5-5")], running: [] }));
     const first = row(dialog, "исполнитель");
     expect(first.querySelector("[data-slot=setting-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    expect(line(first)).toHaveTextContent(/^запуск «u18» ушёл на opus — сообщите в сессии прогона$/);
+    expect(line(first)).toHaveTextContent(/^запуск «u18» ушёл на opus · сообщите в сессии прогона$/);
+    expect(line(first).querySelector("[data-slot=wait-ask]")).toHaveTextContent(/^· сообщите в сессии прогона$/);
     expect(within(line(first)).getByRole("link", { name: "u18" })).toHaveAttribute("href", `/r/${KEY}?view=reports&report=p1-units-u18-implement`);
     expect(line(first)).toHaveClass("text-ink-2");
   });
@@ -161,7 +182,7 @@ describe("the dialog of the run's agent models", () => {
     rerender(runOf({ choices, launches: [...BASE, implement(17, 47, "claude-opus-5-5"), implement(18, 50, "claude-sonnet-5-5")], running: [] }));
     await waitFor(() => expect(line(first)).toHaveTextContent(/^с запуска u18 · 11:50 МСК$/));
     rerender(runOf({ choices, launches: [...BASE, implement(17, 47, "claude-opus-5-5"), implement(18, 50, "claude-sonnet-5-5"), implement(19, 55, "claude-opus-5-5")], running: [] }));
-    expect(line(first)).toHaveTextContent(/^запуск «u19» ушёл на opus — сообщите в сессии прогона$/);
+    expect(line(first)).toHaveTextContent(/^запуск «u19» ушёл на opus · сообщите в сессии прогона$/);
     expect(first.querySelector("[data-slot=setting-margin] [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
   });
 
@@ -174,12 +195,11 @@ describe("the dialog of the run's agent models", () => {
     const live = trigger(row(dialog, "исполнитель"));
     expect(boxWidth(live)).toBeGreaterThanOrEqual(needed);
     expect(boxWidth(live)).toBeLessThan(needed + 8);
-    expect(boxWidth(row(dialog, "рецепт съёмки кадров").querySelector("[data-slot=setting-value]") as Element)).toBe(boxWidth(live));
     rerender(runOf({ closed: true }));
     expect(boxWidth(row(dialog, "исполнитель").querySelector("[data-slot=setting-value]") as Element)).toBe(boxWidth(live));
   });
 
-  test("craft-4 at tga a098a7d4's shape, 640 px wide at 1440 and at 900: the applied line, another day's included, and the amber line of a typical launch read whole beside the box; the longest name is cut at the end, whole in the title", async () => {
+  test("craft-4, improve-14 at tga a098a7d4's shape, 640 px wide at 1440 and at 900: the applied line, another day's included, and the amber line of a typical launch read whole beside the box; the longest name gives way, the ask keeps its width, whole in the title", async () => {
     // the dialog's 640 px, less its border and padding (2 + 32), the row's margin (24), the line's insets (8 + 12) and
     // the value box; the body's gutter sits in the dialog's right padding
     // the implementer's choice made the day before, so the launch it applies from carries its date
@@ -192,25 +212,27 @@ describe("the dialog of the run's agent models", () => {
     const room = 640 - 2 - 32 - 24 - 8 - 12 - boxWidth(trigger(row(dialog, "исполнитель")));
     for (const [word, text] of [
       ["исполнитель", "с запуска u17 · 23.11 11:42 МСК"],
-      ["критик", "запуск «craft · schedules» ушёл на opus — сообщите в сессии прогона"],
+      ["критик", "запуск «craft · schedules» ушёл на opus · сообщите в сессии прогона"],
     ]) {
       expect(line(row(dialog, word)).textContent).toBe(text);
       expect(textWidth(text, { size: 12 })).toBeLessThanOrEqual(room);
     }
-    // the run's longest critic launch name (launchNames over its 88 launches): the line keeps one line, its whole text
-    // in its title
+    // the run's longest critic launch name (launchNames over its 88 launches): the line keeps one line; the launch's
+    // part gives way and the ask keeps its width, the whole text in the title
     rerender(shape("verdict · craft integrate · запуск 2"));
     const long = line(row(dialog, "критик"));
-    expect(long).toHaveClass("truncate");
-    expect(long).toHaveAttribute("title", "запуск «verdict · craft integrate · запуск 2» ушёл на opus — сообщите в сессии прогона");
+    expect(long.querySelector("[data-slot=ask-cause]")).toHaveClass("min-w-0", "truncate");
+    expect(long.querySelector("[data-slot=wait-ask]")).toHaveClass("shrink-0", "whitespace-pre");
+    expect(long).toHaveAttribute("title", "запуск «verdict · craft integrate · запуск 2» ушёл на opus · сообщите в сессии прогона");
   });
 
-  test("craft-9, craft-10, cand-5: the margin keeps its room for the dot without a rule; the rows rule themselves, the last none — no border round the list", async () => {
+  test("craft-9, craft-10, cand-5, critics craft-5: the margin keeps its room for the dot without a rule, through the margin's own `ruled`; the rows rule themselves, the last none — no border round the list", async () => {
     const { dialog } = await open(runOf());
     const list = dialog.querySelector("[data-slot=setting-row]")?.parentElement as HTMLElement;
     expect(list.className).not.toMatch(/border-y|divide-y/);
     const first = rows(dialog)[0];
-    expect(first.querySelector("[data-slot=setting-margin]")).toHaveClass("w-margin", "border-r-0");
+    expect(first.querySelector("[data-slot=setting-margin]")).toHaveClass("w-margin");
+    expect(first.querySelector("[data-slot=setting-margin]")?.className).not.toMatch(/border-r/);
     expect(first).toHaveClass("after:bg-border", "last:after:hidden");
   });
 
@@ -225,6 +247,18 @@ describe("the dialog of the run's agent models", () => {
     expect(within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" })).toBeInTheDocument();
   });
 
+  test("improve-5, Strict 1: opened before the run is read, the rows that land — fewer past «настройка проекта» — keep the loading box until the dialog closes", async () => {
+    const { dialog, rerender, user } = await open(null);
+    rerender(runOf({ stage: "p2-review" }));
+    expect(rows(dialog)).toHaveLength(7);
+    expect(dialog.querySelector<HTMLElement>("[data-slot=settings-rows]")?.style.minHeight).toBe("396px");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "изменить" }));
+    const again = await screen.findByRole("dialog", { name: "Модели агентов" });
+    expect(again.querySelector<HTMLElement>("[data-slot=settings-rows]")?.style.minHeight).toBe("");
+  });
+
   test("verdict-2 code-1: a run that reads closed once the dialog is open keeps the footer's reserved box until the dialog closes — the centred dialog's top does not move", async () => {
     const { dialog, rerender } = await open(null);
     const footer = dialog.querySelector("[data-slot=settings-footer]");
@@ -234,7 +268,7 @@ describe("the dialog of the run's agent models", () => {
     expect(within(dialog).queryByRole("button", { name: "Вернуть все по умолчанию" })).toBeNull();
   });
 
-  test("(8) a failed save goes back to the saved value and raises «Модель не сохранилась» with its cause and «Повторить», which writes again", async () => {
+  test("(8) craft-2: a failed save goes back to the saved value and raises «Модель не сохранилась: критик» — the role named — with its cause and «Повторить», which writes again; the reset's names how many", async () => {
     let fail = true;
     const { api, calls } = fakeApi(async (body) => {
       if (fail) throw new Error("Прогон fsloop/a64b4978 закрыт — модели не меняются");
@@ -244,10 +278,14 @@ describe("the dialog of the run's agent models", () => {
     const critic = row(dialog, "критик");
     await user.click(trigger(critic));
     await user.click(screen.getByRole("option", { name: /^haiku/ }));
-    const toast = (await screen.findByText("Модель не сохранилась")).closest("[data-slot=toast]") as HTMLElement;
+    const toast = (await screen.findByText("Модель не сохранилась: критик")).closest("[data-slot=toast]") as HTMLElement;
     expect(toast).toHaveTextContent("Прогон fsloop/a64b4978 закрыт — модели не меняются");
     await waitFor(() => expect(trigger(critic)).toHaveTextContent(/^opus$/));
-    expect(line(critic)).toHaveTextContent(/^по умолчанию$/);
+    expect(line(critic)).toHaveTextContent(/^проверяет брифы, юниты и проходы$/);
+    // the widest title, within the toast's 60 characters; the reset's names its count
+    expect(modelSaveFailed(["проверка текстов интерфейса"])).toBe("Модель не сохранилась: проверка текстов интерфейса");
+    expect(modelSaveFailed(["проверка текстов интерфейса"]).length).toBeLessThanOrEqual(60);
+    expect(modelSaveFailed(["исполнитель", "критик", "отладчик"])).toBe("Модели не сохранились: 3 роли");
     fail = false;
     await user.click(within(toast).getByRole("button", { name: "Повторить" }));
     await waitFor(() => expect(trigger(critic)).toHaveTextContent(/^haiku$/));
@@ -276,19 +314,17 @@ describe("the dialog of the run's agent models", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("(10) craft-5: past «настройка проекта» the two setup roles show their value as text and say on line 2 that they no longer launch", async () => {
+  test("(10) improve-5: past «настройка проекта» the two setup roles launch no more — they have no row; during it they are set like any role", async () => {
     const { dialog, view } = await open(runOf({ stage: "p2-review" }));
-    for (const word of ["рецепт съёмки кадров", "проверка снятых кадров"]) {
-      const r = row(dialog, word);
-      expect(within(r).queryByRole("combobox")).toBeNull();
-      expect(line(r)).toHaveTextContent(/^после настройки проекта не запускается$/);
-    }
-    expect(row(dialog, "рецепт съёмки кадров").querySelector("[data-slot=setting-value]")).toHaveTextContent(/^opus$/);
+    expect(row(dialog, "рецепт съёмки кадров")).toBeUndefined();
+    expect(row(dialog, "проверка снятых кадров")).toBeUndefined();
+    expect(dialog).not.toHaveTextContent("не запускается");
     expect(trigger(row(dialog, "исполнитель"))).not.toHaveAttribute("aria-readonly");
     view.unmount();
     const setup = await open(runOf({ stage: "init" }));
+    expect(rows(setup.dialog)).toHaveLength(9);
     expect(trigger(row(setup.dialog, "рецепт съёмки кадров"))).not.toHaveAttribute("aria-readonly");
-    expect(line(row(setup.dialog, "рецепт съёмки кадров"))).toHaveTextContent(/^по умолчанию$/);
+    expect(line(row(setup.dialog, "рецепт съёмки кадров"))).toHaveTextContent(/^находит, как снимать кадры страниц$/);
   });
 
   test("(11) the run closes while the dialog is open: each select becomes its value as text, the description says why, the reset is blocked", async () => {
@@ -296,25 +332,50 @@ describe("the dialog of the run's agent models", () => {
     const { dialog, rerender } = await open(runOf({ choices }));
     rerender(runOf({ choices, closed: true }));
     expect(within(dialog).queryByRole("combobox")).toBeNull();
-    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent("Прогон закрыт — модели больше не меняются");
+    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent(/^квадрат — ваш выбор, без него — по умолчанию\. Прогон закрыт — модели больше не меняются$/);
     const first = row(dialog, "исполнитель");
     expect(first.querySelector("[data-slot=setting-value]")).toHaveTextContent(/^sonnet$/);
     expect(first.querySelector("[data-slot=setting-value] [data-slot=own-mark]")).not.toBeNull();
-    expect(within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" })).toHaveAttribute("aria-disabled", "true");
+    const reset = within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" });
+    expect(reset).toHaveAttribute("aria-disabled", "true");
+    await userEvent.setup().keyboard("{Shift}");
+    act(() => reset.focus());
+    expect(await screen.findByText("Прогон закрыт — модели больше не меняются")).toBeInTheDocument();
   });
 
-  test("(12) a closed run opens read-only: the models as text, «по умолчанию» on line 2, no footer", async () => {
+  test("craft-4: models.json turns unreadable while the dialog is open — the reset is blocked for that cause, never «прогон закрыт»", async () => {
+    const choices = { "fsloop-implement": { model: "sonnet" as const, at: at(40) } };
+    const { user, dialog, rerender } = await open(runOf({ choices }));
+    rerender(runOf({ error: "Unexpected end of JSON input" }));
+    const reset = within(dialog).getByRole("button", { name: "Вернуть все по умолчанию" });
+    expect(reset).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{Shift}");
+    act(() => reset.focus());
+    expect(await screen.findByText("models.json не прочитан — исправьте или удалите его: без файла всё по умолчанию")).toBeInTheDocument();
+    expect(screen.queryByText("Прогон закрыт — модели больше не меняются")).toBeNull();
+  });
+
+  test("(12) a closed run opens read-only: the models as text, what each role does on line 2, no footer", async () => {
     const { dialog } = await open(runOf({ closed: true, running: [] }));
     expect(within(dialog).queryByRole("combobox")).toBeNull();
     expect(dialog.querySelector("[data-slot=settings-footer]")).toBeNull();
     expect(row(dialog, "исполнитель").querySelector("[data-slot=setting-value]")).toHaveTextContent(/^opus$/);
-    expect(line(row(dialog, "исполнитель"))).toHaveTextContent(/^по умолчанию$/);
+    expect(line(row(dialog, "исполнитель"))).toHaveTextContent(/^пишет код юнитов по брифам$/);
   });
 
-  test("(13) models.json cannot be read: the defaults read-only, the description names the file and its cause", async () => {
-    const { dialog } = await open(runOf({ error: "Unexpected end of JSON input" }));
+  test("(13) craft-3: models.json cannot be read — the defaults read-only; the description says what failed, then its cause giving way to the fix, which stays whole", async () => {
+    const cause = "Unexpected token '}', \"{\"version\": 1, \"models\": {\"fsloop-implement\": }\" is not valid JSON at position 48";
+    const { dialog } = await open(runOf({ error: cause }));
     expect(within(dialog).queryByRole("combobox")).toBeNull();
-    expect(dialog.querySelector("[data-slot=settings-description]")).toHaveTextContent("models.json в папке прогона не прочитан: Unexpected end of JSON input — исправьте или удалите файл, чтобы выбирать модели");
+    const description = dialog.querySelector("[data-slot=settings-description]") as HTMLElement;
+    expect(description.firstElementChild).toHaveTextContent(/^models\.json в папке прогона не прочитан — модели не меняются$/);
+    expect(description.querySelector("[data-slot=ask-cause]")).toHaveTextContent(cause);
+    expect(description.querySelector("[data-slot=ask-cause]")).toHaveClass("truncate");
+    expect(description.querySelector("[data-slot=wait-ask]")).toHaveTextContent(/^· исправьте или удалите файл$/);
+    expect(description.querySelector("[data-slot=wait-ask]")).toHaveClass("shrink-0");
+    expect(description).toHaveAttribute("title", `models.json в папке прогона не прочитан — модели не меняются: ${cause} · исправьте или удалите файл`);
+    // the line that fails fits one line of the dialog whole, at 13 px
+    expect(textWidth("models.json в папке прогона не прочитан — модели не меняются")).toBeLessThanOrEqual(640 - 2 - 32 - 32);
     expect(within(dialog).queryByRole("button", { name: "Вернуть все по умолчанию" })).toBeNull();
   });
 

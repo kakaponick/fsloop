@@ -78,7 +78,8 @@ export interface CriticChoices {
 export const LOCK_REASONS = ["review-gate", "verdict-gate", "source", "next-pass", "carried", "bar"] as const;
 export type LockReason = (typeof LOCK_REASONS)[number];
 export const NEVER_REASONS = ["no-source", "no-passes", "no-next-pass", "stage-passed"] as const;
-export type NeverReason = (typeof NEVER_REASONS)[number];
+/** `NEVER_REASONS` as `fsl.mjs` writes them, and one the page infers from them: «unasked» (`runCritics`). */
+export type NeverReason = (typeof NEVER_REASONS)[number] | "unasked";
 /** run.json → `critics`, written by `fsl.mjs build` from the rules its gates check. */
 export interface CriticLocks {
   locked: Partial<Record<LensKey, LockReason>>;
@@ -86,9 +87,9 @@ export interface CriticLocks {
 }
 
 const LOCK_TEXT: Record<LockReason, string> = {
-  "review-gate": "гейт ревью ждёт отчёт критика кода — без него прогон встанет",
-  "verdict-gate": "гейт ждёт проверки каждой исправленной находки",
-  source: "прогон переносит старую систему — гейты ждут критика переноса",
+  "review-gate": "ревью не пройдёт без отчёта критика кода — прогон остановится",
+  "verdict-gate": "прогон не пойдёт дальше, пока не проверено каждое исправление",
+  source: "прогон переносит старую систему — без сверки переноса этап не пройдёт",
   "next-pass": "следующий проход строится из найденных улучшений",
   carried: "проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения",
   bar: "цель прогона меряется баллами слепого критика дизайна",
@@ -100,6 +101,7 @@ export function neverText(reason: NeverReason, stage?: StageKey): string {
   if (reason === "no-source") return "прогон ничего не переносит из старой системы";
   if (reason === "no-passes") return "в прогоне нет проходов — приёмки не будет";
   if (reason === "no-next-pass") return "это последний проход — следующего не будет";
+  if (reason === "unasked") return "ни одна приёмка прогона его не ждёт";
   return stage ? `этап «${stageOf(stage).word}» в этом прогоне пройден` : "этап в этом прогоне пройден";
 }
 
@@ -228,6 +230,9 @@ export function runCritics({
 }): RunCritics {
   const stageNow = now?.stage ?? "";
   const keyed = byStart(launches).map((l) => ({ l, key: lensKeyOf(l) }));
+  // improve-6: an Assess either must search for improvements — the gate asks, `fsl.mjs` locks it — or may not, so a
+  // search the locks leave free (N = 2 with a carrying pass 1) is one no stage launches; a record with no locks says nothing
+  const unasked = (key: LensKey) => key === "assess.improve" && locks !== null && !locks.locked[key] && !locks.never[key];
   const lenses = LENSES.map(({ key, stage, word, lens }): LensRow => {
     const mine = keyed.filter((x) => x.key === key).map((x) => x.l);
     const choice = choices.lenses[key] ?? null;
@@ -244,7 +249,7 @@ export function runCritics({
       word,
       lens,
       locked: locks?.locked[key] ?? null,
-      never: locks?.never[key] ?? null,
+      never: locks?.never[key] ?? (unasked(key) ? "unasked" : null),
       choice,
       launches: mine.length,
       skipped: off ? gated.length : 0,
@@ -283,6 +288,16 @@ export function runCritics({
 
 /** Whether an assessment's choice differs from its default. */
 export const abChanged = (c: AssessmentChoice | null): boolean => Boolean(c && (c.mode !== null || c.model !== null));
+
+/** The lenses the run can still launch — the rows «Критики прогона» shows (improve-5, improve-6): one that never runs
+ * here has no control and no effect. */
+export const launchedLenses = <R extends Pick<LensRow, "never">>(lenses: readonly R[]): R[] => lenses.filter((r) => !r.never);
+
+/** What «Вернуть все по умолчанию» changes (improve-15): a lens turned off that the operator may still turn on — never
+ * a locked one's stale «off», nor one that never runs —, and an assessment off its default. */
+export function resetKeys(lenses: readonly Pick<LensRow, "key" | "locked" | "never" | "choice">[], assessments: readonly Pick<AssessmentRow, "key" | "choice">[]): (LensKey | AssessmentKey)[] {
+  return [...lenses.filter((r) => r.choice?.run === false && !r.locked && !r.never).map((r) => r.key), ...assessments.filter((a) => abChanged(a.choice)).map((a) => a.key)];
+}
 
 /** What the run page's «Критики» row says (surfaces/critics.md → LEADS): the settings off their default, those a
  * launch contradicted, the read failure. Carried by the run's card, so the row stands before the run is read. */

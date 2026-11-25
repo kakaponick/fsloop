@@ -71,7 +71,7 @@ describe("writeCritics", () => {
     expect(writeCritics(dir, { assessments: { B: { mode: "fast" } } }, AT, opts())).toEqual({ status: 400, error: "Значение fast для B.mode неизвестно: isolated, inline, off, null" });
     expect(writeCritics(dir, { assessments: { A: { model: "gpt-5" } } }, AT, opts())).toEqual({ status: 400, error: "Значение gpt-5 для A.model неизвестно: opus, sonnet, haiku, fable, null" });
     expect(writeCritics(dir, { assessments: { A: { mode: "off" } } }, AT, opts())).toEqual({ status: 400, error: "Разбор A нельзя выключить: без него нет баллов critique" });
-    expect(writeCritics(dir, { lenses: { "review.runtime": false, "review.code": false } }, AT, opts())).toEqual({ status: 409, error: "Критик кода на этапе «ревью» обязателен: гейт ревью ждёт отчёт критика кода — без него прогон встанет" });
+    expect(writeCritics(dir, { lenses: { "review.runtime": false, "review.code": false } }, AT, opts())).toEqual({ status: 409, error: "Критик кода на этапе «ревью» обязателен: ревью не пройдёт без отчёта критика кода — прогон остановится" });
     expect(writeCritics(dir, { lenses: { "review.parity": false } }, AT, opts())).toEqual({ status: 409, error: "Критик переноса в этом прогоне не запускается: прогон ничего не переносит из старой системы" });
     expect(existsSync(join(dir, "critics.json"))).toBe(false);
     // an assessment, or the lenses or assessments as a whole, that is not an object: its value refused, not read as {}
@@ -99,6 +99,18 @@ describe("writeCritics", () => {
     expect(writeCritics(dir, { lenses: { "assess.improve": false } }, AT, { key: "app/x", closed: false, locks: carrying })).toEqual({
       status: 409,
       error: "Поиск улучшений на этапе «приёмка» обязателен: проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения",
+    });
+    expect(existsSync(join(dir, "critics.json"))).toBe(false);
+  });
+
+  test("improve-6: «Поиск улучшений» off where no Assess of the run launches it is refused 409 with that reason", () => {
+    // shared/critics.ts → `locksOf` at N = 2 with a carrying pass 1: the search not locked, inferred never to run
+    const locked = Object.fromEntries(Object.entries(LOCKS.locked).filter(([key]) => key !== "assess.improve"));
+    const unasked: CriticLocks = { locked, never: { ...LOCKS.never, "assess.improve": "unasked" } };
+    const dir = runDir();
+    expect(writeCritics(dir, { lenses: { "assess.improve": false } }, AT, { key: "app/x", closed: false, locks: unasked })).toEqual({
+      status: 409,
+      error: "Поиск улучшений в этом прогоне не запускается: ни одна приёмка прогона его не ждёт",
     });
     expect(existsSync(join(dir, "critics.json"))).toBe(false);
   });

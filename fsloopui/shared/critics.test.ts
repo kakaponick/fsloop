@@ -3,7 +3,7 @@
 // the mismatch — over launch lists of this machine's real shape (launches.md of a64b4978: six craft baselines at
 // p1-map with 2–3 sub-agents each, the shapes saved under p1-units).
 import { describe, expect, test } from "vitest";
-import { ASSESSMENTS, criticsFact, lensKeyOf, LENSES, LOCK_REASONS, lockText, NEVER_REASONS, neverText, runCritics, STAGES, type CriticLaunch } from "./critics.ts";
+import { ASSESSMENTS, criticsFact, launchedLenses, lensKeyOf, LENSES, LOCK_REASONS, lockText, locksOf, NEVER_REASONS, neverText, resetKeys, runCritics, STAGES, type CriticLaunch } from "./critics.ts";
 
 const at = (hour: number, minute = 0) => new Date(Date.UTC(2026, 10, 24, hour, minute)).toISOString();
 const child = (launches: number, models?: string[]) => ({ launches, input: 10, output: 1_000, cacheWrite: 20_000, cacheRead: 260_000, ...(models ? { models } : {}) });
@@ -68,11 +68,11 @@ describe("the lens keys", () => {
     expect(lensKeyOf({ ...MAP[0], agent: "fsloop-implement" })).toBeNull();
   });
 
-  test("the locks' reasons in the operator's words: each the whole of a row's line 2, no «оценка»; a passed stage named only where no heading names it", () => {
+  test("craft-6: the locks' reasons in plain words — no «гейт», fsloop's own term —, each the whole of a row's line 2, no «оценка»; a passed stage named only where no heading names it", () => {
     expect(Object.fromEntries(LOCK_REASONS.map((r) => [r, lockText(r)]))).toEqual({
-      "review-gate": "гейт ревью ждёт отчёт критика кода — без него прогон встанет",
-      "verdict-gate": "гейт ждёт проверки каждой исправленной находки",
-      source: "прогон переносит старую систему — гейты ждут критика переноса",
+      "review-gate": "ревью не пройдёт без отчёта критика кода — прогон остановится",
+      "verdict-gate": "прогон не пойдёт дальше, пока не проверено каждое исправление",
+      source: "прогон переносит старую систему — без сверки переноса этап не пройдёт",
       "next-pass": "следующий проход строится из найденных улучшений",
       carried: "проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения",
       bar: "цель прогона меряется баллами слепого критика дизайна",
@@ -85,6 +85,37 @@ describe("the lens keys", () => {
     });
     // the server's refusal stands under no heading: it names the stage
     expect(neverText("stage-passed", "map")).toBe("этап «карта» в этом прогоне пройден");
+    expect(neverText("unasked")).toBe("ни одна приёмка прогона его не ждёт");
+    for (const text of [...LOCK_REASONS.map(lockText), ...NEVER_REASONS.map((r) => neverText(r)), neverText("unasked")]) expect(text).not.toMatch(/гейт/i);
+  });
+});
+
+describe("which critics the run's shape launches", () => {
+  /** run.json → critics as `fsl.mjs build` writes it at pass 1 of 2 with no source, while pass 1 carries findings to
+   * pass 2: the search neither locked (pass 1's Assess refuses it, it carries) nor shut (pass 1 is not the last). */
+  const CARRYING = { locked: { "review.code": "review-gate", "verdict.craft-verdict": "verdict-gate", "verdict.code-verdict": "verdict-gate" }, never: { "review.parity": "no-source", "assess.parity-assess": "no-source" } } as const;
+
+  test("improve-6: at N = 2 with a carrying pass 1 no Assess launches the improvement search — the dialog offers no row for it, nor for a lens with no source", () => {
+    const run = runCritics({ ...base, locks: CARRYING, now: { stage: "p1-review" } });
+    expect(run.lenses.find((r) => r.key === "assess.improve")).toMatchObject({ locked: null, never: "unasked" });
+    expect(launchedLenses(run.lenses).map((r) => r.key)).toEqual(["map.craft-assess", "decompose.shape", "decompose.design", "review.code", "review.runtime", "review.craft", "verdict.craft-verdict", "verdict.code-verdict", "assess.craft-assess", "integrate.craft-verdict"]);
+    // the write refuses «off» on it for the same reason (`locksOf` → server/critics.ts)
+    expect(locksOf(run).never["assess.improve"]).toBe("unasked");
+    // where an Assess asks for the search it stays, locked; a record written before the locks infers nothing
+    const asked = runCritics({ ...base, locks: { ...CARRYING, locked: { ...CARRYING.locked, "assess.improve": "next-pass" } } });
+    expect(asked.lenses.find((r) => r.key === "assess.improve")).toMatchObject({ locked: "next-pass", never: null });
+    expect(runCritics({ ...base, locks: null }).lenses.find((r) => r.key === "assess.improve")).toMatchObject({ locked: null, never: null });
+  });
+
+  test("improve-15: the reset counts only what it changes — a locked lens's stale «off» and one that never runs are left out", () => {
+    const off = { run: false, at: at(10) } as const;
+    const choices = {
+      lenses: { "review.code": off, "review.parity": off, "review.craft": off, "map.craft-assess": { run: null, at: at(10) } },
+      assessments: { A: { mode: "inline", model: null, at: at(10) }, B: { mode: null, model: null, at: at(10) } },
+    } as const;
+    const run = runCritics({ ...base, locks: CARRYING, choices });
+    expect(resetKeys(run.lenses, run.assessments)).toEqual(["review.craft", "A"]);
+    expect(resetKeys(run.lenses.map((r) => ({ ...r, choice: null })), [])).toEqual([]);
   });
 });
 

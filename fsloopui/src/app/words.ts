@@ -3,8 +3,8 @@
 // numbers, times and spans from shared/text.ts. Each function is tested against a literal.
 import { LIVENESS, livenessOf, type LivenessValue } from "../../shared/liveness.ts";
 import type { Outcome, Pass, RunCard, RunSpend } from "../../shared/model.ts";
-import type { CriticsFact, LensKey, Mode } from "../../shared/critics.ts";
-import { familyOf, MODEL_WORDS, type ModelsFact, type RoleModels } from "../../shared/models.ts";
+import type { AssessmentKey, CriticsFact, LensKey, Mode } from "../../shared/critics.ts";
+import { familyOf, MODEL_WORDS, type ModelsFact, type RoleKey, type RoleModels } from "../../shared/models.ts";
 import { LAUNCH_STATE, NOT_RECORDED, PASS_OUTCOME, stageOf, UNIT_STATE, type PassOutcome, type Tone } from "../../shared/states.ts";
 import { addSpend, ago, count, genitive, mskDateTime, mskTime, NOUNS, num, plural, tokens, type Forms, type Spend } from "../../shared/text.ts";
 import { glossaryFrom, type GlossaryEntry } from "../ui/tooltip.tsx";
@@ -514,8 +514,6 @@ export const NO_RUNS = "Прогонов пока нет";
 // ── the agents' models (surfaces/models.md) ─────────────────────────────────────────────────────
 
 export const MODELS_LABEL = "Модели агентов";
-/** What the row's control opens, after its word in the control's name: «изменить модели агентов». */
-export const MODELS_OBJECT = "модели агентов";
 /** A setting at its default — a role's model, a lens, an assessment's mode or model. */
 export const BY_DEFAULT = "по умолчанию";
 
@@ -537,11 +535,42 @@ export function settingsSummary(changed: number, missed: number, noun: Forms, mi
   return { text: "все по умолчанию", tone: null };
 }
 
-/** The dialog's one description line: what a default is — the row says which roles are at it, and from which launch
- * a choice acts —, and that a running launch keeps its model; why nothing changes on a closed run or an unread file. */
-export const MODELS_DESCRIPTION = "По умолчанию роль идёт на модели своего агента, если прогон не выберет для запуска другую; запуск, который уже идёт, доработает на прежней модели";
+/** What the pencil square says in both dialogs' descriptions, after the square itself: line 2 at rest says what a
+ * setting does, so the default is told once here, not on every row (critics craft-2). */
+export const OWN_LEGEND = "— ваш выбор, без него — по умолчанию.";
+/** The square's name to a screen reader, before the legend. */
+export const OWN_MARK = "квадрат";
+
+/** The dialog's description after the legend: when a choice acts and that a running launch keeps its model; why
+ * nothing changes on a closed run. */
+export const MODELS_DESCRIPTION = "Выбор сохраняется сразу и действует со следующего запуска роли; уже идущий запуск закончит на прежней модели";
 export const MODELS_CLOSED = "Прогон закрыт — модели больше не меняются";
-export const modelsUnread = (cause: string): string => `models.json в папке прогона не прочитан: ${cause} — исправьте или удалите файл, чтобы выбирать модели`;
+
+/** A settings file that cannot be read (models craft-3; p3 design check — the fix is never what gets cut): what failed
+ * on line 1; the cause on line 2, giving way to the fix, which keeps its width. */
+export interface Unread {
+  lead: string;
+  cause: string;
+  ask: string;
+}
+const unread = (file: string, what: string, cause: string): Unread => ({ lead: `${file} в папке прогона не прочитан — ${what} не меняются`, cause, ask: "исправьте или удалите файл" });
+export const modelsUnread = (cause: string): Unread => unread("models.json", "модели", cause);
+/** The reset's reason while the file cannot be read (models craft-4: a reason per cause). */
+const unreadReset = (file: string): string => `${file} не прочитан — исправьте или удалите его: без файла всё по умолчанию`;
+export const MODELS_UNREAD_RESET = unreadReset("models.json");
+
+/** What each role does, its row's line 2 at rest (critics craft-2: one form at rest across the family). */
+export const ROLE_DOES: Record<RoleKey, string> = {
+  "fsloop-implement": "пишет код юнитов по брифам",
+  "fsloop-critic": "проверяет брифы, юниты и проходы",
+  "fsloop-debug": "чинит красные тесты и проверки",
+  Explore: "обходит код проекта до плана",
+  "spike-researcher": "изучает внешний сервис до работы",
+  "cold-read": "читает новые тексты глазами новичка",
+  "prod-check": "проверяет продакшен после отправки",
+  "fsloop-shots": "находит, как снимать кадры страниц",
+  "shots-proof": "проверяет, те ли страницы на кадрах",
+};
 
 /** A role's launches on another model than the one its row shows — the run chose another for them: «1 запуск на opus»,
  * «4 запуска: 3 на sonnet, 1 на haiku»; null when every launch went on it (the open list counts them, ux 2). */
@@ -562,9 +591,6 @@ export const PENDING = "со следующего запуска";
 
 /** The pencil square's meaning, as its title and to a screen reader (craft-1). */
 export const OWN_CHOICE = "ваш выбор";
-
-/** Line 2 of a role past «настройка проекта», where only it launches (init.md). */
-export const SETUP_LINE = "после настройки проекта не запускается";
 
 /** «по умолчанию» before what follows on a row at its default: «по умолчанию · 1 запуск на opus», «по умолчанию со
  * следующего запуска». */
@@ -590,10 +616,14 @@ export interface AroundLaunch {
   after: string;
 }
 
-/** The mismatch, the chosen model being the trigger's: «запуск «» + «u14» + «» ушёл на opus — сообщите в сессии
- * прогона» — the name in quotes, so its own « · » never reads as the line's; the run reads models.json before each
- * launch, so a launch that went elsewhere is the run's to answer for, told in its session (craft-7). */
-export const missedLaunch = (family: string): AroundLaunch => ({ before: "запуск «", after: `» ушёл на ${family} — сообщите в сессии прогона` });
+/** What the operator does about a launch that went against a choice: the run reads its settings before each launch,
+ * so that launch is the run's to answer for, told in its session (craft-7). It follows the line as fixed words that
+ * keep their width (`AskAfter`, improve-14). */
+export const TELL_THE_RUN = `сообщите ${IN_RUN_SESSION}`;
+
+/** The mismatch, the chosen model being the trigger's: «запуск «» + «u14» + «» ушёл на opus», then `TELL_THE_RUN` —
+ * the name in quotes, so its own « · » never reads as the line's. */
+export const missedLaunch = (family: string): AroundLaunch => ({ before: "запуск «", after: `» ушёл на ${family}` });
 
 export const RESET_ALL = "Вернуть все по умолчанию";
 /** The reset armed in place, by what a dialog counts: «Вернуть 1 роль по умолчанию?». */
@@ -602,16 +632,14 @@ export const modelsResetAsk = (n: number): string => resetAsk(n, ROLE_FORMS);
 /** The reset's reason while it cannot run (ui → Blocked action). */
 export const RESET_ALL_BLOCKED = "Все роли уже по умолчанию — менять нечего";
 
-/** The failed save's toast title; its cause without the server's own repeat of it. */
-export const MODEL_SAVE_FAILED = "Модель не сохранилась";
+/** The failed save's toast title, naming what did not save (models craft-2; ≤ 60 characters): «Модель не сохранилась:
+ * исполнитель», the reset's «Модели не сохранились: 3 роли»; its cause without the server's own repeat of it. */
+export const modelSaveFailed = (words: readonly string[]): string => (words.length === 1 ? `Модель не сохранилась: ${words[0]}` : `Модели не сохранились: ${count(words.length, ROLE_FORMS)}`);
 export const modelFailedCause = (cause: string): string => cause.replace(/^Модель не сохранилась:\s*/, "") || "сервер не ответил";
 
 // ── the run's critics (surfaces/critics.md) ─────────────────────────────────────────────────────
 
-export const CRITICS_LABEL = "Критики";
 export const CRITICS_TITLE = "Критики прогона";
-/** What the row's control opens, after its word in the control's name: «изменить критиков прогона». */
-export const CRITICS_OBJECT = "критиков прогона";
 
 const SETTING_FORMS: Forms = ["настройка", "настройки", "настроек"];
 
@@ -622,42 +650,42 @@ export function criticsRow(fact: CriticsFact): { text: string; tone: Tone | null
   return { ...settingsSummary(fact.changed, fact.missed, SETTING_FORMS, ["не сработала", "не сработали", "не сработали"]), title };
 }
 
-/** The dialog's one description line: what the rows below the fold hold — a changed row says itself from when it acts
- * (craft-8), and the A/B group closes the list out of the first view (craft-13); why nothing changes on a closed run
- * or an unread file. */
-export const CRITICS_DESCRIPTION = "Критики по этапам прогона, в конце — разборы A и B критика дизайна";
+/** The dialog's description after the legend (craft-3): when a choice acts and that a running critic keeps its setup —
+ * the headings already say the stages and A/B; why nothing changes on a closed run. */
+export const CRITICS_DESCRIPTION = "Выбор сохраняется сразу и действует со следующего запуска критика; критик, который уже работает, закончит по прежней настройке";
 export const CRITICS_CLOSED = "Прогон закрыт — критики больше не меняются";
-export const criticsUnread = (cause: string): string => `critics.json в папке прогона не прочитан: ${cause} — исправьте или удалите файл, чтобы менять критиков`;
+export const criticsUnread = (cause: string): Unread => unread("critics.json", "критики", cause);
+export const CRITICS_UNREAD_RESET = unreadReset("critics.json");
 
-/** A lens's two values: the skill's own condition — «запускать» — and off; a lens a gate needs, or one that never runs
- * here, shows its state as text in their place, its reason on line 2 (craft-1). */
+/** A lens's two values: the skill's own condition — «запускать» — and off; a lens a gate needs shows «обязателен» as
+ * text in their place, its reason on line 2 (craft-1). A lens that never runs here has no row (improve-5). */
 export const LENS_RUN = "запускать";
 export const LENS_OFF = "не запускать";
 export const LENS_LOCKED = "обязателен";
-export const LENS_NEVER = "не запускается";
 
-/** A lens's launches in the run, compact: «2 запуска», «0 запусков». */
-export const lensLaunches = (n: number): string => count(n, RUN_FORMS);
+/** A lens's launches in the run, after what it does: «2 запуска»; none — nothing (improve-4). */
+export const lensLaunches = (n: number): string | null => (n ? count(n, RUN_FORMS) : null);
 
 /** The reset armed in place (ui → Destructive action, inside a modal): what it discards, «Вернуть 2 настройки по
  * умолчанию?» (craft-10). */
 export const criticsResetAsk = (n: number): string => resetAsk(n, SETTING_FORMS);
 
-/** What turning a lens off leaves undone (ux 1: what changes), after «со следующего ревью — ». */
-export const LENS_CONSEQUENCE: Record<LensKey, string> = {
-  "map.craft-assess": "у поверхностей не будет базовых находок",
-  "decompose.shape": "новая поверхность пойдёт в бриф без формы",
-  "decompose.design": "брифы с интерфейсом не сверят между собой",
-  "review.code": "код юнитов никто не проверит",
-  "review.runtime": "серверную часть юнитов никто не проверит",
-  "review.craft": "дизайн юнитов никто не проверит",
-  "review.parity": "перенос из старой системы никто не сверит",
-  "verdict.craft-verdict": "исправления дизайна никто не проверит",
-  "verdict.code-verdict": "исправления кода никто не проверит",
-  "assess.craft-assess": "итог прохода останется без баллов дизайна",
-  "assess.parity-assess": "перенос никто не сверит вслепую",
-  "assess.improve": "следующий проход не получит улучшений",
-  "integrate.craft-verdict": "изменения слияния никто не проверит",
+/** Each lens, in one place (craft-1): what it does — its row's line 2 at rest, «проверяет серверную часть юнитов» —
+ * and what turning it off leaves undone, after «со следующего ревью — » (ux 1: what changes). */
+export const LENS_DOES: Record<LensKey, { does: string; lost: string }> = {
+  "map.craft-assess": { does: "снимает и оценивает поверхности до правок", lost: "у поверхностей не будет базовых находок" },
+  "decompose.shape": { does: "предлагает структуру новой поверхности для брифа", lost: "новая поверхность пойдёт в бриф без формы" },
+  "decompose.design": { does: "сверяет между собой брифы с интерфейсом", lost: "брифы с интерфейсом не сверят между собой" },
+  "review.code": { does: "проверяет код юнитов", lost: "код юнитов никто не проверит" },
+  "review.runtime": { does: "проверяет серверную часть юнитов", lost: "серверную часть юнитов никто не проверит" },
+  "review.craft": { does: "проверяет дизайн юнитов по кадрам", lost: "дизайн юнитов никто не проверит" },
+  "review.parity": { does: "сверяет юниты со старой системой", lost: "перенос из старой системы никто не сверит" },
+  "verdict.craft-verdict": { does: "проверяет, что правка дизайна закрыла находку", lost: "исправления дизайна никто не проверит" },
+  "verdict.code-verdict": { does: "проверяет, что правка кода закрыла находку", lost: "исправления кода никто не проверит" },
+  "assess.craft-assess": { does: "ставит дизайну прохода баллы, не зная брифов", lost: "итог прохода останется без баллов дизайна" },
+  "assess.parity-assess": { does: "сверяет перенос, не зная брифов", lost: "перенос никто не сверит вслепую" },
+  "assess.improve": { does: "ищет улучшения для следующего прохода", lost: "следующий проход не получит улучшений" },
+  "integrate.craft-verdict": { does: "проверяет дизайн после слияния юнитов", lost: "изменения слияния никто не проверит" },
 };
 
 /** Applied, the stage being the heading the row stands under and «выключен» its trigger (craft-2): «с прохода 2 · 10:42
@@ -665,8 +693,8 @@ export const LENS_CONSEQUENCE: Record<LensKey, string> = {
 export const offSince = (pass: number | null, at: string, now: number): string => (pass === null ? `с ${mskTime(at, now)}` : `с прохода ${num(pass)} · ${mskTime(at, now)}`);
 
 /** The mismatch of a lens turned off, in the models' one frame (`missedLaunch`, verdict craft-5): «запуск «» + the
- * launch + «» всё равно прошёл — сообщите в сессии прогона». */
-export const lensMissed: AroundLaunch = { before: "запуск «", after: "» всё равно прошёл — сообщите в сессии прогона" };
+ * launch + «» всё равно прошёл», then `TELL_THE_RUN`. */
+export const lensMissed: AroundLaunch = { before: "запуск «", after: "» всё равно прошёл" };
 
 /** Applied: «с запуска » + the launch + « · 10:42 МСК» — the choice itself is the trigger's beside it (ux 2). */
 export const sinceLaunch = (startedAt: string | null, now: number): AroundLaunch => ({
@@ -691,17 +719,24 @@ export const inlineModel = (model: string | null): string => `как у крит
 export const INLINE_LINE = "отчёт помечается DEGRADED — разбор без независимого взгляда; модель — в «Модели агентов»";
 export const AB_PENDING = "со следующего запуска критика дизайна";
 
+/** What each of the design critic's reviews does, its row's line 2 at rest (craft-1), in the lenses' plain words. */
+export const AB_DOES: Record<AssessmentKey, string> = {
+  A: "ставит интерфейсу баллы по правилам дизайна",
+  B: "ищет дефекты автопроверкой и по кадрам страниц",
+};
+
 const WITH_AGENTS: Forms = ["отдельным агентом", "отдельными агентами", "отдельными агентами"];
 /** The A/B mismatch in the models' one frame (`missedLaunch`, verdict craft-5), around the launch whose recorded
- * sub-agents contradict the mode or the model chosen — the choice itself is the triggers' beside it (ux 2). */
+ * sub-agents contradict the mode or the model chosen — the choice itself is the triggers' beside it (ux 2) —, then
+ * `TELL_THE_RUN`. */
 export function abMissed(m: { reason: "mode" | "model"; children: number; models: string[] }): AroundLaunch {
-  const tell = " — сообщите в сессии прогона";
-  if (m.reason === "model") return { before: "запуск «", after: `» вёл разбор на ${[...new Set(m.models.map((id) => familyOf(id) ?? id))].join(", ")}${tell}` };
-  return { before: "запуск «", after: `» ушёл ${m.children ? `с ${count(m.children, WITH_AGENTS)}` : "без отдельных агентов"}${tell}` };
+  if (m.reason === "model") return { before: "запуск «", after: `» вёл разбор на ${[...new Set(m.models.map((id) => familyOf(id) ?? id))].join(", ")}` };
+  return { before: "запуск «", after: `» ушёл ${m.children ? `с ${count(m.children, WITH_AGENTS)}` : "без отдельных агентов"}` };
 }
 
 export const RESET_ALL_CRITICS_BLOCKED = "Всё уже по умолчанию — менять нечего";
 
-/** The failed save's toast title; its cause without the server's own repeat of it. */
-export const CRITICS_SAVE_FAILED = "Критики не сохранились";
+/** The failed save's toast title, naming what did not save (≤ 60 characters): «Настройка не сохранилась: Дизайн
+ * вслепую», the reset's «Критики не сохранились: 3 настройки»; its cause without the server's own repeat of it. */
+export const criticsSaveFailed = (words: readonly string[]): string => (words.length === 1 ? `Настройка не сохранилась: ${words[0]}` : `Критики не сохранились: ${count(words.length, SETTING_FORMS)}`);
 export const criticsFailedCause = (cause: string): string => cause.replace(/^Критики не сохранились:\s*/, "") || "сервер не ответил";
