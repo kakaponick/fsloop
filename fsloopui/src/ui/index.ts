@@ -29,24 +29,31 @@ export { LINK_CLIP, LINK_LOOK, LinkButton } from "./link-button.tsx";
 export { Loading, LOADING_WORD } from "./loading.tsx";
 export {
   codeLine,
+  cutLine,
   ExpandChevron,
   ExpandRow,
+  firstSentence,
   FOUND_INSIDE,
   GROUP_HEADING,
   GroupHeading,
+  LIST_MARK,
   lineNodes,
   ListCaption,
   ListRow,
   MarginCell,
   ROW_RULE,
   rowLine,
+  runLine,
   useOpenRows,
   type ExpandRowProps,
   type GroupHeadingProps,
   type ListLine,
   type ListRowProps,
   type MarginCellProps,
+  type MeasureText,
+  type RowLine,
   type RowSearch,
+  type RunLine,
 } from "./list.tsx";
 export { EDGE_MS, FOCUS_ROW, markProps, OUT_OF_FILTER, OutOfFilter, OwnMark, TARGET_MARK, useEdgeMarks, type MarkState } from "./marks.tsx";
 export { Message, type MessageProps } from "./message.tsx";

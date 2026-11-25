@@ -17,6 +17,7 @@ import { FOUND_INSIDE, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from 
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { applyStylesheet, innerWidth, leftEdge, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
+import { drawnWidth, lineRoom } from "../../ui/line-testing.ts";
 import { JournalView, SEARCH } from "./index.tsx";
 import { refObject } from "./ref-link.tsx";
 import { CAPTION_TEXT, LABELS, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
@@ -197,6 +198,77 @@ describe("craft-3: grouped by pass · stage under the sticky headings", () => {
     expect(second.firstElementChild).toHaveAttribute("title", "none: every brief Slice: —, ## Parity —");
     // English text the run wrote stays marked so (craft-9)
     expect(second.querySelector("[lang=en]")).not.toBeNull();
+  });
+
+  test("p3-review-critic-craft#craft-2: tga/a098a7d4's decisions take «Соглашения»' one cut, measured against the row — at 1440 and at 900 a decision that fits stays whole; one past it ends on a clause or a whole word that fits, never mid-word, never on a preposition", () => {
+    // tga/a098a7d4 journal.md #1–#14, the rows p3-final-journal*.png show, each decision as written
+    const DECISIONS: [string, string][] = [
+      ["p1-map", "worktree, K=3"],
+      ["p1-map", "no mirror; the run touches no session, bot or proxy"],
+      ["p1-map", "none: every brief `Slice: —`, `## Parity` `—`"],
+      ["p1-map", "`.env` copied from the start checkout"],
+      ["p1-map", "opus, effort high"],
+      ["p1-map", "page frames at 1440×900 and 1280×800, light and dark; overlays at 1440 light and dark"],
+      ["p1-map", "shapes from the schema, the shot fixtures and the old TGA's volumes; tables at thousands of rows where a fixture lacks them, written into the fixture by the surface's unit"],
+      ["p1-map", "28 critics, one per page group: a card or sub-page joins its list (`campaigns` + card, `seo` + card, `warmup` + geo, `chats-launcher` + card, `seo-analyses` + analysis, `settings-schedules` + card), the shell takes palette and bell, sign-in takes «нет доступа», join and upload dialogs share one"],
+      ["p1-map", "as Map's Table 1 (`reports/p1-map-map.md`); every frame signed in as `admin@tga.test` except `no-access` (`nobody@tga.test`, fixture `shell`) and `no-access-section` (`nina@tga.test`, fixture `notifications`); the join dialog has no fixture and no frame — judged from code"],
+      ["p1-map", "settings flyout (opens on hover, the click step failed), command palette (Ctrl+K cannot be sent), skeletons and route errors — judged from code by their critic"],
+      ["p1-map", "the run's own finding `p1-map-own#1` (major): the shot raise must create the queue schema so the final frames show the real states; taken by the shared unit"],
+      ["p1-map", "Russian names that carry the job, everywhere the operator reads them (menu, tabs, titles, campaign mode labels, journal actions, running text): «Bot Starter» → «Старты ботов», «Bot Manager» → «Оформление ботов» (tab «Оформление»), «Bot Creator» → «Создание ботов», «Chat Creator» → «Создание чатов», «Chat Launcher» → «Вывод в поиск», «Инкубатор» stays; «t3 code» stays (a tool's own name, like Telegram) and gets a Russian explanation in place; each renamed place's title glossary says what it does and «в старом TGA — <old name>» so operators from the old TGA find it; routes, permissions and enum keys keep their names"],
+      ["p1-spike", "none: Map found no external system the UI work depends on; the three pages that call outside services (Cloudflare Access, agent servers, Bot API test send) show their refusal offline, which is the state judged"],
+      ["p1-decompose", "chained by `Blocked by`, never open together: u13 after u9 (`src/web/campaigns/campaign-control.tsx` — bots-cards#craft-5 lives there); u14 after u13 (`src/shared/bots/labels.ts`, `src/web/bots/bots-text.ts`); u18 and u19 after u3 (chats notices — u3 owns `src/server/chats/farm/notices.ts`, u19 `src/server/chats/launches/notices.ts`, kinds are u3's); u19 after u18 (`src/shared/chats/` helpers); u8 after u3 (`src/shared/account-label.ts`); u16 after u10 (`src/web/accounts/columns.tsx` renders the geo accounts tab)"],
+    ];
+    const journal: JournalEntry[] = DECISIONS.map(([stage, decision], k) => ({ n: String(k + 1), stage, question: `Question ${k + 1}?`, decision, why: "because", refs: [] }));
+    // the room L2 has, as «Соглашения» derives it: the view region at 1440 beside the 20 rem sidebar, at 900 under the
+    // band, less the list's gutter, the view's gutters and the row's margin, its 8 px before and 12 px after the text
+    const ROW_EDGE = 24 + 8 + 12;
+    const room = { 1440: 1440 - 320 - SCROLLBAR - 2 * 24 - ROW_EDGE, 900: 900 - SCROLLBAR - 2 * 16 - ROW_EDGE };
+    // p3-final-journal-narrow.png cut 7 of 13 rows mid-word at 900 («notific…», «Bot Man…», «whic…»)
+    const WHOLE = { 1440: [1, 2, 3, 4, 5, 6, 7, 10, 11], 900: [1, 2, 3, 4, 5, 6] };
+    const cuts: Record<number, Record<number, string>> = {};
+    for (const width of [1440, 900] as const) {
+      const restore = lineRoom(room[width]);
+      const view = renderOver(fx, { ...run, journal }, path(), JournalView);
+      cuts[width] = {};
+      for (let n = 1; n <= DECISIONS.length; n++) {
+        const line = lines(row(n))[1];
+        const text = line.textContent ?? "";
+        const title = (line.firstElementChild as HTMLElement).title;
+        expect(drawnWidth(line), `${width} #${n}: ${text}`).toBeLessThanOrEqual(room[width]);
+        // text the run wrote in English alone stays marked so (craft-9), cut or whole; #8 and #12 hold Russian words
+        expect(line.querySelector("[lang=en]") !== null, `${width} #${n}`).toBe(![8, 12].includes(n));
+        if (WHOLE[width].includes(n)) expect(text, `${width} #${n} whole`).toBe(title);
+        else {
+          expect(text, `${width} #${n} cut`).toMatch(/[\p{L}\d)`»]…$/u);
+          expect(text, `${width} #${n} cut`).not.toMatch(/[\s(«](?:в|во|на|с|со|к|по|о|от|до|из|у|за|при|для|без|и|а|но|или|of|to|in|on|at|by|for|with|from|into|the|a|an|and|or|but|as)…$/iu);
+          expect(title.startsWith(text.replace(/…$/, "")), `${width} #${n}: ${text}`).toBe(true);
+          cuts[width][n] = text;
+        }
+      }
+      view.unmount();
+      restore();
+    }
+    // the last clause that fits where it fills half the row; a shorter one gives way to the last whole word that fits
+    // (#8: «…joins its list» would leave most of the row empty)
+    expect(cuts).toEqual({
+      900: {
+        7: "shapes from the schema, the shot fixtures and the old TGA's volumes; tables at thousands of rows where a fixture lacks them…",
+        8: "28 critics, one per page group: a card or sub-page joins its list (campaigns + card, seo + card, warmup + geo, chats-launcher + card…",
+        9: "as Map's Table 1 (reports/p1-map-map.md); every frame signed in as admin@tga.test except no-access…",
+        10: "settings flyout (opens on hover, the click step failed), command palette (Ctrl+K cannot be sent), skeletons and route errors…",
+        11: "the run's own finding p1-map-own#1 (major): the shot raise must create the queue schema so the final frames show the real states…",
+        12: "Russian names that carry the job, everywhere the operator reads them…",
+        13: "none: Map found no external system the UI work depends on; the three pages that call outside services…",
+        14: "chained by Blocked by, never open together: u13 after u9 (src/web/campaigns/campaign-control.tsx — bots-cards#craft-5 lives…",
+      },
+      1440: {
+        8: "28 critics, one per page group: a card or sub-page joins its list (campaigns + card, seo + card, warmup + geo, chats-launcher + card, seo-analyses + analysis…",
+        9: "as Map's Table 1 (reports/p1-map-map.md); every frame signed in as admin@tga.test except no-access…",
+        12: "Russian names that carry the job, everywhere the operator reads them (menu, tabs, titles, campaign mode labels, journal actions, running text)…",
+        13: "none: Map found no external system the UI work depends on; the three pages that call outside services…",
+        14: "chained by Blocked by, never open together: u13 after u9 (src/web/campaigns/campaign-control.tsx — bots-cards#craft-5 lives there); u14 after u13…",
+      },
+    });
   });
 
   test("a search narrows a group: its heading reads «shown из total»", async () => {
@@ -557,6 +629,11 @@ describe("keyboard, caption and the entry's address", () => {
       // the headings read «проход k · <этап>»: how the stages and a pass relate (cold-read)
       "проход — один круг этапов; прогон повторяет его, пока есть что исправлять",
     ]);
+    // p3-review-critic-code#code-8: the entries come from the one stage map through `glossaryFrom`, as every state's
+    // glossary does — none built by hand
+    const words = readFileSync(join(process.cwd(), "src/views/journal/words.ts"), "utf8").replace(/\r\n/g, "\n");
+    expect(words).toMatch(/glossaryFrom<GlossedStep>\(STAGE, GLOSSED_STEPS\)/);
+    expect(words).not.toMatch(/STAGE_MEANING|meaning: STAGE/);
   });
 });
 

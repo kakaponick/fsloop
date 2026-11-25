@@ -1,8 +1,8 @@
 // «Соглашения» (surfaces/shell.md → VIEWS «Соглашения»): which shared design solutions this run agreed for its
 // interface — an index, not a wall. The conventions are grouped by design check under the shared sticky headings, each
-// heading the link to the check's report, counting only what neither the tab nor its own line says; each convention is
-// one 44 px row of the list idiom: its pattern leads, the solution's first sentence under it after the check's own
-// dash. The row opens in place into the solution whole, then «Место в коде» — running text as written, each place a copy
+// heading's name of the check the link to its report, counting only what neither the tab nor its own line says; each
+// convention is one 44 px row of the list idiom: its pattern leads, the solution's first sentence under it after the
+// check's own dash, cut to the row's own room. The row opens in place into the solution whole, then «Место в коде» — running text as written, each place a copy
 // button in place — and «Правило», each law code named beside it, «не записано» where the check wrote none; a line the
 // parser could not split leads with its first clause and reads on from after it. The search narrows the list, the hits
 // marked. A report or a run folder that cannot be read fails in its own place (rules/ui → Conventions 14). Read-only.
@@ -38,7 +38,7 @@ import {
   GroupHeading,
   Hint,
   itemName,
-  lineNodes,
+  LIST_MARK,
   ListCaption,
   MissingLine,
   NotRecorded,
@@ -51,6 +51,7 @@ import {
   TOAST_MAX_TITLE,
   useOpenRows,
   rowLine,
+  runLine,
   useReveal,
   VIEW_FRAME,
   type Resolve,
@@ -62,7 +63,7 @@ import { useUpdatedAt } from "../../app/live.tsx";
 import { isoOf } from "../../app/time.ts";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
-import { CONVENTIONS_PART, COPIED_LEAD, DESIGN_CHECK_NOUN, groupTitle, LABELS, lawName, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
+import { checkName, CONVENTIONS_PART, COPIED_LEAD, DESIGN_CHECK_NOUN, GROUP_LEAD, groupTitle, LABELS, lawName, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
 
 /** The view's id for its persisted search (view state, never the URL: rules/ui → Conventions 12). */
 export const CONVENTIONS_VIEW = "conventions";
@@ -120,52 +121,6 @@ function unsplitOf(text: string): { lead: string; rest: string | null } {
         .trim()
     : "";
   return { lead, rest: rest || null };
-}
-
-/** Where a row's second line ends (cand-1): the first sentence — a stop before a capital, a quote or code —, a line
- * break (a list follows) or the colon of a joined list; never the container's edge mid-word. */
-const CLAUSE_END = /[.!?…](?=\s+[«"(`\p{Lu}\d]|\s*$)|:?[ \t]*\r?\n|:;\s/u;
-const LIST_MARK = /^\s*(?:[-*•]|\d+[.)])\s+/;
-
-/** The first sentence of running text, its code marks kept. */
-export function firstSentence(text: string): string {
-  const body = text.replace(LIST_MARK, "");
-  const end = CLAUSE_END.exec(body);
-  const clause = end ? body.slice(0, end.index + (/^[.!?…]/.test(end[0]) ? 1 : 0)) : body;
-  return clause.replace(DANGLING, "").replace(/\s+/g, " ").trim();
-}
-
-/** The characters a row's second line holds whole at a 900 px viewport — 809 px of xs after the margin — with room
- * for its code in mono and its capitals (craft-1: the line is planned to fit, never cut by the box). */
-const LINE_ROOM = 112;
-/** A shorter clause says too little to name the solution: the cut looks past it. */
-const LINE_FLOOR = 40;
-
-/** Where a sentence past the line's room ends: its first clause boundary past the floor that fits — a comma, a semicolon,
- * a colon, before a parenthesis or a dash —, never inside code, a quote or a parenthesis; else its last word that fits. */
-function clauseEnd(sentence: string): number {
-  let code = false;
-  let depth = 0;
-  let word = -1;
-  for (let i = 0; i < Math.min(sentence.length, LINE_ROOM + 1); i++) {
-    const ch = sentence[i];
-    if (ch === "`") code = !code;
-    if (code || ch === "`") continue;
-    if (ch === " ") word = i;
-    if (ch === "«" || ch === "(") depth++;
-    else if ((ch === "»" || ch === ")") && depth > 0) depth--;
-    if (depth > 0 || i < LINE_FLOOR) continue;
-    if (/[,;:]/.test(ch) || (ch === " " && /^(?:\(|[—–] )/.test(sentence.slice(i + 1, i + 3)))) return i;
-  }
-  return word > 0 ? word : LINE_ROOM;
-}
-
-/** A row's second line from running text: its first sentence, its code marks kept; a sentence past the line's room
- * ends on its first clause that fits, at a word, and says it goes on («…»). The open row shows it whole (ux 2). */
-export function firstClause(text: string): string {
-  const sentence = firstSentence(text);
-  if (sentence.length <= LINE_ROOM) return sentence;
-  return `${sentence.slice(0, clauseEnd(sentence)).replace(/[\s,;:]+$/, "")}…`;
 }
 
 /** The separator the design check wrote between a pattern and its solution: the row and the open row keep it, so the
@@ -334,7 +289,7 @@ function Conventions({ run }: { run: LoadedRun }) {
               <FlatList label={CONVENTIONS_PART}>
                 {shownGroups.map((g) => {
                   const href = run.launches.some((l) => l.id === g.launch) ? runPath(run.key, { view: "reports", report: g.launch }) : null;
-                  const title = groupTitle(stageOf(g.stage).pass);
+                  const pass = stageOf(g.stage).pass;
                   const failure = reportFailure(run, g.launch);
                   const rows = g.conventions.filter((c) => kept.has(c.n));
                   // a group counts only what nothing else says (ux 2): one holding the run's every convention repeats
@@ -343,13 +298,17 @@ function Conventions({ run }: { run: LoadedRun }) {
                   return (
                     <div key={g.launch} data-slot="convention-group" data-launch={g.launch} className="flex flex-col">
                       <GroupHeading
+                        // only where the rows come from leads to the check's report; the list's own name is plain (craft-3)
                         label={
                           href ? (
-                            <Link to={href} className={LINK_CLASS}>
-                              {title}
-                            </Link>
+                            <>
+                              {`${GROUP_LEAD} `}
+                              <Link to={href} className={LINK_CLASS}>
+                                {checkName(pass)}
+                              </Link>
+                            </>
                           ) : (
-                            title
+                            groupTitle(pass)
                           )
                         }
                         count={counts ? g.conventions.length : undefined}
@@ -405,10 +364,9 @@ const Row = memo(function Row({ convention: c, runKey, resolve, toks, open, targ
   const whole = parts ? null : unsplitOf(c.text);
   const lead = parts ? rowLine(parts.pattern) : (whole?.lead ?? "");
   const after = parts ? parts.solution : (whole?.rest ?? null);
-  const clause = after !== null && !open ? firstClause(after) : null;
-  const second = clause === null ? null : rowLine(clause);
-  // the line's title is its sentence whole, the part a clause cut off included
-  const sentence = clause === null || after === null ? "" : rowLine(firstSentence(after));
+  // the solution's first sentence, cut to the row's own room (craft-1), after the check's own dash, muted; whole in its
+  // title. Open, the detail shows the solution whole and the line goes (ux 2)
+  const second = after === null || open ? null : runLine(after, parts ? { paint: hl, lead: CONNECTOR } : { paint: hl });
   const href = conventionPath(runKey, c.n);
   return (
     <ExpandRow
@@ -416,26 +374,10 @@ const Row = memo(function Row({ convention: c, runKey, resolve, toks, open, targ
       data-convention={id}
       aria-label={itemName("convention", id, lead)}
       name={{ text: hl(lead), title: lead }}
-      second={
-        clause === null || second === null
-          ? undefined
-          : {
-              text: (
-                <>
-                  {parts && (
-                    <span data-slot="convention-dash" aria-hidden="true" className="text-muted-foreground">
-                      {`${CONNECTOR} `}
-                    </span>
-                  )}
-                  {lineNodes(clause, hl)}
-                </>
-              ),
-              title: sentence,
-            }
-      }
+      second={second ?? undefined}
       fact={outside ? <OutOfFilter /> : undefined}
       // a convention kept only for a hit in its place or its rule says so on its row (craft-10)
-      search={outside ? undefined : { tokens: toks, shown: [lead, ...(second === null ? [] : [second])] }}
+      search={outside ? undefined : { tokens: toks, shown: [lead, ...(second === null ? [] : [second.title])] }}
       open={open}
       onOpenChange={(next) => onOpenChange(id, next)}
       marks={{ target }}

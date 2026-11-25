@@ -3,10 +3,12 @@
 import { STAGE_WORDS } from "../../../shared/states.ts";
 import type { Forms } from "../../../shared/text.ts";
 
-const DESIGN_CHECK_CONVENTIONS = "Соглашения проверки дизайна";
-/** A group's heading, the link to its design check's report: what its rows are and where they come from (craft-4) —
- * «Соглашения проверки дизайна, проход 1». */
-export const groupTitle = (pass: number | null): string => (pass === null ? DESIGN_CHECK_CONVENTIONS : `${DESIGN_CHECK_CONVENTIONS}, проход ${pass}`);
+/** A group's heading opens on what its rows are — the list the operator is on, plain text. */
+export const GROUP_LEAD = "Соглашения";
+/** Then where they come from: the design check, the link to its report (craft-3) — «проверки дизайна, проход 1». */
+export const checkName = (pass: number | null): string => (pass === null ? "проверки дизайна" : `проверки дизайна, проход ${pass}`);
+/** The heading whole (craft-4): «Соглашения проверки дизайна, проход 1». */
+export const groupTitle = (pass: number | null): string => `${GROUP_LEAD} ${checkName(pass)}`;
 /** A check that recorded none: the fact, no cause the view cannot know (craft-8). */
 export const NONE_WRITTEN = "Эта проверка дизайна соглашений не записала.";
 

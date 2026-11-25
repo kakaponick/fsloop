@@ -2,7 +2,8 @@ import { describe, expect, test } from "vitest";
 import { OUTCOMES as FSL_OUTCOMES, STEPS as FSL_STEPS } from "../../skills/fsloop/fsl.mjs";
 import { LIVENESS } from "./liveness.ts";
 import { duration, MINUTE } from "./text.ts";
-import { agentKind, CHECK_OUTCOME, checkOutcome, DECISION, FINDING_STATUS, LAUNCH_STATE, launchName, launchNames, launchState, launchTook, PASS_OUTCOME, reportWord, SEVERITY, stageOf, STAGE_MEANING, STAGE_WORDS, STEPS, UNIT_STATE, VERDICT } from "./states.ts";
+import * as states from "./states.ts";
+import { agentKind, CHECK_OUTCOME, checkOutcome, DECISION, FINDING_STATUS, GLOSSED_STEPS, LAUNCH_STATE, launchName, launchNames, launchState, launchTook, PASS_OUTCOME, reportWord, SEVERITY, STAGE, stageOf, STAGE_WORDS, STEPS, UNIT_STATE, VERDICT } from "./states.ts";
 
 describe("glossary lines (ui → Glossary → Bound)", () => {
   test("every value of every state map reads «value — meaning» in 80 characters or fewer", () => {
@@ -22,9 +23,14 @@ describe("the stage map (common.md → Design conventions)", () => {
     expect(Object.keys(STAGE_WORDS).sort()).toEqual([...FSL_STEPS, "init", "integrate", "finish"].sort());
   });
 
-  test("p2-assess-craft-journal#craft-1: the stage words that leave a question carry their glossary meaning — карта, разведка, декомпозиция, приёмка, in a pass's order — each line in 80 characters", () => {
-    expect(Object.keys(STAGE_MEANING)).toEqual(["map", "spike", "decompose", "assess"]);
-    const lines = Object.entries(STAGE_MEANING).map(([k, meaning]) => `${STAGE_WORDS[k as keyof typeof STAGE_MEANING]} — ${meaning}`);
+  test("p2-assess-craft-journal#craft-1, p3-review-critic-code#code-8: the stage words that leave a question carry their glossary meaning in the one stage map — карта, разведка, декомпозиция, приёмка, in a pass's order — each line in 80 characters; no second map of meanings", () => {
+    expect(GLOSSED_STEPS).toEqual(["map", "spike", "decompose", "assess"]);
+    expect(STEPS.filter((k) => "meaning" in STAGE[k])).toEqual(GLOSSED_STEPS);
+    // the map's word is every surface's: a stage reads its word as a string
+    expect(STAGE_WORDS.decompose).toBe("декомпозиция");
+    expect(STEPS.map((k) => STAGE_WORDS[k])).toEqual(STEPS.map((k) => STAGE[k].compact));
+    expect(Object.keys(states)).not.toContain("STAGE_MEANING");
+    const lines = GLOSSED_STEPS.map((k) => `${STAGE[k].compact} — ${STAGE[k].meaning}`);
     expect(lines).toEqual([
       "карта — обзор и замеры проекта перед работой над целью",
       "разведка — изучение внешнего сервиса или формата, нужного для цели",

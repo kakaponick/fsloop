@@ -7,10 +7,11 @@ import { act, fireEvent, render, renderHook, screen, within } from "@testing-lib
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, test, vi } from "vitest";
-import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
+import { applyStylesheet, textWidth, usedBlockSize } from "../app/layout-testing.ts";
 import { NOUNS } from "../../shared/text.ts";
 import { flatItem, FlatList } from "./flat-list.tsx";
-import { codeLine, ExpandRow, FOUND_INSIDE, GROUP_HEADING, GroupHeading, ListCaption, ListRow, MarginCell, ROW_RULE, rowLine, useOpenRows } from "./list.tsx";
+import { lineRoom } from "./line-testing.ts";
+import { codeLine, cutLine, ExpandRow, FOUND_INSIDE, GROUP_HEADING, GroupHeading, ListCaption, ListRow, MarginCell, ROW_RULE, rowLine, runLine, useOpenRows } from "./list.tsx";
 import { ListPopover } from "./list-popover.tsx";
 import { copyItem, Menu } from "./menu.tsx";
 import { useReveal } from "./reveal.ts";
@@ -497,6 +498,44 @@ describe("p3-decompose-design-check: the list's shared parts of pass 3 (u19)", (
     expect(codeLine("- a `b`\n- c ` d").title).toBe("a b c d");
   });
 
+  test("p3-review-critic-craft#craft-1, #craft-2: running text on a row's line is cut to the line's own room — its first sentence whole where it fits, else a clause or a whole word that leaves nothing hanging; open, whole", async () => {
+    const user = userEvent.setup({ delay: null });
+    // tga/a098a7d4 reports/p1-decompose-design-check.md, «Ширины столбцов по умолчанию на 1280», its solution as written
+    const solution = "фиксированный столбец берёт ширину по самому широкому обычному значению из карты `*_ORDINARY_VALUES` рядом со столбцами и по заголовку вместе с иконкой сортировки. Ширина без запаса сверх этого, иначе на 1440 остаются пустые полосы.";
+    const sentence = "фиксированный столбец берёт ширину по самому широкому обычному значению из карты *_ORDINARY_VALUES рядом со столбцами и по заголовку вместе с иконкой сортировки.";
+    const line = runLine(solution, { lead: "—", paint: (t) => <b>{t}</b> });
+    expect(line.title).toBe(sentence);
+    const measure = (t: string, mono: boolean) => textWidth(t, { size: 12, mono });
+    // unmeasured, the sentence whole, which the box cuts; with room for it, whole; narrower, cut where nothing hangs
+    expect(cutLine(solution, 0, measure)).toBe("фиксированный столбец берёт ширину по самому широкому обычному значению из карты `*_ORDINARY_VALUES` рядом со столбцами и по заголовку вместе с иконкой сортировки.");
+    expect(cutLine(solution, 1200, measure)).toMatch(/сортировки\.$/);
+    expect(cutLine(solution, 640, measure)).toBe("фиксированный столбец берёт ширину по самому широкому обычному значению из карты…");
+    expect(cutLine(solution, 760, measure)).toBe("фиксированный столбец берёт ширину по самому широкому обычному значению из карты `*_ORDINARY_VALUES`…");
+    // a clause that fits wins over more words when it fills half the line
+    const decision = "one decision for every brief of the pass, as the run wrote it in its journal, with more words after the last comma than any line of the journal holds at any width the run page is ever drawn at";
+    expect(cutLine(decision, 520, measure)).toBe("one decision for every brief of the pass, as the run wrote it in its journal…");
+    // one that leaves most of the line empty gives way to the last whole word that fits, never a hanging one
+    const wide = cutLine(decision, 1000, measure);
+    expect(wide).toMatch(/^one decision for every brief of the pass, as the run wrote it in its journal, with more words .*\w…$/);
+    expect(wide).not.toMatch(/\s(?:of|the|at|than|any|is)…$/);
+    expect(textWidth(wide, { size: 12 })).toBeLessThanOrEqual(1000);
+    const restore = lineRoom(640);
+    try {
+      render(<ExpandRow name="Ширины столбцов по умолчанию на 1280" second={line} detail="Ширина без запаса." />);
+      const second = lines(document.querySelector("[data-slot=list-row]") as HTMLElement)[1];
+      expect(second).toHaveTextContent(/^— фиксированный столбец берёт ширину по самому широкому обычному значению из карты…$/);
+      expect(second.firstElementChild).toHaveAttribute("title", sentence);
+      expect(second.querySelector("[data-slot=line-lead]")).toHaveAttribute("aria-hidden", "true");
+      expect(second.querySelectorAll("b").length).toBeGreaterThan(0);
+      // open, the row's lines read whole — the running text whole, every sentence
+      await user.click(document.querySelector("[data-slot=list-row]") as HTMLElement);
+      await act(settle);
+      expect(lines(document.querySelector("[data-slot=list-row]") as HTMLElement)[1]).toHaveTextContent(/остаются пустые полосы\.$/);
+    } finally {
+      restore();
+    }
+  });
+
   test("p2-assess-craft-critics#craft-5: a list of settings keeps the 24 px margin with no rule — its rows and headings alike (`ruled={false}`); every other list keeps the rule", () => {
     const { container } = render(
       <div>
@@ -777,6 +816,10 @@ describe("f2: the list idiom composed once", () => {
     for (const site of ["views/journal/index.tsx", "views/conventions/index.tsx"]) {
       expect(source(site), site).toMatch(/\b(rowLine|codeLine)\(/);
       expect(source(site), site).not.toMatch(/const (oneLine|rowLine|codeLine) =|function (lineNodes|codeLine)\b/);
+      // p3-review-critic-craft#craft-2: one cut for a row's running text, beside them — both views take it, neither
+      // keeps a budget or a cut of its own
+      expect(source(site), site).toMatch(/\brunLine\(/);
+      expect(source(site), site).not.toMatch(/LINE_ROOM|firstClause|function (firstSentence|clauseEnd)\b/);
     }
   });
 

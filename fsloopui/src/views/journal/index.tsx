@@ -44,6 +44,7 @@ import {
   PartFailed,
   REVEAL_GAP,
   revealIn,
+  runLine,
   RunningText,
   SCROLLER,
   useOpenRows,
@@ -269,7 +270,9 @@ const Entry = memo(function Entry({ entry: e, run, resolve, toks, open, target, 
     return { text: <span lang={writtenLang(text)}>{line.text}</span>, title: line.title };
   };
   const question = written(e.question);
-  const decision = written(e.decision);
+  // the decision's first sentence, cut to the row's own room as «Соглашения» cuts its solution (craft-2); open, whole
+  const lang = writtenLang(e.decision);
+  const decision = runLine(e.decision, lang ? { paint: hl, lang } : { paint: hl });
   const own = numberText("entry", e.n);
   const href = runPath(run.key, { view: JOURNAL_VIEW, entry: e.n });
   return (

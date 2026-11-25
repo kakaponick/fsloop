@@ -23,35 +23,37 @@ export const NOT_RECORDED = "не записано";
 
 // ── stages ───────────────────────────────────────────────────────────────────────────────────
 
-/** fsl.mjs's STEPS plus init, integrate and finish (the stage words of the design conventions). */
-export const STAGE_WORDS = {
-  init: "настройка проекта",
-  map: "карта",
-  spike: "разведка",
-  decompose: "декомпозиция",
-  units: "юниты в работе",
-  review: "ревью",
-  fix: "исправление",
-  verdict: "проверка исправлений",
-  assess: "приёмка",
-  integrate: "интеграция",
-  finish: "завершение",
-} as const;
+/** The one stage map (rules/ui → Conventions 1): fsl.mjs's STEPS plus init, integrate and finish, each with its word
+ * (the stage words of the design conventions) and, for a word a new reader cannot read alone, its glossary meaning
+ * (ui → Glossary: only the values that leave a question); the others name their work plainly. «Журнал» shows the
+ * meanings once, on its caption, through `glossaryFrom` (journal craft-1, code-8). */
+export const STAGE = {
+  init: { compact: "настройка проекта" },
+  map: { compact: "карта", meaning: "обзор и замеры проекта перед работой над целью" },
+  spike: { compact: "разведка", meaning: "изучение внешнего сервиса или формата, нужного для цели" },
+  decompose: { compact: "декомпозиция", meaning: "разбивка цели прохода на юниты" },
+  units: { compact: "юниты в работе" },
+  review: { compact: "ревью" },
+  fix: { compact: "исправление" },
+  verdict: { compact: "проверка исправлений" },
+  assess: { compact: "приёмка", meaning: "оценка итога прохода: прогон решает, нужен ли ещё проход" },
+  integrate: { compact: "интеграция" },
+  finish: { compact: "завершение" },
+} as const satisfies Record<string, { compact: string; meaning?: string }>;
 
-export type Step = keyof typeof STAGE_WORDS;
+export type Step = keyof typeof STAGE;
 
-/** The glossary meaning of the stage words a new reader cannot read alone (rules/ui → Conventions 1; ui → Glossary:
- * only the values that leave a question), in a pass's order; the others name their work plainly. Beside the words, not
- * in them: every surface reads a stage's word as a string. «Журнал» shows them once, on its caption (journal craft-1). */
-export const STAGE_MEANING = {
-  map: "обзор и замеры проекта перед работой над целью",
-  spike: "изучение внешнего сервиса или формата, нужного для цели",
-  decompose: "разбивка цели прохода на юниты",
-  assess: "оценка итога прохода: прогон решает, нужен ли ещё проход",
-} as const satisfies Partial<Record<Step, string>>;
+/** A stage's word as every surface reads it, a string: the stage map's own word. */
+export const STAGE_WORDS = Object.fromEntries(Object.entries(STAGE).map(([k, s]) => [k, s.compact])) as { readonly [K in Step]: (typeof STAGE)[K]["compact"] };
 
 /** The stages in a pass's order: the map's keys, the one order every view compares stages by. */
-export const STEPS = Object.keys(STAGE_WORDS) as Step[];
+export const STEPS = Object.keys(STAGE) as Step[];
+
+/** A stage whose word leaves a question: the map gives it a meaning. */
+export type GlossedStep = { [K in Step]: (typeof STAGE)[K] extends { meaning: string } ? K : never }[Step];
+
+/** The stages whose word leaves a question, in a pass's order: the stage glossary's values. */
+export const GLOSSED_STEPS: readonly GlossedStep[] = STEPS.filter((k): k is GlossedStep => "meaning" in STAGE[k]);
 
 /** A pass's outcome as passes.md writes it (fsl.mjs's OUTCOMES): what the run did after the pass. `stalled` — the
  * critical and major findings did not fall since the pass before, so the run stops passing (the real runs

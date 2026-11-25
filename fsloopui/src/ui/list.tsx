@@ -8,7 +8,20 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/react/collapsible";
 import { mergeProps, renderElement, type RenderProp } from "@ui-sdk/react/primitive";
 import { ChevronRightIcon } from "lucide-react";
-import { useCallback, useContext, useId, useState, type ComponentPropsWithoutRef, type ComponentPropsWithRef, type MouseEvent, type ReactElement, type ReactNode } from "react";
+import {
+  useCallback,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentPropsWithoutRef,
+  type ComponentPropsWithRef,
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import type { Tone } from "../../shared/states.ts";
 import { count as countText, num, ofCount, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
@@ -85,8 +98,171 @@ export function lineNodes(text: string, paint: (text: string) => ReactNode = (t)
 }
 
 /** Running text as a row's line (the design check of pass 3: inline code in a one-line row): on one line, its code in
- * mono through the caller's `paint`, the plain text whole in its title — «Журнал»'s question and decision. */
+ * mono through the caller's `paint`, the plain text whole in its title — «Журнал»'s question. */
 export const codeLine = (text: string, paint?: (text: string) => ReactNode): { text: ReactNode; title: string } => ({ text: lineNodes(oneLine(text), paint), title: rowLine(text) });
+
+/** A list mark that opens a line of running text («- », «1. »). */
+export const LIST_MARK = /^\s*(?:[-*•]|\d+[.)])\s+/;
+/** Where running text's first sentence ends: a stop before a capital, a quote or code, a line break (a list follows)
+ * or the colon of a joined list. */
+const SENTENCE_END = /[.!?…](?=\s+[«"(`\p{Lu}\d]|\s*$)|:?[ \t]*\r?\n|:;\s/u;
+/** A colon that ends the sentence introduces a list the line does not hold. */
+const OPENS_LIST = /\s*:\s*$/;
+
+/** The first sentence of running text on one line, its code marks kept. */
+export function firstSentence(text: string): string {
+  const body = text.replace(LIST_MARK, "");
+  const end = SENTENCE_END.exec(body);
+  const sentence = end ? body.slice(0, end.index + (/^[.!?…]/.test(end[0]) ? 1 : 0)) : body;
+  return sentence.replace(OPENS_LIST, "").replace(/\s+/g, " ").trim();
+}
+
+/** The width a text draws at on the line, in px: its plain words, or its code in mono. */
+export type MeasureText = (text: string, mono: boolean) => number;
+
+/** A clause shorter than this says too little to name what the line is about: the cut looks past it. */
+const CLAUSE_FLOOR = 40;
+/** The words a cut never ends on: a preposition — the head of a compound one too («рядом», «вместе») —, a conjunction or
+ * an article leaves the line hanging («…рядом со…»). */
+const HANGING = new Set(
+  (
+    "в во на с со к ко по о об обо от ото до из изо у за над под при про для без через между перед после около среди вокруг вдоль внутри вне кроме ради вроде " +
+    "рядом вместе наряду вплоть вслед согласно благодаря вопреки из-за из-под и а но или либо что чтобы как если когда не ни же ли " +
+    "of to in on at by for with from into onto over under about via per like the a an and or but nor as than that if so not no"
+  ).split(" "),
+);
+
+/** The width the line's text draws at, its code spans in mono. */
+const drawnWidth = (text: string, measure: MeasureText): number => text.split(/(`[^`]+`)/).reduce((w, part, k) => w + measure(k % 2 ? part.slice(1, -1) : part.replace(/`/g, ""), k % 2 === 1), 0);
+
+/** The sentence cut before `at`, its trailing punctuation dropped, saying it goes on. */
+const cutAt = (sentence: string, at: number): string => `${sentence.slice(0, at).replace(/[\s,;:—–]+$/, "")}…`;
+
+/** The cut leaves a word that hangs: a preposition, a conjunction, an article, or a sign that is no word («—», «→»). */
+const hangs = (sentence: string, at: number): boolean => {
+  const word = (/(\S+)\s*$/.exec(sentence.slice(0, at))?.[1] ?? "").replace(/^[«"(]+|[,;:»")]+$/g, "").toLowerCase();
+  return !/[\p{L}\d]/u.test(word) || HANGING.has(word);
+};
+
+/** Where a sentence may be cut: each clause's end past the floor — a comma, a semicolon, a colon, before a parenthesis
+ * or a dash —, outside code, a quote and a parenthesis; and each word's end outside code. */
+function cutPoints(sentence: string): { clauses: number[]; words: number[] } {
+  const clauses: number[] = [];
+  const words: number[] = [];
+  let code = false;
+  let depth = 0;
+  for (let i = 0; i < sentence.length; i++) {
+    const ch = sentence[i];
+    if (ch === "`") code = !code;
+    if (code || ch === "`") continue;
+    if (ch === " ") words.push(i);
+    if (ch === "«" || ch === "(") depth++;
+    else if ((ch === "»" || ch === ")") && depth > 0) depth--;
+    if (depth > 0 || i < CLAUSE_FLOOR) continue;
+    if (/[,;:]/.test(ch) || (ch === " " && /^(?:\(|[—–] )/.test(sentence.slice(i + 1, i + 3)))) clauses.push(i);
+  }
+  return { clauses, words };
+}
+
+/** A row's line of running text cut to its room, `room` px (the design check of pass 3: one cut for a one-line row's
+ * running text): its first sentence whole when it fits; else up to its last clause that fits, so long as it fills half
+ * the room — a shorter clause would leave the row empty (`ux goal` → Compact) —, else its last whole word that fits
+ * and leaves nothing hanging; then «…» — never mid-word, never inside code. No room — unmeasured — the sentence, which
+ * the box cuts. Code marks kept. */
+export function cutLine(text: string, room: number, measure: MeasureText): string {
+  const sentence = firstSentence(text);
+  if (room <= 0 || drawnWidth(sentence, measure) <= room) return sentence;
+  const width = (at: number) => drawnWidth(cutAt(sentence, at), measure);
+  const fits = (at: number) => !hangs(sentence, at) && width(at) <= room;
+  const { clauses, words } = cutPoints(sentence);
+  const clause = clauses.findLast(fits);
+  const at = clause !== undefined && width(clause) * 2 >= room ? clause : (words.findLast(fits) ?? clause);
+  return at === undefined ? sentence : cutAt(sentence, at);
+}
+
+/** Running text on a row's second or third line, cut to the room the line has (`cutLine`, measured in the browser and
+ * again on every resize): «Соглашения»' solution, «Журнал»'s decision. Open (`whole`), the row shows it whole. */
+export interface RunLine {
+  /** The text as written, its code marks kept. */
+  run: string;
+  /** Its first sentence whole, plain: the line's title. */
+  title: string;
+  /** A search's hits, through the caller's highlight. */
+  paint?: (text: string) => ReactNode;
+  /** Words before the text, muted and hidden from a screen reader: the design check's own «—». */
+  lead?: string;
+  /** The language the text is written in where it is not the page's (`writtenLang`). */
+  lang?: string;
+}
+
+/** A row's line of running text, cut to its room (`RunLine`). */
+export const runLine = (text: string, options: Pick<RunLine, "paint" | "lead" | "lang"> = {}): RunLine => ({ run: text, title: rowLine(firstSentence(text)), ...options });
+
+/** A line a row draws: plain, a node with its title, or running text cut to its room. */
+export type RowLine = ListLine | RunLine;
+
+const isRun = (line: RowLine): line is RunLine => typeof line === "object" && "run" in line;
+
+/** One canvas measures every line's text: no box is laid out for it. */
+let measuring: HTMLCanvasElement | null = null;
+/** A pixel of slack for the canvas's rounding against the line's own layout. */
+const SLACK = 1;
+
+/** The line's text cut to the line's box, its fonts read off the box: the plain face and the mono face of its code. */
+function fitLine(box: HTMLElement, text: string, lead: string | undefined): string {
+  const room = box.clientWidth;
+  const context = room > 0 ? (measuring ??= document.createElement("canvas")).getContext("2d") : null;
+  if (!context) return firstSentence(text);
+  const s = getComputedStyle(box);
+  const face = `${s.fontStyle} ${s.fontWeight} ${s.fontSize}`;
+  const fonts = [`${face} ${s.fontFamily}`, `${face} ${s.getPropertyValue("--font-mono").trim() || "monospace"}`];
+  const measure: MeasureText = (t, mono) => {
+    context.font = fonts[mono ? 1 : 0];
+    return context.measureText(t).width;
+  };
+  return cutLine(text, room - (lead === undefined ? 0 : measure(`${lead} `, false)) - SLACK, measure);
+}
+
+/** A `RunLine`'s cut to its line's box: made before the first paint, and again when the box or its fonts change; null —
+ * not yet made, or no running text. */
+function useCut(box: RefObject<HTMLSpanElement | null>, line: RowLine, whole: boolean): string | null {
+  const [cut, setCut] = useState<string | null>(null);
+  const run = isRun(line) ? line.run : undefined;
+  const lead = isRun(line) ? line.lead : undefined;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (run === undefined || whole || !el) return;
+    let live = true;
+    const fit = () => {
+      if (live) setCut(fitLine(el, run, lead));
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    void document.fonts?.ready.then(fit);
+    return () => {
+      live = false;
+      observer.disconnect();
+    };
+  }, [box, run, lead, whole]);
+  return cut;
+}
+
+/** A `RunLine` as its line draws it: the cut, or before it the first sentence, which the box cuts; open, whole. */
+function RunText({ line, whole, cut }: { line: RunLine; whole: boolean; cut: string | null }) {
+  const { run, paint, lead, lang } = line;
+  const nodes = lineNodes(whole ? oneLine(run) : (cut ?? firstSentence(run)), paint);
+  return (
+    <>
+      {lead !== undefined && (
+        <span data-slot="line-lead" aria-hidden="true" className="text-muted-foreground">
+          {`${lead} `}
+        </span>
+      )}
+      {lang ? <span lang={lang}>{nodes}</span> : nodes}
+    </>
+  );
+}
 
 /** 4 + 20 + 16 + 16 + 4: one line 32, two 44, three 60. */
 const HEIGHT = ["h-8", "h-11", "h-15"] as const;
@@ -98,11 +274,11 @@ export interface ListRowProps extends Omit<ComponentPropsWithRef<"div">, "title"
   /** A short fact at L1's right («молчит · 32 д», «2 д»): it keeps its width, only the name truncates. */
   fact?: ReactNode;
   /** L2, xs 12/16 in ink-2. */
-  second?: ListLine;
+  second?: RowLine;
   /** The id L2 takes, so a row named by a label of its own is described by its second line (`aria-describedby`). */
   secondId?: string;
   /** L3, xs 12/16 in ink-3. */
-  third?: ListLine;
+  third?: RowLine;
   /** The row's state: its lead dot in the margin, centred on L1. None — a convention, a decision — leaves the margin
    * empty. */
   tone?: Tone;
@@ -114,11 +290,14 @@ export interface ListRowProps extends Omit<ComponentPropsWithRef<"div">, "title"
   render?: RenderProp;
 }
 
-function Line({ line, ink, whole, id }: { line: ListLine; ink: string; whole: boolean; id?: string }) {
+function Line({ line, ink, whole, id }: { line: RowLine; ink: string; whole: boolean; id?: string }) {
+  // the line's own box, measured once it is laid out: its ref is set before this part's layout effects run
+  const box = useRef<HTMLSpanElement>(null);
+  const cut = useCut(box, line, whole);
   return (
-    <span id={id} data-slot="list-line" className={cn("flex min-w-0 text-xs", ink, whole ? "min-h-4" : "h-4")}>
-      <span title={whole ? undefined : titleOf(line)} className={cn("min-w-0", whole ? "break-words" : ["truncate", LINK_CLIP])}>
-        {textOf(line)}
+    <span ref={box} id={id} data-slot="list-line" className={cn("flex min-w-0 text-xs", ink, whole ? "min-h-4" : "h-4")}>
+      <span title={whole ? undefined : isRun(line) ? line.title : titleOf(line)} className={cn("min-w-0", whole ? "break-words" : ["truncate", LINK_CLIP])}>
+        {isRun(line) ? <RunText line={line} whole={whole} cut={cut} /> : textOf(line)}
       </span>
     </span>
   );

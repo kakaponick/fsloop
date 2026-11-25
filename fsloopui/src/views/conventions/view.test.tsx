@@ -15,10 +15,11 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import type { Convention } from "../../../shared/model.ts";
 import { FOUND_INSIDE, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
-import { applyStylesheet, leftEdge, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
+import { applyStylesheet, leftEdge, SCROLLBAR, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { rowLine } from "@/ui";
+import { drawnWidth, lineRoom } from "../../ui/line-testing.ts";
 import { conventionPath, ConventionsView, copiedWhat, emptyFor, partsOf, placesOf, SEARCH } from "./index.tsx";
 import { groupTitle, LABELS, LAW_NAMES, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
 
@@ -74,7 +75,8 @@ describe("«Соглашения» as an index of conventions", () => {
     expect(l2).toHaveClass("text-xs", "text-ink-2");
     // f24 map craft-3: the split keeps the check's own connector, muted, so the solution reads on from the pattern
     expect(l2).toHaveTextContent(/^— one solution for every brief$/);
-    expect(l2.querySelector("[data-slot=convention-dash]")).toHaveClass("text-muted-foreground");
+    expect(l2.querySelector("[data-slot=line-lead]")).toHaveClass("text-muted-foreground");
+    expect(l2.querySelector("[data-slot=line-lead]")).toHaveAttribute("aria-hidden", "true");
     // a convention has no state: no dot in its margin
     expect(r.querySelector("[data-slot=list-margin] [data-slot=dot]")).toBeNull();
     await applyStylesheet();
@@ -109,7 +111,7 @@ describe("«Соглашения» as an index of conventions", () => {
     expect(whole).toBeGreaterThanOrEqual(11);
   });
 
-  test("p2-assess-craft-conventions#craft-1: tga/a098a7d4's 15 conventions — every second line whole at 1440 and at 900, a long first sentence ending on its first clause that fits, at a word, never cut mid-word", () => {
+  test("p3-review-critic-craft#craft-1: tga/a098a7d4's 15 conventions, measured against the row — a first sentence that fits the row at 1440 or at 900 stays whole; one past it ends on a clause or a whole word that fits, never on a preposition", () => {
     // tga/a098a7d4 reports/p1-decompose-design-check.md → CONVENTIONS, each solution's first sentence as written
     const REAL15: [string, string][] = [
       ["Молчание фонового сервиса на странице", "о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению. Страница не повторяет это ни в фактах шапки, ни в `PageFactsRow`, ни в «Следующем действии»."],
@@ -129,32 +131,57 @@ describe("«Соглашения» as an index of conventions", () => {
       ["Время и пояс", "время показывается в поясе отображения, пояс называется один раз: у столбца — в глоссарии заголовка (`SortableHeader zoned`), на странице объекта — в одном факте. Граница, которую сервер считает в UTC, пишет «UTC» прямо в строке."],
     ];
     const real: Convention[] = REAL15.map(([pattern, solution], k) => ({ ...base, n: k + 1, pattern, solution }));
-    renderOver(fx, { ...run, conventions: real }, PATH, ConventionsView);
-    const second = (n: number) => lines(row(n))[1];
-    // the rows the frame cut mid-word («…иконкой сорти…», «…шаг DataTableE…») and every row past the room end on a
-    // clause boundary — a comma, a colon, before a parenthesis — past the floor, else at a word, with «…»
-    expect(second(2)).toHaveTextContent(/^— фиксированный столбец берёт ширину по самому широкому обычному значению из карты \*_ORDINARY_VALUES рядом со…$/);
-    expect(second(7)).toHaveTextContent(/^— любое число пишется через formatCount и согласованное существительное через countText\(n, FORMS\)…$/);
-    expect(second(9)).toHaveTextContent(/^— Закреплены только: поиск \(pinned flexible\)…$/);
-    expect(second(11)).toHaveTextContent(/^— «Ещё нет»: заголовок говорит, чего нет; одно-два предложения о настоящей причине…$/);
-    expect(second(12)).toHaveTextContent(/^— это ссылка на место исправления, открытое на нужных строках…$/);
-    expect(second(15)).toHaveTextContent(/^— время показывается в поясе отображения, пояс называется один раз…$/);
-    // a first sentence that fits stays whole
-    expect(second(4)).toHaveTextContent(/^— после конца итог остаётся фактом шапки, пока оператор его не открыл; id увиденного итога хранится в браузере\.$/);
-    expect(second(11).firstElementChild).toHaveAttribute("title", "«Ещё нет»: заголовок говорит, чего нет; одно-два предложения о настоящей причине (молчит фоновый сервис, нет аккаунтов, не было работы за период) и шаг DataTableEmptyStep — ссылка туда, где это создают.");
     // the room L2 has: the view region at 1440 beside the 20 rem sidebar, at 900 under the band, less the list's
     // gutter, the view's gutters and the row's margin, its 8 px before and 12 px after the text
     const ROW_EDGE = 24 + 8 + 12;
     const room = { 1440: 1440 - 320 - SCROLLBAR - 2 * 24 - ROW_EDGE, 900: 900 - SCROLLBAR - 2 * 16 - ROW_EDGE };
-    const drawn = (line: HTMLElement) =>
-      [...(line.firstElementChild as HTMLElement).querySelectorAll(":scope > span, :scope > code")].reduce((w, part) => w + textWidth(part.textContent ?? "", { size: 12, mono: part.tagName === "CODE" }), 0);
-    for (let n = 1; n <= 15; n++) {
-      const line = second(n);
-      expect(drawn(line), `${n}: ${line.textContent}`).toBeLessThanOrEqual(room[900]);
-      expect(drawn(line)).toBeLessThanOrEqual(room[1440]);
-      // never cut mid-word: the line is the sentence whole, or ends on a whole word and «…»
-      expect(line.textContent, `${n}`).toMatch(/(?:[.!?…)»]|[\p{L}\d)`»]…)$|^— решает confirmMode$|Импортировать»\)$/u);
+    // the rows whose first sentence the line holds whole at each width (p3-final-conventions.png: at 1440 six rows were
+    // cut with ~300 px of the row still empty); the others are cut
+    const WHOLE = { 1440: [1, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14], 900: [1, 3, 4, 5, 6, 8, 10, 13, 14] };
+    const cuts: Record<number, Record<number, string>> = {};
+    for (const width of [1440, 900] as const) {
+      const restore = lineRoom(room[width]);
+      const view = renderOver(fx, { ...run, conventions: real }, PATH, ConventionsView);
+      const second = (n: number) => lines(row(n))[1];
+      cuts[width] = {};
+      for (let n = 1; n <= 15; n++) {
+        const line = second(n);
+        const text = line.textContent ?? "";
+        expect(drawnWidth(line), `${width} ${n}: ${text}`).toBeLessThanOrEqual(room[width]);
+        if (WHOLE[width].includes(n)) {
+          expect(text, `${width} ${n} whole`).not.toMatch(/…$/);
+          expect(`${text.replace(/^— /, "")}`, `${width} ${n} whole`).toBe((line.firstElementChild as HTMLElement).title);
+        } else {
+          // a cut ends on a clause or a whole word, then «…» — never mid-word, never on a preposition, a conjunction or
+          // an article that leaves the line hanging («…рядом со…»)
+          expect(text, `${width} ${n} cut`).toMatch(/[\p{L}\d)`»]…$/u);
+          expect(text, `${width} ${n} cut`).not.toMatch(/[\s(«](?:в|во|на|с|со|к|ко|по|о|об|от|до|из|у|за|над|под|при|про|для|без|через|и|а|но|или|что|как|не|of|to|in|on|at|by|for|with|from|into|the|a|an|and|or|but|as)…$/iu);
+          expect((line.firstElementChild as HTMLElement).title.startsWith(text.replace(/^— /, "").replace(/…$/, "")), `${width} ${n}: ${text}`).toBe(true);
+          cuts[width][n] = text;
+        }
+      }
+      view.unmount();
+      restore();
     }
+    // a long first sentence ends on the last clause that fits — a comma, a semicolon, a colon, before a parenthesis or a
+    // dash —, never inside code, a quote or a parenthesis; with none, on its last whole word that leaves nothing hanging:
+    // the frame's «…рядом со…» ends before «рядом» at 900 and on «по заголовку» at 1440
+    expect(cuts).toEqual({
+      900: {
+        2: "— фиксированный столбец берёт ширину по самому широкому обычному значению из карты *_ORDINARY_VALUES…",
+        7: "— любое число пишется через formatCount и согласованное существительное через countText(n, FORMS)…",
+        9: "— Закреплены только: поиск (pinned flexible), главное действие страницы с текстом…",
+        11: "— «Ещё нет»: заголовок говорит, чего нет; одно-два предложения о настоящей причине…",
+        12: "— это ссылка на место исправления, открытое на нужных строках (tableHref с фильтром или адрес настройки)…",
+        15: "— время показывается в поясе отображения, пояс называется один раз: у столбца — в глоссарии заголовка…",
+      },
+      1440: {
+        2: "— фиксированный столбец берёт ширину по самому широкому обычному значению из карты *_ORDINARY_VALUES рядом со столбцами и по заголовку…",
+        9: "— Закреплены только: поиск (pinned flexible), главное действие страницы с текстом (pinned primary separated) и, пока идёт пакет, его «Остановить»…",
+        11: "— «Ещё нет»: заголовок говорит, чего нет; одно-два предложения о настоящей причине…",
+        15: "— время показывается в поясе отображения, пояс называется один раз: у столбца — в глоссарии заголовка (SortableHeader zoned), на странице объекта…",
+      },
+    });
   });
 
   test("grouped by design check under the shared sticky heading — its label the link to the check's report, named so; the launch id is not a second label", async () => {
@@ -163,9 +190,12 @@ describe("«Соглашения» as an index of conventions", () => {
     expect(groups().map((g) => g.dataset.launch)).toEqual(["p1-decompose-design-check", "p2-decompose-design-check"]);
     const h = heading("p1-decompose-design-check");
     expect(h).toHaveClass("sticky", "top-0", "z-10", "h-7");
-    // p2-assess craft-4: one compact heading names what the rows are and where they come from, still the link to the
-    // check's report (f24 cand-3)
-    const link = within(h).getByRole("link", { name: "Соглашения проверки дизайна, проход 1" });
+    // p2-assess craft-4: one compact heading names what the rows are and where they come from (f24 cand-3);
+    // p3-review-critic-craft#craft-3: only where they come from is the link to the check's report — the words naming the
+    // list the operator is on are not
+    expect(within(h).getByRole("heading", { level: 3 })).toHaveTextContent(/^Соглашения проверки дизайна, проход 1$/);
+    const link = within(h).getByRole("link", { name: "проверки дизайна, проход 1" });
+    expect(within(h).getAllByRole("link")).toHaveLength(1);
     expect(groupTitle(1)).toBe("Соглашения проверки дизайна, проход 1");
     expect(groupTitle(null)).toBe("Соглашения проверки дизайна");
     expect(link).toHaveAttribute("href", runPath(KEY, { view: "reports", report: "p1-decompose-design-check" }));
@@ -382,28 +412,41 @@ describe("the open row: «Пример» as written, each place copied in place;
     solution: "о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению. Страница не повторяет это ни в фактах шапки, ни в `PageFactsRow`, ни в «Следующем действии».",
   };
 
+  /** The room L2 has at a 900 px viewport (the craft-1 test above derives it). */
+  const ROOM_900 = 900 - SCROLLBAR - 2 * 16 - (24 + 8 + 12);
+
   test("f24 craft-3: a convention read whole opens on its list — no «не записано»; its row leads with the list's first item", async () => {
     const user = userEvent.setup({ delay: null });
-    renderOver(fx, { ...run, conventions: [SILENCE, TOOLBAR] }, PATH, ConventionsView);
-    await open(user, 9);
-    const solution = panel(9)?.querySelector("[data-slot=convention-solution]") as HTMLElement;
-    expect(solution.querySelectorAll("li")).toHaveLength(3);
-    expect(panel(9)).not.toHaveTextContent("не записано");
-    await open(user, 9);
-    expect(lines(row(9))[1]).toHaveTextContent(/^— Закреплены только: поиск \(pinned flexible\)…$/);
+    const restore = lineRoom(ROOM_900);
+    try {
+      renderOver(fx, { ...run, conventions: [SILENCE, TOOLBAR] }, PATH, ConventionsView);
+      await open(user, 9);
+      const solution = panel(9)?.querySelector("[data-slot=convention-solution]") as HTMLElement;
+      expect(solution.querySelectorAll("li")).toHaveLength(3);
+      expect(panel(9)).not.toHaveTextContent("не записано");
+      await open(user, 9);
+      expect(lines(row(9))[1]).toHaveTextContent(/^— Закреплены только: поиск \(pinned flexible\), главное действие страницы с текстом…$/);
+    } finally {
+      restore();
+    }
   });
 
   test("f24 craft-4, cand-1: the second line ends on the solution's first sentence, its code spans in mono as in the open row", () => {
-    renderOver(fx, { ...run, conventions: [SILENCE, TOOLBAR] }, PATH, ConventionsView);
-    const second = lines(row(1))[1];
-    expect(second).toHaveTextContent(/^— о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению\.$/);
-    expect(second.firstElementChild).toHaveAttribute("title", "о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению.");
-    // p2-assess craft-1: a first sentence past the line's room ends on its first clause that fits, the sentence whole
-    // in the title
-    const codes = [...lines(row(9))[1].querySelectorAll("code")];
-    expect(codes.map((c) => c.textContent)).toEqual(["pinned flexible"]);
-    for (const c of codes) expect(c).toHaveClass("font-mono");
-    expect(lines(row(9))[1].firstElementChild).toHaveAttribute("title", "Закреплены только: поиск (pinned flexible), главное действие страницы с текстом (pinned primary separated) и, пока идёт пакет, его «Остановить» (pinned primary).");
+    const restore = lineRoom(ROOM_900);
+    try {
+      renderOver(fx, { ...run, conventions: [SILENCE, TOOLBAR] }, PATH, ConventionsView);
+      const second = lines(row(1))[1];
+      expect(second).toHaveTextContent(/^— о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению\.$/);
+      expect(second.firstElementChild).toHaveAttribute("title", "о молчании говорит только полоса оболочки: по роли, с возрастом, со шагом к исправлению.");
+      // p3-review-critic-craft#craft-1: a first sentence past the row's room ends on its last clause that fits, the
+      // sentence whole in the title
+      const codes = [...lines(row(9))[1].querySelectorAll("code")];
+      expect(codes.map((c) => c.textContent)).toEqual(["pinned flexible"]);
+      for (const c of codes) expect(c).toHaveClass("font-mono");
+      expect(lines(row(9))[1].firstElementChild).toHaveAttribute("title", "Закреплены только: поиск (pinned flexible), главное действие страницы с текстом (pinned primary separated) и, пока идёт пакет, его «Остановить» (pinned primary).");
+    } finally {
+      restore();
+    }
   });
 
   test("f24 map craft-2: every law code of «Правило» is named beside it — in code or bare as the check wrote it; any other words stay as written", async () => {

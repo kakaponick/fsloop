@@ -1,7 +1,7 @@
 // «Журнал»'s own words (common.md → Design conventions: where a view keeps its words). The state words — a stage,
 // a pass — come from `shared/states.ts`; a decision's noun from `shared/text.ts`.
-import { STAGE_MEANING, STAGE_WORDS } from "../../../shared/states.ts";
-import type { GlossaryEntry } from "@/ui";
+import { GLOSSED_STEPS, STAGE, type GlossedStep } from "../../../shared/states.ts";
+import { glossaryFrom, type GlossaryEntry } from "@/ui";
 
 /** What failed, when the journal cannot be read: «Журнал решений не прочитан: <причина>»; the list's name too. */
 export const JOURNAL_PART = "Журнал решений";
@@ -25,9 +25,10 @@ export const CAPTION = { lead: "Что прогон решил без вас, п
 /** The caption whole, its title. */
 export const CAPTION_TEXT = `${CAPTION.lead}${CAPTION.term}${CAPTION.end}`;
 
-/** The stage words a new reader cannot read alone, with their meanings from the stage map (ui → Glossary), then the
- * pass the headings pair each stage with («проход 2 · карта»; PRODUCT.md → Glossary «проход»). */
+/** The stage words a new reader cannot read alone, with their meanings, read from the stage map as every state's
+ * glossary is (ui → Glossary; code-8), then the pass the headings pair each stage with («проход 2 · карта»;
+ * PRODUCT.md → Glossary «проход»). */
 export const STAGE_GLOSSARY: readonly GlossaryEntry[] = [
-  ...(Object.keys(STAGE_MEANING) as (keyof typeof STAGE_MEANING)[]).map((k) => ({ value: STAGE_WORDS[k], meaning: STAGE_MEANING[k] })),
+  ...glossaryFrom<GlossedStep>(STAGE, GLOSSED_STEPS),
   { value: "проход", meaning: "один круг этапов; прогон повторяет его, пока есть что исправлять" },
 ];
