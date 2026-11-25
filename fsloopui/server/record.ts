@@ -140,7 +140,8 @@ export interface RecordJson {
   startedAt: string | null;
   updatedAt: string | null;
   now: { stage: string | null; step: string | null; since: string | null; redGate: { at: string; problems: string[] } | null } | null;
-  outcome: { pushed: boolean; goalMet: boolean | null; held: string[] } | null;
+  /** `why` — a goal not met in the run's own words (outcome.goal.line), present only when the record says it. */
+  outcome: { pushed: boolean; goalMet: boolean | null; held: string[]; why?: string } | null;
   stages: StageJson[];
   units: UnitJson[];
   launches: LaunchJson[];
@@ -301,6 +302,13 @@ function nowOf(v: unknown): RecordJson["now"] {
   return { stage: str(o.stage), step: str(o.step), since: str(o.since), redGate: gate && at ? { at, problems: strs(gate.problems) } : null };
 }
 
+/** The run's verdict, and why a goal was not met as fsl.mjs records it (outcome.goal.line) — read here, in the one parse
+ * of run.json, so no reader opens the file again (code-2). */
+function outcomeOf(o: Record<string, unknown>): NonNullable<RecordJson["outcome"]> {
+  const why = str(objOf(o.goal)?.line)?.trim();
+  return { pushed: o.pushed === true, goalMet: bool(o.goalMet), held: strs(o.held), ...(why ? { why } : {}) };
+}
+
 /** A run document as fsl.mjs writes it, read field by field; null when it is not one (not an object, or legacy). */
 export function recordOf(v: unknown): RecordJson | null {
   const o = objOf(v);
@@ -328,7 +336,7 @@ export function recordOf(v: unknown): RecordJson | null {
     startedAt: str(o.startedAt),
     updatedAt: str(o.updatedAt),
     now: nowOf(o.now),
-    outcome: outcome ? { pushed: outcome.pushed === true, goalMet: bool(outcome.goalMet), held: strs(outcome.held) } : null,
+    outcome: outcome ? outcomeOf(outcome) : null,
     stages: listOf(o.stages, (s) => ({ stage: str(s.stage) ?? "", green: bool(s.green), at: str(s.at), startedAt: str(s.startedAt), problems: strs(s.problems) })),
     units: listOf(o.units, unitOf),
     launches: listOf(o.launches, launchOf),

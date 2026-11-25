@@ -12,12 +12,12 @@ import { NOUNS } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { pushHistory, SearchBox } from "@/table";
 import { Link } from "react-router-dom";
-import { Button, EmptyState, FlatList, GlossaryTooltip, GROUP_HEADING, GroupHeading, HeldStrip, ListPopover, ListRow, Loading, markProps, PartFailed, readPref, revealIn, SCROLLER, usePref, writePref } from "../ui/index.ts";
+import { Button, Dot, EmptyState, FlatList, GlossaryTooltip, GROUP_HEADING, GroupHeading, HeldStrip, ListPopover, ListRow, Loading, markProps, PartFailed, readPref, revealIn, SCROLLER, usePref, writePref } from "../ui/index.ts";
 import { GROUPS, groupOf, heldView, place, type Group, type PlacedCard, type Placement } from "./held.ts";
 import { useConnection, useLiveStore, useRuns } from "./live.tsx";
 import { LostConnection, useShellClock } from "./lost-connection.tsx";
 import { RunRow } from "./run-card.tsx";
-import { bandLabel, GROUP_LABEL, NO_RUNS, OPEN_GLOSSARY, PRODUCT, RUN_LIST, runMatches, RUNS, SEARCH_PLACEHOLDER, WAITS_GLOSSARY } from "./words.ts";
+import { bandCount, GROUP_LABEL, NO_RUNS, OPEN_GLOSSARY, PRODUCT, RUN_LIST, runMatches, RUNS, SEARCH_PLACEHOLDER, WAITS_GLOSSARY } from "./words.ts";
 import { attention } from "../../shared/env.ts";
 import { useEnv } from "../env/state.tsx";
 import { ENV_TITLE } from "../env/words.ts";
@@ -95,7 +95,7 @@ export function Sidebar({ openKey, band = false, envOpen = false }: { openKey: s
       {list.status === "ready" ? (
         <Runs cards={list.cards} openKey={openKey} band={band} envOpen={envOpen} head={<Head search={searchBox} />} search={search} query={query} onReset={() => setQuery("")} />
       ) : band ? (
-        <Band label={RUNS}>
+        <Band>
           {(pick) => (
             <>
               {search}
@@ -117,11 +117,12 @@ export function Sidebar({ openKey, band = false, envOpen = false }: { openKey: s
 
 /** The sidebar's head, 44 px, always there: an 80 px slot — the product's name while connected, the lost connection
  * in its place while not (rules/ui → Live data 5), so its arrival moves nothing — then the search over the runs, which
- * gives the line its job (craft-6; `ux goal` → Compact). */
+ * gives the line its job (craft-6; `ux goal` → Compact). It keeps the list's scrollbar gutter — a scroll box that
+ * never scrolls —, so the search ends where the rows do (craft-8). */
 function Head({ search }: { search: ReactNode }) {
   const lost = useConnection() === "lost";
   return (
-    <div data-slot="sidebar-head" className="flex h-11 shrink-0 items-center gap-2 px-3">
+    <div data-slot="sidebar-head" className="flex h-11 shrink-0 items-center gap-2 overflow-hidden px-3 [scrollbar-gutter:stable]">
       <div data-slot="head-slot" className="flex w-20 shrink-0 items-center">
         {lost ? <LostConnection /> : <p className="m-0 text-sm font-semibold">{PRODUCT}</p>}
       </div>
@@ -130,10 +131,11 @@ function Head({ search }: { search: ReactNode }) {
   );
 }
 
-/** The band below 980 px: the product, the list's button — what waits, else how many runs — and the lost connection.
- * The list opens in a popover anchored to the band, capped at 70 vh and scrolling inside; an overlay moves nothing
- * (Strict 1). Choosing a run closes it and puts focus on the page's h1. */
-function Band({ label, children }: { label: string; children: (pick: () => void) => ReactNode }) {
+/** The band below 980 px: the product, the list's button — what waits after its amber dot, as every «ждут вас»
+ * (craft-9), else how many runs — and the lost connection. The list opens in a popover anchored to the band, capped
+ * at 70 vh and scrolling inside; an overlay moves nothing (Strict 1). Choosing a run closes it and puts focus on the
+ * page's h1. `count` is absent before the list is read. */
+function Band({ count, children }: { count?: { text: string; waits: boolean }; children: (pick: () => void) => ReactNode }) {
   return (
     <div data-slot="band" className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
       <p className="m-0 shrink-0 text-sm font-semibold">{PRODUCT}</p>
@@ -141,7 +143,10 @@ function Band({ label, children }: { label: string; children: (pick: () => void)
         label={RUNS}
         trigger={
           <Button variant="ghost" size="sm" className="tabular-nums">
-            {label}
+            {RUNS}
+            {count && " · "}
+            {count?.waits && <Dot tone="warning" />}
+            {count?.text}
             <ChevronDownIcon aria-hidden="true" />
           </Button>
         }
@@ -193,7 +198,7 @@ function Runs({ cards, openKey, band, envOpen, head, search, query, onReset }: R
   );
   if (band) {
     const waiting = cards.filter((c) => groupOf(c) === "waiting").length;
-    return <Band label={bandLabel(cards.length, waiting)}>{panel}</Band>;
+    return <Band count={{ text: bandCount(cards.length, waiting), waits: waiting > 0 }}>{panel}</Band>;
   }
   return (
     <>

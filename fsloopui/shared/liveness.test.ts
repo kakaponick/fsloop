@@ -30,6 +30,18 @@ describe("livenessOf (rules/ui → Live data 4)", () => {
     expect(Object.keys(livenessOf(before(6 * 60 * MIN), NOW)).sort()).toEqual(["age", "label", "state", "tone"]);
   });
 
+  test("improve-19 · past a day «молчит» reads neutral: no session is left to check, so amber would ask for nothing (ux 8)", () => {
+    // the real root's two db.ren.net runs, silent 34 and 35 days on 24.11.2026
+    for (const days of [34, 35]) {
+      const l = livenessOf(before(days * 24 * 60 * MIN), NOW);
+      expect(l.state).toBe("silent");
+      expect(l.label).toBe(`молчит · ${days} д`);
+      expect(l.tone).toBe("neutral");
+    }
+    expect(livenessOf(before(24 * 60 * MIN - 1000), NOW).tone).toBe("warning");
+    expect(livenessOf(before(24 * 60 * MIN), NOW).tone).toBe("neutral");
+  });
+
   test("a closed run is «закрыт» whatever its last write", () => {
     const l = livenessOf(before(MIN), NOW, { closed: true });
     expect(l.state).toBe("closed");
@@ -44,7 +56,7 @@ describe("livenessOf (rules/ui → Live data 4)", () => {
   });
 
   test("the thresholds live once, beside the function", () => {
-    expect(THRESHOLDS).toEqual({ quiet: 5 * MIN, silent: 30 * MIN });
+    expect(THRESHOLDS).toEqual({ quiet: 5 * MIN, silent: 30 * MIN, stale: 24 * 60 * MIN });
     expect(LIVENESS.working.full).toBe("работает — прогон писал в последние 5 минут");
   });
 });

@@ -1,6 +1,4 @@
 // The sidebar card of a run and the time its liveness counts from — computed here once, read by every surface.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { Run, RunCard } from "../shared/model.ts";
 import { criticsFact } from "../shared/critics.ts";
 import { modelsFact } from "../shared/models.ts";
@@ -18,18 +16,13 @@ export function goalLine(goal: string | null): string | null {
   return s.slice(0, cut > 0 ? cut : GOAL_MAX).replace(/[\s,;:—-]+$/, "") + "…";
 }
 
-/** Why a closed run's goal was not met, in the run's own words: run.json → outcome.goal.line, as fsl.mjs records it.
- * The record's parse (record.ts) keeps only the verdict, so the line is read here, once per read of such a run; any
- * other run, a file that cannot be read or a line that is not there gives null (shell craft-2). */
-export function goalWhyOf(run: Pick<Run, "dir" | "closed" | "outcome">): string | null {
-  if (!run.closed || run.outcome?.goalMet !== false) return null;
-  try {
-    const record = JSON.parse(readFileSync(join(run.dir, "run.json"), "utf8")) as { outcome?: { goal?: { line?: unknown } } };
-    const line = record.outcome?.goal?.line;
-    return typeof line === "string" && line.trim() ? line.trim() : null;
-  } catch {
-    return null;
-  }
+/** Why a closed run's goal was not met, in the run's own words: run.json → outcome.goal.line, which the record's one
+ * parse carries on the outcome (record.ts → outcomeOf; code-2). Any other run, or a line that is not there, gives null
+ * (shell craft-2). */
+export function goalWhyOf(run: Pick<Run, "closed" | "outcome">): string | null {
+  const o = run.outcome;
+  if (!run.closed || !o || o.goalMet !== false || !("why" in o) || typeof o.why !== "string") return null;
+  return o.why;
 }
 
 /** `runningLastAt` — as the tick's walk dated the running launches; the model's own times when absent. */

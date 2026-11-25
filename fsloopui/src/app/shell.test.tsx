@@ -199,7 +199,8 @@ describe("the shell's walk", () => {
     expect(body()).toHaveClass("[scrollbar-gutter:var(--view-gutter,stable)]");
     expect(body()).not.toHaveClass("[scrollbar-gutter:stable]");
     expect(header().className).not.toMatch(/max-h|overflow/);
-    expect(screen.getByRole("tablist", { name: "Разделы прогона" })).toHaveClass("sticky", "top-0", "h-10", "bg-background");
+    // craft-3 · the sticky strip is one row: the tab list and the run's settings controls at its end
+    expect(screen.getByRole("tablist", { name: "Разделы прогона" }).closest("[data-slot=tabs-row]")).toHaveClass("sticky", "top-0", "h-10", "bg-background");
   });
 
   test("code-37 · the shell's own words live in words.ts: no list, region or tab-strip name is written inline", () => {

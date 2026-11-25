@@ -4,19 +4,21 @@
 // draws from the card the list already holds, so it stands before the run is read; the view's region is at its final
 // size from the first paint and holds «Загрузка…» until then. Not found and a read error are the frame's own states.
 // The frame draws no status bar: each view renders the table kit's, from `useDataAge`.
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
 import { cn } from "@/lib/utils";
-import { Clamp, CONTROL_FOCUS, CountTabs, FactList, GUTTER, Loading, Message, NotRecorded, PartFailed, RunningText, useFold } from "../ui/index.ts";
+import { Clamp, CONTROL_FOCUS, CountTabs, FactList, GUTTER, LinkButton, Loading, Message, NotRecorded, PartFailed, RunningText, useFold } from "../ui/index.ts";
 import { VIEWS, type LoadedRun, type ViewId } from "../views/index.ts";
+import { CriticsDialog } from "./critics-dialog.tsx";
 import { runFacts } from "./facts.tsx";
+import { ModelsDialog } from "./models-dialog.tsx";
 import { resolverFor, routerLink } from "./links.tsx";
 import { useLiveStore, useRun, useRuns } from "./live.tsx";
 import { useShellClock } from "./lost-connection.tsx";
 import { runPath, splitKey, viewOf } from "./routes.ts";
 import { useRunTitle } from "./title.ts";
-import { GOAL_WHAT, goalLines, RUN_FACTS, RUN_VIEW, RUN_VIEWS, runNotFound, runPart, stageWord } from "./words.ts";
+import { CRITICS_TITLE, GOAL_WHAT, goalLines, MODELS_LABEL, RUN_FACTS, RUN_VIEW, RUN_VIEWS, runNotFound, runPart, stageWord } from "./words.ts";
 
 /** The run page's «Подробнее»: open or closed as the operator left it on this run (FactList keeps it by `useFold`), so
  * opening it on one run leaves every other run's header as it was (review craft-2 cand-2). */
@@ -57,10 +59,11 @@ export function RunPage({ runKey }: { runKey: string }) {
   return (
     <>
       {card ? <RunHeader card={card} run={run} now={now} lost={lost} /> : <Identity project={project} id={id} />}
-      <ViewTabs run={run} view={view} onView={openView} />
+      <ViewTabs run={run} view={view} onView={openView} settings={card?.recorded ? <RunSettings run={run} now={now} /> : undefined} />
       {/* The view takes what the header leaves (`1 1 0%`), or — where the shell scrolls the page as one — the page's
           height under the tab strip (`--view-flex`, set by the shell on a short page below its breakpoint). */}
       <section
+        ref={keepViewEdge}
         aria-label={RUN_VIEW}
         data-slot="view-body"
         className="@container/view relative min-h-0 overflow-y-auto [flex:var(--view-flex,1_1_0%)] [scrollbar-gutter:var(--view-gutter,stable)]"
@@ -92,9 +95,31 @@ function View({ view, run }: { view: ViewId; run: LoadedRun }) {
   return <Component run={run} />;
 }
 
+/** The view's right edge (craft-8): the view keeps a scrollbar gutter (Strict 1), so the header and the tab strip
+ * keep the same room after their gutter — the view's scrollbar width, `--view-scrollbar` —, and the facts, the strip's
+ * controls and the view end on one edge. Neither becomes a box of its own: the header still scrolls away with the page
+ * where the page scrolls as one. */
+const VIEW_SCROLLBAR = "--view-scrollbar";
+const VIEW_EDGE = "pr-[calc(var(--spacing)*4+var(--view-scrollbar,0px))] @min-sheet/page:pr-[calc(var(--spacing)*6+var(--view-scrollbar,0px))]";
+
+/** Reads the view's scrollbar width — the platform's, 0 where scrollbars overlay — once laid out and on every resize,
+ * onto the page that holds the header and the strip; a ref callback, so it follows the view region in and out. */
+function keepViewEdge(view: HTMLElement | null) {
+  const page = view?.parentElement;
+  if (!view || !page) return;
+  const read = () => page.style.setProperty(VIEW_SCROLLBAR, `${view.offsetWidth - view.clientWidth}px`);
+  read();
+  const observer = new ResizeObserver(read);
+  observer.observe(view);
+  return () => {
+    observer.disconnect();
+    page.style.removeProperty(VIEW_SCROLLBAR);
+  };
+}
+
 /** The header's frame: the gutter, 12 px above and 8 px below. No rule of its own: the tab strip's, right under it,
  * closes the header and its tabs as one group (shell cand-3). */
-const HEADER = cn("shrink-0 pt-3 pb-2", GUTTER);
+const HEADER = cn("shrink-0 pt-3 pb-2", GUTTER, VIEW_EDGE);
 
 /** The page header's role when no card is read: identity only — «project · id» (shell → BLOCKS). */
 function Identity({ project, id }: { project: string; id: string }) {
@@ -209,9 +234,23 @@ function Goal({ goal, run }: { goal: string | null; run: LoadedRun | null }) {
   );
 }
 
-function ViewTabs({ run, view, onView }: { run: LoadedRun | null; view: ViewId; onView: (view: string) => void }) {
+function ViewTabs({ run, view, onView, settings }: { run: LoadedRun | null; view: ViewId; onView: (view: string) => void; settings?: ReactNode }) {
   const tabs = VIEWS.map((v) => ({ value: v.id, label: v.label, count: run ? v.count(run) : null }));
   // Sticky: where the shell scrolls the page as one, the strip stays at the top once the header has scrolled away —
   // the tabs' own sticky form, 40 px high (the shell's page height under it counts on it).
-  return <CountTabs sticky value={view} onValueChange={onView} tabs={tabs} label={RUN_VIEWS} className={GUTTER} />;
+  return <CountTabs sticky value={view} onValueChange={onView} tabs={tabs} label={RUN_VIEWS} className={cn(GUTTER, VIEW_EDGE)} end={settings} />;
+}
+
+/** The run's own settings, the page's main actions (craft-3; `ui` → Page chrome; design-5): «Модели агентов» and
+ * «Критики прогона» at the tab strip's free right end, each named by the dialog it opens, in the first viewport whenever
+ * the run has a record — on a closed run the dialog reads only. What each is set to, and a file that cannot be read,
+ * is the dialog's to say; a setting a launch contradicted is the lead's. */
+function RunSettings({ run, now }: { run: LoadedRun | null; now: number }) {
+  const trigger = (name: string) => <LinkButton className="text-sm whitespace-nowrap">{name}</LinkButton>;
+  return (
+    <>
+      <ModelsDialog run={run} now={now} trigger={trigger(MODELS_LABEL)} />
+      <CriticsDialog run={run} now={now} trigger={trigger(CRITICS_TITLE)} />
+    </>
+  );
 }

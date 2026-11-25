@@ -6,6 +6,16 @@ import { CRITIC_KEYS, LOCK_REASONS as FSL_LOCK_REASONS, NEVER_REASONS as FSL_NEV
 import { LENSES, LOCK_REASONS, NEVER_REASONS } from "../shared/critics.ts";
 import { recordOf } from "./record.ts";
 
+describe("run.json → outcome", () => {
+  test("code-2 · the goal's why, outcome.goal.line as fsl.mjs records it, rides the one parse; a blank or missing line adds nothing", () => {
+    // the real line of fsloop 00558d48's run.json
+    const line = "shell 34/40 and 19/20, «Находки» 32/40 and 18/20, under the bar of 38/40 and 19/20 on every surface (j19, j79, j80)";
+    expect(recordOf({ outcome: { pushed: true, goalMet: false, held: [], goal: { met: false, line: `  ${line} ` } } })?.outcome).toEqual({ pushed: true, goalMet: false, held: [], why: line });
+    expect(recordOf({ outcome: { pushed: true, goalMet: false, goal: { met: false, line: " " } } })?.outcome).toEqual({ pushed: true, goalMet: false, held: [] });
+    expect(recordOf({ outcome: { pushed: false, goalMet: true } })?.outcome).toEqual({ pushed: false, goalMet: true, held: [] });
+  });
+});
+
 describe("run.json → critics", () => {
   test("the page's lenses are the critic launches fsl.mjs locks", () => {
     expect(LENSES.map((l) => l.key)).toEqual(CRITIC_KEYS);

@@ -7,37 +7,27 @@
 // «ещё N · показать» — and opens on the operator's click into every cause whole, with links to its finding or unit.
 // The words a new reader may not know are explained on the label that names them (ux 0; `ui` → Glossary): the
 // liveness words on «Активность», the mode, «проход» and the mirror on «Настройки», the pass outcomes on «Проходы».
-import { Fragment, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import type { LivenessValue } from "../../shared/liveness.ts";
 import { countFindings, FIX_STATES, MAJOR_UP, type FindingFilter } from "../finding/facets.ts";
 import { openFindings } from "../finding/open.ts";
 import type { RunCard } from "../../shared/model.ts";
-import { NOT_RECORDED, type Tone } from "../../shared/states.ts";
+import { NOT_RECORDED } from "../../shared/states.ts";
 import { duration, mskDateTime, mskTime } from "../../shared/text.ts";
 import { Clamp, Dash, Dot, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
 import type { LoadedRun } from "../views/index.ts";
 import { cn } from "@/lib/utils";
 import { resolverFor, routerLink } from "./links.tsx";
-import { SettingsFact } from "./agent-settings.tsx";
-import { CriticsDialog } from "./critics-dialog.tsx";
-import { ModelsDialog } from "./models-dialog.tsx";
 import { SettingsParts } from "./settings.tsx";
 import {
   commitsLine,
   dataFromText,
-  CRITICS_LABEL,
-  CRITICS_OBJECT,
-  criticsRow,
-  EDIT,
   launchesLine,
   leadText,
   LIVENESS_GLOSSARY,
   livenessShown,
   MIRROR_GLOSSARY,
-  MODELS_LABEL,
-  MODELS_OBJECT,
-  modelsRow,
   NO_COMMITS,
   PASSES_GLOSSARY,
   passesLine,
@@ -113,12 +103,32 @@ function Liveness({ live, lastWriteAt, now }: { live: LivenessValue & { lost: bo
   );
 }
 
+/** The line that holds an ask (p3 design check — «What the operator must do is never what gets cut»; the ListRow
+ * name/fact idiom): the container of `AskAfter`, one line. */
+export const ASK_LINE = "flex min-w-0";
+
+/** The variable part — a cause, a launch name — in a span that truncates, then the ask or the fix as fixed words that
+ * keep their width; the caller's `ASK_LINE` box carries the whole in its title. The lead's waits use it (craft-1). */
+export function AskAfter({ cause, ask }: { cause: ReactNode; ask: string }) {
+  return (
+    <>
+      <span data-slot="ask-cause" className="min-w-0 truncate">
+        {cause}
+      </span>
+      {/* the separator keeps to the ask, so a line never ends on it: no break inside it, its width kept */}
+      <span data-slot="wait-ask" className="shrink-0 whitespace-pre text-foreground">{` · ${ask}`}</span>
+    </>
+  );
+}
+
 /** What waits under the lead, in Clamp's one-line form: the first cause leads the line, then what is asked and where
- * («решите в сессии прогона»), so a cut takes those fixed words and never the cause (craft-verdict-1) — the whole in
- * its title —, then «ещё N · показать» (or «показать» when that one cause runs past the line), so a cause that arrives
+ * («решите в сессии прогона») at its own width, so a cut takes the cause and never the ask (craft-1) — the whole in
+ * its title —, then «ещё N · показать» when more than one waits, so a cause that arrives
  * live moves nothing (rules/ui → Strict 1). The operator's click opens every cause whole, as fsloop wrote it, its ids
  * linked once the run is read, and the ask once after them, in Clamp's capped region. */
 function Waits({ causes, ask, run }: { causes: WaitCause[]; ask: string; run: LoadedRun | null }) {
+  // craft-1 · the first cause gives way and the ask keeps its width (`AskAfter`); every other cause is a line below
+  // the clamp's one, until the operator opens it
   const resolve = run ? resolverFor(run) : undefined;
   const hidden = causes.length - 1;
   return (
@@ -127,10 +137,14 @@ function Waits({ causes, ask, run }: { causes: WaitCause[]; ask: string; run: Lo
         <>
           <ul data-slot="waits" role="list" className={cn("m-0 list-none p-0", open && "flex flex-col gap-1")}>
             {causes.map((cause, i) => (
-              <li key={`${cause.kind}-${i}`} data-slot="wait" data-kind={cause.kind} title={open ? undefined : i === 0 ? `${cause.text} · ${ask}` : cause.text} className="break-words">
-                {open ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} /> : cause.text}
-                {/* the separator keeps to the ask, so a line never ends on it */}
-                {!open && i === 0 && <span data-slot="wait-ask" className="text-foreground">{` · ${ask}`}</span>}
+              <li
+                key={`${cause.kind}-${i}`}
+                data-slot="wait"
+                data-kind={cause.kind}
+                title={open ? undefined : i === 0 ? `${cause.text} · ${ask}` : cause.text}
+                className={!open && i === 0 ? ASK_LINE : "break-words"}
+              >
+                {open ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} /> : i === 0 ? <AskAfter cause={cause.text} ask={ask} /> : cause.text}
               </li>
             ))}
           </ul>
@@ -198,35 +212,6 @@ function Settings({ card }: { card: RunCard }) {
   );
 }
 
-interface RunSettingFactProps {
-  card: RunCard;
-  run: LoadedRun | null;
-  now: number;
-  slot: string;
-  /** The run folder's file the setting lives in, named when it cannot be read. */
-  file: string;
-  error: string | null;
-  summary: { text: string; tone: Tone | null; title: string };
-  /** What the dialog holds, for the control's name: «модели агентов». */
-  object: string;
-  Dialog: ComponentType<{ run: LoadedRun | null; now: number; trigger: ReactElement }>;
-}
-
-/** «Модели агентов» and «Критики» (surfaces/models.md → BLOCKS «Header row»; surfaces/critics.md → ENTRY): what the
- * setting is at — «все по умолчанию», what is off its default, or, amber, what a launch contradicted; a file that cannot
- * be read fails in its place — then « · » and the dialog's own control: «изменить» on an open run, «показать» where
- * nothing changes, named by what it opens (craft-18). One line from the card, so it stands before the run is read; the
- * control keeps its place at the line's end. */
-function RunSettingFact({ card, run, now, slot, file, error, summary, object, Dialog }: RunSettingFactProps) {
-  const word = !card.closed && !error ? EDIT : SHOW;
-  const trigger = (
-    <LinkButton className="shrink-0 text-sm" aria-label={`${word} ${object}`}>
-      {word}
-    </LinkButton>
-  );
-  return <SettingsFact slot={slot} file={file} error={error} summary={summary} dialog={<Dialog run={run} now={now} trigger={trigger} />} />;
-}
-
 /** The settings' fact, its label explaining the words its row shows. */
 function settingsFact(card: RunCard): Fact {
   const glossary = settingsGlossary(settingsOf(card));
@@ -240,8 +225,9 @@ export interface RunFactsOptions {
   lost?: boolean;
 }
 
-/** The run's lead, its outcome rows and the facts behind «Подробнее». «Подробнее» opens with the settings, and right
- * after them the agents' models and the run's critics. */
+/** The run's lead, its outcome rows and the facts behind «Подробнее». «Подробнее» opens with the settings; the agents'
+ * models and the run's critics are the page's own controls at the tab strip's end (run-page.tsx; craft-3), and a row
+ * with no fact to show — no worktree, no session recorded — is left out (improve-7). */
 export function runFacts(card: RunCard, now: number, { run = null, lost = false }: RunFactsOptions = {}): { lead: LeadFact; facts: Fact[]; more: Fact[] } {
   const live = livenessShown(card, now, lost);
   const activity: Fact = { label: "Активность", outcome: true, glossary: LIVENESS_GLOSSARY, value: <Liveness live={live} lastWriteAt={card.lastWriteAt} now={now} /> };
@@ -272,14 +258,6 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
   const more: Fact[] = [
     settingsFact(card),
     {
-      label: MODELS_LABEL,
-      value: <RunSettingFact card={card} run={run} now={now} slot="models-fact" file="models.json" error={card.agentModels.error} summary={modelsRow(card.agentModels)} object={MODELS_OBJECT} Dialog={ModelsDialog} />,
-    },
-    {
-      label: CRITICS_LABEL,
-      value: <RunSettingFact card={card} run={run} now={now} slot="critics-fact" file="critics.json" error={card.critics.error} summary={criticsRow(card.critics)} object={CRITICS_OBJECT} Dialog={CriticsDialog} />,
-    },
-    {
       label: "Начат",
       value: card.startedAt ? (
         <One title={mskDateTime(card.startedAt)}>
@@ -307,8 +285,9 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
       ),
     },
     { label: "Зеркало .spike", glossary: MIRROR_GLOSSARY, value: card.mirror === null ? notRecorded : text(card.mirror ? "да" : "нет") },
-    { label: "Рабочая копия", value: card.worktree ? text(card.worktree, true) : dash },
-    { label: "Сессии", value: card.sessions.length ? text(card.sessions.join(", "), true) : dash },
+    // improve-7 · fixed when the run starts, so a row that comes only with its fact moves nothing live (Strict 1)
+    ...(card.worktree ? [{ label: "Рабочая копия", value: text(card.worktree, true) }] : []),
+    ...(card.sessions.length ? [{ label: "Сессии", value: text(card.sessions.join(", "), true) }] : []),
     folder,
   ];
   return { lead, facts, more };

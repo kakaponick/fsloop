@@ -18,6 +18,7 @@ import {
   settingsLine,
   waitCauses,
   WAITS_GLOSSARY,
+  waitsCompact,
   waitsShort,
 } from "./words.ts";
 import { fixtureApp, json, keyOf, makeCard, MIN, NOW, REAL, renderShell, serveRealShape, type FixtureApp } from "./testing.tsx";
@@ -55,47 +56,55 @@ describe("a run's row, in words built once (words.ts)", () => {
       tone: "warning",
       fact: "работает",
       factTitle: null,
-      second: { text: "проверка этапа не пройдена · юнит u23 заблокирован", title: "проверка этапа не пройдена · юнит u23 заблокирован" },
+      // craft-2 · every wait on the 20 rem line: the blocked unit after the failed check, the whole in the title
+      second: { text: "проверка этапа не пройдена · и юнит u23", title: "проверка этапа не пройдена · юнит u23 заблокирован" },
       loud: true,
-      third: { text: "worktree · 2 прохода · по 3 юнита", title: "worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-opus-5-5" },
-      label: "tga · a1 · работает · проверка этапа не пройдена · юнит u23 заблокирован",
+      // craft-verdict-1, craft-5 · K keeps its meaning, «до 3 юнитов сразу»; the pass cap is the title's (line 2 says the pass)
+      third: { text: "worktree · до 3 юнитов сразу", title: "worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-opus-5-5" },
+      // craft-7 · the name a screen reader hears carries the settings too
+      label: "tga · a1 · работает · проверка этапа не пройдена · юнит u23 заблокирован · worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-opus-5-5",
     });
     const calm = runRow(card({ lastWriteAt: iso(NOW - 12 * MIN), units: { committed: 12, implement: 1 }, unitsTotal: 25 }), "open", NOW);
     expect(calm).toMatchObject({ tone: "neutral", fact: "тихо · 12 мин", second: { text: "ревью · проход 1 из 2 · 12/25 юнитов" }, loud: false });
     expect(words(calm.second.text)).toBe(9);
-    // an October wait: silent 32 days, amber for both the wait and the silence
+    // an October wait: silent 32 days, amber for the wait it still holds
     expect(runRow(card({ lastWriteAt: iso(NOW - 32 * DAY), blocked: [{ id: "u1", why: null }, { id: "u2", why: null }] }), "waiting", NOW)).toMatchObject({
       tone: "warning",
       fact: "молчит · 32 д",
       second: { text: "2 юнита заблокированы" },
       loud: true,
     });
-    expect(runRow(card({ lastWriteAt: iso(NOW - 32 * DAY), units: { committed: 1 }, unitsTotal: 1 }), "open", NOW)).toMatchObject({ tone: "warning", second: { text: "ревью · проход 1 из 2 · 1/1 юнита" } });
+    expect(runRow(card({ redGate: GATE, blocked: [{ id: "u1", why: null }, { id: "u2", why: null }] }), "waiting", NOW).second).toEqual({ text: "проверка этапа не пройдена · и 2 юнита", title: "проверка этапа не пройдена · 2 юнита заблокированы" });
+    // improve-19 · silent past a day, nothing to check: neutral, not amber
+    expect(runRow(card({ lastWriteAt: iso(NOW - 32 * DAY), units: { committed: 1 }, unitsTotal: 1 }), "open", NOW)).toMatchObject({ tone: "neutral", second: { text: "ревью · проход 1 из 2 · 1/1 юнита" } });
+    expect(runRow(card({ lastWriteAt: iso(NOW - 3 * 60 * MIN) }), "open", NOW)).toMatchObject({ tone: "warning", fact: "молчит · 3 ч" });
     // lost connection: nothing past the data's time is claimed
     expect(runRow(card({ lastWriteAt: iso(NOW - 2 * MIN) }), "open", NOW, { lost: true })).toMatchObject({ tone: "neutral", fact: "нет связи" });
     expect(runRow(card({ lastWriteAt: iso(NOW - 2 * MIN) }), "open", NOW, { gone: true })).toMatchObject({ tone: "neutral", fact: "папки больше нет" });
   });
 
-  test("craft-4, shell craft-1 · a closed run, 44 px: its age since close at the right, the МСК moment in its title; its goal, «коммиты не отправлены» only when they were not, its mode; the whole in the title; green only for a met goal", () => {
-    const met = card({ closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: true, held: [] }, updatedAt: "2026-11-14T16:41:00Z" });
+  test("craft-4 · a closed run, 44 px: its age since close at the right, the МСК moment in its title; its verdict, «не отправлены» only when they were not, then the start of its goal — the mode, the same down the list, goes to the title; green only for a met goal", () => {
+    const goal = "Bring every section of the admin to the law, one view at a time";
+    const met = card({ closed: true, stageLabel: "прогон закрыт", goal, outcome: { pushed: true, goalMet: true, held: [] }, updatedAt: "2026-11-14T16:41:00Z" });
+    const settings = "worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-opus-5-5";
     expect(runRow(met, "closed", NOW)).toEqual({
       tone: "success",
       fact: "2 д назад",
       factTitle: "закрыт 14.11 19:41 МСК",
-      second: {
-        text: "цель достигнута · worktree",
-        title: "цель достигнута · коммиты отправлены · worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-opus-5-5",
-      },
+      second: { text: `цель достигнута · ${goal}`, title: `цель достигнута · коммиты отправлены · ${settings}\n${goal}` },
       loud: false,
       third: null,
-      label: "tga · a1 · закрыт 14.11 19:41 МСК · цель достигнута · коммиты отправлены",
+      // craft-7 · the name carries the settings, and the goal the line starts
+      label: `tga · a1 · закрыт 14.11 19:41 МСК · цель достигнута · коммиты отправлены · ${settings} · ${goal}`,
     });
     // a failed stage check on a closed run asks nothing: no amber
     expect(runRow({ ...met, redGate: GATE, outcome: { pushed: false, goalMet: false, held: [] } }, "closed", NOW)).toMatchObject({
       tone: "neutral",
-      second: { text: "цель не достигнута · не отправлены · worktree", title: expect.stringMatching(/^цель не достигнута · коммиты не отправлены · worktree · /) },
-      label: "tga · a1 · закрыт 14.11 19:41 МСК · цель не достигнута · коммиты не отправлены",
+      second: { text: `цель не достигнута · не отправлены · ${goal}`, title: `цель не достигнута · коммиты не отправлены · ${settings}\n${goal}` },
+      label: `tga · a1 · закрыт 14.11 19:41 МСК · цель не достигнута · коммиты не отправлены · ${settings} · ${goal}`,
     });
+    // no goal recorded: the verdict alone
+    expect(runRow({ ...met, goal: null }, "closed", NOW).second).toEqual({ text: "цель достигнута", title: `цель достигнута · коммиты отправлены · ${settings}` });
     const bare = card({ recorded: false, closed: null, stageLabel: "не записано", mode: null, N: null, K: null, models: [] });
     expect(runRow(bare, "unrecorded", NOW)).toEqual({
       tone: "neutral",
@@ -117,14 +126,24 @@ describe("a run's row, in words built once (words.ts)", () => {
     expect(opened.third).toBeNull();
   });
 
-  test("shell craft-1, craft-verdict-7 · the settings, compact for a row: mode · N проходов · по K юнитов · .spike — the models the run's agents went on only in the title, named as theirs; whole in the title", () => {
+  test("craft-verdict-1, craft-5 · the settings, compact for a row: mode · K юнитов сразу · .spike — K keeps its meaning, units at once; the pass cap, «проход X из N» on line 2, and the models the run's agents went on are the title's", () => {
     const s = { mode: "worktree", N: 4, K: 1, models: ["claude-opus-5-5", "claude-sonnet-5-5"], mirror: true };
-    expect(settingsCompact(s)).toBe("worktree · 4 прохода · по 1 юниту · .spike");
+    // cold-read · «до» says K is a cap, not the units running now
+    expect(settingsCompact(s)).toBe("worktree · до 1 юнита сразу · .spike");
     expect(settingsLine(s)).toBe("worktree · до 4 проходов · до 1 юнита сразу · зеркало .spike · агенты прогона на claude-opus-5-5, claude-sonnet-5-5");
-    expect(settingsCompact({ mode: "inline", N: null, K: 5, models: [], mirror: false })).toBe("inline · по 5 юнитов");
-    expect(settingsCompact({ mode: "worktree", N: 1, K: 21, models: [], mirror: false })).toBe("worktree · 1 проход · по 21 юниту");
+    expect(settingsCompact({ mode: "inline", N: null, K: 5, models: [], mirror: false })).toBe("inline · до 5 юнитов сразу");
+    expect(settingsCompact({ mode: "worktree", N: 1, K: 21, models: [], mirror: false })).toBe("worktree · до 21 юнита сразу");
     expect(settingsLine({ mode: "inline", N: null, K: 5, models: [], mirror: false })).toBe("inline · до 5 юнитов сразу");
-    expect(words(settingsCompact({ mode: "worktree", N: 2, K: 3, models: [], mirror: false }))).toBe(8);
+    expect(words(settingsCompact({ mode: "worktree", N: 2, K: 3, models: [], mirror: false }))).toBe(6);
+  });
+
+  test("craft-2 · what waits, compact for a row: the first wait whole, then each other one — the blocked unit by its id, or how many; the whole in the title", () => {
+    expect(waitsCompact(card({ redGate: GATE, blocked: [{ id: "u23", why: "y" }] }))).toBe("проверка этапа не пройдена · и юнит u23");
+    expect(waitsCompact(card({ redGate: GATE, blocked: [{ id: "u7", why: null }, { id: "u9", why: null }] }))).toBe("проверка этапа не пройдена · и 2 юнита");
+    expect(waitsCompact(card({ redGate: GATE }))).toBe("проверка этапа не пройдена");
+    expect(waitsCompact(card({ blocked: [{ id: "u7", why: null }] }))).toBe("юнит u7 заблокирован");
+    expect(waitsCompact(card({ blocked: [{ id: "u7", why: null }, { id: "u9", why: null }] }))).toBe("2 юнита заблокированы");
+    expect(waitsCompact(card({}))).toBeNull();
   });
 
 
@@ -160,6 +179,11 @@ describe("a run's row, in words built once (words.ts)", () => {
       "тихо — Прогон не писал файлы 5–30 минут: агент думает или ждёт долгую команду.",
       "молчит — Нет записей больше 30 минут: прогон мог встать — проверьте его сессию.",
       "серая полоса слева — прогон изменился с тех пор, как вы его открывали",
+      // craft-5 · the words of the settings line, in its order: the modes, then the mirror
+      "init — прогон, который настраивает fsloop в проекте",
+      "inline — прогон работает прямо в рабочей копии проекта, без копий для юнитов",
+      "worktree — прогон работает в своей копии репозитория, каждый юнит — в своей",
+      ".spike — общая папка исследований проекта видна в копии каждого юнита",
     ]);
     for (const g of [WAITS_GLOSSARY, OPEN_GLOSSARY]) {
       expect(g.length).toBeLessThanOrEqual(8);
@@ -224,12 +248,13 @@ describe("the sidebar over the fixture root of 63", () => {
   const headings = (of: ParentNode = list()) => [...of.querySelectorAll<HTMLElement>("[data-slot=group-heading]")].map((h) => h.textContent);
   const ready = () => waitFor(() => expect(rows().length).toBeGreaterThan(0));
   /** A row's line, derived from the shell: the 20 rem sidebar, the list's scrollbar gutter, the row's 24 px margin
-   * cell, then its content column less its own padding. */
+   * cell, then its content column less its own padding — measured on a closed row, whose goal runs past its line, so
+   * the column takes all its room. */
   const rowLine = async () => {
     renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
     await ready();
     await applyStylesheet();
-    const row = rows()[0];
+    const row = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(0)}`) as HTMLElement;
     const content = row.querySelector(":scope > span:last-child") as HTMLElement;
     const cs = getComputedStyle(content);
     return (flexRow(row, innerWidth(row, sidebar(), 320)).get(content) as number) - Number.parseFloat(cs.paddingLeft) - Number.parseFloat(cs.paddingRight);
@@ -274,9 +299,10 @@ describe("the sidebar over the fixture root of 63", () => {
     await ready();
     const admin = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(40)}`) as HTMLElement;
     const lines = [...admin.querySelectorAll("[data-slot=list-line]")];
-    expect(lines.map((l) => l.textContent)).toEqual(["admin a5b5ec85работает", "проверка этапа не пройдена · юнит u23 заблокирован", "worktree · 2 прохода · по 3 юнита"]);
-    expect(lines[1].querySelector(".text-foreground")).toHaveTextContent("проверка этапа не пройдена · юнит u23 заблокирован");
-    expect(admin).toHaveAccessibleName("admin · a5b5ec85 · работает · проверка этапа не пройдена · юнит u23 заблокирован");
+    expect(lines.map((l) => l.textContent)).toEqual(["admin a5b5ec85работает", "проверка этапа не пройдена · и юнит u23", "worktree · до 3 юнитов сразу"]);
+    expect(lines[1].querySelector(".text-foreground")).toHaveTextContent("проверка этапа не пройдена · и юнит u23");
+    // craft-7 · the name that replaces the lines for a screen reader carries the settings too
+    expect(admin).toHaveAccessibleName(/^admin · a5b5ec85 · работает · проверка этапа не пройдена · юнит u23 заблокирован · worktree · до 2 проходов · до 3 юнитов сразу/);
     const closed = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(0)}`) as HTMLElement;
     const closedLines = [...closed.querySelectorAll("[data-slot=list-line]")].map((l) => l.textContent);
     expect(closedLines[0]).toMatch(/^shop \w{8}9 ч назад$/);
@@ -297,8 +323,8 @@ describe("the sidebar over the fixture root of 63", () => {
     const closed = card({ closed: true, stageLabel: "прогон закрыт", mode: "worktree", N: 2, K: 3, models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], outcome: { pushed: true, goalMet: false, held: [] }, updatedAt: "2026-11-14T16:41:00Z" });
     const o = runRow(open, "open", NOW);
     const c = runRow(closed, "closed", NOW);
-    expect(o.third).toEqual({ text: "worktree · 4 прохода · по 3 юнита", title: "worktree · до 4 проходов · до 3 юнитов сразу · агенты прогона на claude-sonnet-5-5, claude-opus-5-5" });
-    expect(c.second).toEqual({ text: "цель не достигнута · worktree", title: "цель не достигнута · коммиты отправлены · worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5" });
+    expect(o.third).toEqual({ text: "worktree · до 3 юнитов сразу", title: "worktree · до 4 проходов · до 3 юнитов сразу · агенты прогона на claude-sonnet-5-5, claude-opus-5-5" });
+    expect(c.second).toEqual({ text: "цель не достигнута", title: "цель не достигнута · коммиты отправлены · worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5" });
     const line = await rowLine();
     expect(line).toBe(261);
     for (const text of [o.third?.text ?? "", c.second.text]) expect(textWidth(text, { size: 12 }), text).toBeLessThanOrEqual(line);
@@ -309,14 +335,36 @@ describe("the sidebar over the fixture root of 63", () => {
     // goal met, its push skipped by the operator's instruction
     const hangar = card({ closed: true, stageLabel: "прогон закрыт", mode: "inline", N: null, K: 3, outcome: { pushed: false, goalMet: true, held: [] }, updatedAt: "2026-11-14T16:41:00Z" });
     const c = runRow(hangar, "closed", NOW);
-    expect(c.second.text).toBe("цель достигнута · не отправлены · inline");
+    expect(c.second.text).toBe("цель достигнута · не отправлены");
     expect(c.second.title).toMatch(/^цель достигнута · коммиты не отправлены · inline · /);
-    expect(c.label).toBe("tga · a1 · закрыт 14.11 19:41 МСК · цель достигнута · коммиты не отправлены");
-    // the widest real settings — fsloop a64b4978: worktree, N 4, K 6 — with the mirror on
+    expect(c.label).toBe("tga · a1 · закрыт 14.11 19:41 МСК · цель достигнута · коммиты не отправлены · inline · до 3 юнитов сразу · агенты прогона на claude-opus-5-5");
+    // the widest real settings — fsloop a64b4978: worktree, N 4, K 6 — with the mirror on (craft-verdict-1)
     const o = runRow(card({ mode: "worktree", N: 4, K: 6, mirror: true, lastWriteAt: iso(NOW - MIN) }), "open", NOW);
-    expect(o.third?.text).toBe("worktree · 4 прохода · по 6 юнитов · .spike");
+    expect(o.third?.text).toBe("worktree · до 6 юнитов сразу · .spike");
+    // craft-2 · the widest waits: the failed check with the latest unit id of the real runs (51 units), or with a
+    // dozen blocked; and craft-4 · the widest verdict, which the goal's start follows and only it gives way
+    const widest = [
+      waitsCompact(card({ redGate: GATE, blocked: [{ id: "u51", why: null }] })) ?? "",
+      waitsCompact(card({ redGate: GATE, blocked: Array.from({ length: 12 }, (_, k) => ({ id: `u${k + 1}`, why: null })) })) ?? "",
+      runRow({ ...hangar, outcome: { pushed: false, goalMet: false, held: [] } }, "closed", NOW).second.text,
+    ];
+    expect(widest).toEqual(["проверка этапа не пройдена · и юнит u51", "проверка этапа не пройдена · и 12 юнитов", "цель не достигнута · не отправлены"]);
     const line = await rowLine();
-    for (const text of [c.second.text, o.third?.text ?? ""]) expect(textWidth(text, { size: 12 }), text).toBeLessThanOrEqual(line);
+    for (const text of [c.second.text, o.third?.text ?? "", ...widest]) expect(textWidth(text, { size: 12 }), text).toBeLessThanOrEqual(line);
+  });
+
+  test("craft-8 · the head keeps the list's scrollbar gutter, so the search and the rows end on one right edge", async () => {
+    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
+    await ready();
+    await applyStylesheet();
+    const head = sidebar().querySelector("[data-slot=sidebar-head]") as HTMLElement;
+    const list = sidebar().querySelector("[data-slot=sidebar-list]") as HTMLElement;
+    // the list keeps a 15 px gutter and a row its 12 px on the right: rows end at 320 − 27 = 293; the head, a scroll
+    // box that never scrolls, keeps the same gutter, so its search ends there too
+    expect(getComputedStyle(list).getPropertyValue("scrollbar-gutter")).toMatch(/stable/);
+    expect(getComputedStyle(head).overflow).not.toBe("visible");
+    const headLeft = Number.parseFloat(getComputedStyle(head).paddingLeft);
+    expect(headLeft + innerWidth(head, sidebar(), 320)).toBe(320 - 15 - 12);
   });
 
   test("craft-6 · the product's 44 px line holds the search: no line of its own for it; cand-16 · the search is kept as last left, like a view's", async () => {
@@ -454,6 +502,10 @@ describe("the sidebar over the fixture root of 63", () => {
     const user = userEvent.setup();
     const { probe } = renderShell(fx.transport, { path: `/r/${keyOf(24)}`, wide: false });
     const button = await within(sidebar()).findByRole("button", { name: "Прогоны · 2 ждут вас" });
+    // craft-9 · the one place the wait shows at 900 comes after its amber dot, as every other «ждут вас»
+    const dot = button.querySelector("[data-slot=dot]") as HTMLElement;
+    expect(dot).toHaveAttribute("data-tone", "warning");
+    expect(dot.nextSibling?.textContent).toBe("2 ждут вас");
     expect(within(sidebar()).getByText("fsloopUI")).toBeInTheDocument();
     expect(sidebar().querySelector("[data-slot=sidebar-list]")).toBeNull();
     await applyStylesheet();

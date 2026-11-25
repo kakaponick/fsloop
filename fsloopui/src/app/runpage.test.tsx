@@ -11,7 +11,7 @@ import { PASS_OUTCOME } from "../../shared/states.ts";
 import { readPref } from "../ui/storage.ts";
 import { pathEnds, runFacts } from "./facts.tsx";
 import { ObjectLink, objectHref, resolverFor } from "./links.tsx";
-import { commitsLine, dataAgeText, emptyRootText, GOAL_WHAT, leadText, lostText, outcomeLine, passesLine, PASSES_GLOSSARY, runLead, runNotFound, runPart, settingsGlossary, spendLine, tabTitle, waitsMoreText } from "./words.ts";
+import { commitsLine, dataAgeText, emptyRootText, GOAL_WHAT, IN_RUN_SESSION, leadText, lostText, outcomeLine, passesLine, PASSES_GLOSSARY, runLead, runNotFound, runPart, settingsGlossary, spendLine, tabTitle, WAITS_ASK, waitsMoreText } from "./words.ts";
 import { fixtureApp, keyOf, makeCard, MIN, NOW, renderShell, type FixtureApp } from "./testing.tsx";
 import { applyStylesheet, contentWidth, flexRow, flowHeight, textWidth } from "./layout-testing.ts";
 
@@ -43,6 +43,9 @@ describe("the run page's words, built once", () => {
       ],
     });
     expect(runLead(makeCard({ blocked: [{ id: "u7", why: null }] }), NOW)).toMatchObject({ value: "юнит u7 заблокирован", line: [{ text: "решите в сессии прогона" }] });
+    // p3 design check · where the operator acts is one phrase, from one constant, which the ask is built on
+    expect(IN_RUN_SESSION).toBe("в сессии прогона");
+    expect(WAITS_ASK).toBe(`решите ${IN_RUN_SESSION}`);
     expect(runLead(makeCard({ blocked: [{ id: "u7", why: null }, { id: "u9", why: null }] }), NOW)).toMatchObject({ value: "2 юнита заблокированы" });
     const stage = runLead(makeCard({ stage: "p2-assess", N: 3, since: "2026-11-15T18:41:00Z", step: "u23 ждёт решения" }), NOW);
     expect(stage).toEqual({ label: "Этап", value: "приёмка · проход 2 из 3", tone: null, line: [{ text: "с 15.11 21:41 МСК" }, { text: "u23 ждёт решения" }], causes: null });
@@ -61,7 +64,7 @@ describe("the run page's words, built once", () => {
       causes: [
         { kind: "gate", text: "p2-assess-critic-code#code-2 has no decision row" },
         { kind: "setting", text: "Модели агентов: 1 роль не на выбранной модели" },
-        { kind: "setting", text: "Критики: 1 настройка не сработала" },
+        { kind: "setting", text: "Критики прогона: 1 настройка не сработала" },
       ],
     });
     const both = runLead(makeCard({ stage: "p1-review", N: 2, since: "2026-11-15T18:41:00Z", step: "u4 пишется", agentModels: models, critics }), NOW);
@@ -90,12 +93,22 @@ describe("the run page's words, built once", () => {
     }
   });
 
-  test("craft-4, shell craft-2, craft-verdict-3 · a closed run's lead is «Итог»; its second line the fixed facts first — what is left, «коммиты не отправлены» only when they were not, when it closed (its age in the title) — then why a goal was not met", () => {
+  test("craft-4, shell craft-2, craft-verdict-2, craft-verdict-3 · a closed run's lead is «Итог»; its second line the fixed facts first — what is left, «не отправлены» only when they were not, «закрыт 2 д назад» (the МСК moment in the title) — then why a goal was not met", () => {
     const closed = makeCard({ closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: true, held: [] }, updatedAt: "2026-11-14T16:41:00Z", redGate: GATE });
     const lead = runLead(closed, NOW);
-    const at = { text: "закрыт 14.11 19:41 МСК", title: "закрыт 14.11 19:41 МСК, 2 д назад" };
+    const at = { text: "закрыт 2 д назад", title: "закрыт 14.11.2026 19:41 МСК" };
     expect(lead).toEqual({ label: "Итог", value: "цель достигнута", tone: "success", line: [at], causes: null });
     expect(words(leadText(lead))).toBe(4);
+    // craft-verdict-3 · the widest closed line before its why — 14 major left, not pushed, closed a month ago — whole in
+    // the 28 rem facts column
+    const unpushed = runLead({ ...closed, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: new Date(NOW - 30 * 24 * HOUR).toISOString() }, NOW, { left: 14 });
+    // cold-read · «major+» is said whole in the title, as the findings view's filter names it
+    expect(unpushed.line).toEqual([
+      { text: "осталось 14 находок major+", title: "осталось 14 находок major и выше", left: true },
+      { text: "не отправлены", title: "коммиты не отправлены" },
+      { text: "закрыт 30 д назад", title: "закрыт 17.10.2026 19:41 МСК" },
+    ]);
+    expect(textWidth(leadText(unpushed))).toBeLessThanOrEqual(448);
     // the real shape: tgtrigger b5a3ba57 — two passes, the last at its cap, 14 major left open, pushed
     const why = "второй проход из двух: 14 major выше планки";
     const capped = { ...closed, outcome: { pushed: true, goalMet: false, held: [] }, passes: [{ pass: 1, taken: 30, outcome: "next", why: "" }, { pass: 2, taken: 0, outcome: "cap", why }] };
@@ -104,17 +117,18 @@ describe("the run page's words, built once", () => {
       label: "Итог",
       value: "цель не достигнута",
       tone: "neutral",
-      line: [{ text: "осталось 14 находок major и выше", left: true }, at, { text: "предел проходов", title: `Проход 2 — предел проходов. ${why}` }],
+      line: [{ text: "осталось 14 находок major+", title: "осталось 14 находок major и выше", left: true }, at, { text: "предел проходов", title: `Проход 2 — предел проходов. ${why}` }],
       causes: null,
     });
-    expect(leadText(left)).toBe("осталось 14 находок major и выше · закрыт 14.11 19:41 МСК · предел проходов");
+    expect(leadText(left)).toBe("осталось 14 находок major+ · закрыт 2 д назад · предел проходов");
     // before the run is read the count is not known: the why alone
-    expect(runLead(capped, NOW).line.map((p) => p.text)).toEqual(["закрыт 14.11 19:41 МСК", "предел проходов"]);
-    // a goal not met with no pass recorded and nothing left open: the record does not say why, and the line says so
+    expect(runLead(capped, NOW).line.map((p) => p.text)).toEqual(["закрыт 2 д назад", "предел проходов"]);
+    // improve-8 · a goal not met with no pass recorded and nothing left open: the line ends on when it closed — no phrase
+    // that only says nothing is known
     expect(runLead({ ...closed, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: new Date(NOW - 3 * HOUR).toISOString() }, NOW, { left: 0 })).toMatchObject({
       value: "цель не достигнута",
       tone: "neutral",
-      line: [{ text: "коммиты не отправлены" }, { text: "закрыт 16:41 МСК", title: "закрыт 16:41 МСК, 3 ч назад" }, { text: "в записи прогона нет причины" }],
+      line: [{ text: "не отправлены", title: "коммиты не отправлены" }, { text: "закрыт 3 ч назад", title: "закрыт 16.11.2026 16:41 МСК" }],
     });
     // the real run with its own why — fsloop 00558d48: closed, goal not met, pushed, its why in run.json →
     // outcome.goal.line — with tgtrigger b5a3ba57's 14 major left: the why comes last, cut at the line's end and whole in
@@ -123,11 +137,18 @@ describe("the run page's words, built once", () => {
     const largest = { ...closed, outcome: { pushed: true, goalMet: false, held: [] }, passes: [], goalWhy: own };
     expect(runLead(largest, NOW, { left: 0 }).line).toEqual([at, { text: own, title: own }]);
     const why14 = runLead({ ...capped, goalWhy: own }, NOW, { left: 14 }).line;
-    expect(why14.map((p) => p.text)).toEqual(["осталось 14 находок major и выше", "закрыт 14.11 19:41 МСК", own]);
+    expect(why14.map((p) => p.text)).toEqual(["осталось 14 находок major+", "закрыт 2 д назад", own]);
     expect(textWidth(why14.slice(0, 2).map((p) => p.text).join(" · ") + " · ")).toBeLessThanOrEqual(448);
-    expect(runLead({ ...largest, goalWhy: null }, NOW, { left: 0 }).line.map((p) => p.text)).toEqual(["закрыт 14.11 19:41 МСК", "в записи прогона нет причины"]);
+    expect(runLead({ ...largest, goalWhy: null }, NOW, { left: 0 }).line.map((p) => p.text)).toEqual(["закрыт 2 д назад"]);
     expect(runLead({ ...closed, outcome: { pushed: true, goalMet: null, held: [] } }, NOW)).toMatchObject({ value: "коммиты отправлены", line: [at] });
     expect(runLead({ ...closed, outcome: null, updatedAt: null }, NOW)).toMatchObject({ value: "не записано", tone: "neutral", line: [] });
+  });
+
+  test("improve-7, craft-3 · «Подробнее» holds only rows with a fact: «Рабочая копия» and «Сессии» only when recorded; the models and the critics are the tab strip's controls", () => {
+    const labels = (over: Parameters<typeof makeCard>[0]) => runFacts(makeCard(over), NOW).more.map((f) => f.label);
+    const rest = ["Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Зеркало .spike"];
+    expect(labels({ mode: "inline", worktree: null, sessions: [] })).toEqual(["Настройки", ...rest, "Папка прогона"]);
+    expect(labels({ worktree: "C:/dev/fsl/a64b4978", sessions: ["a2f12c17"] })).toEqual(["Настройки", ...rest, "Рабочая копия", "Сессии", "Папка прогона"]);
   });
 
   test("p1-decompose-design-check cand-1 · the passes in one line, each with its outcome, the findings it took and why in the title", () => {
@@ -171,7 +192,7 @@ describe("the run page's words, built once", () => {
     expect(document.querySelector("[data-slot=settings]")).toHaveTextContent(/^worktree · до 2 проходов · до 3 юнитов сразу$/);
     expect(glossaryLines(settings?.glossary ?? [])).not.toContain(expect.stringMatching(/^зеркало/));
     const mirror = more.find((f) => f.label === "Зеркало .spike");
-    expect(glossaryLines(mirror?.glossary ?? [])).toEqual(["зеркало .spike — общая папка исследований видна в копии каждого юнита"]);
+    expect(glossaryLines(mirror?.glossary ?? [])).toEqual(["зеркало .spike — общая папка исследований проекта видна в копии каждого юнита"]);
     cleanup();
   });
 
@@ -186,9 +207,10 @@ describe("the run page's words, built once", () => {
     expect(glossaryLines(settingsGlossary(card))).toEqual([
       "worktree — прогон работает в своей копии репозитория, каждый юнит — в своей",
       "проход — один круг этапов прогона: работа, ревью, исправление, приёмка",
-      "зеркало .spike — общая папка исследований видна в копии каждого юнита",
+      "зеркало .spike — общая папка исследований проекта видна в копии каждого юнита",
     ]);
-    expect(settingsGlossary({ ...card, mode: "init", N: null, mirror: null })).toEqual([]);
+    // craft-5 · «init» is a mode word too, explained where the row names it
+    expect(glossaryLines(settingsGlossary({ ...card, mode: "init", N: null, mirror: null }))).toEqual(["init — прогон, который настраивает fsloop в проекте"]);
   });
 
   test("the tab title; «ещё N · показать»; the frame's messages: a title and what comes next", () => {
@@ -239,14 +261,25 @@ describe("the run page's frame", () => {
     for (const part of lead().querySelectorAll(":scope > dt, :scope > dd:not([data-slot=fact-lead-detail])")) expect(part).toHaveClass("title-xl");
     expect(lead().querySelector("dd [data-slot=dot]")).toHaveAttribute("data-tone", "warning");
     const detail = lead().querySelector("[data-slot=fact-lead-detail]") as HTMLElement;
-    // craft-verdict-1 · the first cause leads the one line, whole within the 28 rem facts column beside the trigger
-    // floated at its end; what is asked and where follows it, so a cut takes those fixed words — whole in the title
+    // craft-1 · the first cause leads the one line, then what is asked and where; the cause is what gives way — a
+    // truncating span — and the ask keeps its width beside the trigger floated at the line's end, in the 28 rem facts
+    // column; the whole in the title
     const first = detail.querySelector("[data-slot=wait]") as HTMLElement;
     expect(first).toHaveTextContent(/^p2-assess-critic-code#code-2 has no decision row · решите в сессии прогона$/);
     expect(first).toHaveAttribute("title", "p2-assess-critic-code#code-2 has no decision row · решите в сессии прогона");
-    expect(first.firstChild?.textContent).toBe("p2-assess-critic-code#code-2 has no decision row");
+    const [cause, ask] = [...first.children] as HTMLElement[];
+    expect(cause.textContent).toBe("p2-assess-critic-code#code-2 has no decision row");
+    expect(ask.textContent).toBe(" · решите в сессии прогона");
     const trigger = within(detail).getByRole("button", { name: "ещё 1 · показать" });
-    expect(textWidth(first.firstChild?.textContent ?? "") + 4 + textWidth(trigger.textContent ?? "")).toBeLessThanOrEqual(448);
+    await applyStylesheet();
+    expect(getComputedStyle(first).display).toBe("flex");
+    const room = 448 - 4 - textWidth(trigger.textContent ?? "");
+    const laid = flexRow(first, room);
+    expect(laid.get(ask)).toBe(contentWidth(ask));
+    expect(contentWidth(ask)).toBeGreaterThanOrEqual(textWidth(" · решите в сессии прогона"));
+    // the frame's cause runs past its room: the cause is cut, never the ask
+    expect(laid.get(cause) as number).toBeLessThan(contentWidth(cause));
+    expect(getComputedStyle(cause).textOverflow).toBe("ellipsis");
     expect(facts().map(([label]) => label)).toEqual(["Этап", "Активность", "Юниты"]);
     expect(facts()[0][1]).toBe("приёмка · проход 2 из 2 · с 15.11 21:41 МСК");
     expect(facts()[1][1]).toBe("работает · последняя запись 19:40 МСК");
@@ -256,8 +289,10 @@ describe("the run page's frame", () => {
     // the settings lead the fold, their models gone to «Модели агентов» right after them (surfaces/models.md → ENTRY), then
     // «Критики» (surfaces/critics.md → ENTRY)
     expect(facts()[3]).toEqual(["Настройки", "worktree · до 2 проходов · до 3 юнитов сразу"]);
-    // shell cand-2 · run.json's own format version is gone: it tells the operator nothing about the run
-    expect(facts().slice(4).map(([label]) => label)).toEqual(["Модели агентов", "Критики", "Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Зеркало .spike", "Рабочая копия", "Сессии", "Папка прогона"]);
+    // shell cand-2 · run.json's own format version is gone: it tells the operator nothing about the run; craft-3 · the
+    // agents' models and the run's critics are the tab strip's controls, no row here
+    // improve-7 · the fixture's run records no worktree: no «Рабочая копия» row stands empty
+    expect(facts().slice(4).map(([label]) => label)).toEqual(["Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Зеркало .spike", "Сессии", "Папка прогона"]);
     expect(readPref(foldOf(40), false)).toBe(true);
     await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
   });
@@ -313,11 +348,18 @@ describe("the run page's frame", () => {
     expect(lead().querySelector("dd")).toHaveTextContent(/^цель не достигнута$/);
     const detail = lead().querySelector("[data-slot=fact-lead-detail]") as HTMLElement;
     // the fixture's run records no pass: what is left is the why it can give
-    expect(detail.textContent).toMatch(/^осталось \d+ наход\S+ major и выше · коммиты не отправлены · закрыт \d\d:\d\d МСК$/);
+    expect(detail.textContent).toMatch(/^осталось \d+ наход\S+ major\+ · не отправлены · закрыт \d+ (мин|ч|д) назад$/);
+    // craft-verdict-2 · the moment that shares the line reads its age; the МСК moment and the whole push in the title
+    expect(detail.querySelector("[title]")).toHaveAttribute("title", expect.stringMatching(/ · коммиты не отправлены · закрыт \d\d\.\d\d\.\d{4} \d\d:\d\d МСК$/));
+    // craft-verdict-3 · «закрыт …» whole inside the line at 1440 and at 900: both pages hold the 52 rem header (the
+    // page less its 15 px gutter and the sheet's gutter on each side), whose facts column is 28 rem — 448 px
+    for (const [page, gutter] of [[1440 - 320, 24], [900, 16]]) expect((page - 15 - 2 * gutter) / 16).toBeGreaterThanOrEqual(52);
+    const shown = detail.textContent ?? "";
+    expect(textWidth(shown.slice(0, shown.indexOf("назад") + "назад".length))).toBeLessThanOrEqual(448);
     expect(facts()).toEqual([]);
     expect(within(header()).getByRole("button", { name: "Подробнее" })).toBeInTheDocument();
     // fixtures/make.ts: the run left 3 major findings standing
-    const link = within(detail).getByRole("button", { name: "осталось 3 находки major и выше" });
+    const link = within(detail).getByRole("button", { name: "осталось 3 находки major+" });
     await user.click(link);
     expect(probe.location?.search).toBe("?view=findings");
     // the view opens on the filter whose count the link showed: major and above, not fixed, closed or set aside
@@ -362,7 +404,8 @@ describe("the run page's frame", () => {
     const list = flowHeight(factList());
     // the lead 56 (its xl line, its sm line, 8 below), three 28 px rows, «Подробнее» 28
     expect(list).toBe(56 + 3 * 28 + 28);
-    const tabs = flowHeight(screen.getByRole("tablist", { name: "Разделы прогона" }));
+    // the strip's row: its tabs, then the run's two settings controls at its free right end (craft-3)
+    const tabs = flowHeight(screen.getByRole("tablist", { name: "Разделы прогона" }).closest("[data-slot=tabs-row]") as HTMLElement);
     expect(tabs).toBe(40);
     const at1440 = frame + Math.max(identity(2), list) + tabs;
     const at900 = 40 + frame + Math.max(identity(2), list) + tabs;
@@ -508,7 +551,8 @@ describe("the run page's frame", () => {
     expect(within(body).getByRole("status")).toHaveClass("size-full");
     await act(async () => release());
     await waitFor(() => expect(screen.getByRole("tab", { name: /Находки/ }).querySelector("[data-slot=tab-count]")?.textContent).not.toBe(""));
-    expect(screen.getByRole("tablist")).toHaveClass("h-10", "shrink-0");
+    // the strip's row keeps its 40 px; the tab list inside it takes what the settings controls leave (craft-3)
+    expect(screen.getByRole("tablist").closest("[data-slot=tabs-row]")).toHaveClass("h-10", "shrink-0");
   });
 
   test("design-18 · a run whose folder is gone: the identity, then the page-level message — its title at title-xl, what comes next under it", async () => {
@@ -521,8 +565,8 @@ describe("the run page's frame", () => {
   });
 });
 
-describe("u13 · «Модели агентов» in «Подробнее» (surfaces/models.md → ENTRY, WALK 1, 3, 4, 12, 14)", () => {
-  // 0 closed with one choice; 3 open and silent with none; 24 live, the implementer's opus applied, the critic's haiku missed
+describe("craft-3 · «Модели агентов» and «Критики прогона» at the tab strip's free right end (design-5; surfaces/models.md, surfaces/critics.md → ENTRY)", () => {
+  // 0 closed with one choice and the runtime critic off; 3 open and silent with none; 24 live
   let fx: FixtureApp;
   beforeAll(() => {
     fx = fixtureApp({ only: [0, 3, 24] });
@@ -530,101 +574,76 @@ describe("u13 · «Модели агентов» in «Подробнее» (surf
   afterAll(() => fx.close());
 
   const header = () => document.querySelector("[data-slot=run-header]") as HTMLElement;
-  const modelsRow = () => [...header().querySelectorAll<HTMLElement>("[data-slot=fact]")].find((f) => f.querySelector("dt")?.textContent === "Модели агентов") as HTMLElement;
-  const value = () => modelsRow().querySelector("dd") as HTMLElement;
-  async function openFold(n: number) {
+  const end = () => document.querySelector("[data-slot=tabs-end]") as HTMLElement;
+  const control = (name: string) => within(end()).getByRole("button", { name });
+  async function open(n: number) {
     const user = userEvent.setup();
     renderShell(fx.transport, { path: `/r/${keyOf(n)}` });
     await screen.findByRole("tab", { name: /Находки/ });
-    // the fold keeps the state the operator left it in, per run
-    if (!readPref(foldOf(n), false)) await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
     return user;
   }
 
-  test("the row's three values: all on default, roles chosen off default, a role not on its choice — amber; its own control", async () => {
-    await openFold(3);
-    expect(value()).toHaveTextContent(/^все по умолчанию · изменить$/);
-    expect(value().querySelector("[data-slot=models-fact]")).toHaveAttribute("title", "все роли — по умолчанию");
-    // craft-18 · the control's name says what it opens; the visible word stays
-    expect(within(value()).getByRole("button", { name: "изменить модели агентов" })).toHaveTextContent(/^изменить$/);
+  test("named by the dialogs' titles, in the first viewport beside the tabs and outside the tab list, on an open run and a closed one; no row of «Подробнее» repeats them", async () => {
+    const user = await open(3);
+    expect(within(end()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Модели агентов", "Критики прогона"]);
+    const tablist = screen.getByRole("tablist", { name: "Разделы прогона" });
+    expect(tablist.contains(end())).toBe(false);
+    expect(end().closest("[data-slot=tabs-row]")).toBe(tablist.closest("[data-slot=tabs-row]"));
+    if (!readPref(foldOf(3), false)) await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
+    const labels = [...header().querySelectorAll("[data-slot=fact] > dt")].map((dt) => dt.textContent);
+    expect(labels).not.toContain("Модели агентов");
+    expect(labels).not.toContain("Критики");
     cleanup();
-    await openFold(24);
-    expect(value()).toHaveTextContent(/^1 роль не на выбранной модели · изменить$/);
-    expect(value().querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    expect(value().querySelector("[data-slot=models-fact]")).toHaveAttribute("title", "fsloop-implement — opus; fsloop-critic — haiku");
-    cleanup();
-    await openFold(0);
-    expect(value()).toHaveTextContent(/^1 роль не по умолчанию · показать$/);
-    expect(value().querySelector("[data-slot=dot]")).toBeNull();
-    expect(within(value()).getByRole("button", { name: "показать модели агентов" })).toHaveTextContent(/^показать$/);
+    await open(0);
+    expect(within(end()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Модели агентов", "Критики прогона"]);
   });
 
-  test("code-26 · one fact component serves both settings rows, in neutral words", () => {
-    const source = (file: string) => readFileSync(join(process.cwd(), "src", "app", file), "utf8").replace(/\r\n/g, "\n");
-    expect(source("facts.tsx").match(/function \w+\(\{ card, run, now/g)).toEqual(["function RunSettingFact({ card, run, now"]);
-    expect(source("words.ts")).not.toMatch(/MODELS_EDIT|MODELS_SHOW/);
-  });
-
-  test("a choice saved from the dialog: models.json holds it, the header row reads it after the re-read; Escape returns focus to «изменить»", async () => {
-    const user = await openFold(3);
-    await user.click(within(value()).getByRole("button", { name: "изменить модели агентов" }));
+  test("a choice saved from «Модели агентов»: models.json holds it; Escape returns focus to the control", async () => {
+    const user = await open(3);
+    await user.click(control("Модели агентов"));
     const dialog = await screen.findByRole("dialog", { name: "Модели агентов" });
     await user.click(within(dialog).getByRole("combobox", { name: /^исполнитель/ }));
     await user.click(screen.getByRole("option", { name: /^sonnet/ }));
-    await waitFor(() => expect(value().querySelector("[data-slot=models-fact]")).toHaveTextContent(/^1 роль не по умолчанию$/));
-    expect(JSON.parse(readFileSync(join(fx.dirOf(3), "models.json"), "utf8")).roles["fsloop-implement"]).toMatchObject({ model: "sonnet" });
+    await waitFor(() => expect(JSON.parse(readFileSync(join(fx.dirOf(3), "models.json"), "utf8")).roles["fsloop-implement"]).toMatchObject({ model: "sonnet" }));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(within(value()).getByRole("button", { name: "изменить модели агентов" })).toHaveFocus();
-  });
-});
-
-describe("u14 · «Критики» in «Подробнее» (surfaces/critics.md → ENTRY, WALK 1–4, 7, 14, 16)", () => {
-  // 0 closed with the runtime critic off; 3 open and silent with none; 24 live, Map's baseline off yet launched (amber)
-  let fx: FixtureApp;
-  beforeAll(() => {
-    fx = fixtureApp({ only: [0, 3, 24] });
-  });
-  afterAll(() => fx.close());
-
-  const header = () => document.querySelector("[data-slot=run-header]") as HTMLElement;
-  const criticsRow = () => [...header().querySelectorAll<HTMLElement>("[data-slot=fact]")].find((f) => f.querySelector("dt")?.textContent === "Критики") as HTMLElement;
-  const value = () => criticsRow().querySelector("dd") as HTMLElement;
-  async function openFold(n: number) {
-    const user = userEvent.setup();
-    renderShell(fx.transport, { path: `/r/${keyOf(n)}` });
-    await screen.findByRole("tab", { name: /Находки/ });
-    if (!readPref(foldOf(n), false)) await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
-    return user;
-  }
-
-  test("the row's three values: all on default, a setting a launch contradicted — amber, settings off default on a closed run", async () => {
-    await openFold(3);
-    expect(value()).toHaveTextContent(/^все по умолчанию · изменить$/);
-    cleanup();
-    await openFold(24);
-    expect(value()).toHaveTextContent(/^1 настройка не сработала · изменить$/);
-    expect(value().querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");
-    expect(value().querySelector("[data-slot=critics-fact]")).toHaveAttribute("title", "не по умолчанию: 4 настройки; не сработали: 1");
-    cleanup();
-    await openFold(0);
-    expect(value()).toHaveTextContent(/^1 настройка не по умолчанию · показать$/);
-    expect(value().querySelector("[data-slot=dot]")).toBeNull();
-    // craft-18 · the control's name says what it opens; the visible word stays
-    expect(within(value()).getByRole("button", { name: "показать критиков прогона" })).toHaveTextContent(/^показать$/);
+    expect(control("Модели агентов")).toHaveFocus();
   });
 
-  test("a lens turned off from the dialog: critics.json holds it, the row reads it after the re-read; Escape returns focus to «изменить»", async () => {
-    const user = await openFold(3);
-    await user.click(within(value()).getByRole("button", { name: "изменить критиков прогона" }));
+  test("a lens turned off from «Критики прогона»: critics.json holds it; Escape returns focus to the control", async () => {
+    const user = await open(3);
+    await user.click(control("Критики прогона"));
     const dialog = await screen.findByRole("dialog", { name: "Критики прогона" });
     await user.click(within(dialog).getByRole("combobox", { name: /^Работа системы/ }));
     await user.click(screen.getByRole("option", { name: /^не запускать/ }));
-    await waitFor(() => expect(value().querySelector("[data-slot=critics-fact]")).toHaveTextContent(/^1 настройка не по умолчанию$/));
-    expect(JSON.parse(readFileSync(join(fx.dirOf(3), "critics.json"), "utf8")).lenses["review.runtime"]).toMatchObject({ run: false });
+    await waitFor(() => expect(JSON.parse(readFileSync(join(fx.dirOf(3), "critics.json"), "utf8")).lenses["review.runtime"]).toMatchObject({ run: false }));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(within(value()).getByRole("button", { name: "изменить критиков прогона" })).toHaveFocus();
+    expect(control("Критики прогона")).toHaveFocus();
+  });
+
+  test("craft-8 · the header and the tab strip keep the room of the view's scrollbar gutter, so the facts, the controls and the view end on one right edge", async () => {
+    // a classic Windows scrollbar: the view region 1 105 px wide, 15 of them its gutter
+    const box = { offsetWidth: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth"), clientWidth: Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth") };
+    const width = (el: Element, own: number) => (el.matches("[data-slot=view-body]") ? own : 0);
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: function (this: Element) { return width(this, 1105); } });
+    Object.defineProperty(Element.prototype, "clientWidth", { configurable: true, get: function (this: Element) { return width(this, 1090); } });
+    try {
+      await open(24);
+      await applyStylesheet();
+      const view = document.querySelector("[data-slot=view-body]") as HTMLElement;
+      const row = end().closest("[data-slot=tabs-row]") as HTMLElement;
+      expect(getComputedStyle(view).getPropertyValue("scrollbar-gutter")).toBe("stable");
+      expect((view.parentElement as HTMLElement).style.getPropertyValue("--view-scrollbar")).toBe("15px");
+      // the view's frame ends 16 px inside its 15 px gutter (jsdom reads no container query: the narrow gutter); the
+      // header and the strip end 16 + 15 px from the page's edge
+      for (const el of [header(), row]) {
+        expect(getComputedStyle(el).paddingRight, el.dataset.slot).toBe("31px");
+        expect(getComputedStyle(el).overflow, el.dataset.slot).toBe("visible");
+      }
+    } finally {
+      for (const [key, d] of Object.entries(box)) if (d) Object.defineProperty(key === "offsetWidth" ? HTMLElement.prototype : Element.prototype, key, d);
+    }
   });
 });
 

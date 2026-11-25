@@ -41,6 +41,24 @@ describe("tabs with counts in the new world", () => {
     expect(all[2]).not.toHaveClass(TAB_INK);
   });
 
+  test("craft-3 · a sticky strip's `end`: the page's own controls at the strip's free right end — one 40 px row on the rule line, outside the tab list, keeping their width while the tabs scroll", () => {
+    render(<CountTabs sticky value="units" onValueChange={() => {}} tabs={tabs} label="Разделы прогона" className="px-4" end={<button type="button">Модели агентов</button>} />);
+    const list = screen.getByRole("tablist", { name: "Разделы прогона" });
+    const row = list.closest("[data-slot=tabs-row]") as HTMLElement;
+    const end = row.querySelector("[data-slot=tabs-end]") as HTMLElement;
+    expect(row).toHaveClass("sticky", "top-0", "h-10", "border-b", "border-rule", "bg-background", "px-4");
+    expect(list.contains(end)).toBe(false);
+    expect(within(list).getAllByRole("tab")).toHaveLength(4);
+    expect(list).toHaveClass("min-w-0", "flex-1", "overflow-x-auto");
+    expect(list).not.toHaveClass("border-b");
+    expect(end).toHaveClass("shrink-0");
+    expect(within(end).getByRole("button", { name: "Модели агентов" })).toBeInTheDocument();
+    // without `end` the strip is as before: the list itself is the sticky row
+    const { container } = render(<CountTabs sticky value="units" onValueChange={() => {}} tabs={tabs} label="Отчёт" />);
+    expect(container.querySelector("[data-slot=tabs-row]")).toBeNull();
+    expect(screen.getByRole("tablist", { name: "Отчёт" })).toHaveClass("sticky", "border-b");
+  });
+
   test("a click and ←/→ choose a tab; its panel shows, the others are gone", async () => {
     const user = userEvent.setup();
     function Strip() {

@@ -161,6 +161,21 @@ describe("cardOf", () => {
     writeFileSync(join(closed, "run.json"), JSON.stringify({ ...record, outcome: { ...record.outcome, goal: { met: false }, goalMet: false } }));
     expect(card().goalWhy ?? null).toBeNull();
   });
+
+  test("code-2 · the why comes from the one parse of run.json the run was read with: the card reads no file of its own", () => {
+    const closed = run({
+      gates: ["p1-map", "p1-spike", "p1-decompose", "p1-units", "p1-review", "p1-fix", "p1-verdict", "integrate", "finish"].map((stage) => ({ stage, green: true, at: "2026-11-16T08:00:00Z" })),
+      units: [{ id: "u1", state: "committed 1a2b3c4d", title: "shell", brief: briefText("u1", "shell", []) }],
+      files: { "logs/push.log.lines": "1 push — exit 0 — 4 s — main\n" },
+    });
+    const record = JSON.parse(readFileSync(join(closed, "run.json"), "utf8")) as { outcome: Record<string, unknown> };
+    const line = "shell 34/40 and 19/20, «Находки» 32/40 and 18/20, under the bar of 38/40 and 19/20 on every surface (j19, j79, j80)";
+    writeFileSync(join(closed, "run.json"), JSON.stringify({ ...record, outcome: { ...record.outcome, goal: { met: false, line }, goalMet: false } }));
+    const read = readRun(closed);
+    // the folder changes after the read: a card built from the read run still says what that read held
+    writeFileSync(join(closed, "run.json"), JSON.stringify({ ...record, outcome: { ...record.outcome, goal: { met: false, line: "a later line" }, goalMet: false } }));
+    expect(cardOf({ key: "k", project: "app", run: read, lastWriteAt: null }).goalWhy).toBe(line);
+  });
 });
 
 describe("lastWriteOf — the time liveness counts from", () => {

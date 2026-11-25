@@ -5,8 +5,9 @@ import { duration } from "./text.ts";
 
 const MIN = 60_000;
 
-/** работает under 5 min, тихо 5–30 min, молчит over 30 min. */
-export const THRESHOLDS = { quiet: 5 * MIN, silent: 30 * MIN } as const;
+/** работает under 5 min, тихо 5–30 min, молчит over 30 min; past `stale` (a day) «молчит» reads neutral — no session
+ * is left to check, so amber would ask for nothing (improve-19; ux 8). */
+export const THRESHOLDS = { quiet: 5 * MIN, silent: 30 * MIN, stale: 24 * 60 * MIN } as const;
 
 export type Liveness = "working" | "quiet" | "silent" | "closed" | "unknown";
 
@@ -36,5 +37,6 @@ export function livenessOf(lastWriteAt: string | null | undefined, now: number |
   if (age < THRESHOLDS.quiet) return of("working");
   const span = duration(age, { compact: true });
   if (age < THRESHOLDS.silent) return of("quiet", `${LIVENESS.quiet.compact} · ${span}`);
-  return of("silent", `${LIVENESS.silent.compact} · ${span}`);
+  const silent = of("silent", `${LIVENESS.silent.compact} · ${span}`);
+  return age < THRESHOLDS.stale ? silent : { ...silent, tone: "neutral" };
 }

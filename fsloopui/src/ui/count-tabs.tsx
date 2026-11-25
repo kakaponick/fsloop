@@ -7,7 +7,8 @@
 //
 // A sticky strip is this component's own form, written once: the list pinned to the top of the region that scrolls
 // it, on the page's ground, its height reserved, scrolling sideways when narrower than its tabs. The root then draws
-// no box, so the list sticks within whatever scrolls its panels — a report's body — or the page.
+// no box, so the list sticks within whatever scrolls its panels — a report's body — or the page. A sticky strip with
+// `end` is one row instead — the list, then the page's own controls at its free right end, on the one rule line.
 //
 // A sticky strip with `overflow` never scrolls sideways: what does not fit folds from the right into «Ещё N», a menu of the
 // folded tabs beside the list (table #14 — the packing is the toolbar's one module). The open tab and the tabs the
@@ -74,6 +75,10 @@ export interface CountTabsProps {
   overflow?: TabsOverflow;
   /** The root's classes; with `sticky`, the strip's own (its inset), since the root draws no box. */
   className?: string;
+  /** The sticky strip's: the page's own controls at its free right end, outside the tab list, keeping their width
+   * while the tabs scroll sideways — the run page's «Модели агентов» and «Критики прогона» (craft-3). The strip is then
+   * one row: the list and these, on its one rule line. */
+  end?: ReactNode;
 }
 
 /** The trigger's word: «Ещё 9» — the menu it opens names the parts. */
@@ -101,8 +106,12 @@ const TAB =
 const STICKY_LIST = "sticky top-0 z-10 w-full max-w-full shrink-0 overflow-x-auto overflow-y-hidden bg-background";
 /** «Ещё N» beside a sticky list: the same strip's ground, line and height. */
 const STICKY_MORE = "sticky top-0 z-10 h-10 border-b border-rule bg-background";
+/** A sticky strip with controls at its end: the row is the strip — its ground, its 40 px, its rule line — and the list
+ * inside it takes what the controls leave, scrolling sideways when narrow. */
+const STICKY_ROW = "sticky top-0 z-10 flex h-10 w-full max-w-full shrink-0 border-b border-rule bg-background";
+const ROW_LIST = "flex h-full min-w-0 flex-1 items-stretch gap-1 overflow-x-auto overflow-y-hidden";
 
-export function CountTabs({ value, onValueChange, tabs, label, children, sticky = false, overflow, className }: CountTabsProps) {
+export function CountTabs({ value, onValueChange, tabs, label, children, sticky = false, overflow, className, end }: CountTabsProps) {
   const list = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLDivElement>(null);
   const widths = useRef(new Map<string, number>());
@@ -145,16 +154,29 @@ export function CountTabs({ value, onValueChange, tabs, label, children, sticky 
   }, [ids, folded, value, keepKey, folding]);
 
   const folds = tabs.filter((t) => hidden.has(t.value));
+  const row = sticky && end !== undefined;
+  const strip = (
+    <TabsList ref={list} aria-label={label} data-sticky={sticky ? "" : undefined} className={row ? ROW_LIST : cn(STRIP, sticky && STICKY_LIST, sticky && className)}>
+      {shown.map((tab) => (
+        <TabsTab key={tab.value} value={tab.value} className={cn(TAB, tab.count === 0 ? ZERO_TAB : TAB_INK)}>
+          {tab.label}
+          <TabCount n={tab.count} />
+        </TabsTab>
+      ))}
+    </TabsList>
+  );
   return (
     <Tabs value={value} onValueChange={(next) => next !== null && onValueChange(next)} className={cn(sticky ? "contents" : className)}>
-      <TabsList ref={list} aria-label={label} data-sticky={sticky ? "" : undefined} className={cn(STRIP, sticky && STICKY_LIST, sticky && className)}>
-        {shown.map((tab) => (
-          <TabsTab key={tab.value} value={tab.value} className={cn(TAB, tab.count === 0 ? ZERO_TAB : TAB_INK)}>
-            {tab.label}
-            <TabCount n={tab.count} />
-          </TabsTab>
-        ))}
-      </TabsList>
+      {row ? (
+        <div data-slot="tabs-row" className={cn(STICKY_ROW, className)}>
+          {strip}
+          <div data-slot="tabs-end" className="flex shrink-0 items-center gap-4 pl-4">
+            {end}
+          </div>
+        </div>
+      ) : (
+        strip
+      )}
       {overflow && folds.length > 0 && (
         <div ref={more} data-slot="tabs-more" className={cn("flex w-16 shrink-0 items-center pl-1", STICKY_MORE)}>
           <Menu label={overflow.label} groups={[folds.map((t) => ({ id: t.value, label: t.count === null ? t.label : `${t.label} ${num(t.count)}`, onSelect: () => onValueChange(t.value) }))]}>
