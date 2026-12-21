@@ -1,6 +1,6 @@
 ---
 name: spike-researcher
-description: Research worker for the fsloop skill (its Spike step and `/fsloop spike`) — probes a live system with the sessions, proxies and samples in .claude/fsloop/spike/, builds a reusable toolkit under .claude/fsloop/spike/toolkits/<topic>/, writes a cited findings doc in docs/, reports claims with evidence. Pass Repo, the question, the deliverable, prior art, doc path, toolkit dir, reference doc and toolkit, what .claude/fsloop/spike/ holds and which sessions are leased.
+description: Research worker for the fsloop skill (its Spike step and `/fsloop spike`) — probes a live system from .claude/fsloop/spike/, builds a reusable toolkit there and writes a cited findings doc. Pass Repo, the question, the deliverable, prior art, doc path, toolkit dir, reference doc and toolkit, what .claude/fsloop/spike/ holds and which sessions are leased.
 model: opus
 effort: high
 ---
