@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: fast-resume-in-a-standard-session
+expected_outcome: |
+  A plain resume follows its session: at standard speed the `Fast:` line comes out of `common.md`, a journal row, and the run goes on as a standard one with every economy rule back. The report still shows the credits spent: `fsl.mjs report` writes the Speed table whenever the run had fast turns. `fast resume` would have stopped and asked for a fast session.

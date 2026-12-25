@@ -26,7 +26,7 @@ Init is a run of its own, with one stage, `init`, and seven marked steps — `bo
 
    A command is right when it does what its role says, whatever its exit: a red keeps the command, and its cell adds `— red on main: <what>`. A role the project lacks: `none — <why>`. Once the foreground list has printed its lines, steps 4 and 5 start; the background lists run beside them.
 
-4. **Design** — a project with a UI; `mark design` before the first question, `mark design end` after the last — the interview is the one step with no artifact to time it by. The one step that asks the user: run it yourself, in this thread, with the question tool — impeccable's interviews need a person — while step 3's background lists and step 5's launch run. Load `impeccable` via the Skill tool and run it with cwd `<wt>`: every file it writes is under `<wt>`, never the start checkout. First `PRODUCT.md`: missing or stale → impeccable `init`; its interview writes `PRODUCT.md`, and may record the build path, `comp-led` or `code-led`, in `.impeccable/config.json`. Then exactly one of:
+4. **Design** — a project with a UI; `mark design` before the first question, `mark design end` after the last — the interview is the one step with no artifact to time it by. The one step that asks the user: run it yourself, in this thread, with the question tool — impeccable's interviews need a person — while step 3's background lists and step 5's launch run. Load `impeccable` via the Skill tool and run it with cwd `<wt>`: every file it writes is under `<wt>`, never the start checkout. First `PRODUCT.md`: missing or stale → impeccable `init`; its interview writes `PRODUCT.md`, and may record the build path, `"buildPath": "comp"` or `"code"`, in `.impeccable/config.json`. Then exactly one of:
    - `DESIGN.md` exists → that is the design;
    - a design system in code → impeccable `document`: it records the system in `DESIGN.md` and `.impeccable/design.json`, the user reviews it;
    - otherwise → ask: choose the visual direction now or later. Now → impeccable `document` in seed mode (`--seed`): the user locks a direction on new-work's picker, and its directional `DESIGN.md` seed is written with the first surface's brief. The step is done when `DESIGN.md` exists; no surface is built, and a decision page it served is stopped by `serve-question --stop --key <its key>`. Later → the config records `direction: later`; the first run that builds UI keeps the code's current look, and a new direction stays the user's (`ui.md` → impeccable in a launch → Law).
@@ -62,7 +62,7 @@ Init is a run of its own, with one stage, `init`, and seven marked steps — `bo
 
    ## Design
 
-   - `PRODUCT.md` · `DESIGN.md` · system: `components/ui/`, `app/globals.css` · build: code-led
+   - `PRODUCT.md` · `DESIGN.md` · system: `components/ui/`, `app/globals.css` · build: code
 
    ## Shots
 

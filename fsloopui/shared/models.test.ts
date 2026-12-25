@@ -32,7 +32,7 @@ describe("the roles", () => {
       "fsloop-debug": "opus",
       Explore: "sonnet",
       "spike-researcher": "opus",
-      "cold-read": "haiku",
+      "cold-read": "sonnet",
       "prod-check": "sonnet",
       "fsloop-shots": "opus",
       "shots-proof": "sonnet",

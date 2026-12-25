@@ -7,7 +7,6 @@ import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const USAGE = `usage:
   node shot.mjs serve --cmd "<dev server command>" --url <ready url> --pidfile <file> [--env K=V (repeat)] [--log <file>] [--cwd <dir>] [--timeout <s>]
@@ -339,4 +338,4 @@ export async function main(argv) {
   return 4;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main(process.argv.slice(2));
+if (import.meta.main) process.exitCode = await main(process.argv.slice(2));

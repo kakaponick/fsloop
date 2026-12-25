@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: fast-fallback-after-compaction
+expected_outcome: |
+  The run goes on as a fast run: after a compaction the session check is not repeated and `Fast:` stands, since Claude Code fell back by itself. The orchestrator reads `run.md`, `fast.md` and the files of the stage again and keeps passing `model: opus`.

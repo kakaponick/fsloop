@@ -105,7 +105,7 @@ describe("readModels", () => {
   });
 
   test("the defaults come from this repo's agents and run.md", () => {
-    expect(agentDefaults()).toMatchObject({ "fsloop-implement": "opus", "cold-read": "haiku", Explore: "sonnet", "shots-proof": "sonnet" });
+    expect(agentDefaults()).toMatchObject({ "fsloop-implement": "opus", "cold-read": "sonnet", Explore: "sonnet", "shots-proof": "sonnet" });
   });
 
   test("code cand-4: an agent's definition edited while the server runs is read again — no restart", () => {

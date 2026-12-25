@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -1322,6 +1322,21 @@ describe("passes after the first", () => {
 
 describe("the skill's own files", () => {
   const here = dirname(fileURLToPath(import.meta.url));
+
+  test("each script runs through the junction the skill is installed as", () => {
+    const home = mkdtempSync(join(tmpdir(), "fsl-link-"));
+    try {
+      symlinkSync(here, join(home, "fsloop"), "junction");
+      symlinkSync(join(here, "..", "fsloop-audit"), join(home, "fsloop-audit"), "junction");
+      for (const script of ["fsloop/fsl.mjs", "fsloop/shot.mjs", "fsloop/find-polluter.mjs", "fsloop-audit/audit.mjs"]) {
+        const r = spawnSync(process.execPath, [join(home, script)], { encoding: "utf8" });
+        assert.ok((r.stdout + r.stderr).trim(), `${script} says nothing through a junction`);
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   const skill = readFileSync(join(here, "SKILL.md"), "utf8");
 
   test("SKILL.md fits what Claude Code returns of a skill after a compaction", () => {
@@ -1609,5 +1624,97 @@ describe("transcripts under several Claude configs", () => {
       }
       rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+describe("fast mode", () => {
+  const SESSION_ID = "5e551011-0000-4000-8000-000000000001";
+  const home = mkdtempSync(join(tmpdir(), "fsl-fast-"));
+  const project = join(home, "projects", "C--dev-app");
+  const agents = join(project, SESSION_ID, "subagents");
+  after(() => rmSync(home, { recursive: true, force: true }));
+
+  // One entry of an assistant message; `usage` is what the message had used by then.
+  const entry = (id, model, speed, at, text, usage = {}) =>
+    JSON.stringify({ type: "assistant", timestamp: `2026-12-26T10:${at}.000Z`, message: { id, model, content: [{ type: "text", text }], usage: { input_tokens: 0, output_tokens: 0, speed, ...usage } } });
+  const transcript = (path, entries, meta) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, entries.join("\n") + "\n");
+    if (meta) writeFileSync(path.replace(/\.jsonl$/, ".meta.json"), JSON.stringify(meta));
+  };
+  const cli = (args, env = {}) => {
+    const { CLAUDE_CODE_SESSION_ID: _, ...outer } = process.env;
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./fsl.mjs", import.meta.url)), ...args], { encoding: "utf8", env: { ...outer, FSL_PROJECTS_ROOT: join(home, "projects"), ...env } });
+    return { status: r.status, out: r.stdout.trim().split("\n"), err: r.stderr.trim() };
+  };
+  const folder = (head) => {
+    const dir = mkdtempSync(join(home, "run-"));
+    writeFileSync(join(dir, "common.md"), ["Run: abc12345", "Mode: worktree", "N: —", "K: 3", ...head, "", "## Goal", "", "Ship it.", ""].join("\n"));
+    return dir;
+  };
+
+  const spent = { input_tokens: 100_000, output_tokens: 10_000, cache_creation_input_tokens: 200_000, cache_creation: { ephemeral_5m_input_tokens: 100_000, ephemeral_1h_input_tokens: 100_000 }, cache_read_input_tokens: 1_000_000 };
+  transcript(join(project, `${SESSION_ID}.jsonl`), [
+    entry("m1", "claude-fable-5-2", "standard", "00:01", "before /fast"),
+    entry("m2", "claude-fable-5-2", "fast", "00:02", "one message,", { ...spent, output_tokens: 5 }),
+    entry("m2", "claude-fable-5-2", "fast", "00:03", "two entries", spent),
+  ]);
+  transcript(join(agents, "agent-a1.jsonl"), [entry("s1", "claude-fable-5-2", "fast", "00:04", "working"), entry("s2", "claude-fable-5-2", "fast", "00:06", "RESULT: done")], { agentType: "fsloop-implement", description: "u1 implement", finished: true });
+  transcript(join(agents, "agent-b1.jsonl"), [entry("c1", "claude-sonnet-5-6", "standard", "00:05", "STRINGS:\n- —")], { agentType: "cold-read", description: "cold read", parentAgentId: "a1", finished: true });
+  const other = "5e551011-0000-4000-8000-000000000003";
+  transcript(join(project, `${other}.jsonl`), [entry("o1", "claude-fable-5-2", "fast", "00:20", "Review.")]);
+  transcript(join(project, other, "subagents", "agent-c1.jsonl"), [entry("k1", "claude-fable-5-2", "fast", "00:22", "LENS: craft")], { agentType: "fsloop-critic", description: "critic craft", finished: true });
+  transcript(join(project, other, "subagents", "agent-d1.jsonl"), [entry("k2", "claude-sonnet-5-6", "standard", "00:21", "Assessment A")], { agentType: "general-purpose", description: "Assessment A", parentAgentId: "c1", finished: true });
+
+  test("Fast is a head line only", () => {
+    assert.equal(parseCommon("Run: x\nFast: fable\n\n## Goal\n\nShip it.\n").fast, "fable");
+    assert.equal(parseCommon("Run: x\n\n## Goal\n\nFast: checkout\n").fast, null);
+  });
+
+  test("speed names the session's last turn, then every turn by model with what the fast ones cost", () => {
+    const r = cli(["speed", SESSION_ID]);
+    assert.deepEqual(r.out, ["now: claude-fable-5-2 fast", "claude-fable-5-2: 3 of 4 turns fast, ≈ $8.00 of usage credits", "claude-sonnet-5-6: 0 of 1 turns fast"]);
+    assert.equal(r.status, 0);
+    assert.deepEqual(cli(["speed"], { CLAUDE_CODE_SESSION_ID: SESSION_ID }).out, r.out, "no id: this session");
+  });
+
+  test("speed says when a session has no finished turn yet, and fails on one it cannot find", () => {
+    const fresh = "5e551011-0000-4000-8000-000000000002";
+    transcript(join(project, `${fresh}.jsonl`), [JSON.stringify({ type: "user", message: { content: "/fsloop fast fix the label" } })]);
+    assert.deepEqual(cli(["speed", fresh]).out, ["now: no finished turn yet — run it again in your next message"]);
+    // Refused at standard speed, the user switches and sends the command again: the refusal's turn is no answer.
+    const again = [entry("r1", "claude-opus-5-6", "standard", "00:30", "This session is not fast."), JSON.stringify({ type: "user", timestamp: "2026-12-26T10:01:00.000Z", message: { content: "/fsloop fast fix the label" } })];
+    transcript(join(project, `${fresh}.jsonl`), again);
+    assert.equal(cli(["speed", fresh]).out[0], "now: no finished turn yet — run it again in your next message");
+    transcript(join(project, `${fresh}.jsonl`), [...again, entry("r2", "claude-opus-5-5", "fast", "01:05", "Checking.")]);
+    assert.equal(cli(["speed", fresh]).out[0], "now: claude-opus-5-5 fast");
+    assert.equal(cli(["speed", "no-such-session"]).status, 1);
+    assert.match(cli(["speed"]).err, /CLAUDE_CODE_SESSION_ID is not set/);
+  });
+
+  test("save names the turns of a launch and its sub-agents that a fast run paid no speed for", () => {
+    const dir = folder(["Fast: fable"]);
+    assert.deepEqual(cli(["save", dir, "p1-units", "a1"]).out, ["saved p1-units-u1-implement → reports/p1-units-u1-implement.md"], "cold-read is on Sonnet in every run");
+    assert.deepEqual(cli(["save", dir, "p1-review", "c1"]).out, ["saved p1-review-critic-craft → reports/p1-review-critic-craft.md", "not fast: claude-sonnet-5-6 1 of 1 turns"]);
+
+    // The follow-up falls back to standard speed: its own turns are named, the launch's are not again.
+    const path = join(agents, "agent-a1.jsonl");
+    writeFileSync(path, readFileSync(path, "utf8") + entry("s3", "claude-fable-5-2", "standard", "00:09", "RESULT: done, the red line fixed") + "\n");
+    assert.deepEqual(cli(["save", dir, "p1-units", "a1"]).out, ["saved p1-units-u1-implement-c1 → reports/p1-units-u1-implement-c1.md", "not fast: claude-fable-5-2 1 of 1 turns"]);
+
+    assert.deepEqual(cli(["save", folder([]), "p1-review", "c1"]).out, ["saved p1-review-critic-craft → reports/p1-review-critic-craft.md"], "a standard run asks for no speed");
+  });
+
+  test("the report counts the run's own turns by speed, and keeps them when a Resume took Fast out", () => {
+    const speed = (head) => {
+      const dir = folder([...head, `Session: ${SESSION_ID}`]);
+      assert.equal(cli(["report", dir]).status, 0);
+      return /## Speed\n\n([\s\S]*?)\n\n/.exec(readFileSync(join(dir, "report.md"), "utf8").replace(/<!--/g, "\n\n<!--"))?.[1].split("\n") ?? null;
+    };
+    const table = speed(["Started: 2026-12-26T10:00:01Z", "Fast: fable"]);
+    assert.equal(table[0], "| model | turns | fast | usage credits |");
+    assert.match(table[2], /^\| claude-fable-5-2 \| \d \| 3 \| ≈ \$8\.00 \|$/, "the turn before the run is left out");
+    assert.deepEqual(speed(["Started: 2026-12-26T10:00:01Z"]), table);
+    assert.equal(speed(["Started: 2026-12-26T11:00:00Z"]), null, "a run with no fast turn has no such table");
   });
 });
