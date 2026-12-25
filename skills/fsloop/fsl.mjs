@@ -2848,7 +2848,21 @@ const USAGE = `usage:
   node fsl.mjs speed  [<session id> …]       the model and speed of the session's last finished turn, then every turn by model, sub-agents included; no id → this session
 stage: p<n>-{${STEPS.join("|")}} | integrate | finish | init`;
 
-/** How the sessions are served: the last finished turn of the last one named, then all their turns by model. */
+/** When the user's last message was written: a turn before it tells the speed of a session they may have switched since. */
+function lastPromptAt(path) {
+  let at = "";
+  for (const line of read(path).split("\n")) {
+    if (!line.includes('"type":"user"')) continue;
+    try {
+      const e = JSON.parse(line);
+      const content = e.message?.content;
+      if (e.type === "user" && !e.isMeta && (typeof content === "string" || content?.some?.((b) => b.type === "text"))) at = e.timestamp ?? at;
+    } catch {}
+  }
+  return at;
+}
+
+/** How the sessions are served: the last finished turn since the user's last message, then all their turns by model. */
 function printSpeed(sessions) {
   const paths = sessions.map(sessionPaths);
   const lost = sessions.filter((_, i) => !paths[i]?.main);
@@ -2856,7 +2870,7 @@ function printSpeed(sessions) {
     console.error(`speed: no transcript of session ${lost.join(", ") || "— name it, CLAUDE_CODE_SESSION_ID is not set"}`);
     return 1;
   }
-  const last = turnsServed([paths.at(-1).main]).at(-1);
+  const last = turnsServed([paths.at(-1).main], lastPromptAt(paths.at(-1).main)).at(-1);
   console.log(`now: ${last ? `${last.model} ${last.fast ? "fast" : "standard"}` : "no finished turn yet — run it again in your next message"}`);
   for (const m of speedByModel(turnsServed(sessionFiles(sessions)))) console.log(`${m.model}: ${m.fast} of ${m.turns} turns fast${m.fast && m.usd !== null ? `, ≈ ${usd(m.usd)} of usage credits` : ""}`);
   return 0;

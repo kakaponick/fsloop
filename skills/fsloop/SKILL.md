@@ -24,7 +24,7 @@ This file routes the run: your role, the arguments, the mode, the stages, and wh
 | `ui.md` | the UI part: impeccable in a launch, Baseline, a new surface, the design check, the shot server, Frames | at bootstrap when Route saw a UI part, else at Map when any unit will have one |
 | `spike.md` | the Spike step and `/fsloop spike` | when Map leaves an unknown without a doc, and for `/fsloop spike` |
 | `assess.md` | the passes of `N`, Assess | at bootstrap when `N` is given |
-| `fast.md` | the fast mode: the session it needs, the rules it turns off, the proof of its speed | when `fast` is the first word of the arguments, before Route, and whenever `common.md` has `Fast:` |
+| `fast.md` | the fast mode: the session it needs, the rules it turns off | when the arguments open with `fast` |
 | `source.md` | the project rebuilds an older system | at bootstrap when the config has `## Source` |
 | `init.md` | `/fsloop init` | for `/fsloop init` |
 

@@ -1434,6 +1434,12 @@ describe("fast mode", () => {
     const fresh = "5e551011-0000-4000-8000-000000000002";
     transcript(join(project, `${fresh}.jsonl`), [JSON.stringify({ type: "user", message: { content: "/fsloop fast fix the label" } })]);
     assert.deepEqual(cli(["speed", fresh]).out, ["now: no finished turn yet — run it again in your next message"]);
+    // Refused at standard speed, the user switches and sends the command again: the refusal's turn is no answer.
+    const again = [entry("r1", "claude-opus-5-6", "standard", "00:30", "This session is not fast."), JSON.stringify({ type: "user", timestamp: "2026-12-26T10:01:00.000Z", message: { content: "/fsloop fast fix the label" } })];
+    transcript(join(project, `${fresh}.jsonl`), again);
+    assert.equal(cli(["speed", fresh]).out[0], "now: no finished turn yet — run it again in your next message");
+    transcript(join(project, `${fresh}.jsonl`), [...again, entry("r2", "claude-opus-5-5", "fast", "01:05", "Checking.")]);
+    assert.equal(cli(["speed", fresh]).out[0], "now: claude-opus-5-5 fast");
     assert.equal(cli(["speed", "no-such-session"]).status, 1);
     assert.match(cli(["speed"]).err, /CLAUDE_CODE_SESSION_ID is not set/);
   });
