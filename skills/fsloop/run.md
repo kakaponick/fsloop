@@ -29,7 +29,7 @@ What the config leaves out, or all of it when there is none, comes from the proj
 | production shape | the skill or doc that reads production read-only (`prod`), when one exists; none → shapes come from the schema and the product's stated volume, a decision |
 | shots | the screenshot tooling of `ui.md` → The shot server, when a unit has a UI part |
 | find-polluter | `--run` and `--skip` for `find-polluter.mjs` (`debug.md`) when the runner is not bun or some tests need a lock, a live resource or a browser; none → `—` |
-| impeccable | `IMPECCABLE_QUESTION_DISABLED=1 <impeccable launcher> <verb>`, cwd in the launch's tree — `context`, `detect --json`, `surface-brief`, `critique-storage`; the launcher sits under the installed `impeccable` skill (`<start>/.claude/skills/impeccable/scripts/impeccable` or `~/.claude/skills/impeccable/scripts/impeccable`) |
+| impeccable | `IMPECCABLE_QUESTION_DISABLED=1 <impeccable launcher> <verb>`, cwd in the launch's tree — `context`, `detect --json`, `surface-brief`, `critique-storage`, `concept-seed`; the launcher is the one of the `impeccable` skill the Skill tool loads: `~/.claude/skills/impeccable/scripts/impeccable`, else `<start>/.claude/skills/impeccable/scripts/impeccable` (a personal skill wins over the project's) |
 
 **`common.md`** — before the first launch write `common.md` into the run folder, its parts in this order:
 
