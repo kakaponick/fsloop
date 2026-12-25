@@ -259,7 +259,7 @@ const findingIds = (text) => [...new Set(text.match(/[\p{L}\p{N}._-]+#[\p{L}\p{N
 // A Git Bash path (/c/Users/…) is not one `git -C` takes on Windows.
 const nativePath = (p) => (p && process.platform === "win32" ? p.replace(/^\/([a-z])\//i, (_, d) => `${d.toUpperCase()}:/`) : p);
 
-/** The head lines of common.md (`Run:`, `Mode:`, `N:`, `K:`, `Start:`, `Worktree:`, `Started:`, each `Session:`) and its `## Goal`. */
+/** The head lines of common.md (`Run:`, `Mode:`, `N:`, `K:`, `Fast:`, `Start:`, `Worktree:`, `Started:`, each `Session:`) and its `## Goal`. */
 export function parseCommon(text) {
   const field = (k) => new RegExp(`^${k}:\\s*(.+)$`, "m").exec(text)?.[1].trim() ?? null;
   const head = text.split(/^## /m)[0];
@@ -271,6 +271,7 @@ export function parseCommon(text) {
     mode: field("Mode"),
     N: n && /^\d+$/.test(n) ? Number(n) : null,
     K: Number(field("K")) || null,
+    fast: headField("Fast"),
     start: nativePath(field("Start")),
     worktree: nativePath(field("Worktree")),
     started: field("Started"),
@@ -410,6 +411,14 @@ function sessionPaths(session) {
   return null;
 }
 
+/** Every transcript of these sessions, their sub-agents' included; a session that left none adds nothing. */
+const sessionFiles = (sessions) =>
+  sessions.flatMap((s) => {
+    const p = sessionPaths(s);
+    const agents = p?.subagents ? readdirSync(p.subagents).filter((f) => f.endsWith(".jsonl")).map((f) => join(p.subagents, f)) : [];
+    return [...(p?.main ? [p.main] : []), ...agents];
+  });
+
 // The path as it sits in the JSON line: either slash, backslashes escaped.
 const namesRun = (runId) => new RegExp(`[\\\\/]+${runId.replace(/[^\w-]/g, "")}[\\\\/]+common\\.md`);
 
@@ -525,12 +534,11 @@ export function readTranscript(path) {
   };
 }
 
-/** The sub-agents a launch started — the craft critic's critique A and B, an implementer's cold-read — and theirs,
- * found beside it by the `parentAgentId` their meta carries, with their tokens summed. */
-export function childSpend(transcript) {
+/** The transcripts of the sub-agents a launch started — the craft critic's critique A and B, an implementer's
+ * cold-read — and theirs, found beside it by the `parentAgentId` their meta carries. */
+function childTranscripts(transcript) {
   const id = agentIdOf(transcript);
-  const sum = { launches: 0, ...emptySpend() };
-  if (!id) return sum;
+  if (!id) return [];
   const dir = dirname(transcript);
   const parentOf = new Map();
   for (const file of readdirSync(dir)) {
@@ -538,15 +546,68 @@ export function childSpend(transcript) {
     const parent = readMeta(join(dir, file)).parentAgentId;
     if (parent) parentOf.set(file.replace(/^agent-/, "").replace(/\.meta\.json$/, ""), parent);
   }
-  for (const child of parentOf.keys()) {
+  const started = [...parentOf.keys()].filter((child) => {
     let p = parentOf.get(child);
     for (let depth = 0; p && p !== id && depth < 32; depth++) p = parentOf.get(p);
-    if (p !== id) continue;
-    const t = readTranscript(join(dir, `agent-${child}.jsonl`));
+    return p === id;
+  });
+  return started.map((child) => join(dir, `agent-${child}.jsonl`));
+}
+
+/** The tokens of the sub-agents a launch started, summed. */
+export function childSpend(transcript) {
+  const sum = { launches: 0, ...emptySpend() };
+  for (const path of childTranscripts(transcript)) {
+    const t = readTranscript(path);
     sum.launches++;
     for (const k of Object.keys(t.spend)) sum[k] += t.spend[k];
   }
   return sum;
+}
+
+// USD per million tokens in fast mode, billed to usage credits (platform.claude.com/docs/en/about-claude/pricing,
+// 2026-12-26). A cache write is 1.25 of the input price when kept five minutes, 2 when kept an hour.
+const FAST_PRICES = { "claude-fable-5-2": { input: 16, output: 80, cacheRead: 0.4 }, "claude-opus-5-5": { input: 8, output: 40, cacheRead: 0.4 } };
+
+/** The turns of these transcripts in order, each with the speed it was served at. One API message is one turn, written
+ * as several entries under one id that repeat its usage so far: the last one stands. */
+export function turnsServed(paths, since = "") {
+  const turns = new Map();
+  for (const path of paths) {
+    for (const line of read(path).split("\n")) {
+      if (!line.includes('"speed"')) continue;
+      let e;
+      try {
+        e = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      const u = e.message?.usage;
+      if (e.type !== "assistant" || !u?.speed || (since && (e.timestamp ?? "") <= since)) continue;
+      turns.set(e.message.id ?? e.uuid, { model: e.message.model, fast: u.speed === "fast", usage: u });
+    }
+  }
+  return [...turns.values()];
+}
+
+/** Those turns by model, most first: how many, how many were served fast, and what the fast ones cost — null for a
+ * model FAST_PRICES does not hold. */
+export function speedByModel(turns) {
+  const models = new Map();
+  for (const { model, fast, usage: u } of turns) {
+    const price = FAST_PRICES[model];
+    const m = models.get(model) ?? { model, turns: 0, fast: 0, usd: price ? 0 : null };
+    models.set(model, m);
+    m.turns++;
+    if (!fast) continue;
+    m.fast++;
+    if (!price) continue;
+    const written = u.cache_creation_input_tokens ?? 0;
+    const hour = u.cache_creation?.ephemeral_1h_input_tokens ?? 0;
+    const input = (u.input_tokens ?? 0) + (written - hour) * 1.25 + hour * 2;
+    m.usd += (input * price.input + (u.output_tokens ?? 0) * price.output + (u.cache_read_input_tokens ?? 0) * price.cacheRead) / 1e6;
+  }
+  return [...models.values()].sort((a, b) => b.turns - a.turns);
 }
 
 // ── the run folder ────────────────────────────────────────────────────────────────────────────
@@ -2649,7 +2710,7 @@ const fate = (f) =>
   [f.status === "fixed" && f.closedBy ? `fixed (${f.closedBy})` : f.status, f.supersededBy ? `→ ${f.effectiveStatus} (${f.supersededBy})` : ""].filter(Boolean).join(" ");
 
 /** The report's tables that the run folder already holds, written between markers in report.md. */
-export function reportTables(json) {
+export function reportTables(json, speed = []) {
   const sections = [
     ["Decisions", mdTable(["#", "stage", "question", "decision", "why"], json.journal.map((r) => [r.n, r.stage, r.question, r.decision, r.why]))],
     ["Units", mdTable(["unit", "pass", "title", "kind", "state", "sha", "closes"], json.units.map((u) => [u.id, u.pass, u.title, u.kind, u.state === "blocked" ? `blocked: ${u.blockedWhy}` : u.state, u.sha ?? "—", u.closes.join(" ") || "—"]))],
@@ -2662,12 +2723,18 @@ export function reportTables(json) {
   if (scores.length) sections.push(["Surfaces (audit · critique)", mdTable(["surface", "baseline → now"], scores)]);
   if (json.parity)
     sections.push(["Parity (source slices)", mdTable(["slice", "rows", "ported", "ported earlier", "dropped", "deferred", "open"], json.parity.map((c) => [c.slice, c.rows, c.ported, c.portedEarlier, c.dropped, c.deferred, c.open]))]);
+  if (speed.length) sections.push(["Speed", mdTable(["model", "turns", "fast", "usage credits"], speed.map((m) => [m.model, m.turns, m.fast, m.fast && m.usd !== null ? `≈ ${usd(m.usd)}` : "—"]))]);
   return [TABLES_START, ...sections.map(([h, t]) => `\n## ${h}\n\n${t}`), "", TABLES_END].join("\n");
 }
 
+const usd = (n) => `$${n < 10 ? n.toFixed(2) : Math.round(n)}`;
+
 export function writeReport(runDir) {
   const path = join(runDir, "report.md");
-  const tables = reportTables(build(collect(runDir)));
+  const run = collect(runDir);
+  // A run that had fast turns says so, whether `Fast:` still stands or a Resume took it out.
+  const speed = speedByModel(turnsServed(sessionFiles(run.common.sessions), run.common.started ?? ""));
+  const tables = reportTables(build(run), run.common.fast || speed.some((m) => m.fast) ? speed : []);
   const text = read(path);
   const start = text.indexOf(TABLES_START);
   const end = text.indexOf(TABLES_END);
@@ -2685,7 +2752,8 @@ export const usageLimitStop = (text) => text.trim().length < 200 && /hit your .*
 
 export function save(runDir, stage, ref, descriptionGiven) {
   if (!parseStage(stage)) throw new Error(`unknown stage "${stage}"`);
-  const runId = parseCommon(read(join(runDir, "common.md"))).run ?? basename(runDir);
+  const common = parseCommon(read(join(runDir, "common.md")));
+  const runId = common.run ?? basename(runDir);
   const transcript = findTranscript(ref, runId);
   if (!transcript)
     throw new Error(`no transcript for ${ref} — no agent by that id, no such file, no launch of run ${runId} by that description; relaunch it`);
@@ -2757,7 +2825,11 @@ export function save(runDir, stage, ref, descriptionGiven) {
   // A folder an older fsl.mjs started keeps its header: the row follows it, the columns it lacks left out.
   const columns = tableHeader(read(launchesPath)) ?? LAUNCH_COLUMNS;
   appendFileSync(launchesPath, `| ${columns.map((k) => escapeCell(values[k])).join(" | ")} |\n`);
-  return { id, report, existed: false };
+  // A fast run (common.md's `Fast:`): the models this launch, or this continuation of it, was served at standard speed on.
+  // cold-read stays on Sonnet in every run, so its turns say nothing.
+  const helpers = common.fast ? childTranscripts(transcript).filter((p) => readMeta(p.replace(/\.jsonl$/, ".meta.json")).agentType !== "cold-read") : [];
+  const served = common.fast ? turnsServed([transcript, ...helpers], continued ? started : "") : [];
+  return { id, report, existed: false, notFast: speedByModel(served).filter((m) => m.fast < m.turns) };
 }
 
 // ── cli ───────────────────────────────────────────────────────────────────────────────────────
@@ -2773,9 +2845,25 @@ const USAGE = `usage:
   node fsl.mjs timeline <run folder>         the run by step — started, took, what each command and launch took
   node fsl.mjs parity <run folder> <p<n>-review|p<n>-assess>   a rebuild's parity critics: one per source slice, ${PARITY_CAP} rows a part — each part's rows to parity/
   node fsl.mjs rekey  <run folder> [<old file:line>=<new file:line>[=renamed] | <old file>=<new file> …]   after the inventory is rebuilt: move each snapshot row to its new key by slice, file and describe › it
+  node fsl.mjs speed  [<session id> …]       the model and speed of the session's last finished turn, then every turn by model, sub-agents included; no id → this session
 stage: p<n>-{${STEPS.join("|")}} | integrate | finish | init`;
 
+/** How the sessions are served: the last finished turn of the last one named, then all their turns by model. */
+function printSpeed(sessions) {
+  const paths = sessions.map(sessionPaths);
+  const lost = sessions.filter((_, i) => !paths[i]?.main);
+  if (!sessions.length || lost.length) {
+    console.error(`speed: no transcript of session ${lost.join(", ") || "— name it, CLAUDE_CODE_SESSION_ID is not set"}`);
+    return 1;
+  }
+  const last = turnsServed([paths.at(-1).main]).at(-1);
+  console.log(`now: ${last ? `${last.model} ${last.fast ? "fast" : "standard"}` : "no finished turn yet — run it again in your next message"}`);
+  for (const m of speedByModel(turnsServed(sessionFiles(sessions)))) console.log(`${m.model}: ${m.fast} of ${m.turns} turns fast${m.fast && m.usd !== null ? `, ≈ ${usd(m.usd)} of usage credits` : ""}`);
+  return 0;
+}
+
 function main(argv) {
+  if (argv[0] === "speed") return printSpeed(argv.length > 1 ? argv.slice(1) : [process.env.CLAUDE_CODE_SESSION_ID].filter(Boolean));
   const [command, dir, ...rest] = argv;
   if (!command || !dir) {
     console.error(USAGE);
@@ -2789,6 +2877,7 @@ function main(argv) {
       const r = save(runDir, stage, ref, description);
       console.log(`${r.existed ? "already saved" : "saved"} ${r.id} → ${r.report}`);
       for (const q of collect(runDir).judges.filter((j) => j.launch === r.id)) console.log(`to judge ${q.id}: ${q.text}`);
+      if (r.notFast?.length) console.log(`not fast: ${r.notFast.map((m) => `${m.model} ${m.turns - m.fast} of ${m.turns} turns`).join(", ")}`);
     } catch (e) {
       console.error(`save: ${e.message}`);
       return 1;

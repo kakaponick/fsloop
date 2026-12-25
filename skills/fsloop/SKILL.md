@@ -1,7 +1,7 @@
 ---
 name: fsloop
 description: Turnkey delivery of any size (fix, feature, page, service, worker, cron, migration, stage) from prompt to pushed commit, unsupervised, in any repo. Use on /fsloop, or when asked for a task turnkey / end-to-end / from prompt to commit. Also /fsloop spike, or a request to investigate or reverse-engineer an external system, protocol or format before building on it — research only, no commit.
-argument-hint: "[N] [jK] <goal> | init | spike <question> | resume <run id>"
+argument-hint: "[fast] ([N] [jK] <goal> | init | spike <question> | resume <run id>)"
 ---
 
 A system is judged by what it does when run — a test at a seam, a job through the worker, a call against the live system, the surface on screen at the production shape. A unit is a vertical slice through every layer it needs (schema, migration, service, handler or cron, action or route, page, tests): the UI half and the backend half of one feature are one unit, never two runs.
@@ -24,6 +24,7 @@ This file routes the run: your role, the arguments, the mode, the stages, and wh
 | `ui.md` | the UI part: impeccable in a launch, Baseline, a new surface, the design check, the shot server, Frames | at bootstrap when Route saw a UI part, else at Map when any unit will have one |
 | `spike.md` | the Spike step and `/fsloop spike` | when Map leaves an unknown without a doc, and for `/fsloop spike` |
 | `assess.md` | the passes of `N`, Assess | at bootstrap when `N` is given |
+| `fast.md` | the fast mode: the session it needs, the rules it turns off, the proof of its speed | when `fast` is the first word of the arguments, before Route, and whenever `common.md` has `Fast:` |
 | `source.md` | the project rebuilds an older system | at bootstrap when the config has `## Source` |
 | `init.md` | `/fsloop init` | for `/fsloop init` |
 
@@ -47,11 +48,12 @@ Agents (`~/.claude/agents/fsloop/`): `fsloop-implement`, `fsloop-critic`, `fsloo
 
 ## Parameters
 
-`/fsloop [N] [jK] <goal>`:
+`/fsloop [fast] [N] [jK] <goal>`:
 
+- `fast`, an optional first word before any form below, unless it reads as part of the goal («fast search on Orders») → read `fast.md`, then take the rest of the arguments.
 - `N`, an optional leading integer, turns on the assessed loop of `assess.md` and caps its passes; omitted → one pass, no Assess.
 - `jK` caps the lanes open at once; omitted → `j3`; `j1` is serial.
-- Everything after them is the goal; a first word that is neither belongs to the goal.
+- Everything after them is the goal; a first word that is none of these belongs to the goal.
 - `resume <run id>` as the whole argument → Resume (`run.md` → Resume).
 - `init` as the whole argument → `init.md`: the project's config written and verified.
 - `spike <question>` as the first word → a research-only run per `spike.md`: no run id, no worktree, no lanes, no commit — frame, lease, launch, verify, notify, summary.

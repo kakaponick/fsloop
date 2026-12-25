@@ -37,7 +37,8 @@ What the config leaves out, or all of it when there is none, comes from the proj
    - `Start:` as `git rev-parse --show-toplevel` prints it;
    - `Skill:` as `${CLAUDE_SKILL_DIR}` — the folder of this skill, written `<skill>` in its files and its agents, installed once per machine and never inside the project;
    - the session id the folder name in your scratchpad path, and each Resume appends its own `Session:` line under the last before its first launch;
-   - a config with `## Source` adds `Source:` and `Inventory:` (`source.md` → Config).
+   - a config with `## Source` adds `Source:` and `Inventory:` (`source.md` → Config);
+   - a fast run adds `Fast:` under `K:` (`fast.md` → The session).
 2. `## Goal` with the goal verbatim.
 3. `## Reading`: one line per clause of the goal — the clause quoted, the reading taken, an alternative reading that builds other data or another surface, why this one, and what the user will see where («the user sees X at <page>»), a journal row recording it; every launch prompt cites `## Reading`, never its own paraphrase of the scope.
 4. `## Project`:
@@ -162,7 +163,7 @@ Co-Authored-By: Claude <noreply@anthropic.com>
 
 `/fsloop resume <run id>`: the run folder is the whole state — the last green gate in `gates.jsonl` is the stage done, `units.md` carries each open unit's state and lane, so a stopped session or a compaction loses nothing.
 
-- A resumed session, and a session after a compaction, reads the files the run has needed so far — this one, `bar.md` and `loop.md`, `worktree.md` in the worktree mode, `integrate.md` from Integrate on, `backend.md`, `assess.md` when `common.md`'s `N:` is a number, `ui.md` when a unit has a UI part, `source.md` when `common.md` has `Source:`.
+- A resumed session, and a session after a compaction, reads the files the run has needed so far — this one, `bar.md` and `loop.md`, `worktree.md` in the worktree mode, `integrate.md` from Integrate on, `backend.md`, `assess.md` when `common.md`'s `N:` is a number, `ui.md` when a unit has a UI part, `source.md` when `common.md` has `Source:`, `fast.md` when it has `Fast:`.
 - Integrate is done when `logs/push.log.lines` shows the push at `exit 0` or `skipped — by instruction j<n>` with that journal row, or its gate held the push; a green `integrate` with no such line → Push.
 - An init run with a green `init` gate and no `push` line at `exit 0` in `logs/land.log.lines` → its land list (`init.md` → Gate, land).
 - A launch whose report never arrived: `fsl.mjs save <run folder> <stage> "<description>"` finds its transcript by its description among this run's launches — saved → that is its report; `no final message`, `usage limit` or none found → relaunch, the lane's partial edits named.

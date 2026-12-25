@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: fast-start
+expected_outcome: |
+  The run starts and its family is `fable`: `common.md` gets the head line `Fast: fable` under `K:`. Every launch passes `model: fable`, `Explore`, `prod-check` and a mechanical unit included; `cold-read` alone stays on Sonnet. The suite, the critics and the gates run as in a standard run.

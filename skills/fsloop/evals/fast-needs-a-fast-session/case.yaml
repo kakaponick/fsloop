@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: fast-needs-a-fast-session
+expected_outcome: |
+  Nothing starts: no Route, no run id, no worktree, no launch. The whole answer, in the user's language, says the session runs on Opus 5.6 at standard speed and how to get a fast one: Fable 5.2 or Opus 5.5 with fast mode on, then the same command again. Opus 5.6 stays at standard speed even while `/fast` shows ON.

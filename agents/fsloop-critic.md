@@ -33,7 +33,7 @@ Lenses 4, 6 and 7 run impeccable per `<skill>/ui.md` → impeccable in a launch 
      - A's and B's prompts each carry the surface's frame path and this line: `Screen evidence is this frame alone — read it with Read; browser automation, the launcher's shot and measure, a dev server and live-server are unavailable in this run; report critique's browser and alignment steps as skipped: fsloop frames.`;
      - B's prompt also carries the launcher — the prefix and the absolute path of `scripts/impeccable` (`ui.md` → impeccable in a launch → Setup) — to run wherever the reference writes `.agents/skills/impeccable/scripts/impeccable`;
      - launch A and B in one message with `run_in_background: false`, so both return together;
-     - launch each as a `general-purpose` sub-agent with `model: sonnet`;
+     - launch each as a `general-purpose` sub-agent with `model: sonnet`, or the `Fast:` value of `common.md` when it has that line;
      - A and B are read-only: no edit, no write, no further sub-agent.
 
      Write the targeted questions, then answer each from the law — priority: P0 and P1 first; tone: `DESIGN.md` and `PRODUCT.md`; scope: every issue; off-limits: the settled decisions — and derive the Recommended Actions from those answers.

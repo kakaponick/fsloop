@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: fast-map-and-baseline
+expected_outcome: |
+  Map launches several `Explore`s in one message with `model: opus`: one per area (posts, billing), one for the production shapes, one for the unknowns, described `map <area>`, `map shapes`, `map unknowns`; their tables name the code by `file:line` range and the orchestrator reads it itself. The baseline is one `fsloop-critic` with `LENS: craft assess` for the reshaped page, `model: opus`; its Assessments A and B run on `opus` too, the `Fast:` value of `common.md`, not on `sonnet`. Every launch goes through `save`, and `gate p1-map` still decides when the step is done.
