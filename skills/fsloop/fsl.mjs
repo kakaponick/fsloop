@@ -2978,4 +2978,5 @@ function main(argv) {
   return 4;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+// Not a compare of paths: the skill folder is a junction, which Node resolves in import.meta.url and not in argv[1].
+if (import.meta.main) process.exitCode = main(process.argv.slice(2));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -1295,6 +1295,21 @@ describe("passes after the first", () => {
 
 describe("the skill's own files", () => {
   const here = dirname(fileURLToPath(import.meta.url));
+
+  test("each script runs through the junction the skill is installed as", () => {
+    const home = mkdtempSync(join(tmpdir(), "fsl-link-"));
+    try {
+      symlinkSync(here, join(home, "fsloop"), "junction");
+      symlinkSync(join(here, "..", "fsloop-audit"), join(home, "fsloop-audit"), "junction");
+      for (const script of ["fsloop/fsl.mjs", "fsloop/shot.mjs", "fsloop/find-polluter.mjs", "fsloop-audit/audit.mjs"]) {
+        const r = spawnSync(process.execPath, [join(home, script)], { encoding: "utf8" });
+        assert.ok((r.stdout + r.stderr).trim(), `${script} says nothing through a junction`);
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   const skill = readFileSync(join(here, "SKILL.md"), "utf8");
 
   test("SKILL.md fits what Claude Code returns of a skill after a compaction", () => {

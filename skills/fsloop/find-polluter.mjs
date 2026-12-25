@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 const USAGE = `usage: node find-polluter.mjs [--run '<command>'] [--skip <regex>]... <victim test file> [path prefix ...]
 In the tree the cwd is in, finds the test file that, run before the victim in one process, turns it red.
@@ -183,4 +182,4 @@ async function main() {
   process.exit(3);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) await main();
+if (import.meta.main) await main();
