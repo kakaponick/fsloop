@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReportsView } from "./index.tsx";
 import { reportPath, SEVERITY_PREF } from "./reader.tsx";
-import { bySeverity, DECIDED_GLOSSARY, decidedText, scoresGlossary, lensGlossary, reportFindings, reportTabs, severityCounts, unparsedText, verdictCounts } from "./sections.ts";
+import { bySeverity, DECIDED_GLOSSARY, scoresGlossary, lensGlossary, reportFindings, reportTabs, severityCounts, shownParts, uncounted, unfixedText, unparsedText, verdictCounts } from "./sections.ts";
 import { fixtureApp, handlerReport, keyOf, loadedRun, renderOver, type FetchReport } from "./testing.tsx";
 
 const N = 40;
@@ -69,11 +69,12 @@ describe("a critic's report", () => {
   test("craft-13, improve-10 (2): the reader opens on its outcome — the outcome rows, «Состояние» only when not «завершён», one muted line agent · model · duration · tokens, the rest behind «Подробнее»", async () => {
     const user = userEvent.setup({ delay: null });
     open("p1-map-craft-accounts");
-    // the run fixed its 3 critical and 6 major and kept its 9 minor as ideas: nothing stands, so «Решено» carries the
-    // whole outcome (craft-4); the scores against the bar, the surface's key left out — the title names it
+    // the run fixed its 3 critical and 6 major and kept its 9 minor as ideas: nothing stands, so «Исправлено» carries the
+    // whole outcome (craft-4); the scores against the bar, the surface's key left out — the title names it; «баллы»,
+    // never «оценки», the operator's word (p3-assess craft-1)
     expect(factRows()).toEqual([
-      ["Решено", "18 из 18 находок: исправлено 9 · не исправляются 9 кандидатов"],
-      ["Оценки раздела", "аудит 8 из 20, планка 18·критика 18 из 40, планка 36"],
+      ["Исправлено", "9 из 18 находок · не исправляются 9 кандидатов"],
+      ["Баллы раздела", "аудит 8 из 20, планка 18·критика 18 из 40, планка 36"],
     ]);
     const meta = reader().querySelector("[data-slot=report-meta]") as HTMLElement;
     // a critic's line starts at the model: the rail's group and «Подробнее» → «Агент» say whose report it is
@@ -83,7 +84,7 @@ describe("a critic's report", () => {
     // the line sits in the identity, above the fact list
     expect(meta.compareDocumentPosition(reader().querySelector("[data-slot=fact-list]") as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // 18 findings of the critic, 20 in «Находки» with its two ideas: the count stays plain (Conventions 7)
-    expect(reader().querySelector("[data-slot=report-decided] [data-slot=count]")).toHaveTextContent("18 находок");
+    expect(reader().querySelector("[data-slot=report-fixed] [data-slot=count]")).toHaveTextContent("18 находок");
     // the current report's score is marked, not a link
     expect(reader().querySelector("[data-slot=score-audit] [aria-current]")).toHaveTextContent("8");
     await user.click(screen.getByRole("button", { name: "Подробнее" }));
@@ -107,24 +108,21 @@ describe("a critic's report", () => {
     // 20 findings: 3 critical, 6 major and 5 minor still open or in their units, 6 fixed
     expect(factRows()).toEqual([
       ["Осталось", "3 critical6 major5 minor"],
-      ["Решено", "6 из 20 находок: исправлено 6"],
+      ["Исправлено", "6 из 20 находок"],
     ]);
     const facts = reader().querySelector("[data-slot=fact-list]") as HTMLElement;
     expect([...facts.querySelectorAll("[data-slot=fact] dd [data-slot=dot]")].map((d) => d.getAttribute("data-tone"))).toEqual(["danger", "warning", "neutral"]);
     expect(facts.compareDocumentPosition(within(reader()).getByRole("tablist", { name: "Части отчёта" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  test("craft-8, craft-4: the outcome rows account for every finding — 30 = 20 fixed + 10 ideas, each named; with nothing standing «Решено» carries it alone; the glossaries say what «Осталось» and «Решено» count", async () => {
+  test("p3-assess-craft-reports#craft-2, craft-8, craft-4: the row says how many of the report's findings were fixed — «20 из 30», never «30 из 30» while five critical stay «кандидат» —, then what the run does not fix, each decision named; its glossary says what they mean", async () => {
     const user = userEvent.setup({ delay: null });
     // the fixture's «critic craft» of pass 1: 30 findings, every third kept as an idea (5 of them critical), the rest fixed
     open("p1-review-critic-craft");
-    // p2-assess-craft-reports#craft-6: what was fixed apart from what the run decided not to fix — five critical rows
-    // marked «кандидат» stand under «не исправляются», never under a bare «решено» read as fixed
-    expect(factRows()).toEqual([["Решено", "30 из 30 находок: исправлено 20 · не исправляются 10 кандидатов"]]);
-    expect(decidedText({ fixed: 20, other: [{ status: "candidate", n: 9 }, { status: "duplicate", n: 1 }] })).toBe("исправлено 20 · не исправляются 9 кандидатов, 1 дубликат");
-    expect(decidedText({ fixed: 0, other: [{ status: "declined", n: 1 }] })).toBe("не исправляется 1 отклонена");
-    expect(decidedText({ fixed: 6, other: [] })).toBe("исправлено 6");
-    await user.hover(within(reader()).getByRole("button", { name: "Решено" }));
+    expect(factRows()).toEqual([["Исправлено", "20 из 30 находок · не исправляются 10 кандидатов"]]);
+    expect(unfixedText([{ status: "candidate", n: 9 }, { status: "duplicate", n: 1 }])).toBe("не исправляются 9 кандидатов, 1 дубликат");
+    expect(unfixedText([{ status: "declined", n: 1 }])).toBe("не исправляется 1 отклонена");
+    await user.hover(within(reader()).getByRole("button", { name: "Исправлено" }));
     await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("кандидат — Находка остаётся в отчёте как идея: прогон её не исправляет."));
     // every word the value can hold, the map's own, within the glossary's bounds
     expect(glossaryLines(DECIDED_GLOSSARY).map((l) => l.split(" — ")[0])).toEqual(["исправлена", "закрыта", "кандидат", "дубликат", "отклонена", "отброшена"]);
@@ -302,16 +300,24 @@ describe("a critic's report", () => {
 
   test("a report whose findings are all of «Находки»'s slice links its count there", () => {
     open("p1-review-critic-code");
-    const link = reader().querySelector("[data-slot=report-decided] [data-slot=count-link]") as HTMLElement;
+    const link = reader().querySelector("[data-slot=report-fixed] [data-slot=count-link]") as HTMLElement;
     expect(link).toHaveTextContent("30 находок");
   });
 
-  test("the tabs: fixed for a critic, counts, a muted «0» whose body says the critic wrote nothing; «Файл отчёта» last", async () => {
+  test("p3-assess-craft-reports#craft-5: a part that holds nothing is not in the strip, on every kind of report — what counts nothing stays; «Файл отчёта» last", async () => {
     const user = userEvent.setup({ delay: null });
     const view = open("p1-review-critic-code");
-    // craft-1: a code critic judges no surface and its findings cite no frame — no «Кадры»; the rest stays, a muted «0»
-    expect(tabNames()).toEqual(["Находки30", "Не проверено0", "Идеи0", "План правок0", "Допущения0", "Файл отчёта"]);
-    // two critics of other lenses keep the same strip, plus the sections their lens writes and their frames
+    // a code critic that wrote findings alone: four empty parts no longer take two thirds of the strip
+    expect(tabNames()).toEqual(["Находки30", "Файл отчёта"]);
+    // every report of the run, whatever wrote it: no part reads 0, and none is lost that holds anything
+    for (const l of run.launches) {
+      const all = reportTabs(l, reportFindings(run.findings, l.id).length, 0, { compare: true });
+      const shown = shownParts(l, all);
+      expect(shown.filter((t) => t.count === 0).every((t) => uncounted(t.id)), l.id).toBe(true);
+      expect(all.filter((t) => t.count > 0 && !shown.includes(t)).every((t) => t.id === "result"), l.id).toBe(true);
+      expect(shown.at(-1)?.id).toBe("file");
+      if (l.agent === "fsloop-critic") expect(shown.map((t) => t.id)).toContain("compare");
+    }
     view.unmount();
     open("p1-map-craft-accounts");
     expect(tabNames()).toEqual(["Находки18", "Не проверено1", "Идеи2", "План правок1", "Допущения1", `Кадры${accountsFrames}`, "Файл отчёта"]);
@@ -322,13 +328,23 @@ describe("a critic's report", () => {
     expect(within(reader()).getByRole("tabpanel")).toHaveTextContent("accounts: /impeccable clarify, harden, polish");
   });
 
-  test("a zero tab reads «Критик ничего сюда не записал.»", () => {
-    open("p1-review-critic-code", { tab: "unverified" });
+  test("p3-assess-craft-reports#craft-5, Strict 1: the parts are taken as the report opens — one that empties under the reader stays with «0», one that fills waits for the next opening; an address naming a part the report lacks opens its first", async () => {
+    const view = open("p1-map-craft-accounts", { tab: "unverified" });
+    const strip = ["Находки18", "Не проверено1", "Идеи2", "План правок1", "Допущения1", `Кадры${accountsFrames}`, "Файл отчёта"];
+    expect(tabNames()).toEqual(strip);
+    const l = launch("p1-map-craft-accounts");
+    const rewritten = (sections: Launch["sections"]) => ({ ...run, version: 2, launches: run.launches.map((x) => (x.id === l.id ? { ...l, sections: { ...l.sections, ...sections } } : x)) });
+    view.again(rewritten({ UNVERIFIED: { value: "", items: [] }, JUDGED: { value: "", items: ["j1 — принято"] } }));
+    expect(tabNames()).toEqual(strip.map((t) => (t === "Не проверено1" ? "Не проверено0" : t)));
     const tab = screen.getByRole("tab", { name: /^Не проверено/ });
-    // u13 improve-5 (1): a zero tab is muted whole and its «0» takes the tab's ink — here the chosen tab's (lists.test.tsx)
-    expect(tab.querySelector("[data-slot=tab-count]")).toHaveTextContent(/^0$/);
     expect(tab).toHaveAttribute("aria-selected", "true");
     expect(within(reader()).getByRole("tabpanel")).toHaveTextContent("Критик ничего сюда не записал.");
+    view.unmount();
+    // opened again on the same address: the empty part is gone, the new one is there, the first part opens — with no line
+    open(l.id, { tab: "unverified" }, rewritten({ UNVERIFIED: { value: "", items: [] }, JUDGED: { value: "", items: ["j1 — принято"] } }));
+    expect(tabNames()).toEqual(["Находки18", "Идеи2", "План правок1", "Допущения1", "Решённые вопросы1", `Кадры${accountsFrames}`, "Файл отчёта"]);
+    expect(screen.getByRole("tab", { name: /^Находки/ })).toHaveAttribute("aria-selected", "true");
+    expect(document.querySelector("[data-slot=report-missing]")).toBeNull();
   });
 
   test("cand-7: each part of a critic's report says what it holds, at the top of its panel", async () => {
@@ -339,7 +355,7 @@ describe("a critic's report", () => {
     expect(lead()).toHaveClass("text-muted-foreground", "max-w-measure");
     await user.click(screen.getByRole("tab", { name: /^План правок/ }));
     // p3-review-critic-craft-2#craft-5: «impeccable», which the part's rows show as «/impeccable distill», is said in
-    // place in the «Оценки» glossary's words — never bare
+    // place in the «Баллы» glossary's words — never bare
     expect(lead()).toHaveTextContent(/^Очередь правок, которую предлагает критик: раздел интерфейса, команда impeccable \(инструмента проверки интерфейса\) и находки, которые она исправляет\.$/);
     await user.click(screen.getByRole("tab", { name: /^Допущения/ }));
     expect(lead()).toHaveTextContent(/^Вопросы, на которые критик ответил сам, без вас: ответ и откуда он взят\.$/);
@@ -354,7 +370,7 @@ describe("a critic's report", () => {
     const user = userEvent.setup({ delay: null });
     expect(lensGlossary("craft assess")).toEqual([
       { value: "craft", meaning: "интерфейс раздела: критика и аудит по кадру и коду" },
-      { value: "assess", meaning: "оценка как есть, до правок прогона" },
+      { value: "assess", meaning: "проверка как есть, без брифов и решений прогона" },
     ]);
     expect(lensGlossary("code verdict")).toEqual([
       { value: "code", meaning: "код юнитов: бриф, правила проекта, архитектура" },
@@ -500,19 +516,19 @@ describe("a critic's report", () => {
     expect(await unlisted()).toMatchObject({ lost: 0 });
   });
 
-  test("improve-12 (3), design-13: «Оценки раздела» carries the scores' glossary — whose scale, where the bar is — the one constant the overview's lead reads", async () => {
+  test("p3-assess-craft-reports#craft-1, improve-12 (3), design-13: «Баллы раздела» carries the scores' glossary — whose scale, where the bar is — the one constant the overview's lead reads", async () => {
     const user = userEvent.setup({ delay: null });
     expect(glossaryLines(scoresGlossary(null))).toEqual([
       "аудит — техническая проверка интерфейса инструментом impeccable, из 20",
       "критика — удобство интерфейса по 10 эвристикам impeccable, из 40",
       "планка — нижняя граница «отлично» у impeccable: аудит от 18, критика от 36",
-      "8 → 9 — оценка раздела на каждом этапе прогона, в порядке этапов",
+      "8 → 9 — баллы раздела на каждом этапе прогона, в порядке этапов",
       "craft — интерфейс раздела: критика и аудит по кадру и коду",
     ]);
     // code-48: a run that records its own bar is read against it, and the glossary says whose it is
     expect(glossaryLines(scoresGlossary({ audit: { min: 17, max: 20 }, critique: { min: 30, max: 40 } }))[2]).toBe("планка — цель, которую записал прогон: аудит от 17, критика от 30");
     open("p1-map-craft-accounts");
-    const term = within(reader()).getByRole("button", { name: "Оценки раздела" });
+    const term = within(reader()).getByRole("button", { name: "Баллы раздела" });
     expect(term).toHaveAttribute("data-slot", "glossary-term");
     await user.hover(term);
     expect(await screen.findByRole("tooltip")).toHaveTextContent("планка — нижняя граница «отлично» у impeccable: аудит от 18, критика от 36");
@@ -521,7 +537,7 @@ describe("a critic's report", () => {
   test("craft-12: each severity toggle carries its count — how many findings of it the report holds; the tab above says the total", () => {
     open("p1-map-craft-accounts");
     expect(within(severities()).getAllByRole("button").map((r) => r.textContent)).toEqual(["critical 3", "major 6", "minor 9"]);
-    expect(reader().querySelector("[data-slot=report-decided]")).toHaveTextContent("18 из 18 находок: исправлено 9 · не исправляются 9 кандидатов");
+    expect(reader().querySelector("[data-slot=report-fixed]")).toHaveTextContent("9 из 18 находок · не исправляются 9 кандидатов");
     expect(screen.getByRole("tab", { name: /^Находки/ })).toHaveTextContent("Находки18");
   });
 
@@ -548,7 +564,7 @@ describe("a critic's report", () => {
 
   test("a design check: its conventions as a tab, with a link to «Соглашения»; p3-verdict-critic-craft-verdict-2#cand-14: the ordinal's box is the theme's count width", async () => {
     open("p1-decompose-design-check", { tab: "conventions" });
-    expect(tabNames()).toEqual(["Находки10", "Не проверено0", "Идеи0", "План правок0", "Допущения0", "Соглашения26", "Файл отчёта"]);
+    expect(tabNames()).toEqual(["Находки10", "Соглашения26", "Файл отчёта"]);
     const panel = within(reader()).getByRole("tabpanel");
     expect(panel.querySelectorAll("[data-slot=section-items] > li")).toHaveLength(26);
     expect(within(panel).getByRole("link", { name: "Все соглашения прогона" })).toHaveAttribute("href", runPath(KEY, { view: "conventions" }));
@@ -601,7 +617,7 @@ describe("craft-1: the strip keeps every label whole — what does not fit folds
     },
   };
   const over = { ...run, launches: [...run.launches, shape] };
-  const ALL = ["Находки0", "Не проверено0", "Идеи4", "План правок0", "Допущения14", "Решённые вопросы0", "Форма раздела0", "ANSWERS1", "WALK1", "RANGES1", "LEADS1", "ACTIONS1", "ENTRY1", "OPTIONS1", "BLOCKS7", "CHOSEN6", "Файл отчёта"];
+  const ALL = ["Идеи4", "Допущения14", "ANSWERS1", "WALK1", "RANGES1", "LEADS1", "ACTIONS1", "ENTRY1", "OPTIONS1", "BLOCKS7", "CHOSEN6", "Файл отчёта"];
 
   for (const [strip, width] of [
     [790, "1440"],
@@ -615,7 +631,7 @@ describe("craft-1: the strip keeps every label whole — what does not fit folds
         const list = within(reader()).getByRole("tablist", { name: "Части отчёта" });
         const shown = within(list).getAllByRole("tab").map((t) => t.textContent ?? "");
         // the first part and «Файл отчёта» (where an unread line sends the user) stay; the parts between fold from the right
-        expect(shown[0]).toBe("Находки0");
+        expect(shown[0]).toBe("Идеи4");
         expect(shown.at(-1)).toBe("Файл отчёта");
         // «Ещё N»: the trigger names how many parts it holds, in a 64 px box
         // — its visible «Ещё N», its name whole with the noun (u13 improve-5 (2): «Ещё 9 частей отчёта»)
@@ -722,16 +738,25 @@ describe("cand-3 (u6 shape): a craft report against the surface's earlier one", 
 });
 
 describe("other kinds", () => {
-  test("an implementer: its RESULT … VERIFY tabs, the result as its outcome, the unit a link", async () => {
+  test("an implementer: its FILES … VERIFY tabs, the result as its outcome, the unit a link", async () => {
     const user = userEvent.setup({ delay: null });
-    open("p1-units-u1-implement");
-    // no frames: an implementer's strip has no «Кадры»
-    expect(tabNames()).toEqual(["Итог1", "Файлы1", "Тесты2", "Заметки0", "Находки1", "Паритет0", "Проверка кода1", "Файл отчёта"]);
+    const view = open("p1-units-u1-implement");
+    // distill (ux 2): no «Итог» part that opened the report on the word «done» its first fact already says; no empty
+    // «Заметки» and «Паритет» (craft-5); no frames, no «Кадры»
+    expect(tabNames()).toEqual(["Файлы1", "Тесты2", "Находки1", "Проверка кода1", "Файл отчёта"]);
     expect(factRows()).toEqual([
       ["Итог", "done"],
       // its one finding the run kept as an idea: it does not stand, and the row names it (craft-4: no «Осталось 0»)
-      ["Решено", "1 из 1 находки: не исправляется 1 кандидат"],
+      ["Исправлено", "0 из 1 находки · не исправляется 1 кандидат"],
     ]);
+    view.unmount();
+    // a result that says more than its word keeps its part
+    const own = launch("p1-units-u1-implement");
+    const said: Launch = { ...own, sections: { ...own.sections, RESULT: { value: "partial", items: ["the second page waits for u2"] } } };
+    const more = open(own.id, {}, { ...run, launches: run.launches.map((x) => (x.id === own.id ? said : x)) });
+    expect(tabNames()[0]).toBe("Итог2");
+    more.unmount();
+    open(own.id);
     // the line names the agent
     expect(reader().querySelector("[data-slot=report-meta]")).toHaveTextContent(/^исполнитель · claude-opus-5-5 · /);
     await user.click(screen.getByRole("button", { name: "Подробнее" }));

@@ -16,7 +16,7 @@ import { ReportsView } from "./index.tsx";
 import { commonKind, filtersFor, groupsOf, itemState, overviewGroups, pickerLabel, railItems, rankSurfaces, SEARCH, sharedResultText, worstStanding, type RailItem } from "./model.ts";
 import { OVERVIEW_ITEM } from "./rail.tsx";
 import { OVERVIEW_EMPTY, outcomeText, overviewLead, scoreBar, scoresGlossary, underBar } from "./sections.ts";
-import { fixtureApp, keyOf, loadedRun, NOW, renderOver, renderView } from "./testing.tsx";
+import { fixtureApp, keyOf, loadedRun, MIN, NOW, renderOver, renderView } from "./testing.tsx";
 
 const N = 40; // the production maximum: 97 launches, one more running
 const SMALL = 24; // a live run of 4 launches
@@ -26,7 +26,7 @@ const fx = fixtureApp({ only: [N, SMALL, INIT] });
 afterAll(() => fx.close());
 const run = loadedRun(fx, N, KEY);
 
-/** The rail's reports: its flat items but the first, «Обзор: оценки и токены». */
+/** The rail's reports: its flat items but the first, «Обзор: баллы и токены». */
 const railLinks = () => [...document.querySelectorAll<HTMLAnchorElement>("[data-slot=report-rail] [data-flat-item]:not([data-rail=overview])")];
 /** A rail row's second line: its state. */
 const stateOf = (a: Element) => a.querySelectorAll("[data-slot=list-line]")[1]?.textContent;
@@ -163,8 +163,8 @@ describe("the rail's model at the production shape", () => {
     expect(scoreBar(null, "critique", 32)).toBe(29);
     expect(scoreBar(own, "critique", 32)).toBe(24);
     // p2-assess-craft-reports#craft-3: one word for the bar, «планка», whoever set it — the glossary says whose
-    expect(overviewLead(own).join("")).toBe("Оценки против планки: аудит от 17, критика от 30 · Расход токенов");
-    expect(overviewLead(null).join("")).toBe("Оценки против планки: аудит от 18, критика от 36 · Расход токенов");
+    expect(overviewLead(own).join("")).toBe("Баллы против планки: аудит от 17, критика от 30 · Расход токенов");
+    expect(overviewLead(null).join("")).toBe("Баллы против планки: аудит от 18, критика от 36 · Расход токенов");
     // the overview's groups follow the run's bar: warmup's 15 and 26 stand under impeccable's band, not under a bar of 15 and 26
     const score = { stage: "p1-map", launch: "p1-map-craft-warmup", audit: 15, auditMax: 20, critique: 26, critiqueMax: 40 };
     const surfaces = [{ key: "warmup", label: "warmup", scores: [score], frames: [], findings: 0 }];
@@ -375,7 +375,7 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(await screen.findByText("Нет отчётов, подходящих под фильтры")).toBeInTheDocument();
     expect(screen.getByText("Фильтры: Агент: разведка · Поиск: «ни-одного-такого»")).toBeInTheDocument();
     // craft-27: the way back to the overview stays above the empty rail
-    expect(document.querySelector("[data-slot=report-rail] [data-rail=overview]")).toHaveTextContent("Обзор: оценки и токены");
+    expect(document.querySelector("[data-slot=report-rail] [data-rail=overview]")).toHaveTextContent("Обзор: баллы и токены");
     await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
     await loaded();
 
@@ -450,6 +450,78 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     }
   });
 
+  // the rail's box as the frames show it: 547 px at 1440 under the waiting run's header (p3-verdict-reports-fixture.png),
+  // 631 px at 900 under the closed run's (p3-verdict-reports-narrow.png); the held strip's line stands under it
+  for (const [viewport, height] of [
+    [1440, 547],
+    [900, 631],
+  ] as const)
+    test(`p3-assess-craft-reports#craft-3: at ${viewport}, over 97 launches, the open report — the first, a middle, the last — lies whole in the rail's box, both its lines, in a browser that snaps every scroll to a stop`, () => {
+      const rail = () => document.querySelector("[data-slot=rail-scroll]") as HTMLElement;
+      /** The rail laid out: the overview's 32 px, then each group's head — 28 px, 48 with a result line — and its 44 px rows. */
+      let laid: { of: Element; top: Map<HTMLElement, number>; stops: number[]; max: number } | null = null;
+      const layout = () => {
+        if (laid?.of === rail()) return laid;
+        const top = new Map<HTMLElement, number>();
+        const stops = [0];
+        let y = 32;
+        for (const section of rail().querySelectorAll("section")) {
+          const head = section.querySelector("[data-slot=group-heading] h3 + p") ? 48 : 28;
+          y += head;
+          for (const item of section.querySelectorAll<HTMLElement>("[data-flat-item]")) {
+            top.set(item, y);
+            // the browser's stop: the row's top less the scroller's 28 px padding and the row's own scroll margin
+            stops.push(y - head);
+            y += 44;
+          }
+        }
+        laid = { of: rail(), top, stops, max: Math.max(0, y + 4 - height) };
+        return laid;
+      };
+      let scrolled = 0;
+      // the browser's rule under `scroll-snap-type: y mandatory`: whatever a script assigns, the scroller comes to rest
+      // on the nearest stop, and reads that back (CSS Scroll Snap → a scroll to an offset picks its snap position)
+      Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.dataset.slot === "rail-scroll" ? scrolled : 0;
+        },
+        set(this: HTMLElement, to: number) {
+          if (this.dataset.slot !== "rail-scroll") return;
+          const { stops, max } = layout();
+          const at = Math.min(Math.max(0, to), max);
+          scrolled = stops.map((s) => Math.min(s, max)).reduce((best, s) => (Math.abs(s - at) < Math.abs(best - at) ? s : best));
+        },
+      });
+      const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        const own = this.dataset.slot === "rail-scroll";
+        const top = own ? 100 : 100 + (layout().top.get(this) ?? 0) - scrolled;
+        const h = own ? height : 44;
+        return { top, bottom: top + h, left: 0, right: 0, width: 0, height: h, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+      });
+      try {
+        const ids = run.launches.map((l) => l.id);
+        // the middle one is the frame's own: «critic craft» of pass 1's review, its second line cut at the foot
+        for (const target of [ids[0], "p1-review-critic-craft", ids.at(-1) as string]) {
+          scrolled = 0;
+          const view = renderOver(fx, run, reportsPath({ report: target }), ReportsView);
+          const row = railLinks().find((a) => a.dataset.flatItem === target) as HTMLElement;
+          expect(row).toHaveAttribute("aria-current", "page");
+          const head = row.closest("section")?.querySelector("[data-slot=group-heading] h3 + p") ? 48 : 28;
+          const top = row.getBoundingClientRect().top - 100;
+          // two lines, 20 and 16 px, 4 px inside the row: both under the sticky head and above the box's end
+          expect(row.querySelectorAll("[data-slot=list-line]")).toHaveLength(2);
+          expect(top, `${target}: under its group's head`).toBeGreaterThanOrEqual(head);
+          expect(top + 4 + 20 + 16, `${target}: its second line above the box's end`).toBeLessThanOrEqual(height);
+          expect(top + 44, `${target}: whole`).toBeLessThanOrEqual(height);
+          view.unmount();
+        }
+      } finally {
+        rects.mockRestore();
+        delete (HTMLElement.prototype as { scrollTop?: number }).scrollTop;
+      }
+    });
+
   test("p3-review-critic-craft-2#craft-4: the open report stays whole in the rail when the rail's box settles shorter after the reveal — until the operator moves the rail himself", () => {
     const observers: { cb: ResizeObserverCallback; on: Element[] }[] = [];
     const RO = window.ResizeObserver;
@@ -515,7 +587,7 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     // craft-7: no heading repeats the rail's current item beside it — the lead opens the overview, and the place keeps
     // the rail item's name for a screen reader
     expect(within(overview).queryByRole("heading", { level: 2 })).toBeNull();
-    expect(screen.getByRole("region", { name: "Обзор: оценки и токены" })).toBe(overview);
+    expect(screen.getByRole("region", { name: "Обзор: баллы и токены" })).toBe(overview);
     expect(overview.firstElementChild).toHaveAttribute("data-slot", "overview-lead");
     // one flat list of rows in the margin idiom: one Tab stop for the surfaces
     const list = within(overview).getByRole("group", { name: "Разделы интерфейса" });
@@ -588,10 +660,9 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
   });
 
   test("craft-1 (critical), craft-2, craft-11, cand-6: on the real largest run's 28 surfaces the overview keeps «Раздел» and every key whole at 900 and at 1440 — «Решено» gone, each column sized to its words", async () => {
-    // tga a098a7d4 — 88 launches, 1054 findings, 28 surfaces, every one under the bar; its keys as the run wrote them
-    const TGA = ["accounts", "accounts-dialogs", "actions-bots", "actions-chats", "bot-starter", "bots-cards", "bots-health", "bots-manager", "campaigns", "chats-creator", "chats-farm", "chats-launcher", "notifications", "proxies", "seo", "seo-analyses", "settings-agent-servers", "settings-general", "settings-journal", "settings-retention", "settings-roles", "settings-schedules", "settings-traffic", "settings-users", "shell", "sign-in", "t3code", "warmup"];
-    const surfaces: Surface[] = TGA.map((key) => ({ key, label: key, frames: [], findings: 0, scores: [{ stage: "p2-assess", launch: `p2-assess-craft-${key}`, audit: 14, auditMax: 20, critique: 25, critiqueMax: 40 }] }));
-    renderOver(fx, { ...run, surfaces }, reportsPath(), ReportsView);
+    // tga a098a7d4 — 88 launches, 1054 findings, 28 surfaces, every one under the bar; its keys as the run wrote them —
+    // while it was open, when the list holds its widest column
+    renderOver(fx, { ...tga, closed: false }, reportsPath(), ReportsView);
     const overview = document.querySelector("[data-slot=reports-overview]") as HTMLElement;
     expect(overview.querySelectorAll("[data-surface]")).toHaveLength(28);
     const head = overview.querySelector("[data-slot=overview-columns]") as HTMLElement;
@@ -637,20 +708,81 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(getComputedStyle(document.querySelector("[data-slot=report-reader-scroll]") as HTMLElement).scrollPaddingTop).toBe("48px");
   });
 
-  test("map craft-8: the list is as wide as its columns, and the spend its neighbour where the reader has room for both", async () => {
-    renderOver(fx, run, reportsPath(), ReportsView);
+  // the real largest run: tga a098a7d4, closed, 28 surfaces, every one under the bar with nothing standing
+  const TGA_KEYS = ["accounts", "accounts-dialogs", "actions-bots", "actions-chats", "bot-starter", "bots-cards", "bots-health", "bots-manager", "campaigns", "chats-creator", "chats-farm", "chats-launcher", "notifications", "proxies", "seo", "seo-analyses", "settings-agent-servers", "settings-general", "settings-journal", "settings-retention", "settings-roles", "settings-schedules", "settings-traffic", "settings-users", "shell", "sign-in", "t3code", "warmup"];
+  const tga = { ...run, closed: true, running: [], surfaces: TGA_KEYS.map((key): Surface => ({ key, label: key, frames: [], findings: 0, scores: [{ stage: "p2-assess", launch: `p2-assess-craft-${key}`, audit: 14, auditMax: 20, critique: 25, critiqueMax: 40 }] })) };
+  const pairOf = () => {
     const list = screen.getByRole("group", { name: "Разделы интерфейса" });
     const spend = document.querySelector("[data-slot=reports-spend]") as HTMLElement;
     expect(spend.parentElement).toBe(list.parentElement);
-    await applyStylesheet();
-    const pair = getComputedStyle(list.parentElement as HTMLElement);
-    expect([pair.display, pair.flexWrap]).toEqual(["flex", "wrap"]);
-    // the list keeps its content's width: its box is not stretched over the reader
-    expect(["", "0"]).toContain(getComputedStyle(list).flexGrow);
-    expect(getComputedStyle(list).width).not.toBe("100%");
+    return { list, spend, pair: list.parentElement as HTMLElement };
+  };
+
+  test("p3-assess-craft-reports#craft-4: a closed run with nothing standing draws no «Осталось critical и major» column — its headings say it once; with one standing, and on an open run, the column stands", () => {
+    const words = () => [...document.querySelectorAll("[data-slot=overview-columns] [data-slot=column-word]")].map((w) => w.textContent);
+    const headings = () => [...document.querySelectorAll("[data-slot=reports-overview] [data-slot=group-heading] h3")].map((h) => h.textContent);
+    const closed = renderOver(fx, tga, reportsPath(), ReportsView);
+    expect(words()).toEqual(["Раздел", "Аудит из 20", "Критика из 40"]);
+    expect(document.querySelectorAll("[data-surface]")).toHaveLength(28);
+    expect(document.querySelector("[data-slot=surface-open]")).toBeNull();
+    expect(headings()).toEqual(["Ниже планки, critical и major не осталось · 28"]);
+    closed.unmount();
+    // one major left standing on the closed run: the column says where
+    const major = run.findings.findIndex((f) => f.surface === "warmup" && f.severity === "major");
+    const standing = renderOver(fx, { ...tga, findings: run.findings.map((f, i) => (i === major ? { ...f, effectiveStatus: "open" as const } : f)) }, reportsPath(), ReportsView);
+    expect(words()).toEqual(["Раздел", "Осталось critical и major", "Аудит из 20", "Критика из 40"]);
+    expect(headings()).toEqual(["Ниже планки или остались critical и major · 28"]);
+    standing.unmount();
+    // an open run draws it whatever stands: a live change can fill it, and it never leaves an open view (Strict 1)
+    const open = renderOver(fx, { ...tga, closed: false }, reportsPath(), ReportsView);
+    expect(words()).toContain("Осталось critical и major");
+    open.again({ ...tga, version: 2 });
+    expect(words()).toContain("Осталось critical и major");
   });
 
-  test("craft-27, u6-shape cand-1: the wide rail opens on «Обзор: оценки и токены» — the overview's address, current while no report is open", async () => {
+  test("p3-assess-craft-reports#craft-6, map craft-8: at 1440 the largest run's spend stands beside its list, and the jump to it goes; an open run's wider list takes a wider reader", async () => {
+    const closed = renderOver(fx, tga, reportsPath(), ReportsView);
+    // from 46 rem of the reader's width the two stand side by side; the reader at 1440 is 754 px (1440 less the 320 px
+    // sidebar, two scrollbars, the gutters, the rail and its gap)
+    const at1440 = 1440 - 320 - SCROLLBAR - 48 - 264 - 24 - SCROLLBAR;
+    expect(at1440).toBeGreaterThanOrEqual(46 * 16);
+    const { list, spend, pair } = pairOf();
+    expect(document.querySelector("[data-slot=reports-overview]")).toHaveClass("@container/overview");
+    expect(pair).toHaveClass("flex", "flex-col", "@min-[46rem]/overview:flex-row");
+    const jump = () => document.querySelector("[data-slot=spend-jump]") as HTMLElement;
+    expect(jump()).toHaveTextContent(/^· Расход токенов$/);
+    expect(jump()).toHaveClass("@min-[46rem]/overview:hidden");
+    await applyStylesheet();
+    // under that width the spend stands under the list, neither stretched
+    expect([getComputedStyle(pair).display, getComputedStyle(pair).flexDirection]).toEqual(["flex", "column"]);
+    expect(getComputedStyle(pair).alignItems).toBe("flex-start");
+    expect(getComputedStyle(list).flexShrink).toBe("0");
+    expect(getComputedStyle(spend).minWidth).toMatch(/^0(px)?$/);
+    // both whole in the 46 rem: 6.2 px a character of the 13 px face, as p3-verdict-reports.png draws the lead (48
+    // characters in 296 px); the list — the margin's 24, the row's 8 + 12, the key, its 8, the columns' 72 + 12 + 88
+    const width = (text: string) => text.length * 6.2;
+    const row = list.querySelector("[data-surface='settings-agent-servers'] [data-slot=surface-audit]")?.parentElement as HTMLElement;
+    const columns = [...row.children].reduce((n, c) => n + Number.parseFloat(getComputedStyle(c).width), 0) + 12 * (row.children.length - 1);
+    expect(columns).toBe(72 + 12 + 88);
+    const listWidth = Math.max(24 + 8 + width("settings-agent-servers") + 8 + columns + 12, 24 + 8 + width("Ниже планки, critical и major не осталось · 28") + 12);
+    const spendWidth = width("проход 2 · проверка исправлений") + 16 + width("112,4 млн токенов");
+    expect(listWidth + 24 + spendWidth).toBeLessThanOrEqual(46 * 16);
+    closed.unmount();
+    // with «Осталось critical и major» the list is 164 px wider
+    renderOver(fx, run, reportsPath(), ReportsView);
+    expect(pairOf().pair).toHaveClass("@min-[56rem]/overview:flex-row");
+    expect(jump()).toHaveClass("@min-[56rem]/overview:hidden");
+  });
+
+  test("the rows past the rail's foot are marked by the shared cue, and the rail stays one scroller", () => {
+    renderOver(fx, run, reportsPath(), ReportsView);
+    const rail = document.querySelector("[data-slot=report-rail]") as HTMLElement;
+    const cue = rail.querySelector("[data-slot=overflow-cue]") as HTMLElement;
+    expect(cue).toHaveAttribute("data-cue-edge", "bottom");
+    expect(cue.previousElementSibling).toBe(rail.querySelector("[data-slot=rail-scroll]"));
+  });
+
+  test("craft-27, u6-shape cand-1: the wide rail opens on «Обзор: баллы и токены» — the overview's address, current while no report is open", async () => {
     const user = userEvent.setup({ delay: null });
     const view = renderView(fx, KEY, reportsPath({ report: "p1-map-craft-accounts" }), ReportsView);
     await loaded();
@@ -658,7 +790,7 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     const overview = rail.querySelectorAll<HTMLAnchorElement>("[data-flat-item]")[0];
     expect(overview).toHaveAttribute("data-rail", "overview");
     // the overview holds the scores and the tokens: its name says both
-    expect(overview).toHaveTextContent(/^Обзор: оценки и токены$/);
+    expect(overview).toHaveTextContent(/^Обзор: баллы и токены$/);
     expect(OVERVIEW_ITEM.split(/\s+/)).toHaveLength(4);
     expect(overview).toHaveAttribute("href", reportsPath());
     expect(overview).not.toHaveAttribute("aria-current");
@@ -675,22 +807,22 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
   });
 
   test("craft-27: the overview's lead and its empty line name no side — the list is on the left only in the wide view", () => {
-    expect(OVERVIEW_EMPTY).toBe("Критики craft не оценивали разделов интерфейса в этом прогоне — выберите отчёт в списке отчётов.");
-    expect(OVERVIEW_EMPTY.split(/\s+/)).toHaveLength(15);
+    expect(OVERVIEW_EMPTY).toBe("Критики дизайна не ставили баллов разделам интерфейса в этом прогоне — выберите отчёт в списке отчётов.");
+    expect(OVERVIEW_EMPTY.split(/\s+/)).toHaveLength(16);
     for (const s of [overviewLead(null).join(""), overviewLead({ audit: { min: 18, max: 20 }, critique: { min: 36, max: 40 } }).join(""), OVERVIEW_EMPTY, missingText({ kind: "report", count: 98 }, "p9-review-critic-none")]) expect(s).not.toMatch(/слева|справа/);
   });
 
-  test("improve-12 (2, 3), design-13, Strict 1: the lead is one line from first paint — «Оценки» its glossary term, the scores' one constant", async () => {
+  test("p3-assess-craft-reports#craft-1, improve-12 (2, 3), design-13, Strict 1: the lead is one line from first paint — «Баллы» its glossary term, the scores' one constant", async () => {
     const user = userEvent.setup({ delay: null });
     renderOver(fx, run, reportsPath(), ReportsView);
     const lead = document.querySelector("[data-slot=overview-lead]") as HTMLElement;
     // code-48: the fixture's run records no bar — the lead names whose band the scores are read against
     // cand-6: each scale is its column's words («Аудит из 20»), so the lead names the floors alone
-    const text = "Оценки против планки: аудит от 18, критика от 36 · Расход токенов";
+    const text = "Баллы против планки: аудит от 18, критика от 36 · Расход токенов";
     expect(lead).toHaveTextContent(new RegExp(`^${text}$`));
     expect(overviewLead(null).join("")).toBe(text);
     expect(text.split(/\s+/)).toHaveLength(12);
-    // the run's own bar: the same word, as many words — «Оценки» says whose it is
+    // the run's own bar: the same word, as many words — «Баллы» says whose it is
     const own = overviewLead({ audit: { min: 18, max: 20 }, critique: { min: 36, max: 40 } }).join("");
     expect(own.split(/\s+/)).toHaveLength(12);
     await applyStylesheet();
@@ -698,7 +830,7 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(usedBlockSize(lead)).toBe(20);
     for (const s of [text, own]) expect(textWidth(s)).toBeLessThanOrEqual(75 * 7.5);
     // the term the lead names for the whole set carries its glossary, once — never a line of the list
-    const term = within(lead).getByRole("button", { name: "Оценки" });
+    const term = within(lead).getByRole("button", { name: "Баллы" });
     expect(term).toHaveAttribute("data-slot", "glossary-term");
     expect(document.querySelectorAll("[data-slot=reports-overview] [data-slot=glossary-term]")).toHaveLength(1);
     await user.hover(term);
@@ -854,6 +986,87 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
   });
 });
 
+describe("p3-assess-critic-improve#improve-3: the run's own final report among the launches' reports", () => {
+  const TEXT = ["# Прогон a5b5ec85 — admin", "", "## Доказательства", "", "| критерий | команда | результат |", "|---|---|---|", "| весь набор тестов | npm test | exit 0 |", "", "## Выкладка", "", "sha 1a2b3c4 — вердикт ok", "", "## Расход", "", "12,4 млн токенов"].join("\n");
+  const written = { ...run, finalReport: new Date(NOW - 8 * 24 * 60 * MIN).toISOString() };
+  const fetchReport = async (_: string, file: string) => (file === "report.md" ? new Response(TEXT) : new Response("LENS: craft\n"));
+  const TITLE = "Итоговый отчёт прогона";
+
+  test("one item, last in the rail under «завершение», with an address of its own; it opens the file as written, its sections in the outline", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderOver(fx, written, reportsPath(), ReportsView, { fetchReport });
+    expect(railLinks()).toHaveLength(99);
+    const item = railLinks().at(-1) as HTMLElement;
+    expect(within(screen.getByRole("region", { name: "завершение" })).getAllByRole("link")).toEqual([item]);
+    expect(item.querySelector("[data-slot=list-line]")).toHaveTextContent(new RegExp(`^${TITLE}$`));
+    expect(stateOf(item)).toBe("записан 8 д назад");
+    // no kind word and no dot: it is no agent's, and nothing in it waits
+    expect(item.querySelector("[data-slot=rail-kind]")).toBeNull();
+    expect(item.querySelector("[data-slot=dot]")).toBeNull();
+    expect(item).toHaveAttribute("title", TITLE);
+    expect(item).toHaveAttribute("href", reportsPath({ report: "report.md" }));
+    await user.click(item);
+    await waitFor(() => expect(new URLSearchParams(view.probe.location?.search).get("report")).toBe("report.md"));
+    const reader = document.querySelector("[data-slot=report-reader]") as HTMLElement;
+    expect(within(reader).getByRole("heading", { level: 2 })).toHaveTextContent(TITLE);
+    expect(reader.querySelector("[data-slot=report-meta]")).toHaveTextContent(/^записан \d\d\.\d\d \d\d:\d\d МСК$/);
+    await waitFor(() => expect(reader.querySelector("[data-slot=report-file]")).toHaveTextContent("весь набор тестов"));
+    expect(within(within(reader).getByRole("navigation", { name: "Содержание отчёта" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["Прогон a5b5ec85 — admin", "Доказательства", "Выкладка", "Расход"]);
+    // no parts, no launch's facts: the file is all there is
+    expect(within(reader).queryByRole("tablist")).toBeNull();
+    expect(reader.querySelector("[data-slot=fact-list]")).toBeNull();
+  });
+
+  test("reached by J and K and by the search; the last of the list", async () => {
+    const user = userEvent.setup({ delay: null });
+    const last = railItems(run).at(-1)?.id as string;
+    const view = renderOver(fx, written, reportsPath({ report: last }), ReportsView, { fetchReport });
+    const at = () => new URLSearchParams(view.probe.location?.search).get("report");
+    await user.keyboard("j");
+    await waitFor(() => expect(at()).toBe("report.md"));
+    expect(screen.getByRole("button", { name: "Следующий отчёт" })).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("k");
+    await waitFor(() => expect(at()).toBe(last));
+    await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
+    await user.paste("итоговый");
+    await waitFor(() => expect(railLinks().map((a) => a.dataset.flatItem)).toEqual([last, "report.md"]));
+    // it is no launch: the bar counts launches alone
+    expect(bar()).toHaveTextContent("0 из 98 запусков агента");
+  });
+
+  test("design-6: it is in no count of launches — the tab's number, the bar, the «Агент» options; nothing filtered, the bar shows no «из»", () => {
+    renderOver(fx, written, reportsPath(), ReportsView, { fetchReport });
+    expect(bar()).not.toHaveTextContent(/из|запуск/);
+    const items = railItems(written);
+    expect(items).toHaveLength(99);
+    const { agent } = filtersFor(items);
+    expect(agent.options).toEqual(filtersFor(railItems(run)).agent.options);
+    expect(agent.values(items[98])).toEqual([]);
+    // the narrow view's picker names it as the rail does
+    expect(pickerLabel(items[98], itemState(items[98], run.findings, NOW))).toBe("Итоговый отчёт прогона · завершение · записан 8 д назад");
+  });
+
+  test("a run without one shows nothing in its place, and its address says what the run holds", () => {
+    renderOver(fx, run, reportsPath({ report: "report.md" }), ReportsView, { fetchReport });
+    expect(railLinks()).toHaveLength(98);
+    expect(screen.queryByRole("region", { name: "завершение" })).toBeNull();
+    expect(document.querySelector("[data-slot=report-missing]")).toHaveTextContent(/^Отчёт report\.md не найден: в этом прогоне 98 отчётов\.\s*Закрыть$/);
+  });
+
+  test("written while the view is open, it waits in the rail's strip and joins on the click (rules/ui → Live data 2)", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderOver(fx, run, reportsPath(), ReportsView, { fetchReport });
+    view.again({ ...written, version: 2 });
+    expect(railLinks()).toHaveLength(98);
+    const strip = document.querySelector("[data-slot=held-strip]") as HTMLElement;
+    expect(strip).toHaveTextContent("1 новый отчёт · показать");
+    expect(bar()).not.toHaveTextContent(/из|запуск/);
+    await user.click(within(strip).getByRole("button"));
+    expect(railLinks().at(-1)).toHaveAttribute("data-flat-item", "report.md");
+    expect(railLinks()).toHaveLength(99);
+  });
+});
+
 describe("live: new launches wait in the rail's strip (Live data 1)", () => {
   test("a new launch waits; a running one that ended keeps its place, «завершён»; the strip places both", async () => {
     const user = userEvent.setup({ delay: null });
@@ -981,22 +1194,23 @@ describe("u6-shape cand-1: tokens by stage and by agent kind in the overview", (
     ],
   };
 
-  test("u6-shape cand-1: «Расход токенов» — each stage and each kind with its launches and its tokens, the split in the title", () => {
+  test("u6-shape cand-1: «Расход токенов» — each stage and each kind with its tokens, the launches and the split in the title", () => {
     renderOver(fx, { ...run, tokens }, reportsPath(), ReportsView);
     const section = document.querySelector("[data-slot=reports-spend]") as HTMLElement;
     // a part of the overview, under its one heading (improve-12 (1))
     expect(within(section).getByRole("heading", { level: 3 })).toHaveTextContent(/^Расход токенов$/);
     const rows = (name: string) => [...within(section).getByRole("region", { name }).querySelectorAll<HTMLElement>("[data-slot=fact]")].map((r) => [r.querySelector("dt")?.textContent, r.querySelector("dd")?.textContent]);
+    // distill (ux 2): the launches of a stage are its heading's count in the rail — the row says the spend, its title both
     expect(rows("По этапам")).toEqual([
-      ["проход 1 · карта", "21 запуск агента · 3,4 млн токенов"],
-      ["проход 1 · ревью", "4 запуска агента · 1,7 млн токенов"],
+      ["проход 1 · карта", "3,4 млн токенов"],
+      ["проход 1 · ревью", "1,7 млн токенов"],
     ]);
     expect(rows("По агентам")).toEqual([
-      ["карта", "1 запуск агента · 3,4 млн токенов"],
-      ["критик", "24 запуска агента · 1,7 млн токенов"],
+      ["карта", "3,4 млн токенов"],
+      ["критик", "1,7 млн токенов"],
     ]);
     const first = section.querySelector("[data-slot=fact] dd span") as HTMLElement;
-    expect(first).toHaveAttribute("title", "вход 900 · выход 40 000 · запись в кэш 250 000 · чтение кэша 3 100 000");
+    expect(first).toHaveAttribute("title", "21 запуск агента · вход 900 · выход 40 000 · запись в кэш 250 000 · чтение кэша 3 100 000");
     // it follows the surfaces, which the overview leads with
     const surfaces = document.querySelector("[data-slot=reports-overview]") as HTMLElement;
     expect(surfaces.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

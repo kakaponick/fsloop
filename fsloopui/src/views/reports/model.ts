@@ -1,13 +1,14 @@
 // The rail's model (surfaces/reading.md → BLOCKS 1–2, 7): every launch of the run in run order — critics of every
-// lens, implementers, the map, research, verdicts — then the launches still running; what each carries for the
-// search and the «Агент» filter; the stage groups; the held order of a live rail; the overview's ranking of surfaces.
+// lens, implementers, the map, research, verdicts — then the launches still running and the run's own final report; what
+// each carries for the search and the «Агент» filter; the stage groups; the held order of a live rail; the overview's
+// ranking of surfaces.
 // Pure functions over the run model: the view and the tests read the same ones.
-import type { Finding, Launch, Run, RunBar, RunningLaunch, Surface, SurfaceScore } from "../../../shared/model.ts";
+import { FINAL_REPORT, type Finding, type Launch, type Run, type RunBar, type RunningLaunch, type Surface, type SurfaceScore } from "../../../shared/model.ts";
 import { agentKind, launchState, launchTook, stageOf, type Severity, type Tone } from "../../../shared/states.ts";
-import { count, NOUNS, num } from "../../../shared/text.ts";
+import { ago, count, mskDateTime, NOUNS, num } from "../../../shared/text.ts";
 import type { FilterDef, SearchDef } from "@/table";
 import { ofTotal } from "@/table/status-bar.tsx";
-import { isStanding, lensOf, outcomeOf, outcomeText, reportFindings, reportKind, resultOf, scoreBar, underBar, verdictCounts, verdictText, type OtherCount, type ScoreScale } from "./sections.ts";
+import { FINAL_REPORT_TITLE, isStanding, lensOf, outcomeOf, outcomeText, reportFindings, reportKind, resultOf, scoreBar, underBar, verdictCounts, verdictText, writtenText, type OtherCount, type ScoreScale } from "./sections.ts";
 
 export { isFixed, isStanding, STANDING } from "./sections.ts";
 
@@ -15,21 +16,25 @@ export { isFixed, isStanding, STANDING } from "./sections.ts";
 export const REPORTS_VIEW = "reports";
 
 export interface RailItem {
-  /** The launch id, or the running agent's id. */
+  /** The launch id, or the running agent's id, or `FINAL_REPORT`. */
   id: string;
   launch: Launch | null;
   running: RunningLaunch | null;
+  /** The run's own final report: its last write. It is no agent's, so it has no kind and no lens, and no count of
+   * launches holds it. */
+  final?: string;
   stage: string | null;
   /** What the run called the launch: «craft accounts», «u30 implement». */
   description: string;
-  /** The agent kind's word: «критик», «исполнитель», «карта», «разведка», another agent as written. */
+  /** The agent kind's word: «критик», «исполнитель», «карта», «разведка», another agent as written; "" of the final
+   * report. */
   kind: string;
   lens: string | null;
   /** The surfaces the report judges: its craft scores and its description. */
   surfaces: string[];
 }
 
-type RunLike = Pick<Run, "launches" | "running" | "surfaces" | "now">;
+type RunLike = Pick<Run, "launches" | "running" | "surfaces" | "now" | "finalReport">;
 
 const CRAFT = /^craft\s+(.+)$/;
 
@@ -38,7 +43,8 @@ export function surfacesOf(l: Pick<Launch, "id" | "description">, surfaces: read
   return surfaces.filter((s) => s.key === own || s.scores.some((sc) => sc.launch === l.id)).map((s) => s.key);
 }
 
-/** The rail's items in run order: the recorded launches, then the running ones under the run's current stage. */
+/** The rail's items in run order: the recorded launches, then the running ones under the run's current stage, then the
+ * final report under the stage that writes it, «завершение» — only of a run that has one (improve-3). */
 export function railItems(run: RunLike): RailItem[] {
   const done: RailItem[] = run.launches.map((l) => ({
     id: l.id,
@@ -60,7 +66,8 @@ export function railItems(run: RunLike): RailItem[] {
     lens: null,
     surfaces: [],
   }));
-  return [...done, ...running];
+  const final: RailItem[] = run.finalReport ? [{ id: FINAL_REPORT, launch: null, running: null, final: run.finalReport, stage: "finish", description: FINAL_REPORT_TITLE, kind: "", lens: null, surfaces: [] }] : [];
+  return [...done, ...running, ...final];
 }
 
 const distinct = (xs: readonly string[]) => [...new Set(xs)];
@@ -70,10 +77,12 @@ const agentOf = (i: Pick<RailItem, "kind" | "lens">): string => (i.lens ? `${i.k
 
 /** The one filter, «Агент» (improve-2, ux 2): its values name a critic's lens with its kind, the way the rail's rows
  * read, so no second «Критик» filter repeats it; a section is the search's, by its key, so no «Раздел» filter either.
- * A set that grows with the run: a combobox once it passes the select's size. */
+ * A set that grows with the run: a combobox once it passes the select's size. The final report is no agent's: no value
+ * names it. */
 export function filtersFor(items: readonly RailItem[]): { agent: FilterDef<RailItem> } {
+  const agents = items.filter((i) => !i.final);
   return {
-    agent: { id: "agent", label: "Агент", values: (i) => [agentOf(i)], options: distinct(items.map(agentOf)).map((k) => ({ value: k, label: k })), placeholder: "Найти агента" },
+    agent: { id: "agent", label: "Агент", values: (i) => (i.final ? [] : [agentOf(i)]), options: distinct(agents.map(agentOf)).map((k) => ({ value: k, label: k })), placeholder: "Найти агента" },
   };
 }
 
@@ -104,10 +113,11 @@ export function groupsOf(items: readonly RailItem[]): RailGroup[] {
 }
 
 /** The kind most of a group's rows share — a tie keeps the one that came first. The rail names a row's kind only
- * where it differs from it (cand-2): «карта · проход 1» holds the map and 20 critics, and only the map says «карта». */
+ * where it differs from it (cand-2): «карта · проход 1» holds the map and 20 critics, and only the map says «карта».
+ * A row with no kind, the final report's, counts for none. */
 export function commonKind(items: readonly Pick<RailItem, "kind">[]): string | null {
   const counts = new Map<string, number>();
-  for (const i of items) counts.set(i.kind, (counts.get(i.kind) ?? 0) + 1);
+  for (const i of items) if (i.kind) counts.set(i.kind, (counts.get(i.kind) ?? 0) + 1);
   let best: string | null = null;
   for (const [kind, n] of counts) if (best === null || n > (counts.get(best) ?? 0)) best = kind;
   return best;
@@ -158,6 +168,8 @@ export function groupTitle(stage: string | null): { word: string; pass: string |
 export interface ItemState {
   tone: Tone;
   text: string;
+  /** The line's title where it says more than the line: the moment behind «8 д назад». */
+  title?: string;
 }
 
 /** How long a finished launch took, «за 9 мин» (`launchTook`): a row with a report has ended, so «завершён» would
@@ -166,8 +178,10 @@ const took = (seconds: number | null, now: number): string => launchTook(seconds
 
 /** The rail's second line: a critic's findings as `outcomeText` says them — the severity's tone is the row's margin
  * dot; a verdict's counts; an implementer's result — but for the result its group shares (`usual`), where it reads how
- * long it took; «работает · 12 мин» while it runs; «нет отчёта», in its warning tone, when its file is missing. */
+ * long it took; «работает · 12 мин» while it runs; «нет отчёта», in its warning tone, when its file is missing; the
+ * final report's last write. */
 export function itemState(item: RailItem, findings: readonly Finding[], now: number, { ended = false, usual = null }: { ended?: boolean; usual?: string | null } = {}): ItemState {
+  if (item.final) return { tone: "neutral", text: writtenText(ago(item.final, now)), title: writtenText(mskDateTime(item.final)) };
   if (item.running) {
     if (ended) return { tone: "neutral", text: launchState({ running: false }, now).label };
     const s = launchState({ running: true, startedAt: item.running.startedAt }, now);

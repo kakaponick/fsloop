@@ -1,6 +1,6 @@
 // The overview (surfaces/shell.md → VIEWS «Отчёты»; LEADS: no report open): what the user reads before choosing a
 // report. The rail's current item beside it names the place, so no heading repeats it (craft-7): the region keeps the
-// name for a screen reader, and a one-line lead opens it — «Оценки» the term its glossary explains for the whole list,
+// name for a screen reader, and a one-line lead opens it — «Баллы» the term its glossary explains for the whole list,
 // the bar's floors — the run's own, or impeccable's band named as such (code-48) —, then «Расход токенов», a jump to
 // the spend inside the reader's own scroller (design-18). Then the run's surfaces as one flat list in the margin idiom,
 // in two groups: first those with a critical or major still standing after the run's decisions, or with their latest
@@ -8,13 +8,14 @@
 // The columns' words stand once over the list, sticky at its top, each group's heading sticking under them (verdict-3
 // craft-4), its count beside its words, off the score columns (craft-8). Each surface is one 32 px row in the rail's
 // face (cand-2), a link to its latest craft report: the key, then fixed tabular columns — the critical and major still
-// standing (craft-11), the latest audit and critique, the score alone where its scale is its column's (cand-6) — so the
-// scores compare down the list; the margin holds the dot of its worst severity still standing. What the run decided is
+// standing (craft-11; no column on a closed run with none, whose heading says it, p3-assess craft-4), the latest audit
+// and critique, the score alone where its scale is its column's (cand-6) — so the scores compare down the list; the margin holds the dot of its worst severity still standing. What the run decided is
 // the report's and the rail's line (craft-2). What asks for the operator — a count still standing, a score under the
 // bar — is ink; what does not is ink-3 (The Lead Rule). The list is as wide as its columns, and what the launches
-// spent (u6-shape cand-1) is its neighbour where the reader holds both, under it where it does not (map craft-8).
+// spent (u6-shape cand-1) is its neighbour where the reader holds both — there the lead's jump to it goes —, under it
+// where it does not (map craft-8, p3-assess craft-6).
 // Every word is sections.ts's.
-import type { MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import type { Finding, RunBar, RunTokens, Surface } from "../../../shared/model.ts";
 import { SEVERITY, stageOf } from "../../../shared/states.ts";
@@ -26,8 +27,8 @@ import { OVERVIEW_ITEM } from "./rail.tsx";
 import { seriesText } from "./scores.tsx";
 import { COLUMN_WORDS, GROUP_WORDS, OVERVIEW_EMPTY, OVERVIEW_LIST, overviewLead, SCORE_WORDS, scoreBar, scoresGlossary, severityText, SPEND_NONE, SPEND_TITLE, SURFACE_NOUN, underBar, type ScoreScale } from "./sections.ts";
 
-/** One spend list: a row per key — a stage in its full words, a kind as the map writes it — its launches and its
- * tokens, the split in the title. */
+/** One spend list: a row per key — a stage in its full words, a kind as the map writes it — and its tokens; its launches,
+ * which the rail's headings count (ux 2), and the split in the title. */
 function SpendList({ title, rows, label }: { title: string; rows: readonly SpendRow[]; label: (key: string) => string }) {
   return (
     <section aria-label={title} className="flex min-w-0 flex-col gap-1">
@@ -40,8 +41,8 @@ function SpendList({ title, rows, label }: { title: string; rows: readonly Spend
             key: r.key,
             label: label(r.key),
             value: (
-              <span title={t.title} className="tabular-nums">
-                {count(r.launches, NOUNS.launch)} · {t.compact}
+              <span title={`${count(r.launches, NOUNS.launch)} · ${t.title}`} className="tabular-nums">
+                {t.compact}
               </span>
             ),
           };
@@ -78,6 +79,14 @@ export function Spend({ tokens }: { tokens: RunTokens }) {
  * is right-aligned, the count still standing included (p2-assess craft-5, table #9). */
 const COLUMN = { open: "w-38 truncate text-right", audit: "w-18 text-right", critique: "w-22 text-right" } as const;
 
+/** Where the list and the spend stand side by side, by the overview's own width (p3-assess craft-6): with the list's two
+ * score columns from 46 rem — the 1440 reader holds them —, with «Осталось critical и major» from 56 rem. The jump to
+ * the spend goes there, since it is in view. Each class is written whole, so Tailwind finds it. */
+const BESIDE = {
+  scores: { pair: "@min-[46rem]/overview:flex-row", jump: "@min-[46rem]/overview:hidden" },
+  standing: { pair: "@min-[56rem]/overview:flex-row", jump: "@min-[56rem]/overview:hidden" },
+} as const;
+
 /** The scale each column's words name: a cell on it shows the score alone. */
 const SCALE: Record<ScoreScale, number> = { audit: 20, critique: 40 };
 
@@ -107,17 +116,19 @@ function Score({ line, which, bar }: { line: SurfaceLine; which: ScoreScale; bar
   );
 }
 
-function Cells({ line, bar }: { line: SurfaceLine; bar: RunBar | null }) {
+function Cells({ line, bar, standing }: { line: SurfaceLine; bar: RunBar | null; standing: boolean }) {
   const open = [
     { severity: "critical" as const, n: line.critical },
     { severity: "major" as const, n: line.major },
   ].filter((c) => c.n > 0);
   return (
     <span className="flex items-baseline gap-3">
-      <span data-slot="surface-open" title={open.length ? severityText(open) : undefined} className={cn(COLUMN.open, open.length && "text-foreground")}>
-        <span className="sr-only">{COLUMN_WORDS.open} </span>
-        {open.length ? severityText(open) : "0"}
-      </span>
+      {standing && (
+        <span data-slot="surface-open" title={open.length ? severityText(open) : undefined} className={cn(COLUMN.open, open.length && "text-foreground")}>
+          <span className="sr-only">{COLUMN_WORDS.open} </span>
+          {open.length ? severityText(open) : "0"}
+        </span>
+      )}
       <Score line={line} which="audit" bar={bar} />
       <Score line={line} which="critique" bar={bar} />
     </span>
@@ -126,7 +137,7 @@ function Cells({ line, bar }: { line: SurfaceLine; bar: RunBar | null }) {
 
 /** The columns' words on the rows' grid — the margin, the key, then each column at its width —, once over the whole
  * list, sticky at its top (verdict-3 craft-4). */
-function ColumnHead() {
+function ColumnHead({ standing }: { standing: boolean }) {
   return (
     <div data-slot="overview-columns" aria-hidden="true" className="sticky top-0 z-20 flex h-5 min-w-0 items-center bg-background text-xs text-muted-foreground">
       <MarginCell />
@@ -135,9 +146,11 @@ function ColumnHead() {
           {COLUMN_WORDS.surface}
         </span>
         <span className="ml-auto flex shrink-0 items-baseline gap-3">
-          <span data-slot="column-word" className={COLUMN.open}>
-            {COLUMN_WORDS.open}
-          </span>
+          {standing && (
+            <span data-slot="column-word" className={COLUMN.open}>
+              {COLUMN_WORDS.open}
+            </span>
+          )}
           <span data-slot="column-word" className={COLUMN.audit}>
             {COLUMN_WORDS.audit}
           </span>
@@ -150,7 +163,7 @@ function ColumnHead() {
   );
 }
 
-function SurfaceRow({ line, hrefOf, bar }: { line: SurfaceLine; hrefOf: (launch: string) => string | null; bar: RunBar | null }) {
+function SurfaceRow({ line, hrefOf, bar, standing }: { line: SurfaceLine; hrefOf: (launch: string) => string | null; bar: RunBar | null; standing: boolean }) {
   const latest = line.scores.at(-1)?.launch ?? null;
   const href = latest ? hrefOf(latest) : null;
   const worst = line.critical ? SEVERITY.critical.tone : line.major ? SEVERITY.major.tone : undefined;
@@ -159,38 +172,56 @@ function SurfaceRow({ line, hrefOf, bar }: { line: SurfaceLine; hrefOf: (launch:
       {...flatItem(line.key)}
       data-surface={line.key}
       name={{ text: line.key, title: line.label === line.key ? line.key : `${line.key} — ${line.label}` }}
-      fact={<Cells line={line} bar={bar} />}
+      fact={<Cells line={line} bar={bar} standing={standing} />}
       tone={worst}
       render={href ? <Link to={href} /> : undefined}
     />
   );
 }
 
-export function Overview({ surfaces, findings, bar, tokens, hrefOf }: { surfaces: readonly Surface[]; findings: readonly Finding[]; bar: RunBar | null; tokens: RunTokens; hrefOf: (launch: string) => string | null }) {
+export interface OverviewProps {
+  surfaces: readonly Surface[];
+  findings: readonly Finding[];
+  bar: RunBar | null;
+  tokens: RunTokens;
+  hrefOf: (launch: string) => string | null;
+  /** The run is closed: nothing in its folder changes any more. */
+  closed: boolean;
+}
+
+export function Overview({ surfaces, findings, bar, tokens, hrefOf, closed }: OverviewProps) {
   const lines = rankSurfaces(surfaces, findings, bar);
   const groups = overviewGroups(lines);
   const lead = overviewLead(bar);
+  // «Осталось critical и major» leaves the list of a closed run with none standing, where every row says «0»
+  // (p3-assess craft-4); taken once, as the overview opens, so a run that closes under the reader moves nothing (Strict 1)
+  const [standing] = useState(() => !closed || lines.some((l) => l.critical + l.major > 0));
+  const beside = standing ? BESIDE.standing : BESIDE.scores;
+  const wordsOf = (id: "attention" | "settled") => GROUP_WORDS[id === "attention" && !standing ? "below" : id];
   return (
-    <section aria-label={OVERVIEW_ITEM} data-slot="reports-overview" className="flex min-w-0 flex-col gap-2">
+    <section aria-label={OVERVIEW_ITEM} data-slot="reports-overview" className="@container/overview flex min-w-0 flex-col gap-2">
       {lines.length ? (
         <>
           {/* one line, its 20 px box from the first paint (Strict 1) */}
           <p data-slot="overview-lead" className="m-0 h-5 whitespace-nowrap text-muted-foreground">
             <GlossaryTooltip term={lead[0]} entries={scoresGlossary(bar)} />
             {lead[1]}
-            <LinkButton className="align-baseline text-sm" onClick={toSpend}>
+            <span data-slot="spend-jump" className={beside.jump}>
               {lead[2]}
-            </LinkButton>
+              <LinkButton className="align-baseline text-sm" onClick={toSpend}>
+                {lead[3]}
+              </LinkButton>
+            </span>
           </p>
-          <div className="flex min-w-0 flex-wrap items-start gap-6">
-            <FlatList label={OVERVIEW_LIST} className="max-w-full min-w-0">
-              <ColumnHead />
+          <div className={cn("flex min-w-0 flex-col items-start gap-6", beside.pair)}>
+            <FlatList label={OVERVIEW_LIST} className="max-w-full min-w-0 shrink-0">
+              <ColumnHead standing={standing} />
               {groups.map((g) => (
-                <section key={g.id} aria-label={GROUP_WORDS[g.id]} data-group={g.id} className="flex flex-col">
+                <section key={g.id} aria-label={wordsOf(g.id)} data-group={g.id} className="flex flex-col">
                   <GroupHeading
                     label={
                       <>
-                        {GROUP_WORDS[g.id]}
+                        {wordsOf(g.id)}
                         <span title={count(g.lines.length, SURFACE_NOUN)} className="font-normal text-muted-foreground tabular-nums">
                           {" · "}
                           {num(g.lines.length)}
@@ -200,7 +231,7 @@ export function Overview({ surfaces, findings, bar, tokens, hrefOf }: { surfaces
                     className="top-5"
                   />
                   {g.lines.map((line) => (
-                    <SurfaceRow key={line.key} line={line} hrefOf={hrefOf} bar={bar} />
+                    <SurfaceRow key={line.key} line={line} hrefOf={hrefOf} bar={bar} standing={standing} />
                   ))}
                 </section>
               ))}

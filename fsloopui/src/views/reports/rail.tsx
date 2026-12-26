@@ -1,7 +1,7 @@
 // The report rail (rules/ui → Conventions 8; the world «Поля», common.md → Design conventions): one flat list with one
-// Tab stop — ↑/↓ move, Enter opens — of the overview, then every launch in run order, under the shared sticky stage
-// headings with their counts. Each item is a `ListRow` and one link as a whole: the description (truncated, whole in
-// its title) with its kind word where it differs from its group's most common kind and from the stage's own word, then
+// Tab stop — ↑/↓ move, Enter opens — of the overview, then every launch in run order and the run's own final report,
+// under the shared sticky stage headings with their counts. Each item is a `ListRow` and one link as a whole: the
+// description (truncated, whole in its title) with its kind word where it differs from its group's most common kind and from the stage's own word, then
 // its state on the second line — what still stands, what is fixed and each other decision by name (craft-8),
 // «работает · 4 мин», an implementer's result. Its
 // margin holds the dot of the worst severity its findings still have standing after the run's decisions (critical red,
@@ -16,7 +16,7 @@ import type { Finding } from "../../../shared/model.ts";
 import { SEVERITY, type Tone } from "../../../shared/states.ts";
 import { NOUNS } from "../../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { copyItem, flatItem, FlatList, GROUP_HEADING, GroupHeading, ListRow, markProps, Menu, OutOfFilter, revealIn } from "@/ui";
+import { copyItem, flatItem, FlatList, GROUP_HEADING, GroupHeading, ListRow, markProps, Menu, OutOfFilter } from "@/ui";
 import { commonKind, groupResult, groupsOf, groupTitle, itemState, sharedResultText, worstStanding, type HeldItem, type RailItem } from "./model.ts";
 import { reportFindings } from "./sections.ts";
 
@@ -43,7 +43,7 @@ export const RAIL_LABEL = "Отчёты прогона";
 export const COPY_PATH = "путь к отчёту";
 /** The rail's first item: the overview holds the surfaces' scores and the run's tokens (u6-shape cand-1); the narrow
  * view's «Отчёт» picker names the same place in lower case. */
-export const OVERVIEW_ITEM = "Обзор: оценки и токены";
+export const OVERVIEW_ITEM = "Обзор: баллы и токены";
 
 /** The margin's dot of a report: the amber of a missing file, else the worst severity still standing; none. */
 export function railTone(item: Pick<RailItem, "launch">, findings: readonly Finding[]): Tone | undefined {
@@ -57,25 +57,29 @@ export function railTone(item: Pick<RailItem, "launch">, findings: readonly Find
 /** The height of the sticky head over a report: its section's, 28 or 48. */
 const headOf = (item: HTMLElement): number => Number(item.closest<HTMLElement>("[data-head]")?.dataset.head ?? GROUP_HEADING.height);
 
-/** The open report brought into the rail's view (craft-2): `revealIn`'s one rule under a sticky head brings it in by as
- * little as shows it — under its head or above the view, to the head's foot — then the scroll goes on to the first
- * stop at or past where that left it, the stop the browser's snap would take: the report stays whole in view and no
- * report shows sliced under a head. A report already in view moves nothing. */
+/** The open report brought into the rail's view (craft-2), in one assignment to a stop: the scroller snaps, so a script's
+ * scroll to anywhere else comes to rest on the nearest stop, up to half a row short, and reads that back — a reveal in
+ * two steps left the report cut at the foot by as much (p3-assess craft-3). A report above the view or under its head
+ * comes to the head's foot, its own stop; one past the view's end goes to the first stop that shows it whole. One
+ * already in view moves nothing. */
 function revealReport(scroller: HTMLElement, el: HTMLElement): void {
-  const before = scroller.scrollTop;
-  revealIn(scroller, el, { head: headOf(el), focus: false });
-  if (scroller.scrollTop === before) return;
-  const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
-  const stops = [...scroller.querySelectorAll<HTMLElement>("[data-head] [data-flat-item]")].map((item) => item.getBoundingClientRect().top - origin - headOf(item));
+  const box = scroller.getBoundingClientRect();
+  const row = el.getBoundingClientRect();
   // a pixel's slack: the browser's rects are fractional, its scroll offsets whole
-  const next = Math.min(...stops.filter((s) => s >= scroller.scrollTop - 1));
-  if (Number.isFinite(next)) scroller.scrollTop = next;
+  const above = row.top < box.top + headOf(el) - 1;
+  if (!above && row.bottom <= box.bottom + 1) return;
+  const origin = box.top - scroller.scrollTop;
+  const stopOf = (item: HTMLElement) => item.getBoundingClientRect().top - origin - headOf(item);
+  const own = stopOf(el);
+  const whole = row.bottom - origin - box.height;
+  const stops = above ? [] : [...scroller.querySelectorAll<HTMLElement>("[data-head] [data-flat-item]")].map(stopOf).filter((s) => s >= whole);
+  scroller.scrollTop = Math.min(own, ...stops);
 }
 
 export function Rail({ items, findings, current, outside, arrived, hrefOf, overviewHref, pathOf, empty, now }: RailProps) {
   const root = useRef<HTMLDivElement>(null);
   // The open report is in view when the rail opens on it, or a link elsewhere changes it — the rail's own scroller
-  // moves, and nothing above it (`@/ui` → revealIn; Strict 1, craft-1).
+  // moves, and nothing above it (Strict 1, craft-1).
   useLayoutEffect(() => {
     const list = root.current;
     if (!current || !list) return;
@@ -147,18 +151,18 @@ export function Rail({ items, findings, current, outside, arrived, hrefOf, overv
                   const state = itemState(item, findings, now, { ended: ended.has(item.id), usual: result });
                   const path = pathOf(item.id);
                   const open = item.id === current;
-                  const kind = item.kind !== usual && item.kind !== title.word ? item.kind : null;
+                  const kind = item.kind && item.kind !== usual && item.kind !== title.word ? item.kind : null;
                   const row = (
                     <ListRow
                       {...flatItem(item.id)}
                       aria-current={open ? "page" : undefined}
                       name={item.description}
                       fact={outside.has(item.id) ? <OutOfFilter /> : kind && <span data-slot="rail-kind">{kind}</span>}
-                      second={state.text}
+                      second={state.title ? { text: state.text, title: state.title } : state.text}
                       tone={railTone(item, findings)}
                       /* under a result line the stop is the 48 px head's foot: the scroller's 28 px padding and this 20 px margin */
                       {...markProps({ edge: arrived.has(item.id), target: open }, cn("snap-start", withResult && "scroll-mt-5"))}
-                      render={<Link to={hrefOf(item.id)} title={`${item.description} — ${item.kind}`} />}
+                      render={<Link to={hrefOf(item.id)} title={item.kind ? `${item.description} — ${item.kind}` : item.description} />}
                     />
                   );
                   // a running launch has no report yet: its copy item could never run, so it has no menu (craft-29)

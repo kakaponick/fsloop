@@ -188,6 +188,29 @@ describe("report(runKey, file)", () => {
     expect(reads()).toBe(2);
   });
 
+  test("p3-assess-critic-improve#improve-3: the run's final report is read again when it was written since, and only then", async () => {
+    const at = (version: number, finalReport: string): ServedRun => ({ ...runAt(version, { lens: "map" }), finalReport });
+    let run = at(1, "2026-11-16T09:59:00.000Z");
+    let text = "# Прогон — первая запись";
+    const fake = fakeTransport((c) => (c.path.startsWith("/api/run?") ? json(200, run) : new Response(text)));
+    const api = createApi(fake.transport);
+    const reads = () => fake.calls.filter((c) => c.path === "/api/report?run=tga%2Fa098a7d4&file=report.md").length;
+    await api.run(KEY);
+    expect(await api.report(KEY, "report.md")).toBe("# Прогон — первая запись");
+    // a newer version of the run, the report as it was: no read
+    run = at(2, "2026-11-16T09:59:00.000Z");
+    await api.run(KEY);
+    expect(await api.report(KEY, "report.md")).toBe("# Прогон — первая запись");
+    expect(reads()).toBe(1);
+    // written again: one read, the new text
+    run = at(3, "2026-11-16T10:04:00.000Z");
+    text = "# Прогон — с выкладкой";
+    await api.run(KEY);
+    expect(await api.report(KEY, "report.md")).toBe("# Прогон — с выкладкой");
+    expect(await api.report(KEY, "report.md")).toBe("# Прогон — с выкладкой");
+    expect(reads()).toBe(2);
+  });
+
   test("a report of a run it has not read, or one that failed, is read every time", async () => {
     let ok = false;
     const fake = fakeTransport(() => (ok ? new Response("text") : json(500, { error: "Отчёт p1-map-map.md не прочитан", cause: "EBUSY" })));

@@ -16,6 +16,10 @@ export interface FileError {
  * names it, the reading views look for it: one name on both sides (rules/ui → Conventions 3). */
 export const RUN_FOLDER = "папка прогона";
 
+/** The run's own final report, at the run folder's root: Finish writes it, no launch does. Its file name is its address
+ * too — in `/api/report` and in «Отчёты». */
+export const FINAL_REPORT = "report.md";
+
 /** The run's tokens as summary.json counts them (fsl.mjs → summarize): its launches with the launches they started,
  * their first requests and continuations; the orchestrator's own, null when no transcript of it was found. */
 export interface RunSpend {
@@ -331,6 +335,9 @@ export interface Run {
   /** Every launch of the run — the recorded and the running — counted once here (rules/ui → Conventions 3): the
    * «Отчёты» tab, its «Агент» filter and its status bar list this many. */
   launchCount: number;
+  /** When the run's final report (`FINAL_REPORT`) was last written; absent while the folder holds none. It is no launch:
+   * `launchCount` leaves it out. */
+  finalReport?: string;
   /** Null when the record holds no spend to count. */
   spend: RunSpend | null;
   tokens: RunTokens;

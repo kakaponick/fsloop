@@ -2,7 +2,7 @@
 // frame's address and the agent's environment. Every call goes through a transport — the browser's `fetch` and `EventSource` in the app, the
 // server's own handler in the tests — and every refusal reads as an Error carrying the server's own words.
 import { createContext, createElement, useContext, type ReactNode } from "react";
-import type { RunCard, ServedRun, WrittenVerdict } from "../../shared/model.ts";
+import { FINAL_REPORT, type RunCard, type ServedRun, type WrittenVerdict } from "../../shared/model.ts";
 import type { AssessmentKey, CriticChoices, LensKey, Mode } from "../../shared/critics.ts";
 import type { Choices, ModelWord, RoleKey } from "../../shared/models.ts";
 import type { Verdict } from "../../shared/states.ts";
@@ -96,7 +96,7 @@ export interface Api {
   models(body: ModelsBody): Promise<SavedModels>;
   /** Saves the operator's critics for the settings named; returns the run's whole critics.json as the server saved it. */
   critics(body: CriticsBody): Promise<SavedCritics>;
-  /** A launch's report as written. Read again only when the report's record in the run has changed since. */
+  /** A launch's report, or the run's final one, as written. Read again only when its record in the run has changed since. */
   report(runKey: string, file: string): Promise<string>;
   /** The agent's environment: its sources, the status rows and the settings' hooks. */
   env(): Promise<EnvSnapshot>;
@@ -145,9 +145,11 @@ export const frameSrc = (runKey: string, name: string): string => `/api/frame?${
 
 const basename = (p: string) => p.split(/[\\/]/).at(-1) ?? p;
 
-/** A report's stamp in the run: everything the run model read from that file. The served run carries no file
- * times, so a rewrite that moves none of it is not seen; one that moves a section, a finding or a verdict is. */
+/** A report's stamp in the run: everything the run model read from that file. The served run carries no launch report's
+ * time, so a rewrite that moves none of it is not seen; one that moves a section, a finding or a verdict is. The final
+ * report's stamp is its last write. */
 function reportStamp(run: ServedRun, file: string): string | null {
+  if (file === FINAL_REPORT) return run.finalReport ?? null;
   const l = run.launches.find((x) => x.report && basename(x.report) === file);
   return l ? JSON.stringify([l.report, l.reportMissing, l.sections, l.unparsed, l.verdicts, l.findings]) : null;
 }

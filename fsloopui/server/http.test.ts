@@ -30,6 +30,9 @@ writeRun(join(runs, OPEN), {
   shots: ["p1-baseline-shell-1440-light.png"],
 });
 writeRun(join(runs, CLOSED), { id: CLOSED, mtime: NOW, now: NOW, record: true, gates: ["integrate", "finish"].map((stage) => ({ stage, green: true, at: "2026-11-16T09:00:00Z" })) });
+/** The final report Finish writes at the run folder's root. */
+const FINAL_TEXT = `# Прогон ${CLOSED} — app\n\n## Доказательства\n\n| критерий | команда | результат |\n|---|---|---|\n| весь набор тестов | npm test | exit 0 |\n\n## Выкладка\n\nне проверялась\n`;
+writeFileSync(join(runs, CLOSED, "report.md"), FINAL_TEXT);
 
 // No poller: a test moves the server with `pulse()` and waits for what it checks (code-1).
 const app = createApp({ roots: [root], distDir: dist, poll: false });
@@ -96,6 +99,21 @@ describe("handle — the API", () => {
       expect(res.status).toBe(404);
       expect(await res.json()).toEqual({ error: `Отчёт ${file} не найден в прогоне app/${OPEN}`, cause: "ни один запуск прогона не называет этот файл" });
     }
+  });
+
+  test("p3-assess-critic-improve#improve-3: /api/report serves the run's own final report by its strict name — a run without one, or another path to it, is refused", async () => {
+    // a run with one: report.md at the folder's root, as Finish writes it
+    const ok = await get(`/api/report?run=app/${CLOSED}&file=report.md`);
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(await ok.text()).toBe(FINAL_TEXT);
+    // a run without one: the same lookup, its own cause
+    const none = await get(`/api/report?run=app/${OPEN}&file=report.md`);
+    expect(none.status).toBe(404);
+    expect(await none.json()).toEqual({ error: `Отчёт report.md не найден в прогоне app/${OPEN}`, cause: "в папке прогона нет итогового отчёта" });
+    // every other way to a file of the folder stays closed
+    for (const file of ["../report.md", `..%2F${CLOSED}%2Freport.md`, "./report.md", "reports/../report.md", "report.md/"]) expect((await get(`/api/report?run=app/${CLOSED}&file=${file}`)).status, file).toBe(400);
+    for (const file of ["goal.md", "common.md", "REPORT.md"]) expect((await get(`/api/report?run=app/${CLOSED}&file=${file}`)).status, file).toBe(404);
   });
 
   test("/api/report never follows a launch's report path out of the run folder (the containment guard)", async () => {

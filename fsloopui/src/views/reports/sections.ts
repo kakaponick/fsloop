@@ -1,10 +1,10 @@
 // The section-label map of «Отчёты» (surfaces/reading.md → ASSUMPTIONS; the design check: the one map this unit
 // owns) and the words code builds for a report: the tab set of each agent kind with its counts, what each part of a
 // critic's report holds, a lens in words, a report's outcome in words, the partly-parsed line, and a craft report set
-// against the surface's earlier one (the fold of a strip too wide for its reader is the shared tabs' own). The tab set is fixed per kind
-// (and per lens for a critic), so two reports of one kind never shift the strip; an empty section stays with a muted
-// «0»; «Кадры» and «Сравнение» stand only where they hold something. Agent kinds, launch states and severity words
-// come from shared/states.ts, never from here.
+// against the surface's earlier one (the fold of a strip too wide for its reader is the shared tabs' own). `reportTabs`
+// lists every part a report of its kind may hold, in one order — the comparison counts them —, and `shownParts` leaves
+// the empty ones out of the strip (p3-assess craft-5). Agent kinds, launch states and severity words come from
+// shared/states.ts, never from here.
 import type { Finding, Launch, RunBar } from "../../../shared/model.ts";
 import { FINDING_STATUS, SEVERITY, type FindingStatus, type Severity } from "../../../shared/states.ts";
 import { count, num, plural, type Forms } from "../../../shared/text.ts";
@@ -61,7 +61,7 @@ const LENS_WORDS: Readonly<Record<string, string>> = {
   design: "общие решения интерфейса для всех юнитов прохода",
   parity: "перенос поведения системы, которую проект заменяет",
   improve: "улучшения готового результата на пути пользователя",
-  assess: "оценка как есть, до правок прогона",
+  assess: "проверка как есть, без брифов и решений прогона",
   verdict: "исправлены ли находки прошлого прохода",
 };
 
@@ -114,7 +114,7 @@ export const COMPARE_TAB = "compare";
 const FACT_SECTIONS = new Set(["LENS", "AUDIT"]);
 const CRITIC_BASE = ["UNVERIFIED", "CANDIDATES", "ORDER", "ASSUMPTIONS"] as const;
 const LENS_SECTIONS = ["JUDGED", "VERDICT", "ROWS", "CONVENTIONS", "SHAPE"] as const;
-/** The section a lens always writes, present or not, so its reports share one strip. */
+/** The section a lens always writes, present or not, so the comparison counts it in both of its reports. */
 const LENS_IMPLIES: readonly [RegExp, string][] = [
   [/verdict/, "VERDICT"],
   [/^design/, "CONVENTIONS"],
@@ -162,10 +162,8 @@ export function reportFindings<F extends Pick<Finding, "launch" | "source">>(fin
 
 const fileTab: ReportTab = { id: FILE_TAB, label: SECTION_LABELS.FILE, count: 1, body: { kind: "file" } };
 
-/** The tabs of a report, fixed per agent kind, «Кадры» then «Файл отчёта» last; `findings` — the report's own
- * (`reportFindings`); `frames` — the frames of its surface, or those its findings cite. «Кадры» stands only when the
- * report has frames, for every kind (craft-1: a muted «0» there carried nothing and pushed «Файл отчёта» off the
- * strip); `compare` — a craft critic whose surface an earlier report scored gets «Сравнение» before them. A running
+/** Every part of a report, fixed per agent kind, the empty ones too, «Кадры» then «Файл отчёта» last; `findings` — the
+ * report's own (`reportFindings`); `frames` — the frames of its surface, or those its findings cite; `compare` — a craft critic whose surface an earlier report scored gets «Сравнение» before them. A running
  * launch has no tabs. */
 export function reportTabs(l: Launch, findings: number, frames = 0, { compare = false }: { compare?: boolean } = {}): ReportTab[] {
   const findingsTab = (): ReportTab => ({ id: FINDINGS_TAB, label: SECTION_LABELS.FINDINGS, count: findings, body: { kind: "findings" } });
@@ -198,7 +196,15 @@ export function reportTabs(l: Launch, findings: number, frames = 0, { compare = 
   return [...present.map((k) => itemsTab(l, k)), ...(findings ? [findingsTab()] : []), ...framed, fileTab];
 }
 
-/** The body of a tab nothing was written into. */
+/** The parts the strip shows of a report as it opens (p3-assess craft-5, ux 2): the ones that hold something, and the
+ * ones that count nothing — the file, the comparison. An implementer's «Итог» of one word is left out too: it is the
+ * report's first fact, and a part that says only «done» again would be the one the report opens on. */
+export function shownParts(l: Launch, tabs: readonly ReportTab[]): ReportTab[] {
+  const said = (t: ReportTab) => reportKind(l) === "implement" && t.body.kind === "items" && t.body.section === "RESULT" && t.body.items.length === 0;
+  return tabs.filter((t) => uncounted(t.id) || (t.count > 0 && !said(t)));
+}
+
+/** The body of a part that emptied while its report was open. */
 export function emptyTabText(kind: ReportKind): string {
   return kind === "critic" ? "Критик ничего сюда не записал." : kind === "implement" ? "Исполнитель ничего сюда не записал." : "Запуск ничего сюда не записал.";
 }
@@ -302,18 +308,17 @@ const OTHER_FORMS: Record<Other, Forms> = {
 
 /** The outcome's words, the one place each is defined (code-27): the reader's labels, the rail's line and the
  * overview's columns read them. */
-export const OUTCOME_WORDS = { standing: "осталось", fixed: "исправлено", decided: "решено" } as const;
+export const OUTCOME_WORDS = { standing: "осталось", fixed: "исправлено" } as const;
 /** What leads the decisions that fix nothing — kept as ideas, duplicates, declined, dropped —, agreed with their
- * count: «не исправляются 10 кандидатов» (craft-6: beside «исправлено», «решено» alone read as fixed; the map's own
- * «прогон её не исправляет»). */
+ * count: «не исправляются 10 кандидатов» (craft-6: the map's own «прогон её не исправляет»). */
 const UNFIXED: Forms = ["не исправляется", "не исправляются", "не исправляются"];
 /** A word as a label or a column's head: «Осталось». */
 export const labelOf = (word: string): string => word[0].toUpperCase() + word.slice(1);
 
 /** What «осталось» counts, on the reader's label (ux 0; ui → Glossary). */
 export const STANDING_GLOSSARY: readonly GlossaryEntry[] = [{ value: OUTCOME_WORDS.standing, meaning: "без решения, открытые и в исправлении: прогон их ещё не закрыл" }];
-/** The decisions «решено» names — «исправлено» counts the fixed and the closed —, each with the map's meaning
- * (cold-read: «исправлено» against «в исправлении»). */
+/** The decisions the «Исправлено» row names — it counts the fixed and the closed, then what the run does not fix —, each
+ * with the map's meaning (cold-read: «исправлено» against «в исправлении»). */
 export const DECIDED_GLOSSARY: readonly GlossaryEntry[] = glossaryFrom(FINDING_STATUS, [...DONE_STATES, ...OTHER]);
 
 export interface OtherCount {
@@ -341,13 +346,11 @@ export function outcomeOf(findings: readonly Pick<Finding, "severity" | "effecti
 /** «9 кандидатов · 1 дубликат». */
 export const otherText = (other: readonly OtherCount[]): string => other.map((c) => count(c.n, OTHER_FORMS[c.status])).join(" · ");
 
-/** What was decided, what was fixed apart from what the run decided not to fix: «исправлено 20 · не исправляются 9
- * кандидатов, 1 дубликат» — the decisions under the one verb joined by commas; the fixed part only where there is one,
- * or nothing else. */
-export function decidedText(o: Pick<Outcome, "fixed" | "other">): string {
-  const unfixed = o.other.reduce((n, c) => n + c.n, 0);
-  const others = o.other.map((c) => count(c.n, OTHER_FORMS[c.status])).join(", ");
-  return [...(o.fixed || !o.other.length ? [`${OUTCOME_WORDS.fixed} ${num(o.fixed)}`] : []), ...(o.other.length ? [`${plural(unfixed, UNFIXED)} ${others}`] : [])].join(" · ");
+/** What the run decided not to fix: «не исправляются 9 кандидатов, 1 дубликат» — the decisions under the one verb,
+ * joined by commas. */
+export function unfixedText(other: readonly OtherCount[]): string {
+  const n = other.reduce((sum, c) => sum + c.n, 0);
+  return `${plural(n, UNFIXED)} ${other.map((c) => count(c.n, OTHER_FORMS[c.status])).join(", ")}`;
 }
 
 /** A report's outcome in one line (the rail, the narrow view's picker): «осталось 1 critical · 2 major · исправлено 15
@@ -389,7 +392,8 @@ const floors = (bar: RunBar | null) => ({ audit: scoreBar(bar, "audit", 20), cri
 /** What the scores are (improve-12 (3), design-13; ui → Glossary): whose scale each is — impeccable, said once to be
  * the tool that checks the interface (craft-3) —, the bar — the run's own, or impeccable's «отлично» where the run
  * records none: one word, «планка», in the lead, the headings and here —, the arrow of a series, the critics who give
- * them. Read once per set — on the reader's «Оценки раздела» label and the overview lead's «Оценки». */
+ * them. The scores are «баллы»: «оценка» is the operator's own word (p3-assess craft-1). Read once per set — on the
+ * reader's «Баллы раздела» label and the overview lead's «Баллы». */
 export function scoresGlossary(bar: RunBar | null): GlossaryEntry[] {
   const f = floors(bar);
   const whose = bar ? "цель, которую записал прогон" : "нижняя граница «отлично» у impeccable";
@@ -397,7 +401,7 @@ export function scoresGlossary(bar: RunBar | null): GlossaryEntry[] {
     { value: SCORE_WORDS.audit, meaning: "техническая проверка интерфейса инструментом impeccable, из 20" },
     { value: SCORE_WORDS.critique, meaning: "удобство интерфейса по 10 эвристикам impeccable, из 40" },
     { value: BAR_WORD, meaning: `${whose}: ${SCORE_WORDS.audit} от ${f.audit}, ${SCORE_WORDS.critique} от ${f.critique}` },
-    { value: "8 → 9", meaning: "оценка раздела на каждом этапе прогона, в порядке этапов" },
+    { value: "8 → 9", meaning: "баллы раздела на каждом этапе прогона, в порядке этапов" },
     ...lensGlossary("craft"),
   ];
 }
@@ -407,23 +411,25 @@ export function scoresGlossary(bar: RunBar | null): GlossaryEntry[] {
 export const SPEND_TITLE = "Расход токенов";
 export const SPEND_NONE = "в записях запусков прогона нет токенов";
 export const SURFACE_NOUN: Forms = ["раздел", "раздела", "разделов"];
-export const OVERVIEW_EMPTY = "Критики craft не оценивали разделов интерфейса в этом прогоне — выберите отчёт в списке отчётов.";
+export const OVERVIEW_EMPTY = "Критики дизайна не ставили баллов разделам интерфейса в этом прогоне — выберите отчёт в списке отчётов.";
 export const OVERVIEW_LIST = "Разделы интерфейса";
 
-/** The lead's three parts: the glossary term, the bar by its one word, «планка», whoever set it — the glossary on
- * «Оценки» says whose (craft-3) —, the jump to the spend (improve-12 (2–4)). Each scale is its column's words («Аудит
- * из 20»), so the lead names the floors alone (cand-6). The list of reports is a rail in a wide view and a picker in a
- * narrow one: the copy names no side. */
-export function overviewLead(bar: RunBar | null): readonly [string, string, string] {
+/** The lead's parts: the glossary term, the bar by its one word, «планка», whoever set it — the glossary on «Баллы» says
+ * whose (craft-3) —, then the separator and the jump to the spend (improve-12 (2–4)), which go together where the spend
+ * stands beside the list. Each scale is its column's words («Аудит из 20»), so the lead names the floors alone
+ * (cand-6). The list of reports is a rail in a wide view and a picker in a narrow one: the copy names no side. */
+export function overviewLead(bar: RunBar | null): readonly [string, string, string, string] {
   const f = floors(bar);
-  return ["Оценки", ` против планки: ${SCORE_WORDS.audit} от ${f.audit}, ${SCORE_WORDS.critique} от ${f.critique} · `, SPEND_TITLE];
+  return ["Баллы", ` против планки: ${SCORE_WORDS.audit} от ${f.audit}, ${SCORE_WORDS.critique} от ${f.critique}`, " · ", SPEND_TITLE];
 }
 
 /** The two groups' headings: what leads, and the rest — each its set and nothing more. The order inside a group
  * (`rankSurfaces`: critical and major still standing, then the combined gap to the bar) is not a column, so the
- * heading promises none (p3 craft-3). */
+ * heading promises none (p3 craft-3). `below` — the leading group of a closed run with nothing standing, whose list has
+ * no «Осталось» column: the heading says once what every row's «0» did (p3-assess craft-4). */
 export const GROUP_WORDS = {
   attention: "Ниже планки или остались critical и major",
+  below: "Ниже планки, critical и major не осталось",
   settled: "Не ниже планки, critical и major не осталось",
 } as const;
 
@@ -445,6 +451,11 @@ export function unparsedText(n: number, { inline = false }: { inline?: boolean }
   const verb = plural(n, ["не разобрана", "не разобраны", "не разобраны"]);
   return `${lines} ${verb} — ${n === 1 ? "она" : "они"} ${inline ? "в тексте отчёта ниже" : `на вкладке «${SECTION_LABELS.FILE}»`}`;
 }
+
+/** The run's own final report, `report.md`: its title in the rail, the picker and the reader (improve-3). */
+export const FINAL_REPORT_TITLE = "Итоговый отчёт прогона";
+/** When it was written, as its line says it: «записан 8 д назад», «записан 16.11 14:43 МСК». */
+export const writtenText = (when: string): string => `записан ${when}`;
 
 /** What the reader says in a running launch's place. */
 export const RUNNING_NOTE = "Отчёт появится, когда запуск закончит: его части и находки прогон разберёт из файла отчёта.";

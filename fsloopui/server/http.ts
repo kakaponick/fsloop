@@ -13,7 +13,7 @@ import { writeCritics } from "./critics.ts";
 import { createEnv, type EnvReader } from "./env.ts";
 import { writeModels } from "./models.ts";
 import type { Refusal } from "./run-settings.ts";
-import type { ServedRun } from "../shared/model.ts";
+import { FINAL_REPORT, type ServedRun } from "../shared/model.ts";
 import { appendVerdicts, isVerdict } from "./verdict.ts";
 
 export interface AppOptions {
@@ -88,7 +88,7 @@ const notFound = (key: string) => json(404, { error: `Прогон ${key} не �
 /** A report's file name: no folder, no traversal — looked up among the run's own launches, never joined into a path. */
 export const REPORT_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*\.md$/;
 
-/** The largest run-settings body read, the models' and the critics' alike: the nine roles, or the 13 lenses and two
+/** The largest run-settings body read, the models' and the critics' alike: the eight roles, or the 13 lenses and two
  * assessments, stay far under it. */
 const SETTINGS_BODY_MAX = 16 * 1024;
 const SETTINGS_TOO_LARGE = "Тело запроса больше 16 КБ";
@@ -224,17 +224,19 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
     return new Response(readFileSync(path), { headers: { "content-type": "image/png", "cache-control": "no-cache" } });
   }
 
-  /** A launch's report as written. The name is matched strictly, then looked up among the reports the run's own
-   * launches name; the path is the model's, never joined from the request. */
+  /** A report as written: a launch's, or the run's own final one. The name is matched strictly, then looked up — the
+   * final report's own name in the model, any other among the reports the run's launches name; the path is the model's,
+   * never joined from the request. */
   function report(url: URL): Response {
     const key = url.searchParams.get("run") ?? "";
     const name = url.searchParams.get("file") ?? "";
     if (!REPORT_NAME.test(name)) return json(400, { error: "Недопустимое имя отчёта" });
     const run = store.run(key);
     if (!run) return notFound(key);
-    const launch = run.launches.find((l) => l.report && basename(l.report) === name);
-    const path = launch?.report ? resolve(run.dir, launch.report) : null;
-    if (!path) return json(404, { error: `Отчёт ${name} не найден в прогоне ${key}`, cause: "ни один запуск прогона не называет этот файл" });
+    const final = name === FINAL_REPORT;
+    const named = final ? run.finalReport && FINAL_REPORT : run.launches.find((l) => l.report && basename(l.report) === name)?.report;
+    const path = named ? resolve(run.dir, named) : null;
+    if (!path) return json(404, { error: `Отчёт ${name} не найден в прогоне ${key}`, cause: final ? "в папке прогона нет итогового отчёта" : "ни один запуск прогона не называет этот файл" });
     // The containment guard: a launch names the file, and its path leaves the run folder (code-verdict cand-4).
     if (!path.startsWith(resolve(run.dir) + sep)) return json(404, { error: `Отчёт ${name} не найден в прогоне ${key}`, cause: "путь отчёта ведёт за папку прогона" });
     try {

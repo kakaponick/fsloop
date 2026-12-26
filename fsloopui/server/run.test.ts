@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, inject, test } from "vitest";
@@ -219,6 +219,26 @@ describe("readRun — the record and its fallbacks", () => {
     expect(run).toMatchObject({ source: "record", closed: true, goal: null, N: null, mode: null, units: [], passes: [] });
     expect(run.launches[0]).toMatchObject({ id: "p1-map-craft-actions-bots", model: null, seconds: null });
     expect(run.findings).toHaveLength(9);
+  });
+
+  test("p3-assess-critic-improve#improve-3: the run's final report by its last write — closed or open; a folder without one, an empty file or a folder of that name has none, and it is no launch", () => {
+    const at = new Date(NOW - 60_000);
+    const write = (dir: string, text = "# Прогон\n\n## Доказательства\n") => {
+      writeFileSync(join(dir, "report.md"), text);
+      utimesSync(join(dir, "report.md"), at, at);
+    };
+    const closed = fixture({ gates: ["integrate", "finish"].map((stage) => ({ stage, green: true, at: "2026-11-16T09:00:00Z" })), record: true });
+    expect(readRun(closed)).not.toHaveProperty("finalReport");
+    write(closed);
+    expect(readRun(closed)).toMatchObject({ source: "record", finalReport: "2026-11-16T09:59:00.000Z", launchCount: 4, errors: [] });
+    const open = fixture({ record: true });
+    write(open);
+    expect(readRun(open)).toMatchObject({ source: "live", finalReport: "2026-11-16T09:59:00.000Z" });
+    write(open, "");
+    expect(readRun(open)).not.toHaveProperty("finalReport");
+    rmSync(join(open, "report.md"));
+    mkdirSync(join(open, "report.md"));
+    expect(readRun(open)).not.toHaveProperty("finalReport");
   });
 
   test("a launch whose report file is gone is an error of that file", () => {

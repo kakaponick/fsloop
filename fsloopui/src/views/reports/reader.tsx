@@ -2,15 +2,15 @@
 // (the description as the title, the way to the previous and the next report right beside it (map cand-4), then one
 // muted line: agent · model · duration · tokens; the launch id and the report's path, which restate the title and the
 // rail's menu, are facts behind «Подробнее» — craft-5), then one fact list of the outcome alone (the state; what still
-// stands, only while anything does, and what was decided; the RESULT, or the verdicts; for a craft report, the scores
-// across stages) with every other fact behind «Подробнее». Then the report's parts as tabs with counts, fixed per agent kind, «Кадры» and
-// «Файл отчёта» last; the strip stays in view while the report scrolls, and what does not fit its width folds into
-// «Ещё N». Bodies are running text at the reading measure, each critic's part led by what it holds; ids in them are
+// stands, only while anything does, and what was fixed; the RESULT, or the verdicts; for a craft report, the scores
+// across stages) with every other fact behind «Подробнее». Then the report's parts as tabs with counts — the ones that
+// hold something as it opens —, «Кадры» and «Файл отчёта» last; the strip stays in view while the report scrolls, and
+// what does not fit its width folds into «Ещё N». The run's own final report is its file alone. Bodies are running text at the reading measure, each critic's part led by what it holds; ids in them are
 // links; the findings are compact rows that expand in place (craft-13: the product first, in the first viewport).
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { Finding, Launch } from "../../../shared/model.ts";
+import { FINAL_REPORT, type Finding, type Launch } from "../../../shared/model.ts";
 import { launchState, launchTook, NOT_RECORDED, SEVERITY, stageOf } from "../../../shared/states.ts";
 import { ago, count, genitive, mskDateTime, mskTime, NOUNS, num, tokens } from "../../../shared/text.ts";
 import { frameSrc } from "@/api";
@@ -50,7 +50,6 @@ import {
   bySeverity,
   compareFindings,
   DECIDED_GLOSSARY,
-  decidedText,
   emptyTabText,
   FILE_TAB,
   isStanding,
@@ -68,11 +67,14 @@ import {
   SECTION_LABELS,
   SECTION_LEADS,
   severityCounts,
+  shownParts,
   STANDING_GLOSSARY,
   uncounted,
+  unfixedText,
   unparsedText,
   verdictCounts,
   verdictText,
+  writtenText,
   type ReportTab,
   type TabBody,
 } from "./sections.ts";
@@ -129,8 +131,17 @@ export function Reader({ run, item, tab, onTab, prev, next, hrefOf, now }: Reade
   const [withState] = useState(() => !l || l.reportMissing);
   return (
     <article data-slot="report-reader" data-report={item.id} aria-labelledby="report-title" className="flex min-w-0 flex-col gap-4 pt-4">
-      <Identity item={item} prev={prev} next={next} hrefOf={hrefOf} />
-      {l ? <Finished run={run} launch={l} item={item} tab={tab} onTab={onTab} now={now} withState={withState} /> : <Running item={item} now={now} />}
+      <Identity item={item} prev={prev} next={next} hrefOf={hrefOf} now={now} />
+      {item.final ? (
+        // the run's own final report (improve-3): no launch wrote it, so it has no facts and no parts — the file as written
+        <section data-slot="report-sections" aria-label={SECTION_LABELS.FILE} className="flex min-w-0 flex-col">
+          <ReportFile run={run} file={FINAL_REPORT} />
+        </section>
+      ) : l ? (
+        <Finished run={run} launch={l} item={item} tab={tab} onTab={onTab} now={now} withState={withState} />
+      ) : (
+        <Running item={item} now={now} />
+      )}
     </article>
   );
 }
@@ -165,7 +176,7 @@ function Neighbours({ prev, next, hrefOf }: { prev: string | null; next: string 
 /** The title, ‹ › right after it (map cand-4), then the meta line. No «отчёт критика» line: the title, the rail's group
  * and «Подробнее» → «Агент» say whose report it is; the id restated the title in pipeline words, and the path's copy
  * is the rail's menu item and a fact behind «Подробнее» (craft-5). */
-function Identity({ item, prev, next, hrefOf }: { item: RailItem; prev: string | null; next: string | null; hrefOf: (id: string) => string }) {
+function Identity({ item, prev, next, hrefOf, now }: { item: RailItem; prev: string | null; next: string | null; hrefOf: (id: string) => string; now: number }) {
   const l = item.launch;
   return (
     <header className="flex min-w-0 flex-col gap-1">
@@ -176,6 +187,11 @@ function Identity({ item, prev, next, hrefOf }: { item: RailItem; prev: string |
         <Neighbours prev={prev} next={next} hrefOf={hrefOf} />
       </div>
       {l && <MetaLine launch={l} />}
+      {item.final && (
+        <p data-slot="report-meta" title={mskDateTime(item.final)} className="m-0 text-muted-foreground tabular-nums">
+          {writtenText(mskTime(item.final, now))}
+        </p>
+      )}
     </header>
   );
 }
@@ -244,7 +260,7 @@ function AgentValue({ kind, agent }: { kind: string; agent: string | null }) {
 }
 
 /** «Осталось»: the findings still standing after the run's decisions, each severity with its dot (craft-1). The row
- * stands only while any does: with none, «Решено» carries the whole outcome (craft-4). */
+ * stands only while any does: with none, «Исправлено» carries the whole outcome (craft-4). */
 function StandingLine({ findings }: { findings: readonly Finding[] }) {
   const counts = severityCounts(findings.filter(isStanding));
   return (
@@ -259,18 +275,18 @@ function StandingLine({ findings }: { findings: readonly Finding[] }) {
   );
 }
 
-/** «Решено»: «30 из 30 находок: исправлено 20 · 10 кандидатов» — every finding that does not stand, each decision
- * named (craft-8), so «Осталось» and this row add up to the report. The total links to «Находки» filtered to this
- * report, only when that list shows the same number (Conventions 7: a critic's ideas are findings there too). */
-function DecidedLine({ run, launch, findings, linkable }: { run: LoadedRun; launch: Launch; findings: readonly Finding[]; linkable: boolean }) {
+/** «Исправлено»: «20 из 30 находок · не исправляются 10 кандидатов» — what was fixed of all the report found, then what
+ * the run decided not to fix, each decision named (craft-8): with «Осталось» the rows add up to the report, and no
+ * «30 из 30» reads as all fixed (p3-assess craft-2). The total links to «Находки» filtered to this report, only when
+ * that list shows the same number (Conventions 7: a critic's ideas are findings there too). */
+function FixedLine({ run, launch, findings, linkable }: { run: LoadedRun; launch: Launch; findings: readonly Finding[]; linkable: boolean }) {
   const navigate = useNavigate();
-  const decided = findings.filter((f) => !isStanding(f));
-  const parts = decidedText(outcomeOf(decided));
+  const { fixed, other } = outcomeOf(findings);
   return (
-    <span data-slot="report-decided" className="tabular-nums">
-      {num(decided.length)} из{" "}
+    <span data-slot="report-fixed" className="tabular-nums">
+      {num(fixed)} из{" "}
       <CountLink count={findings.length} suffix={genitive(findings.length, NOUNS.finding)} linkable={linkable} href={runPath(run.key, { view: "findings" })} onOpen={() => openFindings(run.key, { report: [launch.id] }, navigate)} />
-      {decided.length > 0 && `: ${parts}`}
+      {other.length > 0 && ` · ${unfixedText(other)}`}
     </span>
   );
 }
@@ -292,13 +308,13 @@ function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: L
   if (verdicts) facts.push({ label: SECTION_LABELS.VERDICT, outcome: true, value: <span className="tabular-nums">{verdictText(verdicts)}</span> });
   if (findings.length > 0) {
     if (findings.some(isStanding)) facts.push({ label: labelOf(OUTCOME_WORDS.standing), glossary: STANDING_GLOSSARY, outcome: true, value: <StandingLine findings={findings} /> });
-    facts.push({ label: labelOf(OUTCOME_WORDS.decided), glossary: DECIDED_GLOSSARY, outcome: true, value: <DecidedLine run={run} launch={l} findings={findings} linkable={all === findings.length} /> });
+    facts.push({ label: labelOf(OUTCOME_WORDS.fixed), glossary: DECIDED_GLOSSARY, outcome: true, value: <FixedLine run={run} launch={l} findings={findings} linkable={all === findings.length} /> });
   } else if (kind === "critic" && !verdicts) facts.push({ label: SECTION_LABELS.FINDINGS, outcome: true, value: <Muted>0 — критик не нашёл нарушений</Muted> });
   // a report of one surface its title names («craft accounts») shows the series alone: the key would say it twice (ux 2)
   const named = scored.length === 1 && item.description.split(/\s+/).includes(scored[0].key);
   if (scored.length)
     facts.push({
-      label: "Оценки раздела",
+      label: "Баллы раздела",
       glossary: scoresGlossary(run.bar),
       outcome: true,
       value: (
@@ -371,15 +387,7 @@ function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: L
       {l.reportMissing ? (
         <PartFailed what={`Отчёт ${basename(l.report ?? l.id)}`} cause={error?.cause ?? NOT_RECORDED} />
       ) : (
-        <>
-          {l.unparsed.length > 0 && (
-            <p data-slot="report-unparsed" className="m-0 flex items-center gap-1.5 text-muted-foreground">
-              <Dot tone="neutral" />
-              {unparsedText(l.unparsed.length, { inline: tabs.length === 1 })}
-            </p>
-          )}
-          <Sections run={run} launch={l} tabs={tabs} findings={findings} earlier={earlier} frames={frames} framesTitle={framesTitle} tab={tab} onTab={onTab} now={now} />
-        </>
+        <Sections run={run} launch={l} parts={tabs} findings={findings} earlier={earlier} frames={frames} framesTitle={framesTitle} tab={tab} onTab={onTab} now={now} />
       )}
     </>
   );
@@ -388,7 +396,8 @@ function Finished({ run, launch: l, item, tab, onTab, now, withState }: { run: L
 interface SectionsProps {
   run: LoadedRun;
   launch: Launch;
-  tabs: ReportTab[];
+  /** Every part a report of its kind may hold (`reportTabs`), the empty ones too. */
+  parts: ReportTab[];
   findings: Finding[];
   earlier: Launch | null;
   frames: Frame[];
@@ -404,33 +413,49 @@ interface SectionsProps {
  * reader, so the panel's full basis cannot join its line, then grows over what «Ещё N» leaves. A strip wider than the reader
  * folds its tabs from the right into «Ещё N» — the shared tabs' own overflow (`CountTabs` → overflow; craft-1): the
  * open tab and «Файл отчёта» stay, every label in the strip stays whole. A report whose only part is its file draws no
- * one-tab strip (cand-5): the file reads under the facts. */
-function Sections({ run, launch: l, tabs, findings, earlier, frames, framesTitle, tab, onTab, now }: SectionsProps) {
+ * one-tab strip (cand-5): the file reads under the facts. The strip holds the parts with something in them as the report
+ * opens (`shownParts`, craft-5) and keeps that set while it stays open: a part that empties reads «0» in place, one that
+ * fills joins at the next opening (Strict 1). An address naming a part it does not hold opens the first. */
+function Sections({ run, launch: l, parts, findings, earlier, frames, framesTitle, tab, onTab, now }: SectionsProps) {
+  const [held] = useState(() => new Set(shownParts(l, parts).map((t) => t.id)));
+  const tabs = parts.filter((t) => held.has(t.id));
   const active = tabs.find((t) => t.id === tab) ?? tabs[0];
   const body = (t: ReportTab) => <Body run={run} launch={l} tab={t} findings={findings} earlier={earlier} frames={frames} framesTitle={framesTitle} now={now} />;
+  const unparsed = l.unparsed.length > 0 && (
+    <p data-slot="report-unparsed" className="m-0 flex items-center gap-1.5 text-muted-foreground">
+      <Dot tone="neutral" />
+      {unparsedText(l.unparsed.length, { inline: tabs.length === 1 })}
+    </p>
+  );
   if (tabs.length === 1)
     return (
-      <section data-slot="report-sections" aria-label={active.label} className="flex min-w-0 flex-col">
-        {body(active)}
-      </section>
+      <>
+        {unparsed}
+        <section data-slot="report-sections" aria-label={active.label} className="flex min-w-0 flex-col">
+          {body(active)}
+        </section>
+      </>
     );
   return (
-    <section data-slot="report-sections" aria-label={SECTIONS_LABEL} className="flex min-w-0 flex-wrap items-start">
-      <CountTabs
-        sticky
-        value={active.id}
-        onValueChange={onTab}
-        label={SECTIONS_LABEL}
-        overflow={SECTIONS_OVERFLOW}
-        tabs={tabs.map((t) => ({ value: t.id, label: t.label, count: uncounted(t.id) ? null : t.count }))}
-      >
-        {tabs.map((t) => (
-          <CountTabsContent key={t.id} value={t.id} className="min-w-0 basis-full pt-4">
-            {body(t)}
-          </CountTabsContent>
-        ))}
-      </CountTabs>
-    </section>
+    <>
+      {unparsed}
+      <section data-slot="report-sections" aria-label={SECTIONS_LABEL} className="flex min-w-0 flex-wrap items-start">
+        <CountTabs
+          sticky
+          value={active.id}
+          onValueChange={onTab}
+          label={SECTIONS_LABEL}
+          overflow={SECTIONS_OVERFLOW}
+          tabs={tabs.map((t) => ({ value: t.id, label: t.label, count: uncounted(t.id) ? null : t.count }))}
+        >
+          {tabs.map((t) => (
+            <CountTabsContent key={t.id} value={t.id} className="min-w-0 basis-full pt-4">
+              {body(t)}
+            </CountTabsContent>
+          ))}
+        </CountTabs>
+      </section>
+    </>
   );
 }
 
@@ -604,6 +629,9 @@ const UNDER_STRIP = 48;
 function ReportFile({ run, file }: { run: LoadedRun; file: string }) {
   const r = useReportText(run.key, file, run.version);
   const box = useRef<HTMLDivElement>(null);
+  const text = r.status === "ready" ? r.text : null;
+  // drawn once per text and run, never on a tick of the clock: a run's final report reaches 487 kB and 10 000 cells
+  const written = useMemo(() => text !== null && <RunningText text={text} resolve={resolverFor(run)} renderLink={routerLink} />, [text, run]);
   if (r.status === "loading")
     return (
       <div data-slot="report-file-loading" className="h-48">
@@ -637,7 +665,7 @@ function ReportFile({ run, file }: { run: LoadedRun; file: string }) {
         </nav>
       )}
       <div ref={box} data-slot="report-file" className="min-w-0">
-        <RunningText text={r.text} resolve={resolverFor(run)} renderLink={routerLink} />
+        {written}
       </div>
     </div>
   );

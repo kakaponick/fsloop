@@ -4,10 +4,10 @@
 // frames per finding, surfaces, conventions, the user's verdicts read fresh, per-file errors.
 // A closed run is read from its run.json; an open one is parsed live, falling back to run.json when that fails.
 // Either document is read as `unknown` through the typed readers of record.ts.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { build, collect, HUMAN_VERDICTS, parseCommon, parseVerdict, summarize } from "../../skills/fsloop/fsl.mjs";
-import { RUN_FOLDER, type BarScale, type RunBar, type Convention, type FileError, type Finding, type FindingSource, type JournalEntry, type Launch, type LaunchVerdict, type Run, type RunningLaunch, type Surface, type Unit, type UserVerdict, type VerdictResult } from "../shared/model.ts";
+import { FINAL_REPORT, RUN_FOLDER, type BarScale, type RunBar, type Convention, type FileError, type Finding, type FindingSource, type JournalEntry, type Launch, type LaunchVerdict, type Run, type RunningLaunch, type Surface, type Unit, type UserVerdict, type VerdictResult } from "../shared/model.ts";
 import { agentKind, DECISION, FINDING_STATUS, launchName, launchNames, unitStateOf, type Decision, type FindingStatus, type Verdict } from "../shared/states.ts";
 import { addSpend, spendBy, type Spend } from "../shared/text.ts";
 import { roleModels } from "../shared/models.ts";
@@ -128,6 +128,16 @@ function listShots(runDir: string): string[] {
       .sort();
   } catch {
     return [];
+  }
+}
+
+/** The final report's last write; undefined while the folder holds no such file, or an empty one. */
+function finalReportOf(runDir: string): string | undefined {
+  try {
+    const s = statSync(join(runDir, FINAL_REPORT));
+    return s.isFile() && s.size > 0 ? s.mtime.toISOString() : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -382,6 +392,7 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
   const closed = recorded ? json.closed === true : null;
   const chosen = readModels(runDir);
   const models = roleModels({ defaults: agentDefaults(), choices: chosen.choices, launches, running, error: chosen.error });
+  const finalReport = finalReportOf(runDir);
   const picked = readCritics(runDir);
   const critics = runCritics({ choices: picked.choices, locks: json.critics, launches, running, stages: json.stages, abDefault: abDefault(), error: picked.error, now: json.now });
   return {
@@ -408,6 +419,7 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
     launches,
     running,
     launchCount: launches.length + running.length,
+    ...(finalReport ? { finalReport } : {}),
     spend: doc ? spendOf(doc.raw) : null,
     tokens: { stage: spendBy(rawLaunches, (l) => l.stage, withChildren), kind: spendBy(rawLaunches, (l) => agentKind({ agent: l.agent || null, description: l.description || null }), withChildren) },
     passes: json.passes,

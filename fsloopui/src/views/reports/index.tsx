@@ -1,7 +1,7 @@
-// «Отчёты» (surfaces/reading.md, CHOSEN option 1): a rail of every agent launch of the run, grouped by stage in run
-// order, beside a reader of the chosen one — the answer to «Что написал каждый запуск агента этого прогона? Прочитать
-// целиком и дойти до источника». With no report chosen the reader's place holds the overview: the surfaces below the
-// bar or with a critical or major still standing first, each with what stands, what is fixed and its latest scores.
+// «Отчёты» (surfaces/reading.md, CHOSEN option 1): a rail of every agent launch of the run and of the run's own final
+// report, grouped by stage in run order, beside a reader of the chosen one — the answer to «Что написал каждый запуск
+// агента этого прогона? Прочитать целиком и дойти до источника». With no report chosen the reader's place holds the
+// overview: the surfaces below the bar or with a critical or major still standing first, each with what stands, what is fixed and its latest scores.
 //
 // The URL holds the report (`report=`, pushed) and its tab (`tab=`, replaced); search and the filters are the view's
 // state in the browser (rules/ui → Conventions 12). Back returns to the same report, tab and scroll. New launches
@@ -9,9 +9,10 @@
 // «Отчёт» combobox above the reader (ui → Layout Paradigm 2: a container query).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { FINAL_REPORT } from "../../../shared/model.ts";
 import { NOUNS } from "../../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { CountCombobox, EmptyState, emptyWhen, focusListStop, GROUP_HEADING, HeldStrip, MissingLine, SCROLLER, VIEW_FRAME, type HeldNoun } from "@/ui";
+import { CountCombobox, EmptyState, emptyWhen, focusListStop, GROUP_HEADING, HeldStrip, MissingLine, ScrollBox, SCROLLER, VIEW_FRAME, type HeldNoun } from "@/ui";
 import { AdaptiveToolbar, FilterControl, filterSummary, pushHistory, runQuery, SearchBox, StatusBar, useRunView, useTableView, type FilterDef, type ToolbarItem } from "@/table";
 import { useNow } from "../../app/clock.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
@@ -98,9 +99,11 @@ function Reports({ run }: { run: LoadedRun }) {
   const order = groupsOf(railShown.map((s) => s.item)).flatMap((g) => g.items.map((i) => i.id));
   const at = item ? order.indexOf(item.id) : -1;
   const pathOf = (id: string) => {
-    const l = run.launches.find((x) => x.id === id);
-    return l?.report ? reportPath(run.dir, l.report) : null;
+    const file = id === FINAL_REPORT ? run.finalReport && FINAL_REPORT : run.launches.find((x) => x.id === id)?.report;
+    return file ? reportPath(run.dir, file) : null;
   };
+  // the bar counts launches, as the tab does, and the final report is none (design-6)
+  const launchesShown = q.matched - (kept.has(FINAL_REPORT) && !q.outside.has(FINAL_REPORT) ? 1 : 0);
 
   // ── the reader's scroll, per report and tab ─────────────────────────────────────────────────────
   const reader = useRef<HTMLDivElement>(null);
@@ -198,8 +201,9 @@ function Reports({ run }: { run: LoadedRun }) {
           {/* scroll padding: the sticky stage heading's 28 px, so a focus ↑/↓ moves to is never under it; no top padding,
               which would hold the sticky heading that far down with a row showing over it (craft-9). The scroll
               snaps to a report's top, at its head's foot — 28 px, 48 under a result line, the report's own 20 px
-              margin added — so no resting stop slices a report under a head (p3-verdict craft-2) */}
-          <div data-slot="rail-scroll" className={cn(SCROLLER, "flex-1 snap-y snap-mandatory pb-1", GROUP_HEADING.scrollPad.plain)}>
+              margin added — so no resting stop slices a report under a head (p3-verdict craft-2). The cue marks reports
+              past its foot (the design check of pass 4) */}
+          <ScrollBox slot="rail-scroll" cue={["bottom"]} frameClassName="flex min-h-0 flex-1 flex-col" className={cn(SCROLLER, "flex-1 snap-y snap-mandatory pb-1", GROUP_HEADING.scrollPad.plain)}>
             <Rail
               items={railShown}
               outside={q.outside}
@@ -212,7 +216,7 @@ function Reports({ run }: { run: LoadedRun }) {
               now={now}
               empty={filteredOut ? <EmptyState form="filtered" noun={NOUNS.report} filters={filterSummary(defs, prefs.filters, prefs.search)} onReset={() => setPrefs({ filters: {}, search: "" })} /> : undefined}
             />
-          </div>
+          </ScrollBox>
           <HeldStrip counts={{ fresh, moved, left: 0 }} noun={NOUN} onApply={() => setHeld(placeItems(items, held))} />
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
@@ -237,9 +241,9 @@ function Reports({ run }: { run: LoadedRun }) {
               <Reader key={address ?? item.id} run={run} item={item} tab={tab} onTab={onTab} prev={order[at - 1] ?? null} next={at < 0 ? null : (order[at + 1] ?? null)} hrefOf={hrefOf} now={now} />
             ) : (
               <div className="flex flex-col gap-6 pt-4">
-                {/* the one not-found line of every list, with the rail's report count (craft-11) */}
-                {reportId && <MissingLine kind="report" id={reportId} count={items.length} slot="report-missing" onClose={closeMissing} />}
-                <Overview surfaces={run.surfaces} findings={run.findings} bar={run.bar} tokens={run.tokens} hrefOf={(launch) => (run.launches.some((l) => l.id === launch) ? hrefOf(launch) : null)} />
+                {/* the one not-found line of every list, with the tab's report count (craft-11) */}
+                {reportId && <MissingLine kind="report" id={reportId} count={run.launchCount} slot="report-missing" onClose={closeMissing} />}
+                <Overview closed={run.closed === true} surfaces={run.surfaces} findings={run.findings} bar={run.bar} tokens={run.tokens} hrefOf={(launch) => (run.launches.some((l) => l.id === launch) ? hrefOf(launch) : null)} />
               </div>
             )}
           </div>
@@ -247,7 +251,7 @@ function Reports({ run }: { run: LoadedRun }) {
       </div>
       {/* the total is the run's one launch count, the tab's number (Conventions 3), so the bar says it only while a
           filter narrows the rail (`counted`); a launch still in the strip is counted there and not yet shown */}
-      <StatusBar counted shown={q.matched} total={run.launchCount} noun={NOUNS.launch} updatedAt={isoOf(updated)} now={now} closed={run.closed === true} />
+      <StatusBar counted shown={launchesShown} total={run.launchCount} noun={NOUNS.launch} updatedAt={isoOf(updated)} now={now} closed={run.closed === true} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // A surface's craft scores across the stages that judged it (surfaces/reading.md → BLOCKS 3, 7): «аудит 16 → 17 →
 // 16 из 20, планка 18 · критика 27 → 27 → 29 из 40, планка 36», every number a link to the report of its stage; the
-// number of the report being read is plain and marked as the current one. The reader's «Оценки раздела» row reads
+// number of the report being read is plain and marked as the current one. The reader's «Баллы раздела» row reads
 // them against the bar — the run's own, else impeccable's band (code-48); the overview reads each surface's latest in
 // its own columns. The words live in sections.ts.
 import { Fragment } from "react";
