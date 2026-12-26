@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import "../ui/test-setup.ts";
 import { settle } from "@ui-sdk/core/testing";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { glossaryLines } from "../ui/index.ts";
@@ -91,7 +91,8 @@ describe("a run's row, in words built once (words.ts)", () => {
       tone: "success",
       fact: "2 д назад",
       factTitle: "закрыт 14.11.2026 19:41 МСК",
-      second: { text: `цель достигнута · ${goal}`, title: `цель достигнута · коммиты отправлены · ${settings}\n${goal}` },
+      // calibrate craft-13 · the green dot says the goal was met, the title and the name say it whole: the line is the goal's
+      second: { text: goal, title:`цель достигнута · коммиты отправлены · ${settings}\n${goal}` },
       loud: false,
       third: null,
       // craft-7 · the name carries the settings, and the goal the line starts
@@ -105,6 +106,9 @@ describe("a run's row, in words built once (words.ts)", () => {
     });
     // no goal recorded: the verdict alone
     expect(runRow({ ...met, goal: null }, "closed", NOW).second).toEqual({ text: "цель достигнута", title: `цель достигнута · коммиты отправлены · ${settings}` });
+    expect(runRow({ ...met, outcome: { pushed: false, goalMet: true, held: [] } }, "closed", NOW).second.text).toBe(`цель достигнута · не отправлены · ${goal}`);
+    // calibrate craft-15 · a record that does not say whether the goal was met: never the push in its place
+    expect(runRow({ ...met, outcome: { pushed: true, goalMet: null, held: [] } }, "closed", NOW)).toMatchObject({ tone: "neutral", second: { text: `итог не записан · ${goal}`, title: `итог не записан · коммиты отправлены · ${settings}\n${goal}` } });
     const bare = card({ recorded: false, closed: null, stageLabel: "не записано", mode: null, N: null, K: null, models: [] });
     expect(runRow(bare, "unrecorded", NOW)).toEqual({
       tone: "neutral",
@@ -115,6 +119,41 @@ describe("a run's row, in words built once (words.ts)", () => {
       third: null,
       label: "tga · a1 · не записано: в папке нет run.json",
     });
+  });
+
+  test("craft-11 · a waiting and an open row say their goal in the title and in the name, as a closed row does, so two runs of one project are told apart and a hit of the search in the goal has its reason; its lines stay as they are", () => {
+    const goal = "Bring every section of the admin to the law, one view at a time";
+    const settings = "worktree · до 2 проходов · до 3 юнитов сразу · агенты прогона на claude-opus-5-5";
+    const waiting = card({ goal, lastWriteAt: iso(NOW - 2 * MIN), redGate: GATE });
+    expect(runMatches(waiting, "section law")).toBe(true);
+    const w = runRow(waiting, "waiting", NOW);
+    expect(w.second).toEqual({ text: "проверка этапа не пройдена", title: `проверка этапа не пройдена\n${goal}` });
+    expect(w.label).toBe(`tga · a1 · работает · проверка этапа не пройдена · ${settings} · ${goal}`);
+    const o = runRow(card({ goal, lastWriteAt: iso(NOW - 2 * MIN), units: { committed: 12, implement: 1 }, unitsTotal: 25 }), "open", NOW);
+    expect(o.second).toEqual({ text: "ревью · проход 1 из 2 · 12/25 юнитов", word: "ревью", title: `ревью · проход 1 из 2 · 12 из 25 юнитов закоммичено · 1 в работе\n${goal}` });
+    expect(o.label).toBe(`tga · a1 · работает · ревью · проход 1 из 2 · 12/25 юнитов · ${settings} · ${goal}`);
+  });
+
+  test("calibrate craft-13 · a closed row's goal starts at its first word: a list number and the markdown marks before it are left out, every other word and number stands, and the title keeps the goal as written", () => {
+    const row = (goal: string) => runRow(card({ closed: true, goal, outcome: { pushed: true, goalMet: true, held: [] } }), "closed", NOW).second;
+    for (const [goal, start] of [
+      ["1 Цель прогона — дословно блок «Цель»", "Цель прогона — дословно блок «Цель»"],
+      ["2 Этап 3 плана переноса", "Этап 3 плана переноса"],
+      ["1. Добавить функционал", "Добавить функционал"],
+      ["2) **Рабочее окно** и `docs/plan.md`", "Рабочее окно и `docs/plan.md`"],
+      ["## `/domains` — страница домена", "/domains — страница домена"],
+      ["- исправить находки", "исправить находки"],
+      // a quantity, a year, an abbreviation and an id are the goal's own words
+      ["3 бага в поиске", "3 бага в поиске"],
+      ["2026 Год без падений", "2026 Год без падений"],
+      ["2 PR в main", "2 PR в main"],
+      ["j8 Декомпозировать файлы", "j8 Декомпозировать файлы"],
+      ["-5 % к времени ответа", "-5 % к времени ответа"],
+      ["snake_case в именах", "snake_case в именах"],
+    ]) {
+      expect(row(goal).text).toBe(start);
+      expect(row(goal).title.split("\n")[1]).toBe(goal);
+    }
   });
 
   test("Strict 1 · a row's lines come from its group, never from a live change: a run that closed while held among the open keeps three lines", () => {
@@ -211,10 +250,19 @@ describe("a run's row, in words built once (words.ts)", () => {
 /** jsdom lays nothing out: the sidebar's list is laid as the stylesheet sizes it — a 28 px heading, a 60 px or a 44 px
  * row by its height class — in a scroller `view` px tall at y = 100. A sticky heading stands at the scroller's top plus
  * its own `top`, as the stylesheet computes it once applied, when its place in the flow has scrolled past that; what a
- * sticky block at the list's start holds stands with it. */
-function layOutList(view: number) {
+ * sticky block at the list's start holds stands with it. `font` — the browser's font size: every box is in rem. */
+function layOutList(view: number, font = 16) {
   const original = Element.prototype.getBoundingClientRect;
-  const height = (el: Element) => (el.matches("[data-slot=group-heading]") ? 28 : el.classList.contains("h-15") ? 60 : el.classList.contains("h-11") ? 44 : 32);
+  const offset = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight") as PropertyDescriptor;
+  const height = (el: Element) => ((el.matches("[data-slot=group-heading]") ? 28 : el.classList.contains("h-15") ? 60 : el.classList.contains("h-11") ? 44 : 32) * font) / 16;
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+    configurable: true,
+    get: function (this: HTMLElement) {
+      if (!this.closest("[data-slot=sidebar-list]")) return 0;
+      return this.matches("[data-slot=sidebar-list]") ? view : this.matches("[data-slot=list-row], [data-slot=group-heading]") ? height(this) : 0;
+    },
+  });
+  document.documentElement.style.fontSize = `${font}px`;
   const rect = (top: number, h: number) => ({ top, bottom: top + h, left: 0, right: 320, width: 320, height: h, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
   Element.prototype.getBoundingClientRect = function (this: Element) {
     const scroller = this.closest("[data-slot=sidebar-list]");
@@ -234,6 +282,8 @@ function layOutList(view: number) {
   };
   return () => {
     Element.prototype.getBoundingClientRect = original;
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", offset);
+    document.documentElement.style.fontSize = "";
   };
 }
 
@@ -311,7 +361,7 @@ describe("the sidebar over the fixture root of 63", () => {
     expect(closedLines[0]).toMatch(/^shop \w{8}9 ч назад$/);
     // what the open row's «12/25 юнитов» counts, whole in its title
     const calm = rows().find((r) => r.getAttribute("href") === `/r/${keyOf(24)}`) as HTMLElement;
-    expect(calm.querySelectorAll("[data-slot=list-line] [title]")[1]).toHaveAttribute("title", "ревью · проход 1 из 2 · 0 из 1 юнита закоммичено · 1 в работе");
+    expect(calm.querySelectorAll("[data-slot=list-line] [title]")[1]).toHaveAttribute("title", expect.stringMatching(/^ревью · проход 1 из 2 · 0 из 1 юнита закоммичено · 1 в работе\nRun 24: bring /));
     expect(closedLines[1]).toMatch(/^цель не достигнута · не отправлены · /);
     // code-15 · a moment's title is `mskDateTime`, its year kept within the year («A moment and a span»)
     expect(closed.querySelector("[title^='закрыт ']")).toHaveAttribute("title", expect.stringMatching(/^закрыт \d\d\.\d\d\.\d{4} \d\d:\d\d МСК$/));
@@ -380,7 +430,7 @@ describe("the sidebar over the fixture root of 63", () => {
     const word = facts.previousElementSibling as HTMLElement;
     expect(getComputedStyle(word).textOverflow).toBe("ellipsis");
     expect(laid.get(word) as number, "the stage's word is still told by its start").toBeGreaterThanOrEqual(textWidth("провер…", { size: 12 }));
-    expect(second.querySelector("[title]")).toHaveAttribute("title", "проверка исправлений · проход 3 из 4 · 120 из 128 юнитов закоммичено");
+    expect(second.querySelector("[title]")).toHaveAttribute("title", expect.stringMatching(/^проверка исправлений · проход 3 из 4 · 120 из 128 юнитов закоммичено\nRun 24: bring /));
   });
 
   test("craft-8 · the head keeps the list's scrollbar gutter, so the search and the rows end on one right edge; and so does the foot row", async () => {
@@ -462,7 +512,8 @@ describe("the sidebar over the fixture root of 63", () => {
       await applyStylesheet();
       const stay = all.slice(0, REAL.waiting).map((el) => el.getBoundingClientRect());
       expect(stay.map((s) => [s.top - box.top, s.bottom - box.top])).toEqual([[28, 88], [88, 148]]);
-      expect(r.top).toBeGreaterThanOrEqual(box.top + 148 + 28);
+      // craft-4 · under «Открытые», which stays, and its own heading
+      expect(r.top).toBeGreaterThanOrEqual(box.top + 148 + 2 * 28);
       // the rows are in view, so their count is a plain number: a press on it would change nothing (`ux 2`)
       expect(within(list().querySelector("[data-slot=group-heading]") as HTMLElement).queryByRole("button", { name: "2 прогона" })).toBeNull();
       // revealing moves nothing but the list: focus stays where it was
@@ -482,9 +533,9 @@ describe("the sidebar over the fixture root of 63", () => {
       // craft-5 · the reveal lands on a row boundary: no row is cut at the foot of the headings that stand at the top
       const stuck = [...list().querySelectorAll<HTMLElement>("[data-slot=group-heading]")].filter((h) => h.getBoundingClientRect().top === box.top + (Number.parseFloat(getComputedStyle(h).top) || 0));
       const foot = Math.max(...stuck.map((h) => h.getBoundingClientRect().bottom));
-      expect(foot).toBe(box.top + 148 + 28);
+      expect(foot).toBe(box.top + 148 + 2 * 28);
       // a keyboard step lands a row there too
-      expect(Number.parseFloat(getComputedStyle(list()).scrollPaddingTop)).toBe(148 + 28);
+      expect(Number.parseFloat(getComputedStyle(list()).scrollPaddingTop)).toBe(148 + 2 * 28);
       for (const el of rows().slice(REAL.waiting)) {
         const er = el.getBoundingClientRect();
         expect(er.top < foot && er.bottom > foot, `${el.getAttribute("href")} cut at the headings' foot`).toBe(false);
@@ -494,7 +545,7 @@ describe("the sidebar over the fixture root of 63", () => {
     }
   });
 
-  test("p2-assess-craft-shell#craft-6, p3-decompose-design-check#design-4, design-13: where the waiting rows would take over half of the list, their heading alone stays and its count is the button to them — a click and Enter bring the first waiting run under the heading, focused; no other heading's count is a control", async () => {
+  test("p2-assess-craft-shell#craft-6, p3-decompose-design-check#design-4, design-13: where the waiting rows would take over half of the list, their heading alone stays and its count is the button to them — a click and Enter bring the first waiting run under the heading, focused; past it, only «Открытые», its own runs out of view, has a count that is a control", async () => {
     serveRealShape(fx);
     // two waiting rows are 120 px: past half of 230
     const restore = layOutList(230);
@@ -507,13 +558,13 @@ describe("the sidebar over the fixture root of 63", () => {
       const [waiting, ...rest] = [...list().querySelectorAll<HTMLElement>("[data-slot=group-heading]")];
       const count = within(waiting).getByRole("button", { name: "2 прогона" });
       expect(count).toHaveTextContent(/^2$/);
-      for (const h of rest) expect(within(h).queryByRole("button", { name: /прогон/ })).toBeNull();
+      expect(rest.map((h) => within(h).queryByRole("button", { name: /прогон/ })?.getAttribute("aria-label") ?? null)).toEqual(["4 прогона", null, null]);
       const first = rows()[0];
       expect(first.getBoundingClientRect().bottom).toBeLessThanOrEqual(list().getBoundingClientRect().top + 56);
       await applyStylesheet();
       expect(waiting.getBoundingClientRect().top).toBe(100);
       const opened = rows().find((r) => r.getAttribute("href") === `/r/${REAL.key}`)?.getBoundingClientRect() as DOMRect;
-      expect([opened.top >= 156, opened.bottom <= 330], "the open row whole under both headings").toEqual([true, true]);
+      expect([opened.top >= 184, opened.bottom <= 330], "the open row whole under the three headings").toEqual([true, true]);
       await user.click(count);
       expect(list().scrollTop).toBe(0);
       expect(first.getBoundingClientRect().top).toBe(list().getBoundingClientRect().top + 28);
@@ -529,6 +580,95 @@ describe("the sidebar over the fixture root of 63", () => {
     }
   });
 
+  /** The headings that stand in the list's view, by their labels, each with its top from the list's. */
+  const standing = () => {
+    const box = list().getBoundingClientRect();
+    return [...list().querySelectorAll<HTMLElement>("[data-slot=group-heading]")]
+      .map((h) => ({ label: (h.textContent ?? "").replace(/\d.*$/, ""), top: h.getBoundingClientRect().top - box.top, bottom: h.getBoundingClientRect().bottom - box.top }))
+      .filter((h) => h.top >= 0 && h.bottom <= box.height);
+  };
+
+  test("craft-4 · a closed run revealed at the foot of the closed: «Ждут вас» with its rows, «Открытые» and «Закрытые» each on screen, none laid over another; the «Открытые» count is then the button that brings its runs back, by a click and by Enter — and a plain number while they are in view", async () => {
+    serveRealShape(fx);
+    const restore = layOutList(740);
+    try {
+      const user = userEvent.setup({ delay: null });
+      renderShell(fx.transport, { path: `/r/${REAL.key}` });
+      await ready();
+      await waitFor(() => expect(list().scrollTop).toBeGreaterThan(0));
+      await applyStylesheet();
+      expect(standing().slice(0, 3)).toEqual([
+        { label: "Ждут вас", top: 0, bottom: 28 },
+        { label: "Открытые", top: 148, bottom: 176 },
+        { label: "Закрытые", top: 176, bottom: 204 },
+      ]);
+      const count = () => within(list()).queryByRole("button", { name: "4 прогона" });
+      const first = rows().find((r) => r.getAttribute("data-group") === "open") as HTMLElement;
+      const revealed = list().scrollTop;
+      expect(first.getBoundingClientRect().bottom, "scrolled away").toBeLessThan(list().getBoundingClientRect().top + 176);
+      expect(count()).toHaveTextContent(/^4$/);
+      await user.click(count() as HTMLElement);
+      expect(first.getBoundingClientRect().top - list().getBoundingClientRect().top).toBe(176);
+      expect(first).toHaveFocus();
+      expect(count(), "in view: a press would change nothing (`ux 2`)").toBeNull();
+      // scrolled away by the wheel, and back by the keyboard
+      list().scrollTop = revealed;
+      fireEvent.scroll(list());
+      act(() => (count() as HTMLElement).focus());
+      await user.keyboard("{Enter}");
+      expect(first.getBoundingClientRect().top - list().getBoundingClientRect().top).toBe(176);
+      expect(first).toHaveFocus();
+    } finally {
+      restore();
+    }
+  });
+
+  test("craft-4 · with nothing waiting «Открытые» stands at the list's top and «Закрытые» under it", async () => {
+    fx.answer((path) =>
+      path === "/api/runs"
+        ? fx.app.handle(new Request(`http://127.0.0.1${path}`)).then(async (res) => {
+            const body = (await res.json()) as { list: Parameters<typeof runRow>[0][] };
+            return json(200, { ...body, list: body.list.map((c) => ({ ...c, redGate: null, blocked: [] })) });
+          })
+        : null,
+    );
+    const restore = layOutList(740);
+    try {
+      renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
+      await ready();
+      list().scrollTop = 1200;
+      await applyStylesheet();
+      expect(standing().slice(0, 2)).toEqual([
+        { label: "Открытые", top: 0, bottom: 28 },
+        { label: "Закрытые", top: 28, bottom: 56 },
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  test("craft-14 · with a 20 px browser font the rows and the headings grow, and what stays at the top is measured, not assumed: the later headings stand under the waiting rows, not over them", async () => {
+    serveRealShape(fx);
+    const restore = layOutList(740, 20);
+    try {
+      renderShell(fx.transport, { path: `/r/${REAL.key}` });
+      await ready();
+      await waitFor(() => expect(list().scrollTop).toBeGreaterThan(0));
+      await applyStylesheet();
+      // a heading of 35 px and two rows of 75
+      expect(standing().slice(0, 3)).toEqual([
+        { label: "Ждут вас", top: 0, bottom: 35 },
+        { label: "Открытые", top: 185, bottom: 220 },
+        { label: "Закрытые", top: 220, bottom: 255 },
+      ]);
+      const row = rows().find((r) => r.getAttribute("href") === `/r/${REAL.key}`)?.getBoundingClientRect() as DOMRect;
+      expect(row.top - list().getBoundingClientRect().top).toBeGreaterThanOrEqual(255);
+      expect(row.bottom - list().getBoundingClientRect().top).toBeLessThanOrEqual(740);
+    } finally {
+      restore();
+    }
+  });
+
   test("the search narrows every group, the heading reads «1 из 53»; none — the filtered empty state with «Сбросить поиск»", async () => {
     const user = userEvent.setup();
     renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
@@ -536,7 +676,9 @@ describe("the sidebar over the fixture root of 63", () => {
     const search = within(sidebar()).getByRole("combobox", { name: "Поиск: Проект, id, цель" });
     await user.type(search, keyOf(0).split("/")[1]);
     expect(rows().map((r) => r.getAttribute("href"))).toEqual([`/r/${keyOf(0)}`]);
-    expect(headings()).toEqual(["Закрытые1 из 53"]);
+    // calibrate craft-23 · a search never hides that runs wait: their heading stands, and says the search holds none of them
+    expect(headings()).toEqual(["Ждут вас0 из 2", "Закрытые1 из 53"]);
+    expect(within(list()).queryByRole("button", { name: /из 2 прогонов/ }), "no row to bring back").toBeNull();
     await user.type(search, " zzzz");
     expect(rows()).toEqual([]);
     expect(within(sidebar()).getByText("Нет прогонов, подходящих под поиск")).toBeInTheDocument();

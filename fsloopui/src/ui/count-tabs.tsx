@@ -31,10 +31,11 @@ export interface CountTab {
   count: number | null;
 }
 
-/** A count in its reserved box: tabular numerals in ink-3. */
+/** A count in its reserved box: tabular numerals in ink-3. A tab counts a whole view, and the largest runs hold over a
+ * thousand findings, so its box is four digits wide, a third over the three of every other count (craft-5). */
 export function TabCount({ n }: { n: number | null }) {
   return (
-    <span data-slot="tab-count" className="inline-block min-w-count text-left text-muted-foreground tabular-nums">
+    <span data-slot="tab-count" className="inline-block min-w-[calc(var(--spacing-count)*4/3)] text-left text-muted-foreground tabular-nums">
       {n === null ? "" : num(n)}
     </span>
   );
@@ -70,15 +71,16 @@ export interface CountTabsProps {
   children?: ReactNode;
   /** The strip stays at the top of what scrolls it (the shared sticky form above). */
   sticky?: boolean;
-  /** The sticky strip's: what does not fit folds into «Ещё N» instead of scrolling sideways. The caller lays the strip
-   * in a row that wraps (`flex flex-wrap`) with its panels `basis-full` under it, as the reader; the list sizes itself
+  /** The sticky strip's: what does not fit folds into «Ещё N» instead of scrolling sideways. With `end` the strip's own
+   * row holds «Ещё N» before the controls (craft-10); without it the caller lays the strip in a row that wraps (`flex flex-wrap`) with its panels `basis-full` under it, as the reader; the list sizes itself
    * in that row, so `className` carries only its inset. */
   overflow?: TabsOverflow;
   /** The root's classes; with `sticky`, the strip's own (its inset), since the root draws no box. */
   className?: string;
   /** The sticky strip's: the page's own controls at its free right end, outside the tab list, keeping their width
    * while the tabs scroll sideways — the run page's «Модели агентов» and «Критики прогона» (craft-3). The strip is then
-   * one row: the list and these, on its one rule line. */
+   * one row: the list and these, on its one rule line. `null` — none to show now: the row stays, so the tabs stand where
+   * they will once there are some (craft-16). */
   end?: ReactNode;
 }
 
@@ -113,7 +115,9 @@ const STICKY_MORE = "sticky top-0 z-10 h-10 border-b border-rule bg-background";
 /** A sticky strip with controls at its end: the row is the strip — its ground, its 40 px, its rule line — and the list
  * inside it takes what the controls leave, scrolling sideways when narrow. */
 const STICKY_ROW = "sticky top-0 z-10 flex h-10 w-full max-w-full shrink-0 border-b border-rule bg-background";
-const ROW_LIST = "flex h-full min-w-0 flex-1 items-stretch gap-1 overflow-x-auto overflow-y-hidden";
+/** The list stands a tab's own 8 px into the row's gutter, so its first label and underline start on the page's content
+ * edge (craft-12). */
+const ROW_LIST = "-ml-2 flex h-full min-w-0 flex-1 items-stretch gap-1 overflow-x-auto overflow-y-hidden";
 
 export function CountTabs({ value, onValueChange, tabs, label, children, sticky = false, overflow, className, end }: CountTabsProps) {
   const list = useRef<HTMLDivElement>(null);
@@ -169,26 +173,33 @@ export function CountTabs({ value, onValueChange, tabs, label, children, sticky 
       ))}
     </TabsList>
   );
+  const foldedTabs = overflow && folds.length > 0 && (
+    // in the page's row the row draws the strip's ground, height and rule
+    <div ref={more} data-slot="tabs-more" className={cn("flex w-16 shrink-0 items-center pl-1", !row && STICKY_MORE)}>
+      <Menu label={overflow.label} groups={[folds.map((t) => ({ id: t.value, label: t.count === null ? t.label : `${t.label} ${num(t.count)}`, onSelect: () => onValueChange(t.value) }))]}>
+        <Button variant="ghost" size="sm" aria-label={moreTabsName(folds.length, overflow.noun)} className={cn("w-full px-2 hover:text-foreground", MORE_INK)}>
+          <span>{MORE_TABS}</span> <span className="tabular-nums">{num(folds.length)}</span>
+        </Button>
+      </Menu>
+    </div>
+  );
   return (
     <Tabs value={value} onValueChange={(next) => next !== null && onValueChange(next)} className={cn(sticky ? "contents" : className)}>
       {row ? (
         <div data-slot="tabs-row" className={cn(STICKY_ROW, className)}>
           {strip}
-          <div data-slot="tabs-end" className="flex shrink-0 items-center gap-4 pl-4">
-            {end}
-          </div>
+          {foldedTabs}
+          {end !== null && (
+            <div data-slot="tabs-end" className="flex shrink-0 items-center gap-4 pl-4">
+              {end}
+            </div>
+          )}
         </div>
       ) : (
-        strip
-      )}
-      {overflow && folds.length > 0 && (
-        <div ref={more} data-slot="tabs-more" className={cn("flex w-16 shrink-0 items-center pl-1", STICKY_MORE)}>
-          <Menu label={overflow.label} groups={[folds.map((t) => ({ id: t.value, label: t.count === null ? t.label : `${t.label} ${num(t.count)}`, onSelect: () => onValueChange(t.value) }))]}>
-            <Button variant="ghost" size="sm" aria-label={moreTabsName(folds.length, overflow.noun)} className={cn("w-full px-2 hover:text-foreground", MORE_INK)}>
-              <span>{MORE_TABS}</span> <span className="tabular-nums">{num(folds.length)}</span>
-            </Button>
-          </Menu>
-        </div>
+        <>
+          {strip}
+          {foldedTabs}
+        </>
       )}
       {children}
     </Tabs>

@@ -3,7 +3,7 @@ import "./test-setup.ts";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { applyStylesheet } from "../app/layout-testing.ts";
+import { applyStylesheet, ringRoom } from "../app/layout-testing.ts";
 import { Clamp } from "./clamp.tsx";
 import { longText } from "./test-utils.tsx";
 
@@ -38,8 +38,8 @@ describe("clamp", () => {
   test("text the clamp does not cut is plain text: no trigger", () => {
     render(<Clamp what="цель прогона">Короткая цель</Clamp>);
     expect(screen.queryByRole("button")).toBeNull();
-    // cut at two lines' height; nothing laid over the text
-    expect(screen.getByText("Короткая цель")).toHaveClass("max-h-[calc(var(--clamp-lines)*1lh)]", "overflow-hidden");
+    // cut at two lines' height, the ring's room round them aside; nothing laid over the text
+    expect(screen.getByText("Короткая цель")).toHaveClass("max-h-[calc(var(--clamp-lines)*1lh+--spacing(1))]", "overflow-hidden");
     expect(document.querySelector("[data-slot=clamp]")).toHaveClass("[--clamp-lines:2]");
     expect(document.querySelector("[data-slot=clamp-end]")).toBeNull();
   });
@@ -60,8 +60,63 @@ describe("clamp", () => {
     expect(spacer).toHaveAttribute("data-slot", "clamp-spacer");
     expect(spacer).toHaveClass("float-right", "h-[calc((var(--clamp-lines)-1)*1lh)]");
     expect(spacer.nextElementSibling).toBe(end);
-    expect(box).toHaveClass("max-h-[calc(var(--clamp-lines)*1lh)]", "overflow-hidden");
+    expect(box).toHaveClass("max-h-[calc(var(--clamp-lines)*1lh+--spacing(1))]", "overflow-hidden");
     expect(box).toHaveTextContent(goal.slice(0, 120));
+  });
+
+  test("craft-6, craft-9 · the box that cuts the lines leaves the ring of «развернуть» whole — 2 px past them on every side, its height its lines and that room — and is as wide as its lines, never wider than the clamp, so the trigger ends where they do", async () => {
+    heights = { scroll: 900, client: 52 };
+    render(
+      <Clamp what="цель прогона" className="text-base">
+        {"Run 10: bring the «roles» and «users» pages to the law.\nKeep every fact.\nNo new direction."}
+      </Clamp>,
+    );
+    const trigger = screen.getByRole("button", { name: "Развернуть цель прогона" });
+    expect(trigger).toHaveClass("focus-visible:ring-2");
+    const box = trigger.closest("[data-slot=clamp-end]")?.parentElement as HTMLElement;
+    await applyStylesheet();
+    expect(ringRoom(box)).toEqual({ overflow: "hidden", padding: ["2px", "2px", "2px", "2px"], margin: ["-2px", "-2px", "-2px", "-2px"] });
+    const s = getComputedStyle(box);
+    // two lines of 24 px at base
+    expect(s.maxHeight).toBe("52px");
+    expect(s.width).toBe("fit-content");
+    expect(s.overflowWrap, "a long path breaks instead of widening the box").toBe("anywhere");
+  });
+
+  test("craft-13 · a redraw with the same text measures nothing: one observer for the clamp's life, no width read; a text that changed in place is measured again, once drawn", () => {
+    const kept = window.ResizeObserver;
+    const client = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+    let observers = 0;
+    let reads = 0;
+    window.ResizeObserver = class extends kept {
+      constructor(cb: ResizeObserverCallback) {
+        super(cb);
+        observers++;
+      }
+    };
+    Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => (reads++, 0) });
+    try {
+      // a new function and new nodes on every render, as the run page's 15 s clock draws them
+      const line = (cause: string) => (
+        <Clamp lines={1} what="«Ждёт вас»" trigger="показать">
+          {() => <span>{cause}</span>}
+        </Clamp>
+      );
+      const view = render(line("нет решения по находке"));
+      expect([observers, reads > 0]).toEqual([1, true]);
+      reads = 0;
+      for (let tick = 0; tick < 3; tick++) view.rerender(line("нет решения по находке"));
+      expect([observers, reads]).toEqual([1, 0]);
+      expect(screen.queryByRole("button")).toBeNull();
+      heights = { scroll: 60, client: 24 };
+      view.rerender(line("нет решения по находке, записанной вчера"));
+      expect(observers).toBe(1);
+      expect(screen.getByRole("button", { name: "показать" })).toBeInTheDocument();
+    } finally {
+      window.ResizeObserver = kept;
+      if (client) Object.defineProperty(HTMLElement.prototype, "scrollWidth", client);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollWidth");
+    }
   });
 
   test("shell#craft-7 · «… развернуть» sits on the cut line: it takes the clamped text's own size and line height, so its line box is the text's", () => {
@@ -180,9 +235,11 @@ describe("clamp", () => {
     const cut = ask.closest(".overflow-hidden") as HTMLElement;
     expect(cut).not.toContainElement(screen.getByRole("button", { name: "ещё 1 · показать" }));
     await applyStylesheet();
+    expect(ringRoom(cut)).toEqual({ overflow: "hidden", padding: ["2px", "2px", "2px", "2px"], margin: ["-2px", "-2px", "-2px", "-2px"] });
+    // craft-8 · the box takes its line's width and gives way when the room is short, so « · ещё 1 · показать» follows the
+    // line at once, never at the column's edge
     const s = getComputedStyle(cut);
-    expect([s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft]).toEqual(["2px", "2px", "2px", "2px"]);
-    expect([s.marginTop, s.marginRight, s.marginBottom, s.marginLeft]).toEqual(["-2px", "-2px", "-2px", "-2px"]);
+    expect([s.flexGrow, s.flexShrink, s.minWidth]).toEqual(["0", "1", "0px"]);
   });
 
   test("craft-1 · a one-line clamp notices a cut inside its line — a part cut at its end, the caller knowing of no more: its trigger stands, and the keyboard opens the part whole", async () => {

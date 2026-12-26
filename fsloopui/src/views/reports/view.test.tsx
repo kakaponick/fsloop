@@ -1333,7 +1333,7 @@ describe("the strict rules (rules/ui → Strict)", () => {
     expect(document.querySelector("[data-slot=rail-scroll]")).toHaveClass("[scrollbar-gutter:stable]");
     expect(document.querySelector("[data-slot=report-reader-scroll]")).toHaveClass("[scrollbar-gutter:stable]");
     expect(bar()).toHaveClass("h-8", "shrink-0");
-    for (const c of document.querySelectorAll("[data-slot=report-sections] [data-slot=tab-count]")) expect(c).toHaveClass("min-w-count", "tabular-nums");
+    for (const c of document.querySelectorAll("[data-slot=report-sections] [data-slot=tab-count]")) expect(c).toHaveClass("min-w-[calc(var(--spacing-count)*4/3)]", "tabular-nums");
     // a filter's trigger hugs the value the user picked — the change is the user's own click (ui → Widths; f9)
     expect(document.querySelector("[data-toolbar-item=filter-agent]")).toBeInTheDocument();
     expect(document.querySelector("[data-toolbar-item=filter-agent] [data-slot=toolbar-sizer]")).toBeNull();

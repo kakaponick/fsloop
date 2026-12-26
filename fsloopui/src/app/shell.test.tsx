@@ -158,9 +158,18 @@ describe("the shell's walk", () => {
     // The card comes with the list, which the server answers after its first walk (improve-17): the failed run's
     // answer, given at once here, may come first.
     await waitFor(() => expect(fact("Этап")).toBe("ревью · проход 1 из 2"));
+    // craft-16 · a run that is not read has no settings to open: no control stands whose dialog would load without end
+    expect(screen.queryByRole("button", { name: /Модели агентов|Критики прогона/ })).toBeNull();
+    // the strip keeps its row, so the tabs stand where they will once the run is read
+    const row = () => screen.getByRole("tablist", { name: "Разделы прогона" }).closest("[data-slot=tabs-row]");
+    const kept = row();
+    expect(kept).not.toBeNull();
     app.answer(null);
     await user.click(within(body()).getByRole("button", { name: "Повторить" }));
     await loaded();
+    expect(row()).toBe(kept);
+    expect(screen.getByRole("button", { name: "Модели агентов" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Критики прогона" })).toBeInTheDocument();
   });
 
   test("9 · a folder without run.json opens: identity, «не записано» with a neutral dot, the views empty because not yet", async () => {
@@ -186,10 +195,11 @@ describe("the shell's walk", () => {
     expect(sidebar().querySelector("[data-slot=sidebar-list]")).toBeNull();
     expect(within(sidebar()).getByRole("button", { name: "Прогоны · 4" })).toHaveAttribute("aria-expanded", "false");
     expect(sidebar().compareDocumentPosition(screen.getByRole("main")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // review craft-3 cand-9 · on a page at least 40 rem tall the view takes what the header and its tabs leave, so its
+    // calibrate craft-19 · at every width: a wide window 650 px tall is a short page too (42 rem — 672 px)
+    // review craft-3 cand-9 · on a page at least that tall the view takes what the header and its tabs leave, so its
     // pager and status bar stand in the first viewport (900 × 900); only on a shorter page is the page the one scroller,
     // its gutter kept, the view the page's height under the strip, the header (no cap of its own) scrolling away.
-    const SHORT = "[@media(max-width:979px)_and_(max-height:40rem)]";
+    const SHORT = "[@media(max-height:42rem)]";
     const main = screen.getByRole("main");
     expect(main).toHaveClass("overflow-y-auto", `${SHORT}:[scrollbar-gutter:stable]`, `${SHORT}:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)]`);
     expect(main.className).not.toMatch(/(^| )max-\[979px\]:\[--view-flex/);
@@ -229,6 +239,11 @@ describe("the shell's walk", () => {
     const app = open({ empty: true });
     renderShell(app.transport, { path: "/" });
     expect(await screen.findByText(emptyRootText([app.root]))).toBeInTheDocument();
-    expect(within(sidebar()).getByText("Прогонов пока нет")).toBeInTheDocument();
+    // calibrate craft-24 · said once, by the page's title: the sidebar's list is empty beside it
+    expect(screen.getAllByText("Прогонов пока нет")).toEqual([screen.getByRole("heading", { level: 1 })]);
+    expect(sidebar().querySelector("[data-slot=sidebar-list]")).toHaveTextContent(/^$/);
+    // nor does a search kept from another day blame itself for a list that is empty without it
+    await userEvent.type(within(sidebar()).getByRole("combobox", { name: /^Поиск/ }), "admin");
+    expect(sidebar().querySelector("[data-slot=sidebar-list]")).toHaveTextContent(/^$/);
   });
 });

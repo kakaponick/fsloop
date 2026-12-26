@@ -142,7 +142,9 @@ function Lead({ lead }: { lead: LeadFact }) {
       <dt className="title-xl text-ink-2 after:content-[':']">{lead.label}</dt>
       <dd className="m-0 min-w-0 title-xl break-words text-foreground">{lead.value}</dd>
       {lead.detail && (
-        <dd data-slot="fact-lead-detail" className="m-0 basis-full text-sm text-ink-2">
+        // `min-w-0`: a wrapping row's item is as wide as its longest line otherwise, so a line would run past the column
+        // instead of being cut in it (craft-1)
+        <dd data-slot="fact-lead-detail" className="m-0 min-w-0 basis-full text-sm text-ink-2">
           {lead.detail}
         </dd>
       )}

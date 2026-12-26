@@ -3,13 +3,13 @@
 // visible line: the text wraps around it, so the line ends on a whole word and nothing is drawn over a glyph; it takes
 // the text's own size and line height, so it sits on that line (shell#craft-7). The box is cut at its lines' height
 // before the trigger arrives, so its arrival never changes the box (Strict 1). Its lines are one custom property,
-// `--clamp-lines`, so a caller may set them by its container — the run's goal: one line, two from a 60 rem header.
+// `--clamp-lines`, so a caller may set them by its container — the run's goal: one line, more beside the facts.
 // It is ui-sdk's collapsible: «развернуть» and «свернуть» are its triggers, the open region its panel, a scroll box
 // with a height cap. Its one-line form with the caller's trigger words holds «Ждёт вас»'s causes: the first on the
 // line, then «ещё N · показать» — or «показать» alone where the one cause is cut at its end (craft-1). That form floats
 // nothing: the text comes before its trigger in the page as on the line, so Tab meets the line's own controls first.
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger, createCollapsibleController } from "@ui-sdk/react/collapsible";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { LinkButton } from "./link-button.tsx";
 import { ScrollBox } from "./overflow-cue.tsx";
@@ -18,13 +18,19 @@ import { ScrollBox } from "./overflow-cue.tsx";
 const LINES = { 1: "[--clamp-lines:1]", 2: "[--clamp-lines:2]", 3: "[--clamp-lines:3]", 4: "[--clamp-lines:4]" } as const;
 /** A card's clamp: the library's ellipsis, there is no trigger to make room for. */
 const CLAMPS = { 1: "line-clamp-1", 2: "line-clamp-2", 3: "line-clamp-3", 4: "line-clamp-4" } as const;
-/** An expandable clamp: cut at its lines' height (in the text's own line height), the trigger floated into the last
- * line by a spacer one line shorter than the box. */
-const BOX = "max-h-[calc(var(--clamp-lines)*1lh)]";
+/** A box that cuts its text and holds a control: its clip stands 2 px past the text on every side, the width of the
+ * control's focus ring, and takes none of the layout's room (craft-6). */
+export const RING_ROOM = "-m-0.5 p-0.5";
+/** An expandable clamp's box: cut at its lines' height (in the text's own line height) and that room. */
+const CUT = cn("max-h-[calc(var(--clamp-lines)*1lh+--spacing(1))] overflow-hidden", RING_ROOM);
+/** Its lines: the box is as wide as the longest, so the trigger floated into the last one — by a spacer one line
+ * shorter than the box — ends where they do, not at the column's edge (craft-9). A word longer than the column breaks
+ * (`wrap-anywhere`), so the box is never wider than it. */
+const LINES_BOX = cn(CUT, "w-fit wrap-anywhere");
 const SPACER = "h-[calc((var(--clamp-lines)-1)*1lh)]";
-/** The one-line form's box: its clip stands 2 px past the line on every side, the width of the focus ring of a control
- * inside it, and takes none of the layout's room. */
-const ONE_LINE = "-m-0.5 max-h-[calc(1lh+--spacing(1))] min-w-0 flex-1 overflow-hidden p-0.5";
+/** Its one-line form: the box takes its line's width and gives way when the room is short, the trigger right after it
+ * (craft-8). */
+const ONE_LINE = cn(CUT, "min-w-0");
 
 export interface ClampProps {
   /** The text, or — when its open form differs (links once the run is read) — a function of the clamp's state. */
@@ -68,7 +74,17 @@ export function Clamp({ children: content, lines = 2, expandable = true, what, t
     const observer = new ResizeObserver(() => setHides(cuts(el)));
     observer.observe(el);
     return () => observer.disconnect();
-  }, [open, expandable, content]);
+  }, [open, expandable]);
+
+  // A text that changes in place may leave the box its size, which the observer never tells: it is measured again
+  // before it is painted — and only then, since a redraw brings new nodes with the same text (craft-13).
+  const drawn = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    const text = el ? el.textContent : null;
+    if (el && drawn.current !== null && drawn.current !== text) setHides(cuts(el));
+    drawn.current = text;
+  }, [content, open, expandable, hides]);
 
   // the clamp's two triggers stand in different places, «развернуть» on the cut line and «свернуть» under the open
   // region, so the one pressed leaves the page: the collapsible's own focus goes to the one that replaced it
@@ -116,7 +132,7 @@ export function Clamp({ children: content, lines = 2, expandable = true, what, t
             {hides && end("shrink-0")}
           </div>
         ) : (
-          <div ref={box} className={cn("overflow-hidden", BOX)}>
+          <div ref={box} className={LINES_BOX}>
             {hides && (
               <>
                 <span aria-hidden="true" data-slot="clamp-spacer" className={cn("float-right", SPACER)} />

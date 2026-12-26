@@ -16,6 +16,7 @@ import type { RunCard } from "../../shared/model.ts";
 import { NOT_RECORDED } from "../../shared/states.ts";
 import { duration, mskDateTime, mskTime } from "../../shared/text.ts";
 import { ASK_LINE, Clamp, Dash, Dot, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
+import { RING_ROOM } from "../ui/clamp.tsx";
 import type { LoadedRun } from "../views/index.ts";
 import { cn } from "@/lib/utils";
 import { resolverFor, routerLink } from "./links.tsx";
@@ -43,13 +44,15 @@ import {
   waitsMoreText,
   type LeadRead,
   type RunLead,
+  type SettingsKind,
   type WaitCause,
 } from "./words.ts";
 
-/** One line of a value, cut at the end, the whole of it in its title. */
-function One({ title, mono = false, children }: { title?: string; mono?: boolean; children: ReactNode }) {
+/** One line of a value, cut at the end, the whole of it in its title. `ring` — it holds a control, whose focus ring the
+ * cut leaves whole. */
+function One({ title, mono = false, ring = false, children }: { title?: string; mono?: boolean; ring?: boolean; children: ReactNode }) {
   return (
-    <span title={title} className={cn("block truncate", mono && "font-mono text-xs")}>
+    <span title={title} className={cn("block truncate", mono && "font-mono text-xs", ring && RING_ROOM)}>
       {children}
     </span>
   );
@@ -168,26 +171,36 @@ function LeftLink({ runKey, text }: { runKey: string; text: string }) {
 }
 
 /** The lead's second line, one line cut at its end, the whole in its title: its parts joined by « · », an amber part
- * with its dot (verdict craft-2), what was left a link to it (shell craft-2). */
-function LeadLine({ lead, runKey }: { lead: RunLead; runKey: string }) {
+ * with its dot (verdict craft-2), what was left a link to it (shell craft-2), the settings that did not take a button to
+ * their dialog (craft-21). */
+function LeadLine({ lead, runKey, onSettings }: { lead: RunLead; runKey: string; onSettings?: (kind: SettingsKind) => void }) {
   return (
-    <One title={lead.line.map((p) => p.title ?? p.text).join(" · ")}>
-      {lead.line.map((p, i) => (
-        <Fragment key={p.text}>
-          {i > 0 && " · "}
-          {p.left ? (
-            <LeftLink runKey={runKey} text={p.text} />
-          ) : p.tone ? (
-            // inline, never a box of its own: a line too short cuts its words, not the whole part
-            <span data-slot="lead-alert">
-              <Dot tone={p.tone} className="mr-2" />
-              {p.text}
-            </span>
-          ) : (
-            p.text
-          )}
-        </Fragment>
-      ))}
+    <One ring title={lead.line.map((p) => p.title ?? p.text).join(" · ")}>
+      {lead.line.map((p, i) => {
+        const { opens } = p;
+        return (
+          <Fragment key={p.text}>
+            {i > 0 && " · "}
+            {p.left ? (
+              <LeftLink runKey={runKey} text={p.text} />
+            ) : p.tone ? (
+              // inline, never a box of its own: a line too short cuts its words, not the whole part
+              <span data-slot="lead-alert">
+                <Dot tone={p.tone} className="mr-2" />
+                {opens && onSettings ? (
+                  <LinkButton className="text-sm" onClick={() => onSettings(opens)}>
+                    {p.text}
+                  </LinkButton>
+                ) : (
+                  p.text
+                )}
+              </span>
+            ) : (
+              p.text
+            )}
+          </Fragment>
+        );
+      })}
     </One>
   );
 }
@@ -218,12 +231,14 @@ export interface RunFactsOptions {
   run?: LoadedRun | null;
   /** The connection is lost: `now` is the data's time. */
   lost?: boolean;
+  /** Opens a settings dialog of the run; absent while the page shows neither. */
+  onSettings?: (kind: SettingsKind) => void;
 }
 
 /** The run's lead, its outcome rows and the facts behind «Подробнее». «Подробнее» opens with the settings; the agents'
  * models and the run's critics are the page's own controls at the tab strip's end (run-page.tsx; craft-3), and a row
  * with no fact to show — no worktree, no session recorded — is left out (improve-7). */
-export function runFacts(card: RunCard, now: number, { run = null, lost = false }: RunFactsOptions = {}): { lead: LeadFact; facts: Fact[]; more: Fact[] } {
+export function runFacts(card: RunCard, now: number, { run = null, lost = false, onSettings }: RunFactsOptions = {}): { lead: LeadFact; facts: Fact[]; more: Fact[] } {
   const live = livenessShown(card, now, lost);
   const activity: Fact = { label: "Активность", outcome: true, glossary: LIVENESS_GLOSSARY, value: <Liveness live={live} lastWriteAt={card.lastWriteAt} now={now} /> };
   const folder: Fact = { label: "Папка прогона", value: <PathValue path={card.dir} /> };
@@ -239,7 +254,7 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
     ) : (
       l.value
     ),
-    detail: l.causes ? <Waits causes={l.causes} asked={leadText(l)} session={card.sessions.at(-1) ?? null} run={run} /> : l.line.length ? <LeadLine lead={l} runKey={card.key} /> : null,
+    detail: l.causes ? <Waits causes={l.causes} asked={leadText(l)} session={card.sessions.at(-1) ?? null} run={run} /> : l.line.length ? <LeadLine lead={l} runKey={card.key} onSettings={onSettings} /> : null,
   };
 
   if (!card.recorded) return { lead, facts: [activity], more: [...(card.mode ? [settingsFact(card)] : []), folder] };

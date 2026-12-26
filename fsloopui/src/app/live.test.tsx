@@ -93,6 +93,26 @@ describe("the live store", () => {
     expect([...sidebar().querySelectorAll("[data-slot=group-heading]")].map((h) => h.textContent)).toEqual(["Ждут вас1", "Открытые1", "Закрытые1"]);
   });
 
+  test("calibrate craft-18 · below 980 px the band and the list it opens count one order: a run that starts to wait while the popover is closed stands under «Ждут вас» as it opens; one that starts under the open list waits in its strip, and the band says no more than the list", async () => {
+    const user = userEvent.setup();
+    const app = open();
+    renderShell(app.transport, { path: `/r/${keyOf(24)}`, wide: false });
+    await user.click(await within(sidebar()).findByRole("button", { name: "Прогоны · 3" }));
+    const popover = () => screen.queryByRole("dialog", { name: "Прогоны" });
+    const headings = () => [...(popover() as HTMLElement).querySelectorAll("[data-slot=group-heading]")].map((h) => h.textContent);
+    await waitFor(() => expect(headings()).toEqual(["Открытые2", "Закрытые1"]));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(popover()).toBeNull());
+    app.write(3, "units.md", UNITS_BLOCKED);
+    await user.click(await within(sidebar()).findByRole("button", { name: "Прогоны · 1 ждёт вас" }));
+    await waitFor(() => expect(headings()).toEqual(["Ждут вас1", "Открытые1", "Закрытые1"]));
+    expect((popover() as HTMLElement).querySelector("[data-slot=held-strip] button")).toBeNull();
+    app.write(24, "units.md", UNITS_BLOCKED);
+    expect(await within(popover() as HTMLElement).findByRole("button", { name: "1 прогон сместился · показать" })).toBeInTheDocument();
+    expect(headings()).toEqual(["Ждут вас1", "Открытые1", "Закрытые1"]);
+    expect(sidebar().querySelector("[data-slot=band] button")).toHaveTextContent(/^Прогоны · 1 ждёт вас$/);
+  });
+
   test("the open run re-reads in place: the view keeps its node, the focus stays, no loading state comes back", async () => {
     const app = open();
     const { container } = renderShell(app.transport, { path: `/r/${keyOf(24)}` });

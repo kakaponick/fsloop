@@ -7,9 +7,9 @@ import { settle } from "@ui-sdk/core/testing";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { NOUNS } from "../../shared/text.ts";
-import { applyStylesheet, flexLines, stripLayout, usedBlockSize } from "../app/layout-testing.ts";
+import { applyStylesheet, flexLines, leftEdge, stripLayout, usedBlockSize } from "../app/layout-testing.ts";
 import { CountTabs, CountTabsContent, TAB_INK, ZERO_TAB } from "./count-tabs.tsx";
 
 const tabs = [
@@ -31,7 +31,7 @@ describe("tabs with counts in the new world", () => {
       // the tab fills the strip's 40 px down to its rule; the underline sits on the rule's top edge
       expect(tab).toHaveClass("h-full", "text-sm", "font-normal", "data-[selected]:text-foreground", "after:h-0.5", "after:bottom-0", "data-[selected]:after:bg-pencil");
       expect(tab.className).not.toMatch(/font-(?:medium|semibold|bold)/);
-      expect(tab.querySelector("[data-slot=tab-count]")).toHaveClass("min-w-count", "tabular-nums", "text-muted-foreground");
+      expect(tab.querySelector("[data-slot=tab-count]")).toHaveClass("min-w-[calc(var(--spacing-count)*4/3)]", "tabular-nums", "text-muted-foreground");
     }
     expect(all[1]).toHaveAttribute("aria-selected", "true");
     expect(all[1]).toHaveAttribute("data-selected");
@@ -59,6 +59,55 @@ describe("tabs with counts in the new world", () => {
     const { container } = render(<CountTabs sticky value="units" onValueChange={() => {}} tabs={tabs} label="Отчёт" />);
     expect(container.querySelector("[data-slot=tabs-row]")).toBeNull();
     expect(screen.getByRole("tablist", { name: "Отчёт" })).toHaveClass("sticky", "border-b");
+  });
+
+  test("craft-12 · in the page's row the first tab's label starts on the row's content edge, where the title, the goal and the view start: the tabs stand their own 8 px into the gutter; with no controls to show the row stays, and draws no empty box", async () => {
+    const { rerender } = render(<CountTabs sticky value="units" onValueChange={() => {}} tabs={tabs} label="Разделы прогона" className="px-4" end={<button type="button">Модели агентов</button>} />);
+    await applyStylesheet();
+    const list = screen.getByRole("tablist", { name: "Разделы прогона" });
+    const row = list.closest("[data-slot=tabs-row]") as HTMLElement;
+    const first = within(list).getAllByRole("tab")[0];
+    expect(getComputedStyle(row).paddingLeft).toBe("16px");
+    expect(leftEdge(first, row) + Number.parseFloat(getComputedStyle(first).paddingLeft)).toBe(16);
+    rerender(<CountTabs sticky value="units" onValueChange={() => {}} tabs={tabs} label="Разделы прогона" className="px-4" end={null} />);
+    expect(screen.getByRole("tablist", { name: "Разделы прогона" }).closest("[data-slot=tabs-row]")).toBe(row);
+    expect(row.querySelector("[data-slot=tabs-end]")).toBeNull();
+  });
+
+  test("calibrate craft-5 · a tab's count keeps room for four digits — the largest real run has 1054 findings —, so neither the run's load nor a live 999 → 1000 moves the tabs after it", async () => {
+    render(<CountTabs value="findings" onValueChange={() => {}} tabs={[{ value: "findings", label: "Находки", count: 1054 }, ...tabs.slice(1)]} label="Разделы прогона" />);
+    await applyStylesheet();
+    for (const tab of screen.getAllByRole("tab")) {
+      const box = getComputedStyle(tab.querySelector("[data-slot=tab-count]") as HTMLElement);
+      // three digits of the shared count box, and a third of it more
+      expect(box.getPropertyValue("--spacing-count")).toBe("3ch");
+      // jsdom takes 1ch as half the font size: 6.5 px at sm, so four digits are 26 px
+      expect(box.minWidth).toBe("26px");
+    }
+  });
+
+  test("calibrate craft-10 · the page's row folds the tabs its controls leave no room for into «Ещё N», between the list and the controls: no tab is out of view in a strip that scrolls sideways", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+    // four tabs of 100 px with their gaps do not fit 380
+    const spy = stripLayout(380, () => 100);
+    try {
+      render(<CountTabs sticky value="units" onValueChange={onValueChange} tabs={tabs} label="Разделы прогона" end={<button type="button">Модели агентов</button>} overflow={{ label: "Другие разделы прогона", noun: ["раздел прогона", "раздела прогона", "разделов прогона"] }} />);
+      const list = screen.getByRole("tablist", { name: "Разделы прогона" });
+      expect(within(list).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Находки723", "Юниты42"]);
+      const more = screen.getByRole("button", { name: "Ещё 2 раздела прогона" });
+      const row = list.closest("[data-slot=tabs-row]") as HTMLElement;
+      expect([...row.children].map((el) => el.getAttribute("data-slot"))).toEqual(["tabs-list", "tabs-more", "tabs-end"]);
+      // the row draws the ground and the rule: «Ещё N» none of its own
+      expect(more.closest("[data-slot=tabs-more]")).not.toHaveClass("border-b");
+      await user.click(more);
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Соглашения 0", "Журнал"]);
+      await user.click(within(menu).getByRole("menuitem", { name: "Журнал" }));
+      expect(onValueChange).toHaveBeenCalledWith("journal");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("a click and ←/→ choose a tab; its panel shows, the others are gone", async () => {

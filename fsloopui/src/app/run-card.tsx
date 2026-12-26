@@ -2,8 +2,8 @@
 // настройки текущего прогона 3. состояние текущего прогона»): one `ListRow`, one link as a whole with nothing focusable
 // inside (rules/ui → Conventions 8). An open run's row is three lines, 60 px — project · id with its liveness, what
 // waits in ink-1 or its stage, its pass and its units, its settings; a closed run's two, 44 px — project · id with its
-// age since close, its verdict and the start of its goal (the whole verdict and the settings in the line's title). The
-// margin's dot is the row's state. Its lines come from its group, never from a live change, so a held row keeps its
+// age since close, its verdict unless the goal was met and pushed, which the green dot says, and the start of its goal
+// (the whole verdict and the settings in the line's title). The margin's dot is the row's state. Its lines come from its group, never from a live change, so a held row keeps its
 // height (rules/ui → Strict 1); the open run wears the pencil bar, a changed one the edge mark.
 import { Link } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";

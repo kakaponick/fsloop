@@ -446,7 +446,7 @@ describe("tabs with counts", () => {
     const list = screen.getByRole("tablist", { name: "Разделы прогона" });
     const triggers = within(list).getAllByRole("tab");
     expect(triggers.map((t) => t.textContent)).toEqual(["Находки723", "Юниты42", "Отчёты97", "Соглашения0", "Журнал"]);
-    for (const t of triggers) expect(t.querySelector('[data-slot="tab-count"]')).toHaveClass("min-w-count", "tabular-nums");
+    for (const t of triggers) expect(t.querySelector('[data-slot="tab-count"]')).toHaveClass("min-w-[calc(var(--spacing-count)*4/3)]", "tabular-nums");
     expect(triggers[0]).toHaveAttribute("aria-selected", "true");
     await applyStylesheet();
     const ink = (el: Element) => getComputedStyle(el).color;

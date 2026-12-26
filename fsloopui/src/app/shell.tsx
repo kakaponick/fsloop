@@ -46,12 +46,12 @@ export function Shell() {
     <EnvProvider>
       <div data-slot="shell" className="grid h-dvh grid-rows-[auto_minmax(0,1fr)] min-[980px]:grid-cols-[var(--spacing-sidebar)_minmax(0,1fr)] min-[980px]:grid-rows-1">
         <Sidebar openKey={openKey} band={!wide} envOpen={pathname === ENV_PATH} />
-        {/* Below the breakpoint on a short page the page is one scroller and its view's flex basis is the page's height
+        {/* On a short page, at every width (craft-19), the page is one scroller and its view's flex basis is the page's height
             less the tab strip (`--view-flex`, read by the run page's view region); else the view takes the rest. The
             page's gutter is then the one reserved: the view drops its own (`--view-gutter`, craft-17). */}
         <main
           data-slot="page"
-          className="@container/page flex min-h-0 min-w-0 flex-col overflow-y-auto bg-background [@media(max-width:979px)_and_(max-height:40rem)]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)] [@media(max-width:979px)_and_(max-height:40rem)]:[--view-gutter:auto] [@media(max-width:979px)_and_(max-height:40rem)]:[scrollbar-gutter:stable]"
+          className="@container/page flex min-h-0 min-w-0 flex-col overflow-y-auto bg-background [@media(max-height:42rem)]:[--view-flex:0_0_calc(100%_-_var(--spacing)*10)] [@media(max-height:42rem)]:[--view-gutter:auto] [@media(max-height:42rem)]:[scrollbar-gutter:stable]"
         >
           <Routes>
             <Route path="/" element={<Home />} />

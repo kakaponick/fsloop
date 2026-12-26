@@ -132,8 +132,8 @@ export function flexLines(row: Element, width: number): Map<Element, { line: num
 }
 
 /** A tab's box as measured on p1-verdict-reports-reader.png: «Находки 30» takes 102 px with its 4 px gap — 47 px of
- * padding, gap and the count's three-digit box, and about 7.3 px a letter. */
-export const tabWidth = (label: string) => 47 + 7.3 * label.length;
+ * padding, gap and the count's box at three digits, 7.5 px more at its four, and about 7.3 px a letter. */
+export const tabWidth = (label: string) => 54.5 + 7.3 * label.length;
 
 /** A folding `CountTabs` strip as the browser would measure it, which jsdom does not: the strip's room is the list and
  * its «Ещё N» box together — the list, flexible, takes what the 64 px box leaves — and each tab is `width(label)` px,
@@ -228,6 +228,21 @@ export function contentWidth(el: Element): number {
   if (flexRowBox) return pad + (px(s.columnGap) ?? 0) * Math.max(0, kids.length - 1) + widths.reduce((a, b) => a + b, 0);
   if (s.display.startsWith("inline")) return pad + widths.reduce((a, b) => a + b, 0);
   return pad + Math.max(0, ...widths);
+}
+
+/** The width an item standing alone on its line of a wrapping row takes in `width` px (Flexbox §9.7): its basis, never
+ * under its min-width — and an automatic one is its text whole, on one line (§4.5), a cut inside it included. */
+export function ownLineWidth(el: Element, width: number): number {
+  const s = getComputedStyle(el);
+  const basis = s.flexBasis.endsWith("%") ? (width * Number.parseFloat(s.flexBasis)) / 100 : (px(s.flexBasis) ?? 0);
+  return Math.max(basis, px(s.minWidth) ?? textWidth(el.textContent ?? "", { size: px(s.fontSize) ?? 13 }));
+}
+
+/** The room a box's clip leaves round its content for a focus ring — padding, taken back by the same margin so the
+ * layout keeps its places: `[top, right, bottom, left]` of each. */
+export function ringRoom(box: Element): { overflow: string; padding: string[]; margin: string[] } {
+  const s = getComputedStyle(box);
+  return { overflow: s.overflow, padding: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft], margin: [s.marginTop, s.marginRight, s.marginBottom, s.marginLeft] };
 }
 
 /** The widths a flex row gives its items in `width` px of content box (Flexbox §9.7): each from its content, within

@@ -4,7 +4,7 @@
 // draws from the card the list already holds, so it stands before the run is read; the view's region is at its final
 // size from the first paint and holds «Загрузка…» until then. Not found and a read error are the frame's own states.
 // The frame draws no status bar: each view renders the table kit's, from `useDataAge`.
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,7 @@ import { useLiveStore, useRun, useRuns } from "./live.tsx";
 import { useShellClock } from "./lost-connection.tsx";
 import { runPath, splitKey, viewOf } from "./routes.ts";
 import { useRunTitle } from "./title.ts";
-import { CRITICS_TITLE, GOAL_WHAT, goalLines, MODELS_LABEL, RUN_FACTS, RUN_VIEW, RUN_VIEWS, runNotFound, runPart, stageWord } from "./words.ts";
+import { CRITICS_TITLE, GOAL_WHAT, goalLines, MODELS_LABEL, OTHER_VIEWS, RUN_FACTS, RUN_VIEW, RUN_VIEW_FORMS, RUN_VIEWS, runNotFound, runPart, stageWord, type SettingsKind } from "./words.ts";
 
 /** The run page's «Подробнее»: open or closed as the operator left it on this run (FactList keeps it by `useFold`), so
  * opening it on one run leaves every other run's header as it was (review craft-2 cand-2). */
@@ -55,15 +55,16 @@ export function RunPage({ runKey }: { runKey: string }) {
   if (!card && list.status !== "error" && state.status !== "error") return <Loading className="flex-1" />;
 
   const openView = (next: string) => navigate(runPath(runKey, { view: next === "findings" ? undefined : next }));
+  // a run that is not read has no settings to open: their dialogs would load without end (craft-16)
+  const settings = Boolean(card?.recorded) && state.status !== "error";
 
   return (
     <>
-      {card ? <RunHeader card={card} run={run} now={now} lost={lost} /> : <Identity project={project} id={id} />}
-      <ViewTabs run={run} view={view} onView={openView} settings={card?.recorded ? <RunSettings run={run} now={now} /> : undefined}>
+      {card ? <RunHeader card={card} run={run} now={now} lost={lost} settings={settings} /> : <Identity project={project} id={id} />}
+      <ViewTabs run={run} view={view} onView={openView} settings={settings ? <RunSettings run={run} now={now} /> : null}>
         {/* The chosen tab's panel (p3-assess craft-6): one node for every view, so a screen reader is told which region
             the tabs change. The view takes what the header leaves (`1 1 0%`), or — where the shell scrolls the page as
-            one — the page's height under the tab strip (`--view-flex`, set by the shell on a short page below its
-            breakpoint). */}
+            one — the page's height under the tab strip (`--view-flex`, set by the shell on a short page). */}
         <CountTabsContent
           value={view}
           ref={keepViewEdge}
@@ -156,16 +157,18 @@ function Title({ project, id }: { project: string; id: string }) {
  * fact list opens on its lead row at the display step, so the state and what to do lead the first viewport; what is
  * decided by least folds behind «Подробнее», so the view keeps the page — the header with its tabs about 230 px at
  * 1440 and 270 px under the band at 900 (`ux 9`; findings#craft-3). */
-function RunHeader({ card, run, now, lost }: { card: RunCard; run: LoadedRun | null; now: number; lost: boolean }) {
-  const { lead, facts, more } = runFacts(card, now, { run, lost });
+function RunHeader({ card, run, now, lost, settings }: { card: RunCard; run: LoadedRun | null; now: number; lost: boolean; settings: boolean }) {
+  const { lead, facts, more } = runFacts(card, now, { run, lost, onSettings: settings ? openSettings : undefined });
   const fold = factsFold(card.key);
   const ref = useHeldOnClose(card.closed === true, fold);
+  // decided as the page opens: a run that closes under it keeps the lines the operator reads (rules/ui → Strict 1)
+  const [goalRoom] = useState<keyof typeof GOAL_ROOM>(() => (card.recorded && !card.closed ? (lead.detail ? 4 : 3) : 2));
   return (
     <header ref={ref} data-slot="run-header" className={cn("@container/header", HEADER)}>
       <div className="grid items-start gap-3 @min-[52rem]/header:grid-cols-[minmax(0,1fr)_var(--spacing-facts)] @min-[52rem]/header:items-baseline @min-[52rem]/header:gap-x-8">
         <div data-slot="run-identity" className="min-w-0">
           <Title project={card.project} id={card.id} />
-          <Goal goal={run ? run.goal : card.goal} run={run} />
+          <Goal goal={run ? run.goal : card.goal} run={run} room={goalRoom} />
         </div>
         <FactList lead={lead} facts={facts} more={more} foldKey={fold} label={RUN_FACTS} />
       </div>
@@ -213,11 +216,19 @@ function useHeldOnClose(closed: boolean, foldKey: string) {
   return ref;
 }
 
-/** The goal clamped to two lines, each of its own lines kept — from the card's first lines before the run is read,
- * the same lines after; «развернуть» once the whole goal is here and the clamp hides some of it; expanded, the goal
+/** The goal's lines beside the facts, as many as their column is tall, so the header grows by none (craft-10): an open
+ * run's facts leave room for four — three while its lead has no second line —, a closed run's for two. */
+const GOAL_ROOM = {
+  2: "@min-[52rem]/header:[--clamp-lines:2]",
+  3: "@min-[52rem]/header:[--clamp-lines:3]",
+  4: "@min-[52rem]/header:[--clamp-lines:4]",
+} as const;
+
+/** The goal clamped to its lines — one where the facts stand under it, `room` beside them —, each of its own lines kept
+ * — from the card's first lines before the run is read, the same lines after; «развернуть» once the whole goal is here and the clamp hides some of it; expanded, the goal
  * is running text with its line breaks and lists, in a capped region that scrolls inside. The cut lines stay ragged:
  * Clamp's floated end holds «… развернуть» at the last one's end (craft-verdict-4). */
-function Goal({ goal, run }: { goal: string | null; run: LoadedRun | null }) {
+function Goal({ goal, run, room }: { goal: string | null; run: LoadedRun | null; room: keyof typeof GOAL_ROOM }) {
   if (!goal)
     return (
       <p className="m-0 mt-1 text-sm">
@@ -225,7 +236,7 @@ function Goal({ goal, run }: { goal: string | null; run: LoadedRun | null }) {
       </p>
     );
   return (
-    <Clamp what={GOAL_WHAT} expandable={run !== null} className="mt-1 max-w-measure text-base text-ink-2 [--clamp-lines:1] @min-[52rem]/header:[--clamp-lines:2]">
+    <Clamp what={GOAL_WHAT} expandable={run !== null} className={cn("mt-1 max-w-measure text-base text-ink-2 [--clamp-lines:1]", GOAL_ROOM[room])}>
       {/* The clamp shows the lines, its open region the running text: one class each, read off the clamp's state —
           ui-sdk's `data-open` on its root. */}
       <span data-slot="goal-line" className="whitespace-pre-line in-[[data-slot=clamp][data-open]]:hidden">
@@ -240,12 +251,12 @@ function Goal({ goal, run }: { goal: string | null; run: LoadedRun | null }) {
   );
 }
 
-function ViewTabs({ run, view, onView, settings, children }: { run: LoadedRun | null; view: ViewId; onView: (view: string) => void; settings?: ReactNode; children: ReactNode }) {
+function ViewTabs({ run, view, onView, settings, children }: { run: LoadedRun | null; view: ViewId; onView: (view: string) => void; settings: ReactNode; children: ReactNode }) {
   const tabs = VIEWS.map((v) => ({ value: v.id, label: v.label, count: run ? v.count(run) : null }));
   // Sticky: where the shell scrolls the page as one, the strip stays at the top once the header has scrolled away —
   // the tabs' own sticky form, 40 px high (the shell's page height under it counts on it).
   return (
-    <CountTabs sticky value={view} onValueChange={onView} tabs={tabs} label={RUN_VIEWS} className={cn(GUTTER, VIEW_EDGE)} end={settings}>
+    <CountTabs sticky value={view} onValueChange={onView} tabs={tabs} label={RUN_VIEWS} className={cn(GUTTER, VIEW_EDGE)} end={settings} overflow={{ label: OTHER_VIEWS, noun: RUN_VIEW_FORMS }}>
       {children}
     </CountTabs>
   );
@@ -256,11 +267,19 @@ function ViewTabs({ run, view, onView, settings, children }: { run: LoadedRun | 
  * the run has a record — on a closed run the dialog reads only. What each is set to, and a file that cannot be read,
  * is the dialog's to say; a setting a launch contradicted is the lead's. */
 function RunSettings({ run, now }: { run: LoadedRun | null; now: number }) {
-  const trigger = (name: string) => <LinkButton className="text-sm whitespace-nowrap">{name}</LinkButton>;
+  const trigger = (kind: SettingsKind, name: string) => (
+    <LinkButton data-settings={kind} className="text-sm whitespace-nowrap">
+      {name}
+    </LinkButton>
+  );
   return (
     <>
-      <ModelsDialog run={run} now={now} trigger={trigger(MODELS_LABEL)} />
-      <CriticsDialog run={run} now={now} trigger={trigger(CRITICS_TITLE)} />
+      <ModelsDialog run={run} now={now} trigger={trigger("models", MODELS_LABEL)} />
+      <CriticsDialog run={run} now={now} trigger={trigger("critics", CRITICS_TITLE)} />
     </>
   );
 }
+
+/** The lead's «2 настройки не сработали» presses the dialog's own control (craft-21): the dialog keeps one opener, and
+ * gives the focus back to the button that was pressed. */
+const openSettings = (kind: SettingsKind) => document.querySelector<HTMLElement>(`[data-slot=tabs-end] [data-settings=${kind}]`)?.click();
