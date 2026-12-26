@@ -19,8 +19,8 @@ import { Dash, FactList, Fold, GlossaryTooltip, HeldStrip, NotRecorded, PartFail
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { ExpandingFindings } from "@/finding/expanding.tsx";
 import { ShortIds, shortIds } from "@/finding/cells.tsx";
+import { useCellCut } from "@/table/cell-cut.tsx";
 import { ObjectLink } from "../../app/links.tsx";
-import { useTitleCut } from "./columns.tsx";
 import { useHeld } from "./held.ts";
 import { briefFailure, checkGroups, closingIds, launchRows, waitsOf, type CheckLine } from "./query.ts";
 import { briefPart, CHECK_HEAD, closesTitle, FACT, HELD_NOUN, LAUNCH_HEAD, LAUNCH_STATE_GLOSSARY, LOG_LINE_GLOSSARY, LOG_WORD, PROVENANCE_FOLD, PROVENANCE_LABEL, SECTION, SECTION_NONE } from "./words.ts";
@@ -306,7 +306,7 @@ function Checks({ unit, checks, now, id }: { unit: Unit; checks: readonly UnitCh
 
 export function UnitDetail({ run, unit, checks, now, commitInRow = true }: UnitDetailProps) {
   const base = `unit-${unit.id}`;
-  const headed = useTitleCut(unit.id) || !unit.title;
+  const headed = useCellCut(unit.id) || !unit.title;
   // the fact rows this open shows, whatever a live change or a resize makes of them (Strict 1)
   const [kept] = useState<ReadonlyMap<string, string>>(() => new Map(factRows(run, unit, commitInRow).flatMap((r) => (r.holds ? [[r.key, r.label ?? FACT[r.key]] as const] : []))));
   // how the unit was produced (ux 9 → Provenance): open while it is in work, waits or is blocked; once committed,

@@ -1,15 +1,16 @@
 // The finding article (surfaces/findings.md → BLOCKS → FindingDetail; rules/ui → Tables 3, Layout 5, 7): what a
 // finding's row expands into, in «Находки», under a unit in «Юниты» and in a report in «Отчёты» — one article for
 // all three (j12). A fact line; then the text as the critic wrote it, split once by the server into «Наблюдение»,
-// «Правка», «Вопрос, который закрывает», «Правило» — or one «Текст находки» where the line has no split, never a
-// section twice; then the run's decision with its units, the user's verdict and the frames the text cites.
+// «Правка», the user's question it answers, «Правило» — or one «Текст находки» where the line has no split, never a
+// section twice, nor the sentence its row shows whole; then the run's decision with its units, the user's verdict and the frames the text cites.
 import { CopyIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Finding, Run } from "../../shared/model.ts";
 import { DECISION, FINDING_STATUS, stageOf, UNIT_STATE, type Decision, type FindingStatus } from "../../shared/states.ts";
 import { frameSrc } from "@/api";
 import { cn } from "@/lib/utils";
-import { Button, copyLabel, copyText, FrameStrip, Hint, NotRecorded, PLACE_WHAT, RunningText, StatusDot, type Frame } from "@/ui";
+import { useCellCut } from "@/table/cell-cut.tsx";
+import { Button, copyLabel, copyText, FrameStrip, Hint, NotRecorded, PLACE_WHAT, rowLine, RunningText, StatusDot, type Frame } from "@/ui";
 import { ObjectLink, resolverFor, routerLink } from "../app/links.tsx";
 import { SeverityCell } from "./cells.tsx";
 import { DONE_STATES, FIX_STATES } from "./facets.ts";
@@ -24,8 +25,12 @@ export interface FindingArticleProps {
   verdict?: ReactNode;
   /** The shared clock, for the saved verdict's time. */
   now: number;
-  /** The article is a table row's detail: the row right above shows the severity, so the fact line leaves it out. */
+  /** The article is a row's detail: the row right above shows the severity, the state and the sentence, so the article
+   * leaves out what it says whole (ux 2). */
   inRow?: boolean;
+  /** Whether that row shows the run's state; where it does not — «Состояние» yielded to the box or was hidden —
+   * «Решение прогона» says it. */
+  stateInRow?: boolean;
   /** The report the article is read inside (its launch id): a finding of it leaves «отчёт» out — a link to the page the
    * user is on carries nothing (ux 2). */
   report?: string;
@@ -58,6 +63,12 @@ export function textSections(f: Pick<Finding, "rule" | "observation" | "fix" | "
   if (f.rule) out.push({ title: SECTION.rule, text: f.rule });
   return out;
 }
+
+/** A text as a row's sentence reads it: one plain line, no colon at its end (`firstSentence`). */
+const asSentence = (text: string): string => rowLine(text).replace(/\s*:$/, "");
+
+/** Whether a section only repeats the sentence of the row above it: the critic's whole observation is that sentence. */
+const repeatsRow = (f: Pick<Finding, "summary">, s: { title: string; text: string }): boolean => (s.title === SECTION.observation || s.title === SECTION.whole) && asSentence(s.text) === asSentence(f.summary);
 
 function Section({ title, children, id }: { title: string; children: ReactNode; id: string }) {
   return (
@@ -174,18 +185,18 @@ function decisionFacts(f: Finding) {
   return { differs, more: differs !== null || f.units.length > 0 || Boolean(f.duplicateOf || f.repeatedBy || f.why) };
 }
 
-/** «Решение прогона»: the state in full — left out in a row's detail, whose row shows it right above (ux 2) —, the run's
+/** «Решение прогона»: the state in full — left out in a detail whose row shows it right above (ux 2) —, the run's
  * decision where it reads otherwise, each unit that fixes it with its state, then the run's why. */
-function Decision({ run, finding: f, inRow }: { run: ArticleRun; finding: Finding; inRow: boolean }) {
+function Decision({ run, finding: f, withState }: { run: ArticleRun; finding: Finding; withState: boolean }) {
   const status = FINDING_STATUS[f.effectiveStatus];
   const { differs } = decisionFacts(f);
   const units = f.units.map((id) => ({ id, unit: run.units.find((u) => u.id === id) ?? null }));
   return (
     <div className="flex flex-col gap-1.5">
-      {(!inRow || differs) && (
+      {(withState || differs) && (
         <p className="m-0 flex flex-wrap items-center gap-x-2">
-          {!inRow && <StatusDot state={status} form="full" />}
-          {!inRow && differs && <Sep />}
+          {withState && <StatusDot state={status} form="full" />}
+          {withState && differs && <Sep />}
           {differs && <span className="text-muted-foreground">решение: {differs.full}</span>}
         </p>
       )}
@@ -231,8 +242,12 @@ function Decision({ run, finding: f, inRow }: { run: ArticleRun; finding: Findin
   );
 }
 
-export function FindingArticle({ run, finding: f, verdict, now, inRow = false, report, className }: FindingArticleProps) {
-  const sections = textSections(f);
+export function FindingArticle({ run, finding: f, verdict, now, inRow = false, stateInRow = inRow, report, className }: FindingArticleProps) {
+  // the row's sentence said again only where its cell cut it, measured as the row opened (craft-5, design-10)
+  const cut = useCellCut(f.id);
+  const all = textSections(f);
+  const sections = inRow && !cut ? all.filter((s) => !repeatsRow(f, s)) : all;
+  const withState = !stateInRow;
   // the verdict under its own heading: the control where the view writes it, else the saved one read-only
   const shownVerdict = verdict ?? (f.verdict ? <p className="m-0">{verdictValue(f.verdict, now)}</p> : null);
   const resolve = resolverFor(run);
@@ -244,14 +259,13 @@ export function FindingArticle({ run, finding: f, verdict, now, inRow = false, r
       {/* from 52 rem the decision and the verdict stand beside the text; the frames follow the text in its own column's
           flow, so no row of the grid waits on the side column's height (map craft-8) */}
       <div className="grid items-start gap-x-10 gap-y-4 @min-[52rem]/finding:grid-cols-[minmax(0,var(--container-measure))_minmax(16rem,1fr)]">
-        <div data-slot="finding-text" className="flex min-w-0 flex-col gap-3">
-          {sections.length ? (
-            sections.map((s, i) => (
-              <Section key={s.title} title={s.title} id={`${base}-t${i}`}>
-                <RunningText text={s.text} resolve={resolve} renderLink={routerLink} />
-              </Section>
-            ))
-          ) : (
+        <div data-slot="finding-text" className="flex min-w-0 flex-col gap-3 empty:hidden">
+          {sections.map((s, i) => (
+            <Section key={s.title} title={s.title} id={`${base}-t${i}`}>
+              <RunningText text={s.text} resolve={resolve} renderLink={routerLink} />
+            </Section>
+          ))}
+          {!all.length && (
             <Section title={SECTION.whole} id={`${base}-t0`}>
               <NotRecorded />
             </Section>
@@ -266,9 +280,9 @@ export function FindingArticle({ run, finding: f, verdict, now, inRow = false, r
         </div>
         <div data-slot="finding-side" className="flex min-w-0 flex-col gap-4">
           {/* a row's detail whose decision adds nothing to the row's state draws no heading over nothing */}
-          {(!inRow || decisionFacts(f).more) && (
+          {(withState || decisionFacts(f).more) && (
             <Section title={SECTION.decision} id={`${base}-d`}>
-              <Decision run={run} finding={f} inRow={inRow} />
+              <Decision run={run} finding={f} withState={withState} />
             </Section>
           )}
           {shownVerdict && (

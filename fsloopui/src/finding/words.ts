@@ -9,7 +9,7 @@ import { count, genitive, mskTime, NOUNS, num } from "../../shared/text.ts";
 export const SECTION = {
   observation: "Наблюдение",
   fix: "Правка",
-  question: "Вопрос, который закрывает правка",
+  question: "Вопрос пользователя экрана, на который отвечает правка",
   rule: "Правило",
   /** The text when the report's line has no split: one section, never a repeated one. */
   whole: "Текст находки",
@@ -22,9 +22,12 @@ export const SECTION = {
  * craft-3: the block says «решение» once). */
 export const DECISION_WHY = "почему";
 
-/** The «ID» header's glossary (ux 0: an internal id is explained in place): the form the cells show, true on every row —
- * the local part whole after the report part's ellipsis at the column's width (craft-1, design-6). */
-export const ID_GLOSSARY: readonly { value: string; meaning: string }[] = [{ value: "…#craft-1", meaning: "id находки в её отчёте; отчёт и весь id — в подсказке ячейки" }];
+/** The «ID» header's glossary (ux 0: an internal id is explained in place): the two parts the cells show (craft-1), and
+ * the pass that opens the report's part where reports of several passes share a name. */
+export const ID_GLOSSARY: readonly { value: string; meaning: string }[] = [
+  { value: "shell#craft-3", meaning: "отчёт, где записана находка, и её номер в этом отчёте" },
+  { value: "p2-shell#craft-3", meaning: "то же, отчёт из второго прохода прогона" },
+];
 
 /** The fact line's labels: «уверенность критика», «охват правки» (the raw value's title — the line's own words name
  * them: «критик скорее уверен», «правка в общем компоненте»), «отчёт …», «этап проход 1 · карта», «место src/…». */

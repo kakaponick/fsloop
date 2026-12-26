@@ -4,7 +4,7 @@
 // names a preset of filters: choosing one replaces the filters and leaves sort, columns and search alone; filters
 // changed by hand read «Свой набор».
 import { CountCombobox, CountSelect, SELECT_MAX_OPTIONS, type CountOption } from "@/ui";
-import { normalizeFilters, presetDetail, presetOf, type FilterDef, type Filters, type Preset } from "./query.ts";
+import { normalizeFilters, presetDetail, type FilterDef, type Filters, type Preset } from "./query.ts";
 
 /** The select's value for «Все»: a select cannot hold an empty value. */
 export const ANY = "*";
@@ -43,7 +43,8 @@ export function FilterControl<R>({ def, value, counts, onChange, className }: Fi
 
 export interface PresetSelectProps {
   presets: readonly Preset[];
-  filters: Filters;
+  /** The preset the filters are now (`presetOf`); null — «Свой набор». */
+  current: Preset | null;
   /** The query's rows per preset; absent while the rows load. */
   counts: Readonly<Record<string, number>> | undefined;
   onChoose: (preset: Preset) => void;
@@ -52,8 +53,7 @@ export interface PresetSelectProps {
 
 /** «Вид» (Conventions 16): the named slices with their counts, each with what it holds as its muted second part where
  * its label does not say it (improve-4); «Свой набор» while the filters match none. */
-export function PresetSelect({ presets, filters, counts, onChoose, className }: PresetSelectProps) {
-  const current = presetOf(filters, presets);
+export function PresetSelect({ presets, current, counts, onChoose, className }: PresetSelectProps) {
   const options: CountOption[] = presets.map((p) => ({ value: p.id, label: p.label, detail: presetDetail(p), count: counts?.[p.id] }));
   if (!current) options.push({ value: CUSTOM_PRESET, label: CUSTOM_LABEL });
   return (
@@ -85,11 +85,15 @@ export function presetFills<R>(preset: Preset, defs: readonly FilterDef<R>[]): s
   return defs.flatMap((def) => (active[def.id] ? optionLabels(def, active[def.id]) : []));
 }
 
-/** The active filters and the search in words, for the filtered-to-none state: «Серьёзность: major, critical». */
-export function filterSummary<R>(defs: readonly FilterDef<R>[], filters: Filters, search: string): string[] {
+/** The active filters and the search in words, for the filtered-to-none state: «Серьёзность: major, critical». A filter
+ * only presets set reads as the operator sees and clears it — «Вид: Без оценки», the preset `named` (design-3). A label
+ * with a «·» of its own («craft · shell») stands in quotes, since «·» parts the filters. */
+export function filterSummary<R>(defs: readonly FilterDef<R>[], filters: Filters, search: string, named?: Preset | null): string[] {
   const active = normalizeFilters(filters);
+  const quoted = (label: string) => (label.includes(" · ") ? `«${label}»` : label);
   const out: string[] = [];
-  for (const def of defs) if (active[def.id]) out.push(`${def.label}: ${optionLabels(def, active[def.id]).join(", ")}`);
+  if (named && defs.some((def) => def.byPreset && active[def.id])) out.push(`${PRESET_LABEL}: ${named.label}`);
+  for (const def of defs) if (active[def.id] && !def.byPreset) out.push(`${def.label}: ${optionLabels(def, active[def.id]).map(quoted).join(", ")}`);
   if (search.trim()) out.push(`${SEARCH_WORD}: «${search.trim()}»`);
   return out;
 }

@@ -37,7 +37,7 @@ describe("the kit's tables at the production shape (Done-criterion 4)", () => {
         .filter((p) => p.visible)
         .map((p) => p.column);
       expect(fitsRegion(shown, widths, box), `findings at ${viewport}`).toBe(true);
-      expect(fitsRegion(UNIT_COLUMNS, mergeWidths(UNIT_COLUMNS, null), box), `units at ${viewport}`).toBe(true);
+      expect(fitsRegion(UNIT_COLUMNS.filter((c) => !c.hidden), mergeWidths(UNIT_COLUMNS, null), box), `units at ${viewport}`).toBe(true);
     }
     for (const columns of [FINDING_COLUMNS, UNIT_COLUMNS] as const) {
       expect(() => assertLayout(columns)).not.toThrow();

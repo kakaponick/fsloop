@@ -38,8 +38,8 @@ export const FACT = {
   brief: "Бриф юнита",
 } as const;
 
-/** «Закрывает находку», «Закрывает находки»; none — «Не закрывает ни одной находки». No number: the row right above
- * counts them in «major+» and «minor», and the list under the heading is their count (ux 2; craft-6). */
+/** «Закрывает находку», «Закрывает находки»; none — «Не закрывает ни одной находки». No number: the list under the
+ * heading is their count (ux 2; craft-6). */
 export const closesTitle = (n: number): string => (n === 0 ? "Не закрывает ни одной находки" : n === 1 ? "Закрывает находку" : "Закрывает находки");
 
 /** A check's last outcome: the words of shared/states.ts's check-outcome map (code-10). */
@@ -99,8 +99,8 @@ export const OPEN_FINDINGS = "Открыть находки юнита";
 
 /** The age's entry in the state column's glossary: what «· 12 мин» counts (ui → Glossary: a cell's second part). */
 export const AGE_ENTRY: GlossaryEntry = { value: "· 12 мин", meaning: "сколько прошло с запуска исполнителя или с последней проверки" };
-export const MAJOR_ENTRY: GlossaryEntry = { value: "major+", meaning: "major и выше: находки critical и major, которые закрывает юнит" };
-export const MINOR_ENTRY: GlossaryEntry = { value: "minor", meaning: "находки minor, которые закрывает юнит" };
+/** «Закрывает»'s term: the severities its cells count. */
+export const MAJOR_ENTRY: GlossaryEntry = { value: "major+", meaning: "major и выше: находки critical и major" };
 export const PASS_ENTRY: GlossaryEntry = { value: "Проход", meaning: "круг этапов прогона, в котором прогон завёл юнит" };
 export const LAUNCHES_ENTRY: GlossaryEntry = { value: "Запуски", meaning: "сколько раз прогон запускал агентов для этого юнита" };
 

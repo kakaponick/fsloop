@@ -85,11 +85,52 @@ describe("u17: what the row does not say, the detail says; a closed run whose un
     expect(document.querySelector("[data-slot=status-bar]")).toBeNull();
   });
 
-  test("distill: a closed run with units in more than one state keeps «Вид» and «Состояние»", async () => {
+  test("distill: a closed run with units in more than one state keeps «Вид» and the column «Состояние»", async () => {
     renderRun(fx, { ...run, closed: true }, runPath(KEY, { view: "units" }));
     await loaded();
     expect(screen.getByRole("combobox", { name: "Вид" })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: /^Состояние/ })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /Состояние/ })).toBeInTheDocument();
+  });
+
+  const committed = run.units.map((u) => ({ ...u, state: "committed" as const, sha: u.sha ?? "c0ffee99" }));
+  const headers = () => screen.getAllByRole("columnheader").map((h) => h.textContent).filter(Boolean);
+
+  test("p3-assess-craft-units#craft-1: that run opens without the column «Состояние» — it would read «закоммичен» on every row — in units.md's order, and offers it in no columns menu", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderRun(fx, { ...run, closed: true, units: committed }, runPath(KEY, { view: "units" }));
+    await loaded();
+    expect(headers()).toEqual(["Юнит", "Что делает", "Коммит", "Закрывает", "Проход"]);
+    expect(ids()).toEqual(run.units.map((u) => u.id));
+    // out of the set, never hidden: a change of columns here stores nothing about «Состояние» for the other runs' table
+    await user.click(screen.getByRole("button", { name: "Столбцы" }));
+    await user.click(await screen.findByRole("checkbox", { name: "Проход" }));
+    expect(readPref<{ columns: { hidden: string[] } } | null>(tableKey(UNITS_TABLE), null)?.columns.hidden).not.toContain("state");
+  });
+
+  test("p4-decompose-design-check#design-11 (Strict 1): an open run draws «Состояние» from the first paint, and neither it nor «Вид» goes when the run closes under the operator", async () => {
+    const open = { ...run, closed: false, units: committed };
+    const view = renderRun(fx, open, runPath(KEY, { view: "units" }));
+    await loaded();
+    const before = headers();
+    expect(before[0]).toBe("Состояние");
+    view.rerun({ ...open, version: 2, closed: true });
+    expect(headers()).toEqual(before);
+    expect(screen.getByRole("combobox", { name: "Вид" })).toBeInTheDocument();
+  });
+
+  test("p3-assess-critic-improve#improve-5, design-3: «Вид» alone slices by state — it keeps its name beside «Проход: 2» —, and what the filters leave empty names only them", async () => {
+    const user = userEvent.setup({ delay: null });
+    writePref(viewKey(UNITS_TABLE, KEY), { filters: { state: ["blocked"], pass: ["1"] }, search: "" });
+    renderRun(fx, run, runPath(KEY, { view: "units" }));
+    expect(screen.queryByRole("combobox", { name: /^Состояние/ })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Заблокированы$/);
+    expect(screen.getByText("Фильтры: Вид: Заблокированы · Проход: 1")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
+    await loaded();
+  });
+
+  test("p3-assess-craft-units#craft-6: «Коммит» does not sort — its hex digits order nothing", () => {
+    expect(COLUMNS.find((c) => c.id === "sha")?.rank).toBeUndefined();
   });
 });
 
@@ -100,21 +141,22 @@ describe("the view's configuration at the production shape", () => {
     // the widths of p1-final-units.png, where both read «Юн…» and «Прох…», fail the measure
     expect(headerFits("Юнит", { sortable: true, glossary: false })).toBeGreaterThan(64);
     expect(headerFits("Проход", { sortable: true, glossary: true })).toBeGreaterThan(76);
-    // craft-3: each numeric width tightened to its header — «Юнит», «Коммит» and «major+» to their measure
+    // craft-3: each width tightened to its header — «Юнит» and «Закрывает» to their measure; «Коммит», which does not
+    // sort, to its eight mono characters
     expect(COLUMNS.map((c) => [c.id, c.width ?? null, c.width === undefined ? null : fits(c)])).toEqual([
       ["state", 168, 101],
       ["id", 68, 66],
       ["title", null, null],
-      ["sha", 88, 85],
-      ["major", 76, 76],
-      ["minor", 72, 69],
+      ["sha", 88, 67],
+      ["major", 104, 104],
+      ["minor", 144, 142],
       ["launches", 88, 87],
       ["pass", 80, 80],
     ]);
     for (const c of COLUMNS) if (c.width !== undefined) expect(fits(c), c.id).toBeLessThanOrEqual(c.width);
-    // the 24 px margin column (design-15), every column with «Что делает» at its 420 px floor, and the frame: 1102 —
-    // wider than the 1440 frame's box, so the ranked columns yield there (craft-3) and nothing scrolls sideways
-    expect(tableMinWidth(COLUMNS, mergeWidths(COLUMNS, null)) + FRAME).toBe(SELECT_WIDTH + 640 + 420 + FRAME);
+    // the 24 px margin column (design-15), the default columns with «Что делает» at its 420 px floor, and the frame
+    const shown = COLUMNS.filter((c) => !c.hidden);
+    expect(tableMinWidth(shown, mergeWidths(COLUMNS, null)) + FRAME).toBe(SELECT_WIDTH + 508 + 420 + FRAME);
     for (const box of [REGION, 1440 - 320 - 15 - 48]) {
       const placed = placeColumns(COLUMNS, null, { box, widths: mergeWidths(COLUMNS, null) });
       expect(fitsRegion(placed.filter((p) => p.visible).map((p) => p.column), mergeWidths(COLUMNS, null), box), String(box)).toBe(true);
@@ -183,14 +225,24 @@ describe("the view's configuration at the production shape", () => {
           .map((p) => p.column.id), room: title - CELL_CHROME, fits: fitsRegion(shown, widths, box) };
     }
 
-    test("craft-1: at 900 «Запуски» and then the commit yield — the findings counts stay beside the state, the unit and the title, and more than half the titles read whole", () => {
+    test("p3-assess-craft-units#craft-1, #craft-2, #craft-3, design-9: at 900 a closed run keeps «Коммит» and «Закрывает» whole beside the title — with «Состояние» too where its units hold several — and more than half the titles read whole", () => {
       const v = at(BOX["900"], onePass);
-      expect(v.yielded).toEqual(["launches", "sha"]);
-      expect(v.shown).toEqual(["state", "id", "title", "major", "minor"]);
+      expect(v.yielded).toEqual([]);
+      expect(v.shown).toEqual(["id", "title", "sha", "major"]);
       expect(v.fits).toBe(true);
-      // an open run's state keeps its age, and the same columns stay
+      const several = at(BOX["900"], { ...onePass, units: onePass.units.map((u, i) => (i === 3 ? { ...u, state: "blocked" as const } : u)) });
+      expect(several.yielded).toEqual([]);
+      expect(several.shown).toEqual(["state", "id", "title", "sha", "major"]);
+      expect(several.fits).toBe(true);
+      const closes = COLUMNS.find((c) => c.id === "major") as (typeof COLUMNS)[number];
+      expect(closes.label).toBe("Закрывает");
+      expect(fits(closes)).toBeLessThanOrEqual(closes.width ?? 0);
+      // the widest cell of the real run (u1 closes 25) and three digits beside the word
+      expect(textWidth("888 major+") + 16).toBeLessThanOrEqual(closes.width ?? 0);
+      // an open run's state keeps its age: the commit yields, and the opened unit names it
       const open = at(BOX["900"], { ...onePass, closed: false });
-      expect(open.shown).toEqual(["state", "id", "title", "major", "minor"]);
+      expect(open.yielded).toEqual(["sha"]);
+      expect(open.shown).toEqual(["state", "id", "title", "major"]);
       expect(open.fits).toBe(true);
       const whole = TGA_TITLES.filter((t) => textWidth(t) <= v.room);
       // the median title reads whole; the ones cut are the long fix titles, each longer than every whole one
@@ -210,14 +262,16 @@ describe("the view's configuration at the production shape", () => {
       }
       // at 1440 the one-pass run keeps every column it has
       expect(at(BOX["1440"], onePass).yielded).toEqual([]);
-      // a run of two passes gives up «Запуски» first, then «Проход», then the commit — never a findings count
+      // a run of two passes keeps every column at 1440 and gives up «Проход» first at 1280 — never what a unit closes
       expect(run.closed).not.toBe(true);
-      expect(at(BOX["1440"], run).yielded).toEqual(["launches"]);
-      expect(at(BOX["1280"], run).yielded).toEqual(["launches", "pass", "sha"]);
+      expect(at(BOX["1440"], run).yielded).toEqual([]);
+      expect(at(BOX["1280"], run).yielded).toEqual(["pass"]);
     });
 
     test("craft-1 (table #10): «Состояние» is as wide as its header and its ordinary value — a bare state word on a closed run, a state with its age on an open one; a longer cause truncates", () => {
-      const width = (closed: boolean) => columnsFor({ ...onePass, closed }).find((c) => c.id === "state")?.width as number;
+      // units of several states: a closed run of one state draws no «Состояние» (p3-assess-craft-units#craft-1)
+      const several = { ...onePass, units: onePass.units.map((u, i) => (i === 0 ? { ...u, state: "blocked" as const } : u)) };
+      const width = (closed: boolean) => columnsFor({ ...several, closed }).find((c) => c.id === "state")?.width as number;
       // the dot, its gap and the cell's padding
       const CHROME = 8 + 6 + 16;
       expect(width(true)).toBe(128);
@@ -227,18 +281,22 @@ describe("the view's configuration at the production shape", () => {
       // no blank column beside the ordinary «закоммичен» (p1-assess-units-narrow.png: 192 px for about 100)
       expect(width(true) - (textWidth("закоммичен") + CHROME)).toBeLessThan(24);
       for (const value of ["пишется · 12 мин", "проверяется · 3 мин", "вливается · 12 мин"]) expect(textWidth(value) + CHROME, value).toBeLessThanOrEqual(width(false));
-      expect(columnsFor({ ...onePass, closed: true }).find((c) => c.id === "state")).toMatchObject({ resizable: true });
+      expect(columnsFor({ ...several, closed: true }).find((c) => c.id === "state")).toMatchObject({ resizable: true });
     });
   });
 
   test("the columns of BLOCKS; glossaries are bounded", () => {
     expect(() => assertLayout(COLUMNS)).not.toThrow();
     // the world's table idiom: the state leads after the margin, then the unit and what it does
-    expect(COLUMNS.map((c) => c.label)).toEqual(["Состояние", "Юнит", "Что делает", "Коммит", "major+", "minor", "Запуски", "Проход"]);
+    expect(COLUMNS.map((c) => c.label)).toEqual(["Состояние", "Юнит", "Что делает", "Коммит", "Закрывает", "Закрывает minor", "Запуски", "Проход"]);
+    // design-9: the minor ones wait in the columns menu; so do «Запуски» — «1» on 35 of the real run's 39 rows (distill)
+    expect(COLUMNS.filter((c) => c.hidden).map((c) => c.id)).toEqual(["minor", "launches"]);
     expect(COLUMNS.filter((c) => c.width === undefined).map((c) => c.id)).toEqual(["title"]);
     expect(COLUMNS.filter((c) => c.numeric).map((c) => c.id)).toEqual(["major", "minor", "launches", "pass"]);
-    // craft-1: «Запуски», «Проход» and the commit yield before the findings counts; the state, the unit and the title never do
-    expect([...COLUMNS].filter((c) => c.yields !== undefined).sort((a, b) => (a.yields ?? 0) - (b.yields ?? 0)).map((c) => c.id)).toEqual(["launches", "pass", "sha", "minor", "major"]);
+    // a column the user showed yields first, then «Проход», the commit and what a unit closes; the state, the unit and the
+    // title never do
+    expect([...COLUMNS].filter((c) => c.yields !== undefined).sort((a, b) => (a.yields ?? 0) - (b.yields ?? 0)).map((c) => c.id)).toEqual(["minor", "launches", "pass", "sha", "major"]);
+    expect(glossaryLines(COLUMNS.find((c) => c.id === "major")?.glossary ?? [])).toEqual(["major+ — major и выше: находки critical и major"]);
     for (const c of COLUMNS) if (c.width !== undefined) expect(headerWidth(c.label, { sortable: Boolean(c.rank) }), c.id).toBeLessThanOrEqual(c.width);
     for (const c of COLUMNS) if (c.glossary) expect(() => glossaryLines(c.glossary ?? []), c.id).not.toThrow();
     expect(glossaryLines(STATE_GLOSSARY)).toEqual([
@@ -252,10 +310,13 @@ describe("the view's configuration at the production shape", () => {
     ]);
   });
 
-  test("«Состояние» is a combobox; «Проход» a select only when the run has more than one pass", () => {
+  test("improve-5: «Состояние» is the presets' alone; «Проход» a select only when the run has more than one pass", () => {
     const filters = filtersFor(run);
-    expect(filters.map((f) => f.label)).toEqual(["Состояние", "Проход"]);
-    expect(filters.map((f) => (isSelectFilter(f as FilterDef<unknown>) ? "select" : "combobox"))).toEqual(["combobox", "select"]);
+    expect(filters.map((f) => [f.label, f.byPreset ?? false])).toEqual([
+      ["Состояние", true],
+      ["Проход", false],
+    ]);
+    expect(isSelectFilter(filters[1] as FilterDef<unknown>)).toBe(true);
     expect(filters[1].options.map((o) => o.label)).toEqual(["1", "2"]);
     expect(filtersFor(loadedRun(fx, ONE)).map((f) => f.label)).toEqual(["Состояние"]);
     const q = runQuery({ rows, rowId: (u) => u.id, columns: [], filters, search: SEARCH, state: { sort: null, filters: {}, search: "" } });
@@ -305,11 +366,11 @@ describe("the view's configuration at the production shape", () => {
 
   // p2-fix-f13-implement#open-1 (table #12: the placeholder names the fields searched, whole). The toolbar's real
   // packing over the view's real items, laid out at estimates of their boxes at the body face (13 px): «Вид» at its
-  // widest «Вид: Заблокированы» 179, «Состояние: все» 144, «Проход: все» 122, «Свернуть все юниты» 28 at the toolbar's
+  // widest «Вид: Заблокированы» 179, «Проход: все» 122, «Свернуть все юниты» 28 at the toolbar's
   // end (craft-2), the columns menu 28. The search's chrome — its icon, the «/» cap, the clear and history buttons — is 91 px around a field whose
   // own padding is 12; the placeholder, 25 characters at the 6.7 px p1-verdict-units-1280.png measured, needs 168 px of text.
   describe("p2-fix-f13-implement#open-1: the search shows its placeholder whole, the toolbar's other items folding first", () => {
-    const WIDTHS: Record<string, number> = { preset: 179, search: 192, "filter-state": 144, "filter-pass": 122, facts: 28, columns: 28 };
+    const WIDTHS: Record<string, number> = { preset: 179, search: 192, "filter-pass": 122, facts: 28, columns: 28 };
     const CHROME = 91;
     const PADDING = 12;
     const TEXT = 168;
@@ -377,12 +438,11 @@ describe("the view's configuration at the production shape", () => {
     const items: PackItem[] = [
       { id: "preset", kind: "sticky", width: 166 },
       { id: "search", kind: "pinned", width: 107 + 12 + textWidth(SEARCH.placeholder) },
-      { id: "filter-state", kind: "ordinary", width: 124 },
       { id: "filter-pass", kind: "ordinary", width: 124 - (textWidth("Состояние: все") - textWidth("Проход: все")) },
       { id: "facts", kind: "pinned", width: contentWidth(end.querySelector("[data-slot=collapse-all]") as HTMLElement) },
       { id: "columns", kind: "pinned", width: 28 },
     ];
-    expect(items[4].width).toBe(28);
+    expect(items[3].width).toBe(28);
     for (const box of [REGION, 900 - 2 * 16]) expect(pack(items, box, { gap: GAP, overflow: OVERFLOW_WIDTH }), String(box)).toEqual([]);
   });
 
@@ -459,7 +519,7 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     expect(status).toHaveClass("size-full", "rounded-md", "border");
     expect(container.querySelector(".animate-pulse, [data-slot=skeleton]")).toBeNull();
     await loaded();
-    expect(screen.getAllByRole("columnheader").map((h) => h.textContent).filter(Boolean)).toEqual(["Состояние", "Юнит", "Что делает", "Коммит", "major+", "minor", "Запуски", "Проход"]);
+    expect(screen.getAllByRole("columnheader").map((h) => h.textContent).filter(Boolean)).toEqual(["Состояние", "Юнит", "Что делает", "Коммит", "Закрывает", "Проход"]);
     // design-16: what waits leads — the blocked unit, then the one waiting for it; the committed close the list
     expect(ids().slice(0, 2)).toEqual(["u23", "u24"]);
     expect(rows.find((u) => u.id === ids().at(-1))?.state).toBe("committed");
@@ -472,7 +532,7 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     expect([...strip.querySelectorAll("[data-slot=state-count]")].map((s) => s.textContent)).toEqual(["заблокирован1", "проверяется1", "пишется1", "готовы к работе5", "черновики4", "закоммичены30"]);
     expect(strip.querySelector("[data-slot=state-count] [data-tone]")).toHaveAttribute("data-tone", "warning");
     for (const n of strip.querySelectorAll("[data-slot=state-count] > span:last-child")) expect(n).toHaveClass("min-w-count", "tabular-nums");
-    expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["preset", "search", "filter-state", "filter-pass", "facts", "columns"]);
+    expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["preset", "search", "filter-pass", "facts", "columns"]);
     expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveAttribute("placeholder", "Юнит, коммит, что делает");
 
     // a row: id · pass · state · title · commit · counts
@@ -499,8 +559,8 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     const view = renderRun(fx, run, runPath(KEY, { view: "units" }));
     const unit = rows.find((u) => u.majorUp > 0 && u.minor > 0) as UnitRow;
     expect(run.findings.filter((f) => f.units.includes(unit.id) && (f.severity === "critical" || f.severity === "major"))).toHaveLength(unit.majorUp);
-    expect(cell(unit.id, "major")).toHaveTextContent(new RegExp(`^${unit.majorUp}$`));
-    expect(cell(unit.id, "minor")).toHaveTextContent(new RegExp(`^${unit.minor}$`));
+    expect(cell(unit.id, "major")).toHaveTextContent(new RegExp(`^${unit.majorUp} major\\+$`));
+    expect(cell(unit.id, "major").querySelector("[title]")).toHaveAttribute("title", expect.stringMatching(new RegExp(`^${unit.majorUp} наход(ка|ки|ок) critical и major$`)));
     // no count in the table is a link: nothing in the columns is underlined, nothing there needs a name of its own
     const body = document.querySelector("tbody") as HTMLElement;
     expect(within(body).queryAllByRole("link")).toEqual([]);
@@ -729,7 +789,7 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
     expect(bodyRows()).toHaveLength(14);
     // craft-6: no «Проход» column holding «1» on every row
     expect(screen.queryByRole("columnheader", { name: /Проход/ })).toBeNull();
-    expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["preset", "search", "filter-state", "facts", "columns"]);
+    expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["preset", "search", "facts", "columns"]);
     expect(container.querySelector("[data-slot=status-bar] [data-slot=shown]")).toBeNull();
   });
 

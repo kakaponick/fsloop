@@ -5,7 +5,7 @@ import "../../ui/test-setup.ts";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import type { Finding } from "../../../shared/model.ts";
 import { FINDING_STATUS, SEVERITY, VERDICT, type Verdict } from "../../../shared/states.ts";
 import { readRun } from "../../../server/run.ts";
@@ -22,8 +22,9 @@ import { runPath } from "../../app/routes.ts";
 import { COLUMNS } from "./columns.tsx";
 import { emptyFor, nextCriticStep, openingFilters } from "./index.tsx";
 import * as marks from "./marks.ts";
-import { DEFAULT_SORT, filtersFor, PRESETS, reportOptions, SEARCH, severityRank } from "./query.ts";
-import { findingsApp, keyOf, NOW, renderFindings } from "./testing.tsx";
+import { DEFAULT_SORT, filtersFor, PRESETS, reportOptions, SEARCH, searchFor, severityRank } from "./query.ts";
+import type { LoadedRun } from "../index.ts";
+import { findingsApp, keyOf, NOW, renderFindings, renderFindingsRun } from "./testing.tsx";
 
 const N = 40; // the production maximum: 723 findings
 const INIT = 60; // an init run, closed with no findings
@@ -105,15 +106,10 @@ describe("the view's configuration at the production shape", () => {
     expect(fits(REGION_1440)).toBe(true);
   });
 
-  test("p2-assess-craft-findings#craft-1, design-6: «ID» at the width of its local part — the sentence takes the room the report part had; each fixed column at its widest ordinary value", () => {
-    // «ID»: the compact id in mono at 12 px, 7.2 px a glyph (0.6 em). On tga/a098a7d4 (1054 findings, read 25.11.2026) its
-    // local part «#…» is 7 characters on 274 findings, 8 on 349, 9 on 386 and 10 on 44 — «#design-12» the widest. The
-    // column holds that whole and one glyph of the report part's ellipsis; the report part truncates (DESIGN.md → Finding
-    // Row), the whole id in the cell's title and the open row.
-    const mono = (text: string) => Math.ceil([...text].length * 7.2);
-    expect(widthOf("id")).toBe(96);
-    expect(mono("#design-12") + mono("…") + CELL_PAD).toBe(widthOf("id"));
-    expect(mono("#design-12") + CELL_PAD).toBeLessThanOrEqual(COLUMNS.find((c) => c.id === "id")?.min ?? 0);
+  test("p3-assess-craft-findings#craft-1 (reverses design-6 of pass 3): each fixed column at its widest ordinary value — «ID» at the 26 mono characters its forms are cut to", () => {
+    // the compact id in mono at 12 px, 7.2 px a glyph (0.6 em)
+    expect(widthOf("id")).toBe(204);
+    expect(Math.ceil(26 * 7.2) + CELL_PAD).toBe(widthOf("id"));
     expect(headerWidth("ID", { sortable: true })).toBeLessThanOrEqual(widthOf("id"));
     // «Серьёзность»: its widest value, «не записано» after its dot, and on a rated finding the operator's 6 px square 6 px
     // after it — whole, never cut (cand-4); the header is the narrower
@@ -121,9 +117,9 @@ describe("the view's configuration at the production shape", () => {
     expect(widthOf("severity")).toBe(120);
     expect(headerWidth("Серьёзность", { sortable: true })).toBeLessThanOrEqual(widthOf("severity"));
     // the sentence's room at 1440 beside the 20 rem sidebar: the region less the frame, the margin and the three fixed
-    // columns that show there — «Оценка» in the columns menu — 104 px more than the 523 px the 200 px «ID» left it
+    // columns that show there — «Оценка» in the columns menu
     const fixed = ["severity", "id", "state"].reduce((s, id) => s + widthOf(id), 0);
-    expect(REGION_1440 - FRAME - SELECT_WIDTH - fixed - CELL_PAD).toBe(627);
+    expect(REGION_1440 - FRAME - SELECT_WIDTH - fixed - CELL_PAD).toBe(519);
   });
 
   test("cand-4 (verdict-3): a rated finding with no severity keeps «не записано» and the square whole in its cell", () => {
@@ -215,19 +211,19 @@ describe("the view's configuration at the production shape", () => {
     expect(CAUSES.map((c) => CAUSE[c].fact)).toEqual(["правка в одном месте", "правка в общем компоненте", "правка в токене темы", "правка в замысле экрана"]);
   });
 
-  test("improve-1: at 1440 the verdict's filter stands on the line — «…» holds at most «Отчёт» and «Юнит», which fold first; at 900 «Серьёзность» and «Состояние» stay", () => {
+  test("p3-assess-critic-improve#improve-2: «Оценка» is «Вид»'s alone, no control of the toolbar; at 1440 every filter with a control stands on the line; at 900 «Серьёзность» and «Состояние» stay", () => {
+    expect(filtersFor(run).filter((f) => f.byPreset).map((f) => f.label)).toEqual(["Оценка"]);
     // a filter's trigger hugs «Поле: все» in the select's chrome: its border, 10 px before, 8 after, 6 between, the chevron
     const trigger = (field: string, value: string) => 2 + 10 + 8 + 6 + 6 + 16 + textWidth(`${field}:`) + textWidth(value);
     const items: PackItem[] = [
       { id: "preset", kind: "sticky", width: Math.max(...[...PRESETS.map((p) => p.label), CUSTOM_LABEL].map((v) => trigger(PRESET_LABEL, v))) },
       { id: "search", kind: "pinned", width: FLEX_FLOOR },
-      ...filtersFor(run).map((f): PackItem => ({ id: `filter-${f.id}`, kind: "ordinary", width: trigger(f.label, ANY_LABEL) })),
+      ...filtersFor(run).filter((f) => !f.byPreset).map((f): PackItem => ({ id: `filter-${f.id}`, kind: "ordinary", width: trigger(f.label, ANY_LABEL) })),
       { id: "facts", kind: "pinned", width: 28 },
       { id: "columns", kind: "pinned", width: 28 },
     ];
     const folded = (box: number) => pack(items, box, { gap: GAP, overflow: OVERFLOW_WIDTH });
-    expect(folded(REGION_1440).every((id) => ["filter-report", "filter-unit"].includes(id))).toBe(true);
-    expect(folded(REGION_1440)).not.toContain("filter-verdict");
+    expect(folded(REGION_1440)).toEqual([]);
     const narrow = folded(900 - SCROLLBAR - 2 * 16);
     expect(narrow).not.toContain("filter-severity");
     expect(narrow).not.toContain("filter-state");
@@ -433,33 +429,25 @@ describe("p1-map-craft-findings#craft-1: the sentence leads — its room at 1440
   const leastShown = (px: number) => cutShown(px)[0];
 
   // craft-1, verdict-3 craft-2, code-55: «Оценка» is in the columns menu — the square beside the severity is the verdict on
-  // the row at every width, its word in the square's title and the opened row's «Ваша оценка» (ux 2). p2-assess-craft-
-  // findings#craft-1 (design-6): «ID» at its local part's width, 96 px, gives the sentence the 104 px the report part had —
-  // at 1440 627 px, at least 88 characters of every sentence it cuts (73 with the 200 px id), and six sentences of the
-  // page whole (four before); at 900 423 px, at least 57 (40 before).
-  test("at 1440 the sentence shows at least 88 characters of every sentence it cuts; the run's decision and the square stay on the row", () => {
+  // the row at every width, its word in the square's title and the opened row's «Ваша оценка» (ux 2). The sentence's
+  // share is settled (u5, j40): at least 68 characters at 1440 and 65 at 900; p3-assess-craft-findings#craft-1 takes the
+  // whole id's width out of what else stands on the row.
+  test("at 1440 the sentence keeps its share — at least 68 characters of every sentence it cuts — beside the whole id, the run's decision and the square", () => {
     const at = layout(BOX_1440);
     expect(at.shown).toEqual(["severity", "summary", "id", "state"]);
     expect(at.yielded).toEqual([]);
-    expect(at.text).toBe(627);
-    expect(leastShown(at.text)).toBe(88);
-    const cut = cutShown(at.text);
-    expect(cut[cut.length >> 1]).toBe(91);
-    // with the 200 px id: 523 px, at least 73 characters; before f5 (u5): 491 px, at least 68
-    expect(leastShown(523)).toBe(73);
-    expect(leastShown(491)).toBe(68);
-    // the sentences that fit read whole: every one up to 88 characters — six of the fifteen, four with the 200 px id
-    for (const [text] of PAGE) if (text.length <= 88) expect(shownChars(text, at.text), text).toBe(text.length);
-    expect(PAGE.length - cut.length).toBe(6);
-    expect(PAGE.length - cutShown(523).length).toBe(4);
+    expect(at.text).toBe(519);
+    expect(leastShown(at.text)).toBeGreaterThanOrEqual(68);
+    // the sentences that fit read whole: every one up to 71 characters
+    for (const [text] of PAGE) if (text.length <= 71) expect(shownChars(text, at.text), text).toBe(text.length);
   });
 
-  test("at 900 the row keeps the run's decision and the square; nothing yields; the table fits its box", () => {
+  test("at 900 the sentence keeps its share — at least 65 characters —: «Состояние» yields, the square stays; the table fits its box", () => {
     const at = layout(BOX_900);
-    expect(at.shown).toEqual(["severity", "summary", "id", "state"]);
-    expect(at.yielded).toEqual([]);
-    expect(at.text).toBe(423);
-    expect(leastShown(at.text)).toBe(57);
+    expect(at.shown).toEqual(["severity", "summary", "id"]);
+    expect(at.yielded).toEqual(["state"]);
+    expect(at.text).toBe(471);
+    expect(leastShown(at.text)).toBeGreaterThanOrEqual(65);
     expect(at.text + CELL_PAD).toBeGreaterThanOrEqual(COLUMNS.find((c) => c.id === "summary")?.min ?? 0);
     // the severity never yields, so the square it carries is on every row at every width
     expect(COLUMNS.find((c) => c.id === "severity")?.yields).toBeUndefined();
@@ -470,11 +458,10 @@ describe("p1-map-craft-findings#craft-1: the sentence leads — its room at 1440
     expect(at.shown).toEqual(["severity", "summary", "id", "state"]);
     expect(at.yielded).toEqual([]);
     expect(at.text).toBeGreaterThan(layout(BOX_1440).text);
-    // «Место» shown by the user: at 1440 it now stands beside the defaults (the 96 px «ID» left the room); at 900 it
-    // yields first, the defaults keep their places
-    const show = (box: number) => placeColumns(COLUMNS, toggleColumn(COLUMNS, null, "location", true), { box, widths: mergeWidths(COLUMNS, null) });
+    // «Отчёт» shown by the user: at 1440 it stands beside the defaults; at 900 it yields first
+    const show = (box: number) => placeColumns(COLUMNS, toggleColumn(COLUMNS, null, "report", true), { box, widths: mergeWidths(COLUMNS, null) });
     expect(show(BOX_1440).filter((p) => p.yielded)).toEqual([]);
-    expect(show(BOX_900).filter((p) => p.yielded).map((p) => p.column.id).sort()).toEqual(["location"]);
+    expect(show(BOX_900).filter((p) => p.yielded).map((p) => p.column.id).sort()).toEqual(["report", "state"]);
   });
 });
 
@@ -512,11 +499,58 @@ describe("p1-map-craft-findings#craft-2, f5 craft-2: the primary «ID» tells re
     expect(tga.get("p1-fix-f14-implement#craft-1")).toBe("f14-implement#craft-1");
     // every report of the run reads differently
     expect(new Set(tga.values()).size).toBe(TGA.length);
-    // the same report in two passes keeps its pass and stage: nothing else tells them apart
+    // the same report in two passes keeps its pass and stage: nothing else tells them apart; the lens «#code-3» says is not
+    // said twice (ux 2)
     const passes = shortIds(["p1-review-critic-code#code-3", "p2-review-critic-code#code-3", "p1-map-craft-shell#craft-1"]);
-    expect([...passes.values()]).toEqual(["p1-review-critic-code#code-3", "p2-review-critic-code#code-3", "shell#craft-1"]);
+    expect([...passes.values()]).toEqual(["p1-review#code-3", "p2-review#code-3", "shell#craft-1"]);
     // an id outside the run's naming is kept whole
     expect(shortIds(["critique-3#craft-2", "loose"]).get("critique-3#craft-2")).toBe("critique-3#craft-2");
+  });
+
+  test("p3-assess-craft-findings#craft-1: reports of several passes and stages read apart by the fewest words that tell them", () => {
+    // the reports of fsloop/a64b4978, four passes (read 26.12.2026)
+    const ids = [
+      "p1-assess-craft-findings#craft-1", "p2-assess-craft-findings#craft-1", "p1-map-craft-findings#craft-1", "p1-decompose-design-check#design-5", "p2-decompose-design-check#design-5",
+      "p1-review-critic-craft#craft-3", "p1-review-critic-craft#cand-1", "p1-review-critic-code#cand-1", "p2-review-critic-craft#craft-3", "p2-review-critic-craft#cand-1", "p2-review-critic-code#cand-1",
+      "p1-units-u2-implement#open-1", "p1-units-u3-implement#open-1", "integrate-critic-craft-verdict-2#craft-1",
+    ];
+    expect([...shortIds(ids).values()]).toEqual([
+      "p1-assess-findings#craft-1", "p2-findings#craft-1", "p1-map-findings#craft-1", "p1-check#design-5", "p2-check#design-5",
+      "p1-review#craft-3", "p1-craft#cand-1", "p1-code#cand-1", "p2-review#craft-3", "p2-craft#cand-1", "p2-code#cand-1",
+      "u2-implement#open-1", "u3-implement#open-1", "craft-verdict-2#craft-1",
+    ]);
+  });
+
+  test("p3-assess-craft-findings#craft-1: at 1440 and at 900 every id of the largest runs — the fixture's 723 findings, tga/a098a7d4's reports at their widest number — reads whole in its cell, and no two alike", () => {
+    // each report of the real run at the widest local id it holds, per lens (tga/a098a7d4, 1054 findings, read 26.12.2026)
+    const widestLocal: Record<string, number> = {
+      notifications: 16, "sign-in": 14, shell: 25, "settings-roles": 13, "settings-retention": 13, "settings-general": 20, "settings-users": 14, "settings-journal": 16, "settings-schedules": 19,
+      "settings-agent-servers": 16, t3code: 10, "settings-traffic": 14, campaigns: 19, "accounts-dialogs": 29, accounts: 30, "actions-chats": 20, proxies: 15, "bots-manager": 19, "bots-health": 22,
+      "bots-cards": 20, "actions-bots": 15, warmup: 28, "chats-creator": 15, "bot-starter": 22, "chats-farm": 21, "seo-analyses": 22, seo: 24, "chats-launcher": 28,
+    };
+    const real = [
+      ...Object.entries(widestLocal).flatMap(([r, n]) => [`p1-map-craft-${r}#craft-${n}`, `p1-map-craft-${r}#cand-9`]),
+      "p1-decompose-design-check#design-16", "p1-review-critic-runtime#runtime-7", "p1-review-critic-code#code-66", "p1-review-critic-craft#craft-114", "p1-verdict-verdict-code#code-69", "p1-verdict-verdict-craft#craft-121",
+      "p1-verdict-verdict-craft-integrate#craft-124", "p1-verdict-verdict-code-integrate#code-76", "p1-verdict-verdict-craft-integrate-c1#craft-124", "p1-verdict-verdict-code-integrate-c1#code-76",
+      "p1-verdict-verdict-f19#code-78", "p1-verdict-verdict-f19-c1#code-78", ...TGA.filter((r) => r.endsWith("-implement")).map((r) => `${r}#open-3`),
+    ];
+    expect(ID.yields).toBeUndefined();
+    expect(ID.primary).toBe(true);
+    const room = widthOf("id") - CELL_PAD;
+    for (const ids of [run.findings.map((f) => f.id), real]) {
+      const forms = shortIds(ids);
+      expect([...forms.values()].filter((v) => Math.ceil(v.length * 7.2) > room)).toEqual([]);
+      expect(new Set(forms.values()).size).toBe(ids.length);
+    }
+    // the one report whose name passes the cell loses its first word, its rows still its own
+    expect(shortIds(real).get("p1-map-craft-settings-agent-servers#craft-16")).toBe("agent-servers#craft-16");
+  });
+
+  test("an id typed as its row shows it is found: the search reads the compact form too", () => {
+    const forms = shortIds(run.findings.map((f) => f.id));
+    const id = "p2-review-critic-code#code-3";
+    expect(forms.get(id)).toBe("p2-review#code-3");
+    expect(searchFor(forms).identifiers(run.findings.find((f) => f.id === id) as Finding)).toContain("p2-review#code-3");
   });
 
   test("verdict-3 cand-3: a form the operator has seen holds while the run is live — a report added later with a name like it takes the longer form itself", () => {
@@ -530,26 +564,7 @@ describe("p1-map-craft-findings#craft-2, f5 craft-2: the primary «ID» tells re
     expect(later.get("p1-verdict-verdict-code#code-1")).toBe("verdict-code#code-1");
     expect(new Set(later.values()).size).toBe(ids.length);
     // with nothing seen, the same set reads its own shortest forms — the first report's form would have changed
-    expect(shortIds(ids).get("p1-review-critic-code#code-3")).toBe("p1-review-critic-code#code-3");
-  });
-
-  // p2-assess-craft-findings#craft-1, design-6 (the design check of pass 3, j101) reverses the 200 px cell of f5 craft-2:
-  // the cell keeps «#local» whole and the report part truncates to its ellipsis, so the sentence reads more; which report
-  // a row comes from is the cell's title, the «Отчёт» column of the columns menu, a column widened by its handle and the
-  // open row's «отчёт …» fact.
-  test("the run's eight settings reports: in the 96 px cell each «#craft-1» reads whole after the report part's ellipsis, the whole id its title — the column never yields", () => {
-    const settings = TGA.filter((r) => r.includes("-settings-")).map((r) => `${r}#craft-1`);
-    expect(settings).toHaveLength(8);
-    // what a 96 px cell of 12 px mono shows: 11 characters — «#local» whole and at least one glyph of the report part
-    const room = Math.floor((widthOf("id") - CELL_PAD) / 7.2);
-    expect(room).toBe(11);
-    for (const id of settings) {
-      const short = tga.get(id) ?? id;
-      expect(short.length - short.lastIndexOf("#"), id).toBeLessThan(room);
-    }
-    expect("#design-12".length).toBeLessThan(room);
-    expect(ID.yields).toBeUndefined();
-    expect(ID.primary).toBe(true);
+    expect(shortIds(ids).get("p1-review-critic-code#code-3")).toBe("p1-review#code-3");
   });
 
   test("in the view's cells: the compact form shown, the report's part truncating before «#local», the whole id the title, the search and the copy", () => {
@@ -574,8 +589,8 @@ describe("p1-map-craft-findings#craft-2, f5 craft-2: the primary «ID» tells re
     expect(report).toHaveClass("text-muted-foreground");
     expect(local).toHaveClass("text-ink-2");
     expect(el).not.toHaveClass("text-foreground");
-    // verdict-3 craft-7: the header's glossary names the form the cells show, true on every row
-    expect(glossaryLines(ID.glossary ?? [])).toEqual(["…#craft-1 — id находки в её отчёте; отчёт и весь id — в подсказке ячейки"]);
+    // verdict-3 craft-7: the header's glossary names the forms the cells show
+    expect(glossaryLines(ID.glossary ?? [])).toEqual(["shell#craft-3 — отчёт, где записана находка, и её номер в этом отчёте", "p2-shell#craft-3 — то же, отчёт из второго прохода прогона"]);
     // what the column gives the title, the search and the copy is the run's own id: unique in the run
     expect(new Set(run.findings.map((f) => ID.text?.(f))).size).toBe(run.findings.length);
     for (const f of run.findings.slice(0, 50)) expect(ID.text?.(f)).toBe(f.id);
@@ -611,7 +626,6 @@ describe("the task walk over u1's handler (surfaces/findings.md → WALK)", () =
       "search",
       "filter-severity",
       "filter-state",
-      "filter-verdict",
       "filter-report",
       "filter-unit",
       "facts",
@@ -787,6 +801,75 @@ describe("the task walk over u1's handler (surfaces/findings.md → WALK)", () =
     renderFindings(app, keyOf(INIT), runPath(keyOf(INIT), { view: "findings" }));
     expect(await screen.findByText("В папке прогона нет находок")).toBeInTheDocument();
     expect(bodyRows()).toHaveLength(0);
+  });
+});
+
+describe("what the row says whole the opened row does not repeat, at the shell's boxes (p3-assess-craft-findings#craft-5, design-10)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const base = run.findings.find((f) => f.rule && f.fix && !f.frames.length && f.severity) as Finding;
+  const LINE = "The status bar keeps «обновлено 5 мин назад» after the connection is lost.";
+  /** jsdom lays nothing out: the table's box at `viewport`, and each sentence's cell at the room the columns leave it —
+   * the cell less its padding, the row's chevron (20 px) and its gap —, its text at the platform face's width. */
+  function shape(viewport: 1440 | 900) {
+    const box = viewport === 1440 ? REGION_1440 : 900 - SCROLLBAR - 2 * 16;
+    const widths = mergeWidths(COLUMNS, null);
+    const fixed = placeColumns(COLUMNS, null, { box, widths }).filter((p) => p.visible).reduce((s, p) => s + (p.column.width ?? 0), 0);
+    const room = box - FRAME - SELECT_WIDTH - fixed - CELL_PAD - 26;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.slot === "table-region" ? box : this.dataset.slot === "cut-cell" ? room : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.slot === "cut-cell" ? Math.max(room, textWidth(this.textContent ?? "")) : 0;
+    });
+    return room;
+  }
+  const open = (f: Finding) => renderFindingsRun(app, { ...run, project: "admin", version: 1, findings: [f] } as LoadedRun, runPath(KEY, { view: "findings", finding: f.id }));
+  const headings = (f: Finding) => within(detail(f.id)).getAllByRole("heading").map((h) => h.textContent);
+
+  test("a sentence the cell shows whole at 1440 and cuts at 900: «Наблюдение» goes at 1440 and reads whole at 900", () => {
+    const f: Finding = { ...base, summary: LINE, observation: LINE };
+    expect(textWidth(LINE)).toBeLessThanOrEqual(shape(1440));
+    const wide = open(f);
+    expect(headings(f)).not.toContain(SECTION.observation);
+    expect(headings(f)).toContain(SECTION.fix);
+    wide.unmount();
+    vi.restoreAllMocks();
+    expect(textWidth(LINE)).toBeGreaterThan(shape(900));
+    open(f);
+    expect(headings(f)).toContain(SECTION.observation);
+    expect(within(detail(f.id)).getByRole("heading", { name: SECTION.observation }).closest("section")).toHaveTextContent(LINE);
+  });
+
+  test("an observation that says more than the row's sentence stays, however wide the cell", () => {
+    shape(1440);
+    const f: Finding = { ...base, summary: LINE, observation: `${LINE} The age counts from the last write.` };
+    open(f);
+    expect(headings(f)).toContain(SECTION.observation);
+  });
+
+  test("at 900, where «Состояние» yields, the opened row says the run's decision; at 1440 the row does", () => {
+    const f: Finding = { ...base, effectiveStatus: "candidate", decision: "candidate", units: [], unit: null, why: null, duplicateOf: null, repeatedBy: null };
+    shape(1440);
+    const wide = open(f);
+    expect(row(f.id).querySelector("td[data-col=state]")).toHaveTextContent("кандидат");
+    expect(headings(f)).not.toContain(SECTION.decision);
+    wide.unmount();
+    vi.restoreAllMocks();
+    shape(900);
+    open(f);
+    expect(row(f.id).querySelector("td[data-col=state]")).toBeNull();
+    expect(within(detail(f.id)).getByRole("heading", { name: SECTION.decision }).closest("section")).toHaveTextContent(FINDING_STATUS.candidate.full);
+  });
+
+  test("p3-assess-critic-improve#improve-2, design-3: «Без оценки» filters with no «Оценка» control, and keeps its name beside a report", () => {
+    const [a, b] = run.findings.filter((f) => f.launch && f.verdict === null);
+    const other = run.findings.find((f) => f.launch && f.launch !== a.launch) as Finding;
+    const rated: Finding = { ...b, verdict: { verdict: "agree", note: null, at: null } };
+    writePref(viewKey(FINDINGS_TABLE, KEY), { filters: { verdict: ["none"], report: [a.launch as string] }, search: "" });
+    renderFindingsRun(app, { ...run, project: "admin", version: 1, findings: [a, rated, other] } as LoadedRun, runPath(KEY, { view: "findings" }));
+    expect(screen.queryByRole("combobox", { name: /^Оценка/ })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Без оценки$/);
+    expect(bodyRows().map((r) => r.dataset.rowId)).toEqual([a.id]);
   });
 });
 

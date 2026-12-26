@@ -40,7 +40,12 @@ export interface FilterDef<R> {
   options: readonly FilterOption[];
   /** A combobox's field placeholder: «Найти юнит». */
   placeholder?: string;
+  /** Set by «Вид»'s presets alone (design-3): the toolbar draws no control for it, «Вид» names it. */
+  byPreset?: boolean;
 }
+
+/** What tells a filter's place in the toolbar: its id, and whether only presets set it. */
+export type FilterKey = Pick<FilterDef<never>, "id" | "byPreset">;
 
 export interface SearchDef<R> {
   /** Identifier fields — ids, file paths, names: any token in any of them passes the row. */
@@ -157,20 +162,34 @@ export function nextSort(current: SortSpec | null, id: string): SortSpec {
   return { id, desc: true };
 }
 
-/** The filters with empty choices dropped, so «все» equals an absent key; with `defined` — the ids of the filters the
- * view defines — a stored key of a filter the view no longer has is dropped on read too (design-8: a removed filter),
- * so no «Свой набор» and no active filter stands for a control the toolbar cannot show. */
-export function normalizeFilters(filters: Filters, defined?: readonly string[]): Record<string, string[]> {
+/** The filters with empty choices dropped, so «все» equals an absent key. With `defined` — the view's filters — a stored
+ * key of a filter the view no longer has is dropped on read too (design-8: a removed filter), and so are the values of
+ * the filters only presets set when no preset of the view holds them (design-3): no filter acts that the toolbar cannot
+ * name. */
+export function normalizeFilters(filters: Filters, defined?: readonly FilterKey[], presets: readonly Preset[] = []): Record<string, string[]> {
   const out: Record<string, string[]> = {};
-  for (const [k, v] of Object.entries(filters)) if (v && v.length && (!defined || defined.includes(k))) out[k] = [...v].sort();
+  for (const k of Object.keys(filters).sort()) if (filters[k]?.length && (!defined || defined.some((d) => d.id === k))) out[k] = [...filters[k]].sort();
+  const own = presetsOwn(out, defined);
+  if (Object.keys(own).length && !presets.some((p) => sameFilters(presetsOwn(p.filters, defined), own))) for (const k of Object.keys(own)) delete out[k];
   return out;
 }
 
+/** The part of `filters` only presets set. */
+const presetsOwn = (filters: Filters, defined: readonly FilterKey[] = []): Filters => Object.fromEntries(Object.entries(filters).filter(([k]) => defined.some((d) => d.byPreset && d.id === k)));
+
 export const sameFilters = (a: Filters, b: Filters): boolean => JSON.stringify(normalizeFilters(a)) === JSON.stringify(normalizeFilters(b));
 
-/** The preset whose filters equal the current ones, or null — «Свой набор». A caller that drops removed filters passes
- * what `normalizeFilters` with its ids kept. */
-export const presetOf = (filters: Filters, presets: readonly Preset[]): Preset | null => presets.find((p) => sameFilters(p.filters, filters)) ?? null;
+/** The preset «Вид» names, or null — «Свой набор»: the one whose filters equal the current ones. A filter only presets
+ * set (`byPreset`) keeps its preset's name whatever the visible filters add (design-3), since nothing else on the toolbar
+ * names it; so does «Все» in a view whose every preset sets such filters alone. */
+export function presetOf(filters: Filters, presets: readonly Preset[], defined: readonly FilterKey[] = []): Preset | null {
+  const exact = presets.find((p) => sameFilters(p.filters, filters));
+  if (exact || !defined.some((d) => d.byPreset)) return exact ?? null;
+  const own = presetsOwn(filters, defined);
+  const ofOwn = (p: Preset) => sameFilters(presetsOwn(p.filters, defined), p.filters);
+  if (!Object.keys(normalizeFilters(own)).length && !presets.every(ofOwn)) return null;
+  return presets.find((p) => ofOwn(p) && sameFilters(p.filters, own)) ?? null;
+}
 
 export const activeFilterCount = (filters: Filters): number => Object.keys(normalizeFilters(filters)).length;
 

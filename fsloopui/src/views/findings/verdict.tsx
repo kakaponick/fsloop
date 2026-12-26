@@ -315,13 +315,10 @@ export function VerdictDialog({ rows, verdicts, now, onClose }: { rows: readonly
           onNoteChange={setNote}
           onChoose={(v) => {
             // the verdict every finding of the dialog shares, pressed again: with a note changed it is the natural save —
-            // the note goes with that verdict; else it clears the verdict on all of them, and the note's text stays as
-            // their draft, so nothing typed is lost (craft-1; DESIGN.md → Verdict Control; ux 4)
+            // the note goes with that verdict, so nothing typed is lost; else it clears the verdict on all of them with
+            // its saved note, as the detail's toggle and the key do (craft-1; rules/ui → Conventions 6)
             if (v !== shared || noteChanged) verdicts.save(ids, v, text);
-            else {
-              verdicts.save(ids, null, "");
-              if (text.trim()) for (const id of ids) verdicts.setDraft(id, text);
-            }
+            else verdicts.save(ids, null, "");
             close();
           }}
           order="note-first"

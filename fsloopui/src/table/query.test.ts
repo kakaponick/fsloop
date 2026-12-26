@@ -117,7 +117,7 @@ describe("filters", () => {
       { id: "unrated", label: "Без оценки", filters: { verdict: ["none"] } },
     ];
     // «Охват» and «Правка» left the findings' toolbar; a browser that kept a value of theirs still holds it
-    const defined = ["severity", "state", "verdict", "report", "unit"];
+    const defined = ["severity", "state", "verdict", "report", "unit"].map((id) => ({ id }));
     const stored = { cause: ["local"], command: ["/impeccable layout"], verdict: ["none"] };
     // the table reads its stored filters through `normalizeFilters` with its ids (data-table.tsx), and the rest read
     // what it kept (code-14: `defined` lives on `normalizeFilters` alone)
@@ -130,6 +130,52 @@ describe("filters", () => {
     // a caller that names no ids keeps every key, as before
     expect(presetOf(stored, presets)).toBeNull();
     expect(activeFilterCount(stored)).toBe(3);
+  });
+
+  describe("p4-decompose-design-check#design-3: a filter only presets set (`byPreset`) — no control draws it, «Вид» names it", () => {
+    // «Находки»: «Оценка» is the presets' alone, «Состояние» has a control and presets of its own
+    const VERDICTS: Pick<FilterDef<Row>, "id" | "byPreset">[] = [{ id: "severity" }, { id: "state" }, { id: "verdict", byPreset: true }, { id: "report" }];
+    const findings: Preset[] = [
+      { id: "all", label: "Все", filters: {} },
+      { id: "unrated", label: "Без оценки", filters: { verdict: ["none"] } },
+      { id: "candidates", label: "Кандидаты", filters: { state: ["candidate"] } },
+    ];
+    // «Юниты»: every preset is a slice of states, which no control draws
+    const STATES: Pick<FilterDef<Row>, "id" | "byPreset">[] = [{ id: "state", byPreset: true }, { id: "pass" }];
+    const units: Preset[] = [
+      { id: "all", label: "Все", filters: {} },
+      { id: "work", label: "В работе", filters: { state: ["implement", "verify"] } },
+    ];
+
+    test("«Вид» keeps the preset's name while its values equal the preset's, whatever the visible filters add", () => {
+      expect(presetOf({ verdict: ["none"], report: ["p1-map"] }, findings, VERDICTS)?.label).toBe("Без оценки");
+      expect(presetOf({ verdict: ["none"], state: ["candidate"] }, findings, VERDICTS)?.label).toBe("Без оценки");
+      expect(presetOf({ state: ["verify", "implement"], pass: ["2"] }, units, STATES)?.label).toBe("В работе");
+      expect(presetOf({ pass: ["2"] }, units, STATES)?.label).toBe("Все");
+    });
+
+    test("a set of visible filters no preset holds still reads «Свой набор», and an exact preset its own name", () => {
+      expect(presetOf({ severity: ["critical"] }, findings, VERDICTS)).toBeNull();
+      expect(presetOf({ state: ["candidate"], report: ["p1-map"] }, findings, VERDICTS)).toBeNull();
+      expect(presetOf({ state: ["candidate"] }, findings, VERDICTS)?.label).toBe("Кандидаты");
+      expect(presetOf({}, findings, VERDICTS)?.label).toBe("Все");
+    });
+
+    test("a value no preset holds is dropped on read, the visible filters beside it kept", () => {
+      expect(normalizeFilters({ verdict: ["agree"], report: ["p1-map"] }, VERDICTS, findings)).toEqual({ report: ["p1-map"] });
+      expect(normalizeFilters({ state: ["drafted"], pass: ["2"] }, STATES, units)).toEqual({ pass: ["2"] });
+      expect(normalizeFilters({ verdict: ["none"], report: ["p1-map"] }, VERDICTS, findings)).toEqual({ verdict: ["none"], report: ["p1-map"] });
+      // a view that draws no «Вид» holds no preset: nothing on it could name the filter
+      expect(normalizeFilters({ state: ["committed"] }, STATES, [])).toEqual({});
+    });
+
+    test("a preset still filters by it", () => {
+      const filters: FilterDef<Row>[] = FILTERS.map((f) => (f.id === "status" ? { ...f, byPreset: true } : f));
+      const presets: Preset[] = [{ id: "cand", label: "Кандидаты", filters: { status: ["candidate"] } }];
+      const r = runQuery({ rows: ROWS, rowId: (x) => x.id, columns: COLUMNS, filters, search: SEARCH, state: state({ filters: { status: ["candidate"], severity: ["major"] } }), presets });
+      expect(ids(r.rows)).toEqual(["craft-1", "audit-2"]);
+      expect(r.presetCounts).toEqual({ cand: 3 });
+    });
   });
 
   test("p3-review-critic-craft-2#craft-6: the rows the filters keep before the search — what a search alone hides", () => {

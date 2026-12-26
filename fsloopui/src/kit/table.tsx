@@ -7,7 +7,7 @@ import { useState, type ReactNode } from "react";
 import type { Finding, Unit } from "../../shared/model.ts";
 import { FINDING_STATUS, SEVERITY, UNIT_STATE, VERDICT, type FindingStatus, type UnitState } from "../../shared/states.ts";
 import { NOUNS } from "../../shared/text.ts";
-import { Button, Dash, glossaryFrom, notify, RunningText, StatusDot } from "@/ui";
+import { Button, CountLink, Dash, glossaryFrom, notify, RunningText, StatusDot } from "@/ui";
 import { copyAction, DataTable, type BarOrder, type FilterDef, type Preset, type RowAction, type SearchDef, type TableColumn } from "@/table";
 import { unitStrip } from "../views/units/query.ts";
 
@@ -85,7 +85,7 @@ const FINDING_FILTERS: FilterDef<KitFinding>[] = [
   { id: "state", label: "Состояние", values: (r) => [r.effectiveStatus], options: (Object.keys(FINDING_STATUS) as FindingStatus[]).map((v) => ({ value: v, label: FINDING_STATUS[v].compact })), placeholder: "Найти состояние" },
   { id: "report", label: "Отчёт", values: (r) => [r.launchName], options: REPORTS.map((v) => ({ value: v, label: v })), placeholder: "Найти отчёт" },
   { id: "unit", label: "Юнит", values: (r) => r.units, options: Array.from({ length: 42 }, (_, i) => ({ value: `u${i + 1}`, label: `u${i + 1}` })), placeholder: "Найти юнит" },
-  { id: "verdict", label: "Оценка", values: (r) => [r.verdict?.verdict ?? "none"], options: [...(Object.keys(VERDICT) as (keyof typeof VERDICT)[]).map((v) => ({ value: v, label: VERDICT[v].compact })), { value: "none", label: "без оценки" }] },
+  { id: "verdict", label: "Оценка", values: (r) => [r.verdict?.verdict ?? "none"], options: [...(Object.keys(VERDICT) as (keyof typeof VERDICT)[]).map((v) => ({ value: v, label: VERDICT[v].compact })), { value: "none", label: "без оценки" }], byPreset: true },
 ];
 
 const FINDING_PRESETS: Preset[] = [
@@ -157,9 +157,9 @@ export const UNIT_COLUMNS: TableColumn<KitUnit>[] = [
   { id: "pass", label: "Проход", width: 76, numeric: true, rank: (r) => r.pass, cell: (r) => r.pass, text: (r) => String(r.pass) },
   { id: "state", label: "Состояние", width: 176, rank: (r) => UNIT_STATE[r.state].rank, glossary: glossaryFrom(UNIT_STATE, UNIT_GLOSSARY_KEYS), cell: (r) => <StatusDot state={UNIT_STATE[r.state]} truncate />, text: (r) => UNIT_STATE[r.state].compact },
   { id: "title", label: "Что делает", min: 200, cell: (r, c) => c.hl(r.title), text: (r) => r.title },
-  { id: "sha", label: "Коммит", width: 96, rank: (r) => r.sha, cell: (r, c) => (r.sha ? <span className="font-mono text-xs">{c.hl(r.sha)}</span> : <Dash />), text: (r) => r.sha },
-  { id: "major", label: "major+", width: 80, numeric: true, rank: (r) => r.major, cell: (r) => r.major, text: (r) => String(r.major) },
-  { id: "minor", label: "minor", width: 72, numeric: true, rank: (r) => r.minor, cell: (r) => r.minor, text: (r) => String(r.minor) },
+  { id: "sha", label: "Коммит", width: 96, cell: (r, c) => (r.sha ? <span className="font-mono text-xs">{c.hl(r.sha)}</span> : <Dash />), text: (r) => r.sha },
+  { id: "major", label: "Закрывает", width: 104, numeric: true, rank: (r) => r.major, cell: (r) => <CountLink count={r.major} suffix="major+" />, text: (r) => `${r.major} major+` },
+  { id: "minor", label: "Закрывает minor", width: 144, numeric: true, hidden: true, rank: (r) => r.minor, cell: (r) => <CountLink count={r.minor} />, text: (r) => String(r.minor) },
   { id: "launches", label: "Запуски", width: 88, numeric: true, rank: (r) => r.launches.length, cell: (r) => r.launches.length, text: (r) => String(r.launches.length) },
 ];
 

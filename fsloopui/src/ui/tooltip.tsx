@@ -95,7 +95,8 @@ export interface GlossaryTooltipProps {
 export function GlossaryTooltip({ term, entries, label, className }: GlossaryTooltipProps) {
   const lines = glossaryLines(entries);
   return (
-    <Tooltip delay={HINT_DELAY} container={tipHost()}>
+    // a press on a term asks for its meaning: it keeps the glossary open (design-8)
+    <Tooltip delay={HINT_DELAY} container={tipHost()} closeOnPress={false}>
       <TooltipTrigger
         render={
           <button

@@ -3,6 +3,7 @@
 // a FINDINGS line (`<id> [lens] <severity> <confidence> <cause> <file:line> — <rule> — <action>`); critics bend the
 // tail of that grammar, so the split reads the markers they use: an observation after the rule's citations,
 // `Problem:`, `/impeccable <verb>`, `Fix:`, `Action:`, `Questions it closes:`, `Closes «…»`.
+import { firstSentence as sentenceOf } from "../shared/first-sentence.ts";
 import type { FindingText } from "../shared/model.ts";
 
 const CAUSES = new Set(["local", "component", "token", "conceptual"]);
@@ -92,16 +93,10 @@ function tailSplit(rule: string): { rule: string; observation: string } | null {
   return { rule: before, observation: rule.slice(m.index + 1).trim() };
 }
 
-/** The first whole sentence of a text, for a row: never cut at a colon, at most 220 characters. */
+/** A finding's summary: the first sentence of its text by the one rule (`shared/first-sentence.ts`), at most 220
+ * characters. */
 export function firstSentence(text: string): string {
-  const t = text.replace(/\s+/g, " ").trim();
-  const re = /[.!?](?=\s+[A-ZА-ЯЁ«`("]|$)/g;
-  let s = t;
-  for (let m = re.exec(t); m; m = re.exec(t))
-    if (m.index + 1 >= 40) {
-      s = t.slice(0, m.index + 1);
-      break;
-    }
+  const s = sentenceOf(text);
   if (s.length <= 220) return s;
   const cut = s.lastIndexOf(" ", 219);
   return s.slice(0, cut > 100 ? cut : 219).replace(/[\s,;:—-]+$/, "") + "…";

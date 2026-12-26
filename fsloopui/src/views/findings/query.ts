@@ -56,6 +56,9 @@ export const SEARCH: SearchDef<Finding> = {
   placeholder: "Текст, файл, id, юнит",
 };
 
+/** The search over a run whose cells show its ids in compact forms: an id typed as the row shows it is found too. */
+export const searchFor = (short: ReadonlyMap<string, string>): SearchDef<Finding> => ({ ...SEARCH, identifiers: (f) => [...SEARCH.identifiers(f), short.get(f.id)] });
+
 // ── filters (table #11): options over the run, counts from the query ───────────────────────────
 
 type FilterRun = Pick<Run, "findings" | "launches" | "units">;
@@ -71,8 +74,9 @@ export function reportOptions(run: FilterRun): { value: string; label: string }[
 }
 
 /** The filters in the order of the surface's question (improve-1; PRODUCT.md → Surfaces «Находки»): what was found,
- * what the run decided, which I dispute, then where it came from — the toolbar folds right to left, so «Юнит» and
- * «Отчёт» fold first. «Охват правки» and «Правка» are no filters (improve-1, design-7: no count link sets them, «интерфейс
+ * what the run decided, then where it came from — the toolbar folds right to left, so «Юнит» and «Отчёт» fold first.
+ * «Оценка» is «Вид»'s alone (improve-2): its presets «Без оценки» and «С возражением» name it, and no control repeats
+ * them. «Охват правки» and «Правка» are no filters (improve-1, design-7: no count link sets them, «интерфейс
  * перегружен»); their columns stay in the columns menu, and a value a browser kept for them is dropped on read
  * (`normalizeFilters`, design-8). */
 export function filtersFor(run: FilterRun): FilterDef<Finding>[] {
@@ -91,6 +95,7 @@ export function filtersFor(run: FilterRun): FilterDef<Finding>[] {
       label: "Оценка",
       values: FACETS.verdict,
       options: [{ value: OBJECTED, label: "с возражением" }, ...(Object.keys(VERDICT) as Verdict[]).map((v) => ({ value: v, label: VERDICT[v].compact })), { value: NONE, label: "без оценки" }],
+      byPreset: true,
     },
     { id: "report", label: "Отчёт", values: FACETS.report, options: reportOptions(run), placeholder: "Найти отчёт" },
     { id: "unit", label: "Юнит", values: FACETS.unit, options: [...unitIds.map((id) => ({ value: id, label: title.has(id) ? `${id} «${title.get(id)}»` : id })), { value: NONE, label: "без юнита" }], placeholder: "Найти юнит" },

@@ -6,7 +6,7 @@ import "../ui/test-setup.ts";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { readRun } from "../../server/run.ts";
 import { UiProvider } from "../ui/provider.tsx";
 import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
@@ -16,7 +16,7 @@ import { ROW_RULE } from "../ui/list.tsx";
 import { OPEN_FRAME } from "../ui/marks.tsx";
 import { stateText, stateTextIn } from "./cells.tsx";
 import { ExpandingFindings } from "./expanding.tsx";
-import { findingToggle, OPEN_IN_FINDINGS } from "./words.ts";
+import { findingToggle, OPEN_IN_FINDINGS, SECTION } from "./words.ts";
 
 const N = 40;
 const KEY = keyOf(N);
@@ -82,6 +82,25 @@ describe("gap 3: the shared expanding finding rows", () => {
     await user.click(lines[1].querySelector("[data-slot=finding-row] > span:nth-child(3)") as HTMLElement);
     expect(container.querySelectorAll("[data-slot=finding-article]")).toHaveLength(2);
     expect(lines[0]).toHaveAttribute("data-state", "open");
+  });
+
+  test("p3-assess-craft-findings#craft-5: the open row says its sentence again only where the row cuts it", async () => {
+    const user = userEvent.setup({ delay: null });
+    const line = "The status bar keeps its age after the connection is lost.";
+    const f = { ...five[0], summary: line, observation: line, rule: "ux 5", fix: "Count the age from the last update." };
+    const heads = (c: HTMLElement) => [...c.querySelectorAll("[data-slot=finding-text] h3")].map((h) => h.textContent);
+    const whole = show([f]);
+    await user.click(whole.container.querySelector("[data-slot=cut-cell]") as HTMLElement);
+    expect(heads(whole.container)).not.toContain(SECTION.observation);
+    whole.unmount();
+    const cut = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(4000);
+    try {
+      const { container } = show([f]);
+      await user.click(container.querySelector("[data-slot=cut-cell]") as HTMLElement);
+      expect(heads(container)).toContain(SECTION.observation);
+    } finally {
+      cut.mockRestore();
+    }
   });
 
   test("an id the run does not hold reads «не найдена» in the row's place — no chevron, no stop", async () => {

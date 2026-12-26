@@ -444,7 +444,7 @@ describe("a unit's detail at the production limits", () => {
   test("the words the detail builds, against literals", () => {
     expect(closesTitle(28)).toBe("Закрывает находки");
     expect(closesTitle(1)).toBe("Закрывает находку");
-    // craft-6 (ux 2): the count is the row's, in «major+» and «minor» right above, and the list's own length
+    // craft-6 (ux 2): the count is the list's own length
     expect(closesTitle(3)).toBe("Закрывает находки");
     for (const n of [1, 3, 28]) expect(closesTitle(n)).not.toMatch(/\d/);
     expect(closesTitle(0)).toBe("Не закрывает ни одной находки");

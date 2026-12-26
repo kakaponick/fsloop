@@ -155,6 +155,12 @@ describe("p2-assess-critic-improve#improve-1 (1): the fact line", () => {
     expect(side(b.container)).not.toHaveTextContent(FINDING_STATUS.candidate.compact);
   });
 
+  test("p3-assess-craft-findings#craft-4: the question's heading says whose question it is and what the fix does to it", () => {
+    const { container } = show({ ...finding, question: "«когда это случилось?»" });
+    expect(within(container).getByRole("heading", { name: "Вопрос пользователя экрана, на который отвечает правка" }).closest("section")).toHaveTextContent("«когда это случилось?»");
+    expect(SECTION.question.split(" ")).toHaveLength(7);
+  });
+
   test("p1-assess-craft-findings#craft-2: «решение: …» only where the decision says what the state does not — every state a fix leads to implies «в исправление»", () => {
     const side = (container: HTMLElement) => container.querySelector("[data-slot=finding-side]") as HTMLElement;
     const base: Finding = { ...finding, decision: "fix", units: ["u2"], why: null, duplicateOf: null, repeatedBy: null };

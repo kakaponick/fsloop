@@ -15,6 +15,7 @@ import { FINDINGS_TABLE } from "@/finding/facets.ts";
 import { ClockProvider } from "../../app/clock.tsx";
 import { createLiveStore, LiveProvider, useRun } from "../../app/live.tsx";
 import { fixtureApp, NOW, type FixtureApp } from "../../app/testing.tsx";
+import type { LoadedRun } from "../index.ts";
 import { FindingsView } from "./index.tsx";
 
 export { keyOf, MIN, NOW } from "../../app/testing.tsx";
@@ -75,6 +76,24 @@ function Host({ runKey }: { runKey: string }) {
     <section data-slot="view-body" className="relative h-[40rem]">
       {state.status === "ready" ? <FindingsView run={state.run} /> : <Loading framed />}
     </section>
+  );
+}
+
+/** The findings view over a run object as given, at `path`, the clock at NOW. */
+export function renderFindingsRun(app: FindingsApp, run: LoadedRun, path: string) {
+  const store = createLiveStore(app.transport, { now: () => NOW });
+  return render(
+    <UiProvider>
+      <ClockProvider now={NOW}>
+        <LiveProvider store={store}>
+          <MemoryRouter initialEntries={[path]}>
+            <section data-slot="view-body" className="relative h-[40rem]">
+              <FindingsView run={run} />
+            </section>
+          </MemoryRouter>
+        </LiveProvider>
+      </ClockProvider>
+    </UiProvider>,
   );
 }
 

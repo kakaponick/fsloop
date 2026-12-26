@@ -126,7 +126,8 @@ export function closingIds(run: Pick<Run, "findings">, unit: Pick<Unit, "id" | "
   return out;
 }
 
-// ── filters (table #11): «Состояние» always, «Проход» only when the run has more than one ───────
+// ── filters (table #11): «Состояние» for «Вид»'s presets alone (improve-5: its control repeated «Вид» and the column),
+// «Проход» only when the run has more than one ──────────────────────────────────────────────────
 
 const STATES = Object.keys(UNIT_STATE) as UnitState[];
 
@@ -137,7 +138,7 @@ export const passesOf = (units: readonly Pick<Unit, "pass">[]): number[] => [...
  * with, so a pass a live change brings adds no filter (Strict 1). */
 export function filtersFor(run: Pick<Run, "units">, withPass = passesOf(run.units).length > 1): FilterDef<UnitRow>[] {
   const out: FilterDef<UnitRow>[] = [
-    { id: "state", label: "Состояние", values: (u) => [u.state], options: STATES.map((v) => ({ value: v, label: UNIT_STATE[v].compact })), placeholder: "Найти состояние" },
+    { id: "state", label: "Состояние", values: (u) => [u.state], options: STATES.map((v) => ({ value: v, label: UNIT_STATE[v].compact })), byPreset: true },
   ];
   const passes = passesOf(run.units);
   if (withPass) out.push({ id: "pass", label: "Проход", values: (u) => [String(u.pass)], options: passes.map((p) => ({ value: String(p), label: String(p) })) });
@@ -146,6 +147,10 @@ export function filtersFor(run: Pick<Run, "units">, withPass = passesOf(run.unit
 
 /** The states the run's units are in, by the map's rank — the counts strip's entries (table #8). */
 export const statesOf = (units: readonly Pick<Unit, "state">[]): UnitState[] => STATES.filter((s) => units.some((u) => u.state === s)).sort((a, b) => UNIT_STATE[a].rank - UNIT_STATE[b].rank);
+
+/** A closed run whose units all hold one state (tga/a098a7d4: 39 committed): the state tells no unit from another, every
+ * «Вид» slice is the whole list or none of it, and no live change can bring a second state. */
+export const holdsOneState = (run: Pick<Run, "units" | "closed">): boolean => run.closed === true && statesOf(run.units).length <= 1;
 
 /** The strip's entries over a live run (rules/ui → Strict 1): every state once seen keeps its slot — a muted 0 when
  * no unit is in it any more — and a state a live change brings is appended at the end, so no entry moves. */

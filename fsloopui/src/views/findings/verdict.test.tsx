@@ -451,7 +451,7 @@ describe("p2-assess-craft-findings#craft-5, p3-decompose-design-check#design-11:
     await waitFor(() => expect(linesOf(id).slice(before)).toEqual([{ finding: id, verdict: "agree", note: "вторая заметка", at: AT }]));
   });
 
-  test("p3-review-critic-craft-2#craft-1: in «Оценить…» the note unchanged, the held verdict pressed clears it — and the note stays as the finding's draft: its detail holds it, not saved yet", async () => {
+  test("p3-verdict-critic-craft-verdict-3#craft-1: in «Оценить…» the note unchanged, the held verdict pressed clears it with its saved note, as the toggle and the key do — no «Заметка не сохранена» over a text nobody typed", async () => {
     const user = userEvent.setup({ delay: null });
     const view = renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
     await loaded();
@@ -465,7 +465,7 @@ describe("p2-assess-craft-findings#craft-5, p3-decompose-design-check#design-11:
     expect(verdictOf(id)).toBe("—");
     await waitFor(() => expect(linesOf(id).slice(before)).toEqual([CLEARED(id)]));
     await user.click(row(id).querySelector("td[data-col=summary]") as HTMLElement);
-    expect(within(detail(id)).getByLabelText("Заметка к оценке")).toHaveValue("своя заметка");
-    expect(detail(id).querySelector("[data-slot=note-status]")).toHaveTextContent(NOTE_UNSAVED_FIRST);
+    expect(within(detail(id)).queryByLabelText("Заметка к оценке")).toBeNull();
+    expect(detail(id)).not.toHaveTextContent(NOTE_UNSAVED_FIRST);
   });
 });

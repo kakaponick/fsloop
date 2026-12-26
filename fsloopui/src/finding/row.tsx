@@ -5,10 +5,11 @@
 // after its dot, a local id of ten mono characters («improve-14»), the state with a three-character unit («исправлена ·
 // u12»); the sentence takes the slack and truncates, its whole text in the title (rules/ui → Tables 5). In one
 // report's list the id is the report's own («craft-6»); where the rows come from several reports — a unit's
-// «Закрывает» — it is the run's compact id that tells them apart (craft-7, `FindingId`), whole at 34 mono characters —
-// `p2-decompose-design-check#design-5`, which two passes' design checks keep whole (assess craft-2).
+// «Закрывает» — it is the run's compact id that tells them apart (craft-7, `FindingId`), whole at `ID_CHARS` mono
+// characters (assess craft-2). The sentence is a measured cell, so the open row's detail knows whether it was cut.
 import type { Finding, Run } from "../../shared/model.ts";
 import { cn } from "@/lib/utils";
+import { CutCell } from "@/table/cell-cut.tsx";
 import { codeLine } from "@/ui";
 import { ObjectLink } from "../app/links.tsx";
 import { FindingId, SeverityCell, StateCell, stateTextIn } from "./cells.tsx";
@@ -16,7 +17,7 @@ import { FindingId, SeverityCell, StateCell, stateTextIn } from "./cells.tsx";
 type RowRun = Pick<Run, "findings" | "units" | "launches" | "journal"> & { key: string };
 
 /** Severity · id · sentence · state: the local id's column, or the run's compact id's. */
-const GRID = { local: "grid-cols-[3.75rem_4.5rem_minmax(0,1fr)_7.75rem]", run: "grid-cols-[3.75rem_15.5rem_minmax(0,1fr)_7.75rem]" } as const;
+const GRID = { local: "grid-cols-[3.75rem_4.5rem_minmax(0,1fr)_7.75rem]", run: "grid-cols-[3.75rem_11.75rem_minmax(0,1fr)_7.75rem]" } as const;
 
 /** `host` — the unit whose detail lists the row: its rows come from several reports, so the id is the run's
  * (`FindingId`), and its state leaves that unit out («исправлена», not «исправлена · u22»), since the page already
@@ -32,8 +33,8 @@ export function FindingRow({ run, finding: f, host, className }: { run: RowRun; 
           {host ? <FindingId id={f.id} /> : <span className="font-mono text-xs">{f.local}</span>}
         </ObjectLink>
       </span>
-      <span className="min-w-0 truncate" title={sentence.title}>
-        {sentence.text}
+      <span className="min-w-0" title={sentence.title}>
+        <CutCell id={f.id}>{sentence.text}</CutCell>
       </span>
       <span className="min-w-0" title={stateTextIn(f, host)}>
         <StateCell finding={f} host={host} />

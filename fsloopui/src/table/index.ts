@@ -3,6 +3,7 @@
 // store — also for views without a table. A view imports from here, never a second copy.
 export { assertLayout, clampWidth, defaultColumns, fitsRegion, FRAME, headerWidth, mergeWidths, placeColumns, SELECT_WIDTH, SLACK_MIN, tableMinWidth, toggleColumn, type ColumnFit, type ColumnLayout, type ColumnsState, type Placed } from "./columns.ts";
 export { CollapseAll, COLLAPSE_BLOCKED, collapseAllLabel, type CollapseAllProps } from "./collapse-all.tsx";
+export { CellCutsProvider, createCellCuts, CutCell, useCellCut, type CellCuts } from "./cell-cut.tsx";
 export { ColumnsMenu, COLUMNS_LABEL, YIELDED, type ColumnsMenuProps } from "./columns-menu.tsx";
 export { arrivedText, CLOSE_LABEL, DataTable, OPEN_LABEL, type CellContext, type DataTableProps, type EmptyWhen, type PartFailure, type TableColumn, type TableHandle, type TableNotice } from "./data-table.tsx";
 export { ANY, ANY_LABEL, CUSTOM_LABEL, FilterControl, filterSummary, isSelectFilter, PRESET_LABEL, presetFills, PresetSelect } from "./filters.tsx";

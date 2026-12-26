@@ -20,7 +20,7 @@ import type { Finding, Run } from "../../../shared/model.ts";
 import { stageOf, STEPS, type Step, type Verdict } from "../../../shared/states.ts";
 import { NOUNS } from "../../../shared/text.ts";
 import { emptyWhen, MissingLine, PLACE_WHAT, readPref, VIEW_FRAME, writePref, type HeldNoun } from "@/ui";
-import { copyAction, DataTable, type EmptyWhen, type Preset, type RowAction, type TableHandle, type TableNotice } from "@/table";
+import { CellCutsProvider, copyAction, createCellCuts, DataTable, type EmptyWhen, type Preset, type RowAction, type TableHandle, type TableNotice } from "@/table";
 import { runKey as runViewKey } from "@/table/view-state.ts";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { FindingArticle } from "@/finding/article.tsx";
@@ -35,7 +35,7 @@ import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { COLUMNS } from "./columns.tsx";
 import { useFindingMarks } from "./marks.ts";
-import { DEFAULT_SORT, filtersFor, PRESETS, SEARCH } from "./query.ts";
+import { DEFAULT_SORT, filtersFor, PRESETS, searchFor } from "./query.ts";
 import { FindingVerdict, useVerdictKeys, useVerdicts, VerdictDialog, type Verdicts } from "./verdict.tsx";
 
 const NOUN: HeldNoun = { forms: NOUNS.finding, gender: "f" };
@@ -83,8 +83,14 @@ interface Walk {
 }
 
 export function FindingsView({ run }: ViewProps) {
-  // a run of its own: the open rows, the verdicts on their way and the held order never cross to another run
-  return <Findings key={run.key} run={run} />;
+  // the sentences the rows' cells cut, measured on the cells as a finding opens (craft-5)
+  const [cuts] = useState(createCellCuts);
+  return (
+    <CellCutsProvider value={cuts}>
+      {/* a run of its own: the open rows, the verdicts on their way and the held order never cross to another run */}
+      <Findings key={run.key} run={run} />
+    </CellCutsProvider>
+  );
 }
 
 function Findings({ run }: { run: LoadedRun }) {
@@ -122,6 +128,7 @@ function Findings({ run }: { run: LoadedRun }) {
   const [ids, setIds] = useState(() => ({ of: run.findings, short: shortIds(run.findings.map(rowId)) }));
   if (ids.of !== run.findings) setIds({ of: run.findings, short: shortIds(run.findings.map(rowId), ids.short) });
   const short = ids.short;
+  const search = useMemo(() => searchFor(short), [short]);
 
   // ── the URL: the open finding and the page ─────────────────────────────────────────────────────
   const param = params.get("finding");
@@ -327,11 +334,12 @@ function Findings({ run }: { run: LoadedRun }) {
           columns={COLUMNS}
           filters={filters}
           presets={PRESETS}
-          search={SEARCH}
+          search={search}
           actions={actions}
           collapseAll={COLLAPSE_WHAT}
           notice={notice}
-          detail={(f) => <FindingDetail run={run} finding={f} verdicts={writes} now={now} listRated={f.id === listRated && left.length === 0} />}
+          // the run's decision where the row does not show it — «Состояние» yields at 900 or the user hid it
+          detail={(f, at) => <FindingDetail run={run} finding={f} stateInRow={at.columns.includes("state")} verdicts={writes} now={now} listRated={f.id === listRated && left.length === 0} />}
           defaultSort={DEFAULT_SORT}
           empty={empty}
           page={page}
@@ -354,6 +362,8 @@ function Findings({ run }: { run: LoadedRun }) {
   );
 }
 
-function FindingDetail({ run, finding, verdicts, now, listRated }: { run: LoadedRun; finding: Finding; verdicts: Verdicts; now: number; listRated: boolean }) {
-  return <FindingArticle run={run} finding={finding} now={now} inRow verdict={<FindingVerdict finding={finding} verdicts={verdicts} now={now} listRated={listRated} />} />;
+function FindingDetail({ run, finding, stateInRow, verdicts, now, listRated }: { run: LoadedRun; finding: Finding; stateInRow: boolean; verdicts: Verdicts; now: number; listRated: boolean }) {
+  // held from the opening, whatever a resize makes of the row's columns (Strict 1)
+  const [stated] = useState(stateInRow);
+  return <FindingArticle run={run} finding={finding} now={now} inRow stateInRow={stated} verdict={<FindingVerdict finding={finding} verdicts={verdicts} now={now} listRated={listRated} />} />;
 }

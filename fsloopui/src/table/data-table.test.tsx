@@ -919,7 +919,56 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
   });
 });
 
+describe("p4-decompose-design-check#design-3: a filter only presets set", () => {
+  const BY_PRESET = FILTERS.map((f) => (f.id === "status" ? { ...f, byPreset: true } : f));
+  const keep = (filters: Record<string, string[]>) => window.localStorage.setItem("fsloopui:table:findings:run:tga/a098a7d4", JSON.stringify({ filters, search: "" }));
+
+  test("the toolbar draws no control for it; «Вид» sets it and keeps its name while a visible filter narrows the slice", async () => {
+    const user = userEvent.setup();
+    keep({ status: ["candidate"] });
+    const { container } = renderUi(view({ filters: BY_PRESET }));
+    expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["preset", "search", "filter-severity", "filter-unit", "columns"]);
+    expect(pageIds()).toHaveLength(20);
+    screen.getByRole("combobox", { name: "Серьёзность" }).focus();
+    await user.keyboard("{Enter}");
+    await screen.findAllByRole("option");
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    await waitFor(() => expect(pageIds()).toHaveLength(18));
+    expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Кандидаты$/);
+  });
+
+  test("a value no preset holds — kept by an earlier version — filters nothing", () => {
+    keep({ status: ["fixed"] });
+    renderUi(view({ filters: BY_PRESET, rows: FEW }));
+    expect(pageIds()).toHaveLength(20);
+    expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Все$/);
+  });
+
+  test("filtered to none: the state names what the toolbar shows — «Вид» and the visible filter —, and «Сбросить фильтры» clears both", async () => {
+    const user = userEvent.setup();
+    keep({ status: ["candidate"], unit: ["u2"] });
+    renderUi(view({ filters: BY_PRESET, rows: FEW }));
+    expect(screen.getByText("Нет находок, подходящих под фильтры")).toBeInTheDocument();
+    expect(screen.getByText("Фильтры: Вид: Кандидаты · Юнит: u2")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
+    expect(pageIds()).toHaveLength(20);
+    expect(screen.getByRole("combobox", { name: "Вид" })).toHaveTextContent(/^Вид:Все$/);
+  });
+});
+
 describe("p2-assess-craft-units#craft-1: a row's detail knows the columns its row shows", () => {
+  test("a detail open from the first paint — a link's row — opens on the columns its box leaves, never on the ones that yield to it", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.slot === "table-region" ? 640 : 0;
+    });
+    const Held = ({ columns }: { columns: readonly string[] }) => {
+      const [opened] = useState(columns);
+      return <p data-slot="probe-detail">{opened.join(" ")}</p>;
+    };
+    renderUi(view({ rows: FEW, columns: COLUMNS.map((c) => (c.id === "report" ? { ...c, yields: 1 } : c)), open: ["f-001"], detail: (_, at) => <Held columns={at.columns} /> }));
+    expect(document.querySelector("[data-slot=probe-detail]")).toHaveTextContent(/^severity id summary state$/);
+  });
+
   test("a column hidden in the columns menu — or yielded to the box — is not among them, so the detail can say what the row does not", async () => {
     const user = userEvent.setup();
     renderUi(view({ rows: FEW, detail: (r, at) => <p data-slot="probe-detail">{`${r.id}: ${at.columns.join(" ")}`}</p> }));
@@ -1606,6 +1655,8 @@ describe("p2-assess-critic-improve#improve-4: «Вид» with its states and «�
     expect(presetFills({ id: "fix", label: "В исправление", filters: { status: ["fixed", "in-progress"] } }, FILTERS)).toEqual(["in-progress", "fixed"]);
     expect(filterSummary(FILTERS, { status: ["archived", "fixed"] }, "")).toEqual(["Состояние: fixed, archived"]);
     expect(filterSummary(FILTERS, { status: ["archived"] }, " zzz ")).toEqual(["Состояние: archived", "Поиск: «zzz»"]);
+    // a report's name holds a «·» of its own, which would read as the summary's
+    expect(filterSummary(FILTERS, { status: ["craft · shell"] }, "")).toEqual(["Состояние: «craft · shell»"]);
   });
 
   test("improve-4 (3), design-11: «Свернуть все <noun>» is one kit part — an icon-only 28 px button always in its box at the toolbar's end, blocked with the one reason while no row is open", async () => {
@@ -1921,20 +1972,53 @@ describe("f17: the table kit's shared form, distilled", () => {
     expect(mark.querySelector("[data-slot=expand-chevron]")).not.toBeNull();
   });
 
-  test("p1-map-craft-units#craft-11: a glossary header is one Tab stop — its term, which opens the glossary and sorts by a click, Enter or Space", async () => {
+  // p3-assess-craft-units#craft-5, design-8 reverse the pointer's half of p1-map-craft-units#craft-11: a click on the
+  // term sorted the table the operator only asked a word of
+  test("p3-assess-craft-units#craft-5: a glossary header is one Tab stop — its term; a pointer press keeps its glossary open and leaves the order, Enter and Space sort", async () => {
     const user = userEvent.setup();
     renderUi(view({ columns: GLOSSED }));
     const th = header("Серьёзность");
     const stops = [...th.querySelectorAll<HTMLElement>("button, [tabindex]")].filter((el) => el.tabIndex >= 0);
     expect(stops).toHaveLength(1);
     expect(stops[0]).toHaveAttribute("data-slot", "glossary-term");
+    const before = pageIds();
     await user.click(stops[0]);
-    expect(th).toHaveAttribute("aria-sort", "descending");
-    stops[0].focus();
+    expect(th).toHaveAttribute("aria-sort", "none");
+    expect(pageIds()).toEqual(before);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("critical — ломает работу или данные: читать первой");
+    // the term reads as a term under the pointer, as every other glossary's
+    expect(stops[0]).toHaveClass("cursor-help");
+    expect(stops[0]).not.toHaveClass("cursor-pointer");
+    act(() => stops[0].focus());
     await user.keyboard("{Enter}");
-    expect(th).toHaveAttribute("aria-sort", "ascending");
-    await user.keyboard(" ");
     expect(th).toHaveAttribute("aria-sort", "descending");
+    await user.keyboard(" ");
+    expect(th).toHaveAttribute("aria-sort", "ascending");
+  });
+
+  test("p3-assess-craft-units#craft-5, p3-verdict-critic-craft-verdict-3#craft-3: the pointer sorts by the icon, which takes no focus on the press — no focus rests outside the accessibility tree", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ columns: GLOSSED }));
+    const th = header("Серьёзность");
+    const icon = th.querySelector("button[aria-hidden]") as HTMLElement;
+    act(() => row("f-001").focus());
+    await user.click(icon);
+    expect(th).toHaveAttribute("aria-sort", "descending");
+    expect(icon).not.toHaveFocus();
+    expect(document.activeElement?.closest("[aria-hidden=true]")).toBeNull();
+    // the pointer's whole target: 24 px over the 16 px icon (WCAG 2.5.8), the header's layout as it was
+    await applyStylesheet();
+    const px = (el: HTMLElement, pseudo?: string) => Number.parseFloat(getComputedStyle(el, pseudo).width);
+    expect(px(icon)).toBe(16);
+    expect(icon).toHaveClass("relative", "before:absolute", "before:-inset-1");
+  });
+
+  test("p3-assess-craft-units#craft-6: a stored sort of a column that no longer sorts falls back to the table's default — no arrow on a header that has none", () => {
+    window.localStorage.setItem("fsloopui:table:findings", JSON.stringify({ sort: { id: "summary", desc: true } }));
+    renderUi(view({ defaultSort: { id: "severity", desc: false } }));
+    expect(header("Находка")).not.toHaveAttribute("aria-sort");
+    expect(header("Серьёзность")).toHaveAttribute("aria-sort", "ascending");
+    expect(pageIds()[0]).toBe("f-001");
   });
 
   test("p2-assess-critic-improve#improve-18: a glossary header's one Tab stop names its sort, as the plain sortable header's does — «Сортировать: <label>»", () => {

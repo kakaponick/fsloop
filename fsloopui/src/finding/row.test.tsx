@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, test } from "vitest";
 import type { Finding } from "../../shared/model.ts";
 import { applyStylesheet, textWidth } from "../app/layout-testing.ts";
-import { stateTextIn } from "./cells.tsx";
+import { ID_CHARS, stateTextIn } from "./cells.tsx";
 import { FindingRow } from "./row.tsx";
 
 const finding = (id: string, over: Partial<Finding> = {}): Finding =>
@@ -64,10 +64,10 @@ describe("the finding row holds its id and state whole at their real widest valu
     expect(c.sentence).toMatch(/^minmax\(0(px)?, ?1fr\)$/);
   });
 
-  test("p1-assess-craft-units#craft-2: in a unit's «Закрывает» the run's id `p2-decompose-design-check#design-5` is whole; at the 900 frame the sentence still keeps 50 characters", async () => {
+  test("p1-assess-craft-units#craft-2: in a unit's «Закрывает» the run's compact id is whole at its widest ordinary form; at the 900 frame the sentence still keeps 50 characters", async () => {
     const f = finding("p2-decompose-design-check#design-5");
     const c = await columns(f, "u22");
-    expect(mono("p2-decompose-design-check#design-5")).toBeLessThanOrEqual(c.id);
+    expect(mono("x".repeat(ID_CHARS))).toBeLessThanOrEqual(c.id);
     expect(DOT + textWidth("исправлена · f2")).toBeLessThanOrEqual(c.state);
     // the row in an opened unit at 900 (views/units/view.test.tsx → BOX: 900 less the page's scrollbar and its 16 px
     // gutters is 853), less the table's two borders and its scrollbar gutter, the detail's 16 px sides and the list's

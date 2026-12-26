@@ -30,6 +30,19 @@ describe("GlossaryTooltip's name (p2-assess-critic-improve#improve-18)", () => {
   });
 });
 
+describe("GlossaryTooltip under a press (p3-assess-craft-units#craft-5, design-8)", () => {
+  test("a pointer press on a term keeps its glossary open: the press asks for the meaning", async () => {
+    const user = userEvent.setup();
+    render(<GlossaryTooltip term="Серьёзность" entries={[{ value: "critical", meaning: "ломает работу или данные: читать первой" }]} />);
+    const term = screen.getByRole("button", { name: "Серьёзность" });
+    await user.hover(term);
+    const tip = await screen.findByRole("tooltip");
+    await user.click(term);
+    expect(tip).toBeVisible();
+    expect(tip).toHaveAttribute("data-open");
+  });
+});
+
 describe("Hint's keys", () => {
   test.each([
     [["Escape"], "Escape", "Esc"],

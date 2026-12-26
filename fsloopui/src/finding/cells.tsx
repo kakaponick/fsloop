@@ -50,50 +50,85 @@ export function FrameCount({ frames }: { frames: number }) {
   );
 }
 
-/** How many parts of a report's name its head may lose: the pass, the stage and the critic's lens or kind. */
-const HEAD = 3;
+/** The mono characters an id cell holds whole (p3-assess-craft-findings#craft-1): the form is cut to them where the cut
+ * leaves it distinct, and the cells are as wide as they are. */
+export const ID_CHARS = 26;
 
-/** The compact form of each of the run's finding ids (f5 craft-2): the report's head the run's reports share — the pass,
- * the stage and the part after them («p1-map-craft-») — is cut, «#local» kept; a report whose rest would read like
- * another's keeps its head part by part until no two read alike, so the compact ids are as distinct as the ids. An id
- * outside the «p<k>-<stage>-» naming is kept whole. `held` — the forms the view has shown: a report shown before keeps
+/** An id's report, and the lens its local part names: «p1-review-critic-code», «code» of «…#code-3». */
+function idParts(id: string): { report: string; lens: string } {
+  const at = id.lastIndexOf("#");
+  return { report: id.slice(0, Math.max(0, at)), lens: id.slice(at + 1).replace(/-?\d+$/, "") };
+}
+
+/** The forms a report may take before «#local», the first the shortest that tells the most: its name without the head
+ * the run's reports share («p1-map-craft-») — and without its first words where the whole id would pass `ID_CHARS`
+ * («agent-servers») —, then with its kind («critic-code»); then what tells passes and stages apart, never a word the
+ * local part repeats: «p2-findings», «p1-review» before «#code-3»; then the report whole. */
+function reportForms(report: string, lens: string, local: number): string[] {
+  const parts = report.split("-");
+  // «p1-review», or the run's own «integrate» and «finish», which belong to no pass
+  const head = stageOf(parts.slice(0, 2).join("-")).pass !== null ? 2 : stageOf(parts[0]).step !== null ? 1 : 0;
+  if (!head || parts.length <= head) return [report];
+  const tail = (cut: number) => parts.slice(cut).join("-");
+  let cut = Math.min(head + 1, parts.length - 1);
+  while (cut < parts.length - 1 && tail(cut).length + local > ID_CHARS) cut++;
+  const out: string[] = [];
+  for (; cut >= head; cut--) out.push(tail(cut));
+  const isWord = (p: string) => /\p{L}{2}/u.test(p);
+  const named = parts.slice(head).filter((p) => ![lens, parts[head - 1], "critic"].includes(p));
+  // «craft-findings» is «findings» beside another word: a surface's critic is a craft critic
+  const own = named.filter((p) => p !== "craft").some(isWord) ? named.filter((p) => p !== "craft") : named;
+  if (head === 2 && own.some(isWord)) out.push([parts[0], ...own].join("-"));
+  if (own.length || parts.slice(head).includes(lens)) out.push([...parts.slice(0, head), ...own].join("-"));
+  return [...out, report];
+}
+
+/** The compact form of each of the run's finding ids (f5 craft-2): the report in the first of its `reportForms` no other
+ * report's findings of that lens read alike in, then «#local», so the compact ids are as distinct as the ids. An id
+ * outside the run's «<stage>-<report>» naming is kept whole. `held` — the forms the view has shown: a report shown before keeps
  * its form while the run is live, and a report added later that would read like it takes the longer form itself
  * (verdict-3 cand-3: the id the operator learned never changes under him). */
 export function shortIds(ids: Iterable<string>, held?: ReadonlyMap<string, string>): Map<string, string> {
-  const all = [...ids];
-  const reportOf = (id: string) => id.slice(0, Math.max(0, id.lastIndexOf("#")));
-  const reports = [...new Set(all.map(reportOf).filter(Boolean))];
-  const kept = new Map<string, string>();
-  for (const [id, shown] of held ?? []) {
-    const report = reportOf(id);
-    const at = shown.lastIndexOf("#");
-    if (report && at >= 0) kept.set(report, shown.slice(0, at));
+  /** A report's findings of one lens, in the form they take. */
+  interface Series {
+    lens: string;
+    forms: string[];
+    at: number;
+    held: boolean;
   }
-  const cut = new Map(
-    reports.map((r) => {
-      const parts = r.split("-");
-      return [r, parts.length > 2 && stageOf(`${parts[0]}-${parts[1]}`).pass !== null ? Math.min(HEAD, parts.length - 1) : 0];
+  const keyOf = (id: string) => `${idParts(id).report}#${idParts(id).lens}`;
+  const all = [...ids];
+  const local = new Map<string, number>();
+  for (const id of all) local.set(keyOf(id), Math.max(local.get(keyOf(id)) ?? 0, id.length - idParts(id).report.length));
+  const kept = new Map([...(held ?? [])].map(([id, shown]) => [keyOf(id), idParts(shown).report]));
+  const series = new Map<string, Series>();
+  for (const id of all) {
+    const key = keyOf(id);
+    const { report, lens } = idParts(id);
+    const shown = kept.get(key);
+    if (report && !series.has(key)) series.set(key, { lens, forms: shown === undefined ? reportForms(report, lens, local.get(key) ?? 0) : [shown], at: 0, held: shown !== undefined });
+  }
+  const form = (s: Series) => s.forms[s.at];
+  for (;;) {
+    const by = new Map<string, Series[]>();
+    for (const s of series.values()) by.set(`${form(s)}#${s.lens}`, [...(by.get(`${form(s)}#${s.lens}`) ?? []), s]);
+    const alike = [...by.values()].filter((g) => g.length > 1).flat().filter((s) => !s.held && s.at < s.forms.length - 1);
+    if (!alike.length) break;
+    for (const s of alike) s.at++;
+  }
+  return new Map(
+    all.map((id) => {
+      const s = series.get(keyOf(id));
+      return [id, s ? form(s) + id.slice(idParts(id).report.length) : id];
     }),
   );
-  const form = (r: string) => kept.get(r) ?? r.split("-").slice(cut.get(r)).join("-");
-  for (;;) {
-    const by = new Map<string, string[]>();
-    for (const r of reports) by.set(form(r), [...(by.get(form(r)) ?? []), r]);
-    const alike = [...by.values()]
-      .filter((g) => g.length > 1)
-      .flat()
-      .filter((r) => !kept.has(r) && (cut.get(r) ?? 0) > 0);
-    if (!alike.length) break;
-    for (const r of alike) cut.set(r, (cut.get(r) ?? 0) - 1);
-  }
-  return new Map(all.map((id) => [id, reportOf(id) ? form(reportOf(id)) + id.slice(reportOf(id).length) : id]));
 }
 
 /** The run's compact ids, given by the view that shows them; none — the cell reads the whole id. */
 export const ShortIds = createContext<ReadonlyMap<string, string> | null>(null);
 
-/** A finding's id in the run's compact form — what tells it from another report's finding (f5 craft-2): the report's
- * part truncates, «#local» keeps its width; the whole id is the title (rules/ui → Tables 5). The report's part, repeated
+/** A finding's id in the run's compact form — what tells it from another report's finding (f5 craft-2), whole in its
+ * cell; a longer one cuts the report's part, never «#local», and the whole id is the title (rules/ui → Tables 5). The report's part, repeated
  * down a page, in ink-3, «#local» in ink-2, so the mono id never reads heavier than the sentence (assess craft-5). */
 export function FindingId({ id, hl = (t) => t }: { id: string; hl?: (text: string) => ReactNode }) {
   const short = useContext(ShortIds)?.get(id) ?? id;

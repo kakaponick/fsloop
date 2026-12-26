@@ -21,7 +21,7 @@ import { ColumnsMenu } from "./columns-menu.tsx";
 import { CollapseAll } from "./collapse-all.tsx";
 import { KitButton, KitCheckbox } from "./controls.tsx";
 import { CUSTOM_LABEL, FilterControl, filterSummary, PRESET_LABEL, presetFills, PresetSelect } from "./filters.tsx";
-import { FILL_ROWS, nextSort, normalizeFilters, pageOf, pageOfIndex, presetOf, runQuery, tokens as toTokens, type FilterDef, type Preset, type Rank, type RowsPerPage, type SearchDef, type SortSpec } from "./query.ts";
+import { FILL_ROWS, nextSort, normalizeFilters, pageOf, pageOfIndex, presetOf, runQuery, sameFilters, tokens as toTokens, type FilterDef, type Preset, type Rank, type RowsPerPage, type SearchDef, type SortSpec } from "./query.ts";
 import { OPEN_ACTION, pinnable, RowMenu, type RowAction } from "./row-menu.tsx";
 import { Highlight, SearchBox } from "./search.tsx";
 import { StatusBar, type BarOrder, type StripForms } from "./status-bar.tsx";
@@ -364,21 +364,22 @@ export function DataTable<R>(props: DataTableProps<R>) {
   const { id, runKey, label, rows, failed, rowId, rowTitle, noun, columns, filters = [], presets = [], search, actions = [], detail, defaultSort = null, defaultPaged = true, empty, counts, barOrder, toolbarEnd, collapseAll, notice, marks, updatedAt, now, closed = false, searchShortcut = true, className } = props;
   const [tprefs, setT] = useTableView(id, { sort: defaultSort, paged: defaultPaged });
   const [rprefs, setR] = useRunView(id, runKey);
-  // the stored filters as the view defines them: a value of a filter the view no longer has is dropped on read
-  // (design-8: a filter removed), so neither «Вид» nor «…» counts a filter the toolbar cannot show
-  const filterIds = useMemo(() => filters.map((f) => f.id), [filters]);
-  const chosen = normalizeFilters(rprefs.filters, filterIds);
-  const named = presetOf(chosen, presets);
+  // the stored filters as the view defines them: a value of a filter the view no longer has, or that no preset holds
+  // where only presets set it, is dropped on read (design-8, design-3), so no filter acts that the toolbar cannot name
+  const chosen = normalizeFilters(rprefs.filters, filters, presets);
+  const named = presetOf(chosen, presets, filters);
+  // a stored sort of a column that no longer sorts gives way to the table's default
+  const sort = columns.some((c) => c.id === tprefs.sort?.id && c.rank) ? tprefs.sort : defaultSort;
   // the row the notice's «Открыть» brought in (craft-2): shown, opened and marked as a link's row is, while the caller
   // names none of its own
   const [opened, setOpened] = useState<string | null>(null);
   const target = props.target ?? opened;
 
   // ── the query ──────────────────────────────────────────────────────────────────────────────
-  const queryKey = JSON.stringify([tprefs.sort, rprefs.filters, rprefs.search, target]);
+  const queryKey = JSON.stringify([sort, chosen, rprefs.search, target]);
   const sortColumns = useMemo(() => columns.flatMap((c) => (c.rank ? [{ id: c.id, rank: c.rank }] : [])), [columns]);
   const result = useMemo(
-    () => (rows ? runQuery({ rows, rowId, columns: sortColumns, filters, search, state: { sort: tprefs.sort, filters: rprefs.filters, search: rprefs.search }, include: target ? new Set([target]) : undefined, presets }) : null),
+    () => (rows ? runQuery({ rows, rowId, columns: sortColumns, filters, search, state: { sort, filters: chosen, search: rprefs.search }, include: target ? new Set([target]) : undefined, presets }) : null),
     // the stored values are re-parsed every render; their JSON is the key
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [rows, queryKey, sortColumns, filters, search, presets],
@@ -712,11 +713,17 @@ export function DataTable<R>(props: DataTableProps<R>) {
   // ── columns: the placed order and visibility, as the table model's state; the ranked columns yield to the region's
   // measured width (design-9), never stored, so the columns menu's state stays the user's ─────────────
   const [regionWidth, setRegionWidth] = useState<number | null>(null);
+  /** The columns stand as the box leaves them: a detail open from the first render — a link's row — opens only then,
+   * before the first paint, so what it holds from its opening is what its row shows (Strict 1). */
+  const [placedInBox, setPlacedInBox] = useState(false);
   useLayoutEffect(() => {
     const el = region.current;
     if (!el) return;
     // not laid out (a test without layout): nothing yields
-    const measure = () => setRegionWidth(el.clientWidth > 0 ? el.clientWidth : null);
+    const measure = () => {
+      setRegionWidth(el.clientWidth > 0 ? el.clientWidth : null);
+      setPlacedInBox(true);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -760,22 +767,22 @@ export function DataTable<R>(props: DataTableProps<R>) {
   // ── toolbar ────────────────────────────────────────────────────────────────────────────────
   const items: ToolbarItem[] = [];
   if (presets.length)
-    items.push({ id: "preset", kind: "sticky", values: [...presets.map((p) => `${PRESET_LABEL}: ${p.label}`), `${PRESET_LABEL}: ${CUSTOM_LABEL}`], node: <PresetSelect presets={presets} filters={chosen} counts={result?.presetCounts} onChoose={(p) => setQuery({ filters: p.filters })} /> });
+    items.push({ id: "preset", kind: "sticky", values: [...presets.map((p) => `${PRESET_LABEL}: ${p.label}`), `${PRESET_LABEL}: ${CUSTOM_LABEL}`], node: <PresetSelect presets={presets} current={named} counts={result?.presetCounts} onChoose={(p) => setQuery({ filters: p.filters })} /> });
   items.push({
     id: "search",
     kind: "pinned",
     flex: true,
     node: <SearchBox value={rprefs.search} onChange={(v) => setQuery({ search: v })} placeholder={search.placeholder} history={tprefs.history} onCommit={(term) => setT({ history: pushHistory(tprefs.history, term) })} shortcut={searchShortcut} />,
   });
-  for (const f of filters)
+  for (const f of filters.filter((d) => !d.byPreset))
     items.push({
       id: `filter-${f.id}`,
       kind: "ordinary",
       // a folded value marks «…» only where the chosen «Вид» does not already name it (craft-3; table #14: no filter
       // acts unseen)
-      active: Boolean(chosen[f.id]) && named === null,
+      active: Boolean(chosen[f.id]) && !named?.filters[f.id],
       // a filter's trigger hugs the value the user picked (table #11): no reserve
-      node: <FilterControl def={f} value={rprefs.filters[f.id] ?? []} counts={result?.counts[f.id]} onChange={(v) => setQuery({ filters: { ...chosen, [f.id]: v } })} />,
+      node: <FilterControl def={f} value={chosen[f.id] ?? []} counts={result?.counts[f.id]} onChange={(v) => setQuery({ filters: { ...chosen, [f.id]: v } })} />,
     });
   // the right cluster: the view's facts, then «Свернуть все» where rows expand — always in its box (Strict 1)
   const collapse = detail && collapseAll ? <CollapseAll what={collapseAll} open={openState.length > 0} onCollapse={() => setOpen([])} /> : null;
@@ -910,7 +917,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
     ? model.getRowModel().rows.map((mrow) => {
         const row = mrow.original;
         const rid = mrow.id;
-        const isOpen = Boolean(detail) && openSet.has(rid);
+        const isOpen = Boolean(detail) && placedInBox && openSet.has(rid);
         const outside = held.outside.has(rid);
         const chosen = isSelected.has(rid);
         const mark = { ...(marks?.(row) ?? {}), target: rid === target || undefined };
@@ -1031,16 +1038,17 @@ export function DataTable<R>(props: DataTableProps<R>) {
   else if (!display.length) {
     // a named view with filters of its own names itself and what fills it; its filters are the view, so only the
     // search is listed beside it (rules/ui → Conventions 16; improve-4). A view that holds rows the search alone hides
-    // names the search as the cause, and its way out clears the search and keeps the view (craft-6).
+    // names the search as the cause, and its way out clears the search and keeps the view (craft-6). With a filter of
+    // the user's own beside the view, that filter hid the rows: the plain form lists what the toolbar shows (design-3).
     const term = rprefs.search.trim();
     const hid = term && result.unsearched > 0 ? { search: term, count: result.unsearched } : undefined;
-    const view = named && Object.keys(normalizeFilters(named.filters)).length ? { label: named.label, fills: presetFills(named, filters), hid } : undefined;
+    const view = named && Object.keys(named.filters).length && sameFilters(named.filters, chosen) ? { label: named.label, fills: presetFills(named, filters), hid } : undefined;
     body = (
       <div className="flex size-full items-center justify-center rounded-md border">
         <EmptyState
           form="filtered"
           noun={noun.forms}
-          filters={filterSummary(filters, view ? {} : chosen, rprefs.search)}
+          filters={filterSummary(filters, view ? {} : chosen, rprefs.search, named)}
           view={view}
           onlySearch={Boolean(view?.hid)}
           onReset={() => setQuery(view?.hid ? { search: "" } : { filters: {}, search: "" })}
@@ -1074,7 +1082,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
                 <KitCheckbox aria-label={selectAllText(display.length, noun)} checked={allSelected ? true : someSelected ? "indeterminate" : false} onCheckedChange={(_, details) => rowsKit.api.selection.toggleAll({ reason: "item-press", event: details.event })} className="mx-auto" />
               </th>
               {ordered.map((c) => (
-                <HeaderCell key={c.id} column={c} sort={tprefs.sort} onSort={() => setSort(nextSort(tprefs.sort, c.id))} width={widths[c.id]} onResizeStart={startResize} onResizeKey={(delta) => setWidth(c, (widths[c.id] ?? 0) + delta)} onResizeReset={() => setWidth(c, null)} />
+                <HeaderCell key={c.id} column={c} sort={sort} onSort={() => setSort(nextSort(sort, c.id))} width={widths[c.id]} onResizeStart={startResize} onResizeKey={(delta) => setWidth(c, (widths[c.id] ?? 0) + delta)} onResizeReset={() => setWidth(c, null)} />
               ))}
               {!slack && <th className="h-8 border-b border-rule" aria-hidden="true" />}
             </tr>
@@ -1168,9 +1176,9 @@ function HeaderCell<R>({ column, sort, onSort, width, onResizeStart, onResizeKey
   const dir = sort?.id === column.id ? (sort.desc ? "desc" : "asc") : false;
   const sortable = Boolean(column.rank);
   const sortLabel = `Сортировать: ${column.label}`;
-  // a glossary header is one Tab stop (craft-11): its term opens the glossary and sorts — a click, Enter or Space on
-  // it reaches the header's box here; the icon beside it stays the pointer's, out of the Tab order
-  const termSorts = column.glossary && sortable ? (event: ReactMouseEvent<HTMLDivElement>) => (event.target as Element).closest("[data-slot=glossary-term]") && onSort() : undefined;
+  // a glossary header is one Tab stop (craft-11): Enter or Space on its term — a click no pointer made (`detail` 0) —
+  // sorts; a pointer's press on it asks for the glossary alone, and the pointer sorts by the icon beside it (design-8)
+  const termSorts = column.glossary && sortable ? (event: ReactMouseEvent<HTMLDivElement>) => event.detail === 0 && (event.target as Element).closest("[data-slot=glossary-term]") && onSort() : undefined;
   return (
     <th
       data-col={column.id}
@@ -1182,11 +1190,11 @@ function HeaderCell<R>({ column, sort, onSort, width, onResizeStart, onResizeKey
           <>
             {/* the box that truncates the term clips at its padding edge: 4 px above and below hold the dotted
                 underline's 4 px offset inside it, so the term keeps its mark (craft-4), centred in the 32 px header */}
-            <GlossaryTooltip term={column.label} entries={column.glossary} label={sortable ? sortLabel : undefined} className={cn("truncate py-1", sortable && "cursor-pointer")} />
+            <GlossaryTooltip term={column.label} entries={column.glossary} label={sortable ? sortLabel : undefined} className="truncate py-1" />
             {sortable && (
               // the pointer's alone: out of the Tab order and of the accessibility tree — the term carries the name and
-              // the sort (craft-2)
-              <Button {...SORT} tabIndex={-1} aria-hidden onClick={onSort} className="size-4">
+              // the sort (craft-2) —, so a press leaves the focus where it was; its target 24 px over the 16 px icon
+              <Button {...SORT} tabIndex={-1} aria-hidden onMouseDown={(e) => e.preventDefault()} onClick={onSort} className="relative size-4 before:absolute before:-inset-1">
                 {sortIcon(dir)}
               </Button>
             )}

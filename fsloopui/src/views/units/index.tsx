@@ -1,6 +1,6 @@
 // «Юниты» (PRODUCT.md → Surfaces; surfaces/shell.md → VIEWS «Юниты»): every unit of the run in one table of the
 // «Поля» idiom under the full table contract — the ruled margin with the selection, then the state that leads, then
-// what the unit does, taking the slack; the state and pass filters, search, sort, selection, the row menu — each row
+// what the unit does, taking the slack; «Вид», the pass filter, search, sort, selection, the row menu — each row
 // expanding in place into the unit's outcome and facts — its whole title first where the row's cell cuts it —, the findings it closes, its agent launches and its
 // checks. What waits leads the default order: blocked and waiting units, then those in work, then the rest. The
 // distribution by state is the status bar's counts strip. The findings no unit takes are «Находки»' own (its «Вид»
@@ -13,7 +13,7 @@ import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { NOUNS } from "../../../shared/text.ts";
 import { MissingLine, VIEW_FRAME, type HeldNoun } from "@/ui";
-import { copyAction, DataTable, type BarOrder, type Preset, type RowAction, type TableNotice } from "@/table";
+import { CellCutsProvider, copyAction, createCellCuts, DataTable, type BarOrder, type Preset, type RowAction, type TableNotice } from "@/table";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { countFindings } from "@/finding/facets.ts";
 import { openFindings } from "@/finding/open.ts";
@@ -21,10 +21,10 @@ import { useNow } from "../../app/clock.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
 import { isoOf } from "../../app/time.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
-import { columnsFor, createTitleCuts, TitleCutsProvider } from "./columns.tsx";
+import { columnsFor } from "./columns.tsx";
 import { UnitDetail } from "./detail.tsx";
 import { useUnitMarks } from "./marks.ts";
-import { checksOf, DEFAULT_SORT, emptyFor, filtersFor, PRESETS, SEARCH, statesOf, stripStates, unitRows, unitsFailure, UNITS_TABLE, unitStrip, type UnitRow } from "./query.ts";
+import { checksOf, DEFAULT_SORT, emptyFor, filtersFor, holdsOneState, PRESETS, SEARCH, statesOf, stripStates, unitRows, unitsFailure, UNITS_TABLE, unitStrip, type UnitRow } from "./query.ts";
 import { OPEN_FINDINGS, tableLabel, UNITS_PART } from "./words.ts";
 
 const NOUN: HeldNoun = { forms: NOUNS.unit, gender: "m" };
@@ -55,14 +55,14 @@ function Units({ run }: { run: LoadedRun }) {
   // the column set of the first read, «Проход» and its filter with it: a pass a live change brings inserts nothing
   // under the reader (Strict 1; code-15); the next open of the view reads the run again
   const [columns] = useState(() => columnsFor(run));
-  // the titles the rows' cells cut, measured by the cells, read by each opened unit's head (craft-4)
-  const [cuts] = useState(createTitleCuts);
+  // the titles the rows' cells cut, measured on the cells as a unit opens (craft-4)
+  const [cuts] = useState(createCellCuts);
   const withPass = columns.some((c) => c.id === "pass");
-  // a closed run whose units all hold one state (tga/a098a7d4: 39 committed): every «Вид» slice and every state the
-  // filter offers is the whole list or none of it, and no live change can bring another — neither is drawn (distill:
-  // ux 2, ux 0 rung 2). A value a browser kept for the state filter is dropped on read (`normalizeFilters`, design-8).
-  const oneState = run.closed === true && statesOf(run.units).length <= 1;
-  const filters = useMemo(() => filtersFor(run, withPass).filter((f) => !(oneState && f.id === "state")), [run, withPass, oneState]);
+  // a closed run whose units all hold one state draws neither «Состояние» nor «Вид» (distill: ux 2, ux 0 rung 2) — held
+  // from the opening, so a run that closes under the operator takes neither away (Strict 1; design-11). With no «Вид» a
+  // state a browser kept filters nothing (`normalizeFilters`).
+  const [presets] = useState(() => (holdsOneState(run) ? NO_PRESETS : PRESETS));
+  const filters = useMemo(() => filtersFor(run, withPass), [run, withPass]);
   const empty = useMemo(() => emptyFor(run), [run]);
   // the strip's entries: the states of the first read in the map's order, then each new one at the end (Strict 1)
   const [seen, setSeen] = useState(() => statesOf(run.units));
@@ -152,7 +152,7 @@ function Units({ run }: { run: LoadedRun }) {
 
   return (
     <div data-slot="units-view" className={VIEW_FRAME}>
-      <TitleCutsProvider value={cuts}>
+      <CellCutsProvider value={cuts}>
         <DataTable<UnitRow>
           id={UNITS_TABLE}
           runKey={run.key}
@@ -164,7 +164,7 @@ function Units({ run }: { run: LoadedRun }) {
           noun={NOUN}
           columns={columns}
           filters={filters}
-          presets={oneState ? NO_PRESETS : PRESETS}
+          presets={presets}
           search={SEARCH}
           actions={actions}
           // the commit where the row does not show it — «Коммит» yields at 900 or the user hid it (craft-1)
@@ -190,7 +190,7 @@ function Units({ run }: { run: LoadedRun }) {
           closed={run.closed === true}
           className="min-h-0 flex-1"
         />
-      </TitleCutsProvider>
+      </CellCutsProvider>
     </div>
   );
 }
