@@ -86,21 +86,22 @@ export interface CriticLocks {
   never: Partial<Record<LensKey, NeverReason>>;
 }
 
-const LOCK_TEXT: Record<LockReason, string> = {
-  "review-gate": "ревью не пройдёт без отчёта критика кода — прогон остановится",
-  "verdict-gate": "прогон не пойдёт дальше, пока не проверено каждое исправление",
-  source: "прогон переносит старую систему — без сверки переноса этап не пройдёт",
-  "next-pass": "следующий проход строится из найденных улучшений",
-  carried: "проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения",
-  bar: "цель прогона меряется баллами слепого критика дизайна",
-};
-export const lockText = (reason: LockReason): string => LOCK_TEXT[reason];
+/** Why a lens stays on: a rule of the run, true of a closed one too (design-5) — never what the run does next. A reason
+ * two lenses share names each one's own check, so no two rows say one sentence (critics craft-3). */
+export function lockText(reason: LockReason, key: LensKey): string {
+  if (reason === "review-gate") return "без отчёта критика кода ревью не пройти";
+  if (reason === "verdict-gate") return `без проверки исправлений ${key === "verdict.craft-verdict" ? "дизайна" : "кода"} этап не пройти`;
+  if (reason === "source") return key === "assess.parity-assess" ? "без слепой сверки со старой системой приёмку не пройти" : "без сверки со старой системой ревью не пройти";
+  if (reason === "next-pass") return "когда находки закрыты, новый проход строится из улучшений";
+  if (reason === "carried") return "проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения";
+  return "цель прогона меряется баллами слепого критика дизайна";
+}
 
 /** Why a lens never runs here; a passed stage is named only off its row, which stands under its heading (ux 2). */
 export function neverText(reason: NeverReason, stage?: StageKey): string {
   if (reason === "no-source") return "прогон ничего не переносит из старой системы";
   if (reason === "no-passes") return "в прогоне нет проходов — приёмки не будет";
-  if (reason === "no-next-pass") return "это последний проход — следующего не будет";
+  if (reason === "no-next-pass") return "это последний проход — новый не строится";
   if (reason === "unasked") return "ни одна приёмка прогона его не ждёт";
   return stage ? `этап «${stageOf(stage).word}» в этом прогоне пройден` : "этап в этом прогоне пройден";
 }
@@ -286,8 +287,8 @@ export function runCritics({
 /** Whether an assessment's choice differs from its default. */
 export const abChanged = (c: AssessmentChoice | null): boolean => Boolean(c && (c.mode !== null || c.model !== null));
 
-/** The lenses the run can still launch — the rows «Критики прогона» shows (improve-5, improve-6): one that never runs
- * here has no control and no effect. */
+/** The lenses the run can still launch — the rows «Критики прогона» opens with (improve-5, improve-6): one that never
+ * runs here has no control and no effect. */
 export const launchedLenses = <R extends Pick<LensRow, "never">>(lenses: readonly R[]): R[] => lenses.filter((r) => !r.never);
 
 /** What «Вернуть все по умолчанию» changes (improve-15): a lens turned off that the operator may still turn on — never

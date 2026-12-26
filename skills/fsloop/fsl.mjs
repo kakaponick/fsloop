@@ -2568,9 +2568,12 @@ export function criticLocks(run, stage, closed) {
     lock("assess.parity-assess", "source");
   }
   // gate p<p>-assess asks for the search the next pass is built from; pass 1's that carries findings neither asks nor
-  // allows it, and pass 2's Assess launches it over any «off» saved before — so that «off» is refused at pass 1 too
-  if (searchDue(run, pass)) lock("assess.improve", "next-pass");
-  else if (pass === 1 && firstPassCarries(run) && searchDue(run, 2)) lock("assess.improve", "carried");
+  // allows it, and pass 2's Assess launches it over any «off» saved before — so that «off» is refused at pass 1 too.
+  // Pass 1 carries once a finding is handed to pass 2 (`fix`, ref p2): one it merely left so far may still be dropped,
+  // its gate turns green over none, and with nothing handed that gate asks for the search
+  const carries = pass === 1 && carriedTo(run, 2).length > 0;
+  if (!carries && improveDue(run, pass)) lock("assess.improve", "next-pass");
+  else if (carries && searchDue(run, 2)) lock("assess.improve", "carried");
   // N 2 with a carrying pass 1: pass 1's Assess may not search and pass 2's is the last — no Assess launches it
   else if (improveDue(run, pass)) shut("assess.improve", "unasked");
   // the Assess that ends the passes judges the goal's bar (assess.md → Passes), read from common.md's `Bar:` line

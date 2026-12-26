@@ -81,7 +81,7 @@ function changeOf(body: unknown, locks: CriticLocks): Change | Refusal {
     if (run !== false) continue;
     const { critic, stage } = lensOf(key);
     const locked = locks.locked[key];
-    if (locked) return { status: 409, error: `${capital(critic)} на этапе «${stageOf(stage).word}» обязателен: ${lockText(locked)}` };
+    if (locked) return { status: 409, error: `${capital(critic)} на этапе «${stageOf(stage).word}» обязателен: ${lockText(locked, key)}` };
     const never = locks.never[key];
     if (never) return { status: 409, error: `${capital(critic)} в этом прогоне не запускается: ${neverText(never, stage)}` };
   }

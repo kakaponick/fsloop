@@ -255,11 +255,10 @@ describe("makeFixtureRoot", () => {
       ["A", "inline", "craft · dialogs", null],
       ["B", "off", "craft · dialogs", null],
     ]);
-    // the live run of «fsloop» has N 2 and no source: its locks came from fsl.mjs build. Pass 1 leaves two candidates
-    // (p1-map-craft-dialogs#cand-1, p1-map-craft-schedules#cand-1) for pass 2, so gate p1-assess neither asks for nor
-    // allows the improvement search, and pass 2 is the last: no Assess launches it, and `criticLocks` shuts it as
-    // «unasked» (runtime-3) — the page reads that reason, it infers none (u21 improve-6)
-    expect(open.lenses.find((r) => r.key === "assess.improve")).toMatchObject({ locked: null, never: "unasked" });
+    // the live run of «fsloop» has N 2 and no source: its locks came from fsl.mjs build. Its pass 1 is still under way:
+    // two candidates (p1-map-craft-dialogs#cand-1, p1-map-craft-schedules#cand-1) stand undecided and nothing is handed
+    // to pass 2, so its Assess may still have to run the improvement search — locked, not shut (p3-assess-own#1)
+    expect(open.lenses.find((r) => r.key === "assess.improve")).toMatchObject({ locked: "next-pass", never: null });
     expect(open.lenses.find((r) => r.key === "review.parity")?.never).toBe("no-source");
     const closed = at(`shop/${runId(0)}`).critics;
     expect(closed.lenses.filter((r) => r.choice).map((r) => [r.key, r.applied?.kind === "stage" ? r.applied.stage : null, r.skipped])).toEqual([["review.runtime", "p1-review", 1]]);

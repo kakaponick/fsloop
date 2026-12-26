@@ -10,20 +10,19 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { ServedRun } from "../../shared/model.ts";
 import { cn } from "@/lib/utils";
-import { AppDialog, ASK_LINE, AskAfter, Button, GROUP_HEADING, Hint, LINK_CLIP, Loading, MarginCell, notify, OwnMark, RETRY, ROW_RULE } from "../ui/index.ts";
+import { AppDialog, ASK_LINE, AskAfter, Button, GROUP_HEADING, Hint, LINK_CLIP, Loading, MarginCell, notify, OwnMark, RETRY, ROW_RULE, useAnnounce } from "../ui/index.ts";
 import { useClock } from "./clock.tsx";
 import { LINK_CLASS, objectHref } from "./links.tsx";
 import { AskInSession } from "./run-session.tsx";
-import { OWN_CHOICE, OWN_LEGEND, OWN_MARK, RESET_ALL, type AroundLaunch, type SettingsWords, type Unread } from "./settings-words.ts";
+import { OWN_CHOICE, OWN_LEGEND, OWN_MARK, RESET_ALL, resetArmed, type AroundLaunch, type SettingsWords, type Unread } from "./settings-words.ts";
 import { inRunSession } from "./words.ts";
 
-/** A chosen value after the pencil square, «ваш выбор» in its title (craft-1); a screen reader hears it from the
- * control's name (`ownLabel`), or — read-only — from the value's own words (`SettingValue`'s `own`). */
-export const Own = ({ children }: { children: ReactNode }) => (
-  <span className="inline-flex min-w-0 items-center gap-1.5">
-    <span title={OWN_CHOICE} className="inline-flex">
-      <OwnMark />
-    </span>
+/** A chosen value after the pencil square, «ваш выбор» in its title (craft-1) — then `byDefault`, the default it
+ * replaced, where the row's line has no room to name it; a screen reader hears the choice from the control's name
+ * (`ownLabel`), or — read-only — from the value's own words (`SettingValue`'s `own`). */
+export const Own = ({ byDefault, children }: { byDefault?: string | null; children: ReactNode }) => (
+  <span title={byDefault ? `${OWN_CHOICE}, ${byDefault}` : OWN_CHOICE} className="inline-flex min-w-0 items-center gap-1.5">
+    <OwnMark />
     <span className="truncate">{children}</span>
   </span>
 );
@@ -33,12 +32,13 @@ export const Own = ({ children }: { children: ReactNode }) => (
 export const ownLabel = (wordId: string, own: boolean): string => (own ? `${wordId} ${wordId}-own` : wordId);
 
 /** A value where nothing changes — a closed run, an unread file, a lock's text: the trigger's box, drawn as text. `own`:
- * the operator's choice, said «ваш выбор» to a screen reader as a select's name says it (p3 craft-3). */
+ * the operator's choice, said «ваш выбор» to a screen reader as a select's name says it (p3 craft-3). A value longer
+ * than its box is cut with an ellipsis (critics craft-4). */
 export function SettingValue({ own = false, children, className }: { own?: boolean; children: ReactNode; className?: string }) {
   return (
-    <span data-slot="setting-value" className={cn("inline-flex h-7 items-center truncate border border-transparent px-2.5 text-sm text-foreground", className)}>
+    <span data-slot="setting-value" className={cn("inline-flex h-7 items-center border border-transparent px-2.5 text-sm text-foreground", className)}>
       {own && <span className="sr-only">{`${OWN_CHOICE} `}</span>}
-      {children}
+      <span className="min-w-0 truncate">{children}</span>
     </span>
   );
 }
@@ -100,9 +100,9 @@ export const SETTING_ROW = 44;
 export const SETTING_ROW_ACROSS = 52;
 
 /** The height of a dialog's rows before the run is read, so they land without a shift (rules/ui → Strict 1): its rows,
- * those whose line 2 runs across, its plain and fact-carrying headings and the list's own borders. */
-export const settingsHeight = ({ rows, acrossRows = 0, headings = 0, factHeadings = 0, borders }: { rows: number; acrossRows?: number; headings?: number; factHeadings?: number; borders: number }): number =>
-  rows * SETTING_ROW + acrossRows * SETTING_ROW_ACROSS + headings * GROUP_HEADING.height + factHeadings * GROUP_HEADING.withFact + borders;
+ * those whose line 2 runs across, its plain and fact-carrying headings — each draws its rules inside its own height. */
+export const settingsHeight = ({ rows, acrossRows = 0, headings = 0, factHeadings = 0 }: { rows: number; acrossRows?: number; headings?: number; factHeadings?: number }): number =>
+  rows * SETTING_ROW + acrossRows * SETTING_ROW_ACROSS + headings * GROUP_HEADING.height + factHeadings * GROUP_HEADING.withFact;
 
 /** «Загрузка…» in the box the rows will fill (`settingsHeight`). */
 export const SettingsLoading = ({ height }: { height: number }) => (
@@ -204,7 +204,8 @@ function Description({ text }: { text: string | Unread }) {
     );
   return (
     <span data-slot="settings-description" title={`■ ${OWN_LEGEND} ${text}`} className="line-clamp-2 block min-h-10">
-      <span title={OWN_CHOICE} className="inline-flex align-middle">
+      {/* a box of the line's own 20 px from its top, so the square stands on the line's centre (models craft-8) */}
+      <span className="inline-flex h-5 items-center align-top">
         <OwnMark />
       </span>
       <span className="sr-only">{OWN_MARK}</span> {OWN_LEGEND} {text}
@@ -261,6 +262,7 @@ export function SettingsDialog({ open, onOpenChange, trigger, title, description
   const [armed, setArmed] = useState(false);
   if (armed && resetReason) setArmed(false);
   const asking = armed && resetAsk !== undefined;
+  useAnnounce(asking ? resetArmed(resetAsk) : null);
   const reset = () => {
     setArmed(resetAsk !== undefined && !armed);
     if (resetAsk === undefined || armed) onReset();
@@ -304,6 +306,20 @@ export function SettingsDialog({ open, onOpenChange, trigger, title, description
       )}
     </AppDialog>
   );
+}
+
+/** The keys of the rows a settings dialog draws, taken once as it opens on a read run and held for the visit: a setting
+ * the run stops or starts launching under the open dialog neither takes a row away nor brings one (rules/ui → Strict 1).
+ * `now` — the keys the run launches as last read; null, not read yet. */
+export function useHeldRows<K extends string>(open: boolean, now: readonly K[] | null): readonly K[] {
+  const [held, setHeld] = useState<readonly K[] | null>(null);
+  const [was, setWas] = useState(open);
+  if (was !== open) {
+    setWas(open);
+    // taken again at the next opening, not on close: the rows stand while the dialog leaves
+    if (open) setHeld(now);
+  } else if (open && !held && now) setHeld(now);
+  return held ?? now ?? [];
 }
 
 /** Whether the run has read back a choice: its saved one is as new as the operator's, or newer. */

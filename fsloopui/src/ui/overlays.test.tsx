@@ -159,6 +159,8 @@ describe("dialog", () => {
     await user.click(screen.getByRole("button", { name: "изменить" }));
     const dialog = await screen.findByRole("dialog", { name: "Критики прогона" });
     const body = within(dialog).getByText("Тело").closest("[data-slot=dialog-body]") as HTMLElement;
+    // critics craft-5: the scroller, a tab stop while nothing in it takes focus, says what it holds
+    expect(body).toBe(within(dialog).getByRole("region", { name: "Критики прогона" }));
     const cue = dialog.querySelector("[data-slot=overflow-cue]") as HTMLElement;
     expect(cue).toHaveAttribute("data-cue-edge", "bottom");
     await applyStylesheet();

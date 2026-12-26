@@ -3,7 +3,7 @@
 // the mismatch — over launch lists of this machine's real shape (launches.md of a64b4978: six craft baselines at
 // p1-map with 2–3 sub-agents each, the shapes saved under p1-units).
 import { describe, expect, test } from "vitest";
-import { ASSESSMENTS, criticsFact, launchedLenses, lensKeyOf, LENSES, LOCK_REASONS, lockText, locksOf, NEVER_REASONS, neverText, resetKeys, runCritics, STAGES, type CriticLaunch } from "./critics.ts";
+import { ASSESSMENTS, criticsFact, launchedLenses, lensKeyOf, LENSES, LOCK_REASONS, lockText, locksOf, NEVER_REASONS, neverText, resetKeys, runCritics, STAGES, type CriticLaunch, type LensKey, type LockReason } from "./critics.ts";
 
 const at = (hour: number, minute = 0) => new Date(Date.UTC(2026, 10, 24, hour, minute)).toISOString();
 const child = (launches: number, models?: string[]) => ({ launches, input: 10, output: 1_000, cacheWrite: 20_000, cacheRead: 260_000, ...(models ? { models } : {}) });
@@ -69,24 +69,33 @@ describe("the lens keys", () => {
   });
 
   test("craft-6: the locks' reasons in plain words — no «гейт», fsloop's own term —, each the whole of a row's line 2, no «оценка»; a passed stage named only where no heading names it", () => {
-    expect(Object.fromEntries(LOCK_REASONS.map((r) => [r, lockText(r)]))).toEqual({
-      "review-gate": "ревью не пройдёт без отчёта критика кода — прогон остановится",
-      "verdict-gate": "прогон не пойдёт дальше, пока не проверено каждое исправление",
-      source: "прогон переносит старую систему — без сверки переноса этап не пройдёт",
-      "next-pass": "следующий проход строится из найденных улучшений",
-      carried: "проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения",
-      bar: "цель прогона меряется баллами слепого критика дизайна",
-    });
+    // critics craft-3: a reason two rows share names each row's own check, so no two rows say one sentence; design-5: none
+    // speaks of a run still going on — a closed run reads the same lines
+    const LOCKED: [LockReason, LensKey, string][] = [
+      ["review-gate", "review.code", "без отчёта критика кода ревью не пройти"],
+      ["verdict-gate", "verdict.craft-verdict", "без проверки исправлений дизайна этап не пройти"],
+      ["verdict-gate", "verdict.code-verdict", "без проверки исправлений кода этап не пройти"],
+      ["source", "review.parity", "без сверки со старой системой ревью не пройти"],
+      ["source", "assess.parity-assess", "без слепой сверки со старой системой приёмку не пройти"],
+      ["next-pass", "assess.improve", "когда находки закрыты, новый проход строится из улучшений"],
+      ["carried", "assess.improve", "проход 2 доделывает находки прохода 1 и на приёмке ищет улучшения"],
+      ["bar", "assess.craft-assess", "цель прогона меряется баллами слепого критика дизайна"],
+    ];
+    const said = LOCKED.map(([reason, key]) => lockText(reason, key));
+    expect(said).toEqual(LOCKED.map(([, , text]) => text));
+    expect(new Set(said).size).toBe(said.length);
+    expect(new Set(LOCKED.map(([reason]) => reason))).toEqual(new Set(LOCK_REASONS));
     expect(Object.fromEntries(NEVER_REASONS.map((r) => [r, neverText(r)]))).toEqual({
       "no-source": "прогон ничего не переносит из старой системы",
       "no-passes": "в прогоне нет проходов — приёмки не будет",
-      "no-next-pass": "это последний проход — следующего не будет",
+      "no-next-pass": "это последний проход — новый не строится",
       "stage-passed": "этап в этом прогоне пройден",
       unasked: "ни одна приёмка прогона его не ждёт",
     });
     // the server's refusal stands under no heading: it names the stage
     expect(neverText("stage-passed", "map")).toBe("этап «карта» в этом прогоне пройден");
-    for (const text of [...LOCK_REASONS.map(lockText), ...NEVER_REASONS.map((r) => neverText(r))]) expect(text).not.toMatch(/гейт/i);
+    for (const text of [...said, ...NEVER_REASONS.map((r) => neverText(r))]) expect(text).not.toMatch(/гейт/i);
+    for (const text of said) expect(text).not.toMatch(/следующ|не пойдёт|остановится|пройдёт/);
   });
 });
 

@@ -1491,6 +1491,35 @@ describe("the critics' locks in run.json (surfaces/critics.md → LAW, CONTRACT 
     assert.equal(build(runFolder({ source: false, N: 2, journal: [], gates: [...PASS1, "p1-assess", "p2-map"] }).run).critics.never["assess.improve"], "no-next-pass");
   });
 
+  test("p3-assess-own#1: a pass 1 still under way has not settled whether it carries — a candidate nobody decided neither shuts the search nor calls it carried; it is locked until a finding is handed to pass 2, as the gate then asks", () => {
+    // a code critic at p1-review with one CANDIDATES line, no decision on it and no row in passes.md
+    const underWay = (N, rows = []) => {
+      const codeCritic = { ...critic("p1-review", "critic code"), report: criticReport("code").replace("CANDIDATES:\n- —", "CANDIDATES:\n- extract the scorer") };
+      const { dir } = runFolder({ source: false, N, journal: [], gates: PASS1.slice(0, 4), launches: [codeCritic] });
+      mkdirSync(join(dir, "findings"), { recursive: true });
+      if (rows.length) writeFileSync(join(dir, "findings", "p1-review.md"), ["| finding | decision | ref | repeat | why | severity | evidence |", "|---|---|---|---|---|---|---|", ...rows, ""].join("\n"));
+      return reload(dir);
+    };
+    const search = (run) => {
+      const { locked, never } = build(run).critics;
+      return locked["assess.improve"] ?? `never ${never["assess.improve"]}`;
+    };
+    const DECIDED = (decision, ref) => `| p1-review-critic-code#cand-1 | ${decision} | ${ref} | — | settled | | |`;
+    const undecided = underWay(2);
+    assert.equal(undecided.passes.length, 0);
+    assert.equal(search(undecided), "next-pass");
+    assert.equal(search(underWay(3)), "next-pass");
+    // it left nothing: its own Assess must search, and the gate asks for it
+    const none = underWay(2, [DECIDED("dropped", "—")]);
+    assert.equal(search(none), "next-pass");
+    assert.ok(has(gate(none, "p1-assess"), 'no "critic improve" report'));
+    // it carries: the gate asks for no search, and pass 2 is the last
+    const carries = underWay(2, [DECIDED("fix", "p2")]);
+    assert.equal(search(carries), "never unasked");
+    assert.ok(!has(gate(carries, "p1-assess"), 'no "critic improve" report'));
+    assert.equal(search(underWay(3, [DECIDED("fix", "p2")])), "carried");
+  });
+
   test("every reason build writes is one fsloopUI reads: record.ts keeps only the lists' members, so a reason outside them would vanish and the page offer to turn off what a gate requires", () => {
     const PASS = ["p1-map", "p1-spike", "p1-decompose", "p1-units"];
     const shapes = [

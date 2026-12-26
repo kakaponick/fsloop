@@ -61,7 +61,8 @@ export function AppDialog({ open, onOpenChange, trigger, title, description, chi
         </div>
         {children && (
           // the stable gutter stands in the dialog's right padding, so the rows end where the footer and ✕ end
-          <ScrollBox slot="dialog-body" cue={["bottom"]} frameClassName="-mx-4 flex min-h-0 flex-1 flex-col" className={cn("min-h-0 flex-1 overflow-y-auto pr-px pl-4 [scrollbar-gutter:stable]", scrollPad)}>
+          // named as the dialog is: a body of plain rows is a tab stop of its own while it scrolls (critics craft-5)
+          <ScrollBox slot="dialog-body" label={title} cue={["bottom"]} frameClassName="-mx-4 flex min-h-0 flex-1 flex-col" className={cn("min-h-0 flex-1 overflow-y-auto pr-px pl-4 [scrollbar-gutter:stable]", scrollPad)}>
             {children}
           </ScrollBox>
         )}

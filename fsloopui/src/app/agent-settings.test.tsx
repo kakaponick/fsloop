@@ -56,18 +56,18 @@ describe("settingsCauses", () => {
   test("code-5: one order of causes for both dialogs — a closed run, then a file that cannot be read, then nothing to reset; each reason per cause (models craft-4)", () => {
     expect(settingsCauses({ closed: true, error: "Unexpected end of JSON input" }, MODELS_SETTINGS, 2)).toEqual({ description: "Прогон закрыт — модели больше не меняются", resetReason: "Прогон закрыт — модели больше не меняются" });
     expect(settingsCauses({ closed: false, error: "Unexpected end of JSON input" }, MODELS_SETTINGS, 2)).toEqual({
-      description: { lead: "models.json в папке прогона не прочитан — модели не меняются", cause: "Unexpected end of JSON input", ask: "исправьте или удалите файл" },
+      description: { lead: "models.json в папке прогона не прочитан — запуски идут на моделях по умолчанию", cause: "Unexpected end of JSON input", ask: "исправьте или удалите файл" },
       resetReason: "models.json не прочитан — исправьте или удалите его: без файла всё по умолчанию",
     });
-    expect(settingsCauses({ closed: false, error: null }, MODELS_SETTINGS, 0).resetReason).toBe("Все роли уже по умолчанию — менять нечего");
+    expect(settingsCauses({ closed: false, error: null }, MODELS_SETTINGS, 0).resetReason).toBe("Менять нечего — всё, что ещё можно изменить, по умолчанию");
     expect(settingsCauses({ closed: false, error: null }, MODELS_SETTINGS, 1)).toEqual({
-      description: "Выбор сохраняется сразу и действует со следующего запуска роли; уже идущий запуск закончит на прежней модели",
+      description: "Выбор сохраняется сразу и действует со следующего запуска роли",
       resetReason: null,
     });
     // the run not read yet: the dialog's own line, the reset by what it would change
     expect(settingsCauses(null, CRITICS_SETTINGS, 0)).toEqual({
-      description: "Выбор сохраняется сразу и действует со следующего запуска критика; критик, который уже работает, закончит по прежней настройке",
-      resetReason: "Всё уже по умолчанию — менять нечего",
+      description: "Выбор сохраняется сразу и действует со следующего запуска критика",
+      resetReason: "Менять нечего — всё, что ещё можно изменить, по умолчанию",
     });
     expect(settingsCauses({ closed: true, error: null }, CRITICS_SETTINGS, 3).resetReason).toBe("Прогон закрыт — критики больше не меняются");
     expect(settingsCauses({ closed: false, error: "EACCES" }, CRITICS_SETTINGS, 0).resetReason).toBe("critics.json не прочитан — исправьте или удалите его: без файла всё по умолчанию");

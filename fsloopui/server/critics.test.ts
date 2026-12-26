@@ -71,7 +71,7 @@ describe("writeCritics", () => {
     expect(writeCritics(dir, { assessments: { B: { mode: "fast" } } }, AT, opts())).toEqual({ status: 400, error: "Значение fast для B.mode неизвестно: isolated, inline, off, null" });
     expect(writeCritics(dir, { assessments: { A: { model: "gpt-5" } } }, AT, opts())).toEqual({ status: 400, error: "Значение gpt-5 для A.model неизвестно: opus, sonnet, haiku, fable, null" });
     expect(writeCritics(dir, { assessments: { A: { mode: "off" } } }, AT, opts())).toEqual({ status: 400, error: "Разбор A нельзя выключить: без него нет баллов critique" });
-    expect(writeCritics(dir, { lenses: { "review.runtime": false, "review.code": false } }, AT, opts())).toEqual({ status: 409, error: "Критик кода на этапе «ревью» обязателен: ревью не пройдёт без отчёта критика кода — прогон остановится" });
+    expect(writeCritics(dir, { lenses: { "review.runtime": false, "review.code": false } }, AT, opts())).toEqual({ status: 409, error: "Критик кода на этапе «ревью» обязателен: без отчёта критика кода ревью не пройти" });
     expect(writeCritics(dir, { lenses: { "review.parity": false } }, AT, opts())).toEqual({ status: 409, error: "Критик переноса в этом прогоне не запускается: прогон ничего не переносит из старой системы" });
     expect(existsSync(join(dir, "critics.json"))).toBe(false);
     // an assessment, or the lenses or assessments as a whole, that is not an object: its value refused, not read as {}

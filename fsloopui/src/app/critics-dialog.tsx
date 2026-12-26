@@ -2,12 +2,14 @@
 // share (agent-settings.tsx). Every critic launch the run can still make, by stage in the run's order — each with its
 // default, the operator's own choice after the pencil square, and as text with its reason on line 2 where a gate needs
 // it («обязателен») — and last how the design critic runs its reviews A and B. A lens the run never launches has no
-// row, and a stage left with none no heading (improve-5, improve-6). At rest line 2 says what the critic does, then
+// row, and a stage left with none no heading (improve-5, improve-6) — as the dialog opens: the rows hold for the visit,
+// one whose lens stops launching meanwhile turning read-only and saying why (rules/ui → Strict 1). At rest line 2 says what the critic does, then
 // how often it ran (craft-1). Nothing is folded (ui → Glossary: a setting stays in view); the stage headings stick in
-// the dialog's scroller. A choice saves at once and says from which stage it acts; a closed run and a critics.json that
+// the dialog's scroller, and the A/B heading at its foot too, so the first view names the group below it. A choice saves at once and says from which stage it acts; a closed run and a critics.json that
 // cannot be read show the same rows read-only.
 import { useId, useState, type ReactElement, type ReactNode } from "react";
 import {
+  AB_LENSES,
   abChanged,
   ASSESSMENTS,
   launchedLenses,
@@ -15,6 +17,7 @@ import {
   lockText,
   MODES,
   modesOf,
+  neverText,
   passOf,
   resetKeys,
   STAGES,
@@ -30,14 +33,15 @@ import {
 import type { ServedRun } from "../../shared/model.ts";
 import { after, MODEL_WORDS, type ModelWord } from "../../shared/models.ts";
 import { useApi, type CriticsBody } from "@/api";
+import { cn } from "@/lib/utils";
 import { CountSelect, GROUP_HEADING, GroupHeading, type CountOption } from "../ui/index.ts";
-import { launchLine, lineId, Own, ownLabel, settingsCauses, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingValue, textLine, useSettingsSave, type Line } from "./agent-settings.tsx";
+import { launchLine, lineId, Own, ownLabel, settingsCauses, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingValue, textLine, useHeldRows, useSettingsSave, type Line } from "./agent-settings.tsx";
 import {
   AB_DOES,
   AB_GROUP,
   AB_PENDING,
+  abFact,
   abMissed,
-  abSpend,
   BY_DEFAULT,
   CRITICS_SETTINGS,
   criticsFailedCause,
@@ -45,15 +49,16 @@ import {
   criticsSaveFailed,
   INLINE_LINE,
   inlineModel,
+  launchCount,
   LENS_DOES,
   LENS_LOCKED,
   LENS_OFF,
   LENS_RUN,
-  lensLaunches,
   lensMissed,
   MODE_LABEL,
   MODE_WORD,
   MODEL_LABEL,
+  NOT_ACTED,
   offLine,
   offSince,
   runningOn,
@@ -82,20 +87,27 @@ type RowLine = Line & { missed?: boolean };
 const text = textLine;
 
 /** Every row the dialog can hold — every lens, and the assessments with their line across, under the six stage headings
- * and the A/B heading with its fact, the list ruled below —: the box the rows keep while the run is read and after. */
-const LOADING_HEIGHT = settingsHeight({ rows: LENSES.length, acrossRows: ASSESSMENTS.length, headings: STAGES.length, factHeadings: 1, borders: 1 });
+ * and the A/B heading with its fact —: the box the rows keep while the run is read and after. */
+const LOADING_HEIGHT = settingsHeight({ rows: LENSES.length, acrossRows: ASSESSMENTS.length, headings: STAGES.length, factHeadings: 1 });
 const wordOf = (key: Key): string => LENSES.find((l) => l.key === key)?.word ?? ASSESSMENTS.find((a) => a.key === key)?.word ?? key;
 
 /** A lens's second line: why it is fixed; at rest what it does and its launches, if any (craft-1, improve-4); after a
  * change from which stage it acts, with a critic still running on the old setup; once applied the pass or the launch;
- * the mismatch, its ask kept whole (improve-14). */
+ * the mismatch, its ask kept whole (improve-14). On a closed run each state says what became of the choice: no stage is
+ * still to come, no critic running, nothing asked (design-5). A lens that stopped launching under the open dialog keeps
+ * its row and says why; turned off, it keeps from when that acted. */
 function lensLine(row: LensRow, choice: LensChoice | null, local: boolean, run: ServedRun, now: number, onLeave: () => void): RowLine {
-  if (row.locked) return text("rest", lockText(row.locked));
-  if (!choice) return text("rest", [LENS_DOES[row.key].does, lensLaunches(row.launches)].filter(Boolean).join(" · "));
+  const never = row.never ? text("rest", neverText(row.never)) : null;
+  if (never && choice?.run !== false) return never;
+  if (!never && row.locked) return text("rest", lockText(row.locked, row.key));
+  const rest = () => text("rest", [LENS_DOES[row.key].does, launchCount(row.launches)].filter(Boolean).join(" · "));
+  if (!choice) return rest();
   const off = choice.run === false;
   if (!local && off && row.missed) return { ...launchLine("changed", run, row.missed, lensMissed, onLeave, TELL_THE_RUN), missed: true };
   if (!local && off && row.applied?.kind === "stage") return text("changed", offLine(row.key, offSince(passOf(row.applied.stage), row.applied.at, now)));
   if (!local && !off && row.applied?.kind === "launch") return launchLine("changed", run, row.applied, sinceLaunch(row.applied.startedAt, now), onLeave);
+  if (never) return never;
+  if (run.closed) return off ? text("changed", NOT_ACTED) : rest();
   const stage = stageOf(row.stage);
   const running = row.running.filter((r) => !after(r, choice.at)).map((r) => r.name);
   return text("changed", [off ? offLine(row.key, stage.next) : stage.next, running.length ? runningOn(running) : null].filter(Boolean).join(" · "));
@@ -112,8 +124,10 @@ function LensRowView({ row, choice, local, run, now, writable, onChoose, onLeave
   const value = off ? <Own>{LENS_OFF}</Own> : LENS_RUN;
   const line = lensLine(row, choice, local, run, now, onLeave);
   let control: ReactNode;
-  if (row.locked) control = <SettingValue className={LENS_BOX}>{LENS_LOCKED}</SettingValue>;
-  else if (writable)
+  // launches no more: no value left but the operator's own «off»
+  if (row.never && !off) control = <SettingValue className={LENS_BOX}>—</SettingValue>;
+  else if (row.locked && !row.never) control = <SettingValue className={LENS_BOX}>{LENS_LOCKED}</SettingValue>;
+  else if (writable && !row.never)
     control = <CountSelect label={row.word} labelledBy={ownLabel(wordId, off)} describedBy={lineId(wordId)} display={value} value={off ? OFF : RUN} options={LENS_OPTIONS} onValueChange={(next) => onChoose(next === OFF ? false : null)} className={LENS_BOX} />;
   else
     control = (
@@ -129,13 +143,14 @@ function LensRowView({ row, choice, local, run, now, writable, onChoose, onLeave
 }
 
 /** An assessment's second line: at rest what it does (craft-1); in context, what that costs; after a change from
- * which launch it acts; the mismatch the recorded sub-agents show, its ask kept whole. */
+ * which launch it acts; the mismatch the recorded sub-agents show, its ask kept whole. On a closed run the launch the
+ * choice acted from, or that none did (design-5). */
 function abLine(row: AssessmentRow, choice: AssessmentChoice | null, local: boolean, run: ServedRun, now: number, onLeave: () => void): RowLine {
   if (!choice || (!local && !abChanged(choice))) return text("rest", AB_DOES[row.key]);
   if (!local && row.missed) return { ...launchLine("changed", run, row.missed, abMissed(row.missed), onLeave, TELL_THE_RUN), missed: true };
-  if (choice.mode === "inline") return text("changed", INLINE_LINE);
+  if (choice.mode === "inline" && !run.closed) return text("changed", INLINE_LINE);
   if (!local && row.applied) return launchLine("changed", run, row.applied, sinceLaunch(row.applied.startedAt, now), onLeave);
-  return text("changed", AB_PENDING);
+  return text("changed", run.closed ? NOT_ACTED : AB_PENDING);
 }
 
 function AssessmentRowView({
@@ -263,7 +278,8 @@ export function CriticsDialog({ run, now, trigger }: CriticsDialogProps) {
     failed: { title: (keys) => criticsSaveFailed(keys.map(wordOf)), cause: criticsFailedCause },
   });
 
-  const lenses = launchedLenses(critics?.lenses ?? []).map((row) => ({ row, ...shown(row.key) }));
+  const kept = useHeldRows(open, critics ? launchedLenses(critics.lenses).map((row) => row.key) : null);
+  const lenses = (critics?.lenses ?? []).filter((row) => kept.includes(row.key)).map((row) => ({ row, ...shown(row.key) }));
   const assessments = (critics?.assessments ?? []).map((row) => ({ row, ...shown(row.key) }));
   // improve-15: the reset counts and writes only what it changes — never a locked lens's stale «off»
   const discards = resetKeys(
@@ -275,6 +291,9 @@ export function CriticsDialog({ run, now, trigger }: CriticsDialogProps) {
   const critic = run?.models.roles.find((r) => r.key === "fsloop-critic");
   const criticModel = critic ? (critic.choice?.model ?? critic.default) : null;
   const onLeave = () => setOpen(false);
+  // the critics whose launches run A and B, as the operator has them now — a locked one launches over a stale «off»
+  const reviewers = lenses.filter(({ row }) => AB_LENSES.includes(row.key) && !row.never);
+  const reviewing = reviewers.filter(({ row, choice }) => row.locked || lensChoice(choice)?.run !== false).map(({ row }) => row.word);
 
   return (
     <SettingsDialog
@@ -288,12 +307,13 @@ export function CriticsDialog({ run, now, trigger }: CriticsDialogProps) {
       resetReason={resetReason}
       resetAsk={criticsResetAsk(discards.length)}
       onReset={() => save(changed)}
-      // the A/B heading is the tallest that sticks: a row focused under any heading lands below it
-      scrollPad={GROUP_HEADING.scrollPad.withFact}
+      // the A/B heading is the tallest that sticks, at the scroller's top and at its foot: a row focused under either
+      // lands clear of it
+      scrollPad={cn(GROUP_HEADING.scrollPad.withFact, "scroll-pb-12")}
       className="max-w-180"
     >
       {run && critics && (
-        <div data-slot="critics-body" className="border-b border-border">
+        <div data-slot="critics-body">
           {/* craft-11: a group is no landmark of its own — its h3 names it */}
           {STAGES.map((stage) => {
             const mine = lenses.filter(({ row }) => row.stage === stage.key);
@@ -310,26 +330,26 @@ export function CriticsDialog({ run, now, trigger }: CriticsDialogProps) {
               )
             );
           })}
-          <section>
-            <GroupHeading label={AB_GROUP} fact={abSpend(critics.spend.assessments, critics.spend.tokens)} ground="raised" ruled={false} />
-            <SettingList>
-              {assessments.map(({ row, choice, local }) => (
-                <AssessmentRowView
-                  key={row.key}
-                  row={row}
-                  choice={abChoice(choice)}
-                  local={local}
-                  run={run}
-                  now={now}
-                  writable={writable}
-                  abDefault={critics.abDefault}
-                  criticModel={criticModel}
-                  onChoose={(next) => (next.mode !== (abChoice(choice)?.mode ?? null) || next.model !== (abChoice(choice)?.model ?? null)) && save({ [row.key]: next })}
-                  onLeave={onLeave}
-                />
-              ))}
-            </SettingList>
-          </section>
+          {/* p3 craft-1: the group below the first view is named at the scroller's foot until its rows are reached — the
+              heading stands in the whole list, not in a section of its own, which it could not leave */}
+          <GroupHeading label={AB_GROUP} fact={abFact({ on: reviewing, off: reviewers.length > 0, n: critics.spend.assessments, spend: critics.spend.tokens })} ground="raised" ruled={false} className="bottom-0" />
+          <SettingList>
+            {assessments.map(({ row, choice, local }) => (
+              <AssessmentRowView
+                key={row.key}
+                row={row}
+                choice={abChoice(choice)}
+                local={local}
+                run={run}
+                now={now}
+                writable={writable}
+                abDefault={critics.abDefault}
+                criticModel={criticModel}
+                onChoose={(next) => (next.mode !== (abChoice(choice)?.mode ?? null) || next.model !== (abChoice(choice)?.model ?? null)) && save({ [row.key]: next })}
+                onLeave={onLeave}
+              />
+            ))}
+          </SettingList>
         </div>
       )}
     </SettingsDialog>
