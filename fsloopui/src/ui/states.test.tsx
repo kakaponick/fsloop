@@ -199,6 +199,8 @@ describe("a part that failed", () => {
     const failed = screen.getByRole("alert");
     expect(failed).toHaveTextContent("Список юнитов не прочитан: units.md не разобран");
     expect(failed).toHaveAttribute("data-slot", "part-failed");
+    // p4-review-critic-craft-2#craft-28: a caller may cut the sentence to one line; it stays whole in its title
+    expect(screen.getByTitle("Список юнитов не прочитан: units.md не разобран")).toHaveTextContent("Список юнитов не прочитан: units.md не разобран");
     expect(screen.queryByRole("button")).toBeNull();
     // in its own place, with a warning dot, at the height its «Повторить» would take: no box of its own
     expect(failed.querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "warning");

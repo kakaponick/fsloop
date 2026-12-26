@@ -4,7 +4,7 @@
 // tree's lazy folders and links, every kind of file the reader opens, the hooks registry, the page's own re-read, the
 // narrow tree, Back and Forward.
 import "../ui/test-setup.ts";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -15,10 +15,13 @@ import { json, renderShell } from "../app/testing.tsx";
 import { applyStylesheet, contentWidth, flexRow, flowHeight, textWidth } from "../app/layout-testing.ts";
 import { change, depValue, envApp, fact, footRow, item, node, readerRows, readerTitle, snapshotOf, statusRows } from "./testing.tsx";
 import { abortable, isPlaceholder, placeholder } from "./tree.tsx";
+import { CONTROL_FOCUS } from "../ui/button.tsx";
 import { FOCUS_TREE_ROW } from "../ui/marks.tsx";
+import { writePref } from "../ui/storage.ts";
 import { observeResizes } from "../ui/resize-testing.ts";
-import { TEXT_MAX, type EnvSnapshot, type EnvSource } from "../../shared/env.ts";
-import { addressOf, bytes, checksPassed, contentsText, displayPath, hiddenText, hookEvents, moreEntries, openPath, PROGRAM_GLOSSARY, resolveAt, rootKinds, sourceTitle, treeAnnouncement, truncatedText } from "./words.ts";
+import { createEnv, nodeIo } from "../../server/env.ts";
+import { TEXT_MAX, type EnvDir, type EnvSnapshot, type EnvSource } from "../../shared/env.ts";
+import { addressOf, bytes, contentsText, displayPath, hiddenText, hookEvents, moreEntries, openPath, PROGRAM_GLOSSARY, resolveAt, rootKinds, sourceTitle, treeAnnouncement, truncatedText } from "./words.ts";
 import { glossaryLines } from "../ui/tooltip.tsx";
 
 // ui-sdk's announcer as it is, its calls counted (craft-2)
@@ -27,7 +30,7 @@ vi.mock("@ui-sdk/core", async (real) => {
   return { ...core, announce: vi.fn(core.announce) };
 });
 
-const { fx, home } = envApp();
+const { fx, home, projects } = envApp();
 afterAll(() => fx.close());
 
 const open = async (at: string) => {
@@ -59,7 +62,7 @@ describe("the status rows", () => {
     const status = document.querySelector("[aria-label='Что нужно fsloop']");
     expect([...(status?.querySelectorAll("dt") ?? [])].map((d) => d.textContent)).toEqual(["impeccable", "Хуки настроек", "Установлены"]);
     const impeccable = depValue("impeccable");
-    expect(impeccable?.textContent).toBe("устарел · навык 4.7.0, вышла 4.10.0 · в 4 проектах своя копия");
+    expect(impeccable?.textContent).toBe("устарел · навык 4.7.0, вышла 4.10.0 · в 4 проектах копия старее");
     expect(within(impeccable as HTMLElement).getByRole("link").getAttribute("href")).toBe("/env?at=user:skills/impeccable");
     expect(within(depValue("hooks") as HTMLElement).getByRole("link").getAttribute("href")).toBe("/env?at=hooks");
     // craft-1: a missing script is its own word, not the «устарел» of a newer version
@@ -94,35 +97,36 @@ describe("the status rows", () => {
     await waitFor(() => expect(item("project:fsloop:repo-skills/fsloop")?.getAttribute("aria-current")).toBe("page"));
     expect(node("project:fsloop:repo-skills/fsloop")?.className).toContain("shadow-current");
     const facts = [...document.querySelectorAll("[data-slot=env-reader] dt")].map((d) => d.textContent);
-    // five checks passed: «все 5 пройдены» only asked «which five?», so no row says it (u29 distill)
-    expect(facts.slice(0, 3)).toEqual(["Состояние", "Где находит запуск", "Путь"]);
+    // five checks passed: «все 5 пройдены» only asked «which five?», so no row says it (u29 distill); nor does one say
+    // that a part «установлен» works, or the path its places say (p4-review-critic-craft-2#craft-20, craft-21)
+    expect(facts.slice(0, 2)).toEqual(["Где его находит запуск", "Версия"]);
     // the account reaches the repo two hops deep
     expect(screen.getByText((_, el) => el?.textContent === "· через 2 ссылки")).toBeInTheDocument();
     // its status row is folded into «Установлены», so the version is the reader's to say (craft-2)
     expect(fact("Версия")?.textContent).toBe("коммит a606d6d · расходится с origin");
   });
 
-  test("p1-assess-craft-env#craft-2, craft-6 (after p1-review-critic-craft#craft-5, craft-8): the reader says nothing the status row above it says — no «Версия», and no «Проверки» count when every failed check stands in another row", async () => {
+  test("p1-assess-craft-env#craft-2, craft-6 (after p1-review-critic-craft#craft-5, craft-8), p4-review-critic-craft-2#craft-20: the reader says nothing the status row above it says — of an «устарел» part the step alone, no «Версия», and no failed check that stands in another row", async () => {
+    writePref("fold:env", true);
     await open("user:skills/impeccable");
-    await waitFor(() => expect(fact("Состояние")).toBeTruthy());
-    expect(fact("Состояние")?.textContent).toBe("работает, но есть версия новее · обновите навык командой npx skills update -g impeccable и скопируйте его поверх копий проектов");
+    await waitFor(() => expect(fact("Что сделать")).toBeTruthy());
+    expect(fact("Что сделать")?.textContent).toBe("обновите навык командой npx skills update -g impeccable и скопируйте его поверх копий в проектах");
+    expect(fact("Состояние")).toBeNull();
     expect(fact("Версия")).toBeNull();
-    expect(fact("Проверки")).toBeNull();
+    expect(fact("Проверки не пройдены")).toBeNull();
     const rows = [...document.querySelectorAll("[data-slot=env-reader] [data-slot=fact]")];
     const holding = (text: string) => rows.filter((r) => r.textContent?.includes(text)).map((r) => r.querySelector("dt")?.textContent);
-    expect(holding("0.1.14")).toEqual(["Где находит запуск"]);
-    expect(holding("своя копия")).toEqual([]);
+    expect(holding("0.1.14")).toEqual(["Программа"]);
+    expect(holding("копия старее")).toEqual([]);
     expect(holding("4.10.0")).toEqual([]);
-    // the reader's amber dots are the state's and its places': no other row repeats the status row's
-    expect([...document.querySelectorAll("[data-slot=env-reader] [data-slot=fact] [data-slot=dot]")].map((d) => d.closest("[data-slot=fact]")?.querySelector("dt")?.textContent)).toEqual(["Состояние", "Где находит запуск", "Где находит запуск"]);
+    // the reader's amber dots are its places': no other row repeats the status row's
+    expect([...document.querySelectorAll("[data-slot=env-reader] [data-slot=fact] [data-slot=dot]")].map((d) => d.closest("[data-slot=fact]")?.querySelector("dt")?.textContent)).toEqual(["Где его находит запуск", "Где его находит запуск"]);
   });
 
-  test("p2-assess-craft-env#craft-5, craft-3: «Состояние» leaves out the state word the status row above already says — its meaning and the step stay, the step's command in mono", async () => {
+  test("p2-assess-craft-env#craft-3: the step's command reads in mono, one unbreakable run", async () => {
     await open("user:skills/impeccable");
-    await waitFor(() => expect(fact("Состояние")).toBeTruthy());
-    const state = fact("Состояние") as HTMLElement;
-    expect(state.textContent).not.toContain("устарел");
-    expect(state.querySelector("[data-slot=dot]")?.getAttribute("data-tone")).toBe("warning");
+    await waitFor(() => expect(fact("Что сделать")).toBeTruthy());
+    const state = fact("Что сделать") as HTMLElement;
     const code = state.querySelector("code") as HTMLElement;
     expect(code.textContent).toBe("npx skills update -g impeccable");
     expect(code.className).toContain("font-mono");
@@ -131,44 +135,109 @@ describe("the status rows", () => {
     expect(getComputedStyle(code).whiteSpace).toBe("nowrap");
   });
 
-  test("p2-assess-craft-env#craft-1: each place says both scales, the copy behind the release wears its amber dot, and «Где находит запуск» carries the glossary of «программа»", async () => {
+  test("p4-review-critic-craft-2#craft-22: a place says its copy's version alone — the state it shares with the part is its dot, the word a screen reader's —, and the program's version waits behind «Подробнее» with its glossary", async () => {
+    writePref("fold:env", true);
     await open("user:skills/impeccable");
-    await waitFor(() => expect(fact("Где находит запуск")).toBeTruthy());
-    const places = within(fact("Где находит запуск") as HTMLElement).getAllByRole("listitem");
+    await waitFor(() => expect(fact("Где его находит запуск")).toBeTruthy());
+    const places = within(fact("Где его находит запуск") as HTMLElement).getAllByRole("listitem");
     // p3-review-critic-craft#craft-4: a place not «установлен» says its state in words, not by its dot's colour alone
-    expect(places.map((li) => li.textContent)).toEqual([
-      "admin, bots, shop, trigger — <проект>/.claude/skills/impeccable навык 4.5.0 · программа 0.1.14 · устарел",
-      "fsloop — ~/.claude/skills/impeccable навык 4.7.0 · программа 0.1.16 · устарел",
-    ]);
-    for (const li of places) expect(li.querySelector("[data-slot=place-state]")?.closest("[aria-hidden]")).toBeNull();
+    expect(places.map((li) => li.textContent)).toEqual(["admin, bots, shop, trigger — <проект>/.claude/skills/impeccable навык 4.5.0 · устарел", "fsloop — ~/.claude/skills/impeccable навык 4.7.0 · устарел"]);
     expect(places.map((li) => li.querySelector("[data-slot=dot]")?.getAttribute("data-tone") ?? null)).toEqual(["warning", "warning"]);
-    // p3-review-critic-craft#craft-5: each scale with its version is one unbreakable run — «программа» never parts from «0.1.16»
     await applyStylesheet();
-    const parts = places.map((li) => [...li.querySelectorAll<HTMLElement>("[data-slot=place-version]")]);
-    // p3-verdict-critic-craft-verdict-2#craft-verdict-2: the « · » before a fact is in the fact's own run, so no line
-    // ends on it and «устарел» never stands alone
-    expect(parts.map((ps) => ps.map((p) => p.textContent))).toEqual([
-      ["навык 4.5.0", "· программа 0.1.14"],
-      ["навык 4.7.0", "· программа 0.1.16"],
-    ]);
-    const states = places.map((li) => li.querySelector<HTMLElement>("[data-slot=place-state]") as HTMLElement);
-    expect(states.map((s) => s.textContent)).toEqual(["· устарел", "· устарел"]);
-    for (const p of [...parts.flat(), ...states]) expect(getComputedStyle(p).whiteSpace).toBe("nowrap");
-    const label = [...document.querySelectorAll("[data-slot=env-reader] [data-slot=fact] dt")].find((d) => d.textContent === "Где находит запуск") as HTMLElement;
-    expect(label.querySelector("[data-slot=glossary-term]")?.textContent).toBe("Где находит запуск");
+    for (const li of places) {
+      // off the screen, and still read out
+      const state = li.querySelector("[data-slot=place-state]") as HTMLElement;
+      expect([getComputedStyle(state).position, getComputedStyle(state).width, state.closest("[aria-hidden]")]).toEqual(["absolute", "1px", null]);
+      // p3-review-critic-craft#craft-5: a scale with its version is one unbreakable run
+      expect(getComputedStyle(li.querySelector("[data-slot=place-version]") as HTMLElement).whiteSpace).toBe("nowrap");
+    }
+    const programs = within(fact("Программа") as HTMLElement).getAllByRole("listitem");
+    expect(programs.map((li) => li.textContent)).toEqual(["admin, bots, shop, trigger — 0.1.14", "fsloop — 0.1.16"]);
+    const terms = [...document.querySelectorAll("[data-slot=env-reader] dt [data-slot=glossary-term]")].map((t) => t.textContent);
+    expect(terms).toEqual(["Программа"]);
     expect(glossaryLines(PROGRAM_GLOSSARY)).toEqual(["программа — команда impeccable, которую запускает навык, со своей версией"]);
+  });
+
+  test("p4-review-critic-craft-2#craft-22: a place whose state is not the part's says it in words, in the run of the « · » before it", async () => {
+    const snap = await snapshotOf(fx);
+    const [project, own] = snap.deps.find((d) => d.id === "impeccable")?.places ?? [];
+    const apart = change(snap, "impeccable", { places: [project, { ...own, version: "навык 4.10.0", state: "installed" }] });
+    fx.answer((p) => (p === "/api/env" ? Promise.resolve(json(200, apart)) : null));
+    try {
+      await open("user:skills/impeccable");
+      await waitFor(() => expect(fact("Где его находит запуск")).toBeTruthy());
+      await applyStylesheet();
+      const state = within(fact("Где его находит запуск") as HTMLElement).getAllByRole("listitem")[1].querySelector("[data-slot=place-state]") as HTMLElement;
+      expect([state.textContent, getComputedStyle(state).whiteSpace, getComputedStyle(state).position]).toEqual(["· установлен", "nowrap", "static"]);
+    } finally {
+      fx.answer(null);
+    }
+  });
+
+  test.each([
+    ["1440", 1440 - 320 - 48],
+    ["900", 900 - 32],
+  ])("p4-review-critic-craft-2#craft-2: a part with no copy to open says the step that clears it on its own row, whole beside a cause that gives way, at %s", async (_, page) => {
+    const snap = await snapshotOf(fx);
+    const nowhere = { version: null, at: null, places: [], checks: [] };
+    const bare = [
+      ["fsloop", { state: "missing", cause: "~/.claude: нет skills/fsloop", step: "запустите `node install.mjs` в репозитории fsloop" }, "не установлен · ~/.claude: нет skills/fsloop · запустите node install.mjs в репозитории fsloop"],
+      ["impeccable", { state: "missing", cause: "ни один запуск его не находит", step: "установите навык impeccable" }, "не установлен · ни один запуск его не находит · установите навык impeccable"],
+      ["mattpocock-skills", { state: "missing", cause: "выключен в ~/.claude/settings.json", step: "включите плагин в settings.json" }, "не установлен · выключен в ~/.claude/settings.json · включите плагин в settings.json"],
+      ["ui-sdk", { state: "broken", version: "0.1.0-beta.16", cause: "tg-parser-dashboard: правила называют ui-sdk, а .claude/skills/ui-sdk нет", step: "установите навык ui-sdk в проект" }, "сломан · 0.1.0-beta.16 · tg-parser-dashboard: правила называют ui-sdk, а .claude/skills/ui-sdk нет · установите навык ui-sdk в проект"],
+    ] as const;
+    const served = bare.reduce((s, [id, over]) => change(s, id, { ...nowhere, ...over }), snap);
+    fx.answer((p) => (p === "/api/env" ? Promise.resolve(json(200, served)) : null));
+    try {
+      await open("hooks");
+      await applyStylesheet();
+      for (const [id, , line] of bare) {
+        const row = depValue(id) as HTMLElement;
+        expect([row.textContent, row.title]).toEqual([line, line]);
+        const ask = row.querySelector("[data-slot=wait-ask]") as HTMLElement;
+        // the widest label after the margin's 24 px and its 8 px, then 16 px before the value
+        const room = page - 24 - 8 - textWidth("mattpocock-skills") - 16;
+        const widths = flexRow(row, room);
+        expect(widths.get(ask)).toBe(contentWidth(ask));
+        expect([...widths.values()].reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(room + 0.01);
+      }
+    } finally {
+      fx.answer(null);
+    }
+  });
+
+  test("p4-review-critic-craft-2#craft-19: a place's link moves focus to the title of what it opened, once, with the ring of a control and no announcement beside it", async () => {
+    const user = userEvent.setup();
+    await open("user:skills/impeccable");
+    await waitFor(() => expect(fact("Где его находит запуск")).toBeTruthy());
+    vi.mocked(announce).mockClear();
+    const reader = document.querySelector("[data-slot=env-reader]") as HTMLElement;
+    await user.click(within(reader).getByRole("link", { name: "shop" }));
+    await waitFor(() => expect(fact("Путь")?.textContent).toMatch(/shop\/\.claude\/skills\/impeccable$/));
+    expect(document.activeElement).toBe(readerTitle());
+    for (const c of CONTROL_FOCUS.split(" ")) expect(readerTitle()?.classList).toContain(c);
+    // chosen in the tree, the next address is announced after it, and focus stays in the tree
+    const rail = document.querySelector("[data-slot=env-rail]") as HTMLElement;
+    await user.click(rail.querySelector("[data-env-node='project:shop:agents']") as HTMLElement);
+    const heard = () => vi.mocked(announce).mock.calls.map(([text]) => text);
+    await waitFor(() => expect(heard()).toContain("Открыто: agents"));
+    expect(heard()).not.toContain("Открыто: impeccable");
+    await waitFor(() => expect(readerTitle()?.textContent).toBe("agents"));
+    expect(rail.contains(document.activeElement)).toBe(true);
   });
 
   test("p3-assess-craft-env → candidates: each project of a place opens its own copy, the open copy is no link to itself; the step's command copies itself", async () => {
     const user = userEvent.setup();
     const { probe } = await open("user:skills/impeccable");
-    await waitFor(() => expect(fact("Где находит запуск")).toBeTruthy());
-    const places = within(fact("Где находит запуск") as HTMLElement).getAllByRole("listitem");
+    await waitFor(() => expect(fact("Где его находит запуск")).toBeTruthy());
+    const places = within(fact("Где его находит запуск") as HTMLElement).getAllByRole("listitem");
     expect(within(places[0]).getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual(["admin", "bots", "shop", "trigger"].map((p) => [p, `/env?at=project:${p}:skills/impeccable`]));
     expect(within(places[1]).queryByRole("link")).toBeNull();
-    await user.click(within(fact("Состояние") as HTMLElement).getByRole("button", { name: "Скопировать команду npx skills update -g impeccable" }));
+    await user.click(within(fact("Что сделать") as HTMLElement).getByRole("button", { name: "Скопировать команду npx skills update -g impeccable" }));
     expect(await navigator.clipboard.readText()).toBe("npx skills update -g impeccable");
-    await user.click(within(fact("Путь") as HTMLElement).getByRole("button", { name: "Скопировать путь ~/.claude/skills/impeccable" }));
+    // p4-review-critic-craft-2#craft-21: the open copy's path is said once, where a launch finds it, and copies itself
+    expect(fact("Путь")).toBeNull();
+    await user.click(within(places[1]).getByRole("button", { name: "Скопировать путь ~/.claude/skills/impeccable" }));
     expect(await navigator.clipboard.readText()).toBe("~/.claude/skills/impeccable");
     await user.click(within(places[0]).getByRole("link", { name: "shop" }));
     await waitFor(() => expect(probe.location?.search).toBe("?at=project:shop:skills/impeccable"));
@@ -182,8 +251,8 @@ describe("the status rows", () => {
     fx.answer((p) => (p === "/api/env" ? Promise.resolve(json(200, alone)) : null));
     try {
       await open("user:skills/impeccable");
-      await waitFor(() => expect(fact("Где находит запуск")).toBeTruthy());
-      const link = within(fact("Где находит запуск") as HTMLElement).getByRole("link");
+      await waitFor(() => expect(fact("Где его находит запуск")).toBeTruthy());
+      const link = within(fact("Где его находит запуск") as HTMLElement).getByRole("link");
       expect([link.textContent, link.getAttribute("href")]).toEqual([path, "/env?at=project:shop:skills/impeccable"]);
     } finally {
       fx.answer(null);
@@ -208,9 +277,9 @@ describe("the status rows", () => {
 
   test("p1-assess-craft-env#craft-3: every place keeps one dot slot on its first line, filled only where the place has a state, and a path breaks only after «/»", async () => {
     await open("user:skills/impeccable");
-    await waitFor(() => expect(fact("Где находит запуск")).toBeTruthy());
+    await waitFor(() => expect(fact("Где его находит запуск")).toBeTruthy());
     await applyStylesheet();
-    const items = within(fact("Где находит запуск") as HTMLElement).getAllByRole("listitem");
+    const items = within(fact("Где его находит запуск") as HTMLElement).getAllByRole("listitem");
     expect(items.map((li) => li.firstElementChild?.getAttribute("data-slot"))).toEqual(["dot-slot", "dot-slot"]);
     expect(items.map((li) => li.firstElementChild?.querySelector("[data-slot=dot]")?.getAttribute("data-tone") ?? null)).toEqual(["warning", "warning"]);
     for (const li of items) {
@@ -225,7 +294,7 @@ describe("the status rows", () => {
     expect([...path.childNodes].map((n) => n.nodeName === "WBR" ? "|" : n.textContent).join("")).toBe("<проект>/|.claude/|skills/|impeccable");
     expect(getComputedStyle(path).wordBreak).not.toBe("break-all");
     // the copy's own path and each link hop break the same way
-    const own = fact("Путь")?.querySelector("[data-slot=path]") as HTMLElement;
+    const own = items[1].querySelector("[data-slot=path]") as HTMLElement;
     expect(own.querySelectorAll("wbr")).toHaveLength(3);
     expect(getComputedStyle(own).wordBreak).not.toBe("break-all");
     expect(fact("Ссылка ведёт в")?.querySelector("[data-slot=path] wbr")).not.toBeNull();
@@ -237,7 +306,7 @@ describe("the status rows", () => {
     const reader = document.querySelector("[data-slot=env-reader]") as HTMLElement;
     await waitFor(() => expect(reader.textContent).toContain("impeccable — fixture skill."));
     const labels = () => [...reader.querySelectorAll("[data-slot=fact]")].filter((f) => !f.closest("[hidden]")).map((f) => f.querySelector("dt")?.textContent);
-    expect(labels()).toEqual(["Состояние", "Где находит запуск", "Путь", "Ссылка ведёт в"]);
+    expect(labels()).toEqual(["Что сделать", "Где его находит запуск", "Ссылка ведёт в"]);
     await applyStylesheet();
     const px = (v: string) => Number.parseFloat(v) || 0;
     const page = document.querySelector("[data-slot=env-page]") as HTMLElement;
@@ -269,7 +338,7 @@ describe("the status rows", () => {
     // the header: identity 44 + three status rows + its padding — the six rows no longer stand while something waits
     expect(flowHeight(header)).toBe(12 + 44 + 3 * 28 + 8);
     await user.click(within(reader).getByRole("button", { name: "Подробнее" }));
-    expect(labels()).toEqual(["Состояние", "Где находит запуск", "Путь", "Ссылка ведёт в", "Версия записана в", "В папке", "Изменён"]);
+    expect(labels()).toEqual(["Что сделать", "Где его находит запуск", "Ссылка ведёт в", "Программа", "Версия записана в", "В папке", "Изменён"]);
     // closed again, as the next test expects it
     await user.click(within(reader).getByRole("button", { name: "Подробнее" }));
   });
@@ -306,14 +375,15 @@ describe("the status rows", () => {
     fx.answer((path) => (path === "/api/env" ? Promise.resolve(json(200, snap)) : null));
     try {
       await open("user:skills/ai-socket");
-      await waitFor(() => expect(fact("Проверки")).toBeTruthy());
-      const failed = within(fact("Проверки") as HTMLElement).getByRole("listitem");
+      // p4-review-critic-craft-2#craft-23: the header says it failed, so the check's own name reads true under it
+      await waitFor(() => expect(fact("Проверки не пройдены")).toBeTruthy());
+      const failed = within(fact("Проверки не пройдены") as HTMLElement).getByRole("listitem");
       expect(failed.textContent).toBe("~/bin/socket есть — нет файла");
       // the dot in the item's slot on its first line (p1-assess-craft-env#craft-3)
       expect(failed.firstElementChild?.getAttribute("data-slot")).toBe("dot-slot");
       expect(failed.firstElementChild?.firstElementChild?.getAttribute("data-slot")).toBe("dot");
       expect(failed.firstElementChild?.firstElementChild?.getAttribute("data-tone")).toBe("danger");
-      expect(fact("Где находит запуск")?.querySelector("[data-slot=dash]")).not.toBeNull();
+      expect(fact("Где его находит запуск")?.querySelector("[data-slot=dash]")).not.toBeNull();
     } finally {
       fx.answer(null);
     }
@@ -395,6 +465,76 @@ describe("the tree", () => {
     await expect(abortable(Promise.resolve(), new AbortController().signal)).resolves.toBeUndefined();
   });
 
+  test("p4-review-critic-craft-2#craft-18: an address opened from outside the tree brings its row into the tree's view, the focus left where it was; a row pressed in the tree stays where it stands", async () => {
+    const view = { top: 100, bottom: 300 };
+    const scroller = () => document.querySelector("[data-slot=env-rail] [data-slot=env-tree-scroll]") as HTMLElement;
+    // fsloop's row lies past the view's end, find-skills' is cut by it
+    const tops: Record<string, number> = { "project:fsloop:repo-skills/fsloop": 700, "user:skills/find-skills": 280 };
+    const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const top = this.dataset.slot === "env-tree-scroll" ? view.top : (tops[this.dataset.envNode ?? ""] ?? 150) - (scroller()?.scrollTop ?? 0);
+      const bottom = this.dataset.slot === "env-tree-scroll" ? view.bottom : top + 32;
+      return { top, bottom, height: bottom - top, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      await open("user:skills/impeccable");
+      await waitFor(() => expect(node("user:skills/find-skills")).not.toBeNull());
+      expect(scroller().scrollTop).toBe(0);
+      await userEvent.click(node("user:skills/find-skills") as HTMLElement);
+      await waitFor(() => expect(readerTitle()?.textContent).toBe("find-skills"));
+      expect(scroller().scrollTop).toBe(0);
+      const link = within(depValue("fsloop") as HTMLElement).getByRole("link");
+      await userEvent.click(link);
+      // its foot, 732, comes to the view's end, 300, with 8 px of room
+      await waitFor(() => expect(scroller().scrollTop).toBe(732 - 300 + 8));
+      expect(document.activeElement).toBe(link);
+    } finally {
+      rects.mockRestore();
+    }
+  });
+
+  /** What the server itself answers for `~/.claude/agents` when the disk refuses to list it. */
+  const serverSays = (code: string) => {
+    const refuse = (path: string) => {
+      if (path.replace(/\\/g, "/").endsWith("/.claude/agents")) throw Object.assign(new Error(`${code}: made-up refusal`), { code });
+      return nodeIo.list(path);
+    };
+    const { status, body } = createEnv({ home, configDir: null, roots: [projects], io: { read: nodeIo.read, list: refuse } }).dir("user:agents");
+    return json(status, body);
+  };
+
+  test("p4-review-critic-craft-2#craft-26: the reader the press on an unread folder opens holds its cause and «Повторить», and reading it there clears the folder's row", async () => {
+    let fail = true;
+    fx.answer((path) => (fail && path.startsWith("/api/env/dir?at=user%3Aagents") ? Promise.resolve(serverSays("EACCES")) : null));
+    try {
+      await open("user:hooks/secret-guard.mjs");
+      const agents = node("user:agents") as HTMLElement;
+      await userEvent.click(agents);
+      const failed = await screen.findByRole("alert");
+      expect(failed.textContent).toContain("Папка agents не прочитана: нет доступа");
+      await waitFor(() => expect(agents.textContent).toBe("agentsне прочитана"));
+      fail = false;
+      await userEvent.click(within(failed).getByRole("button", { name: "Повторить" }));
+      await waitFor(() => expect(fact("Путь")?.textContent).toBe("~/.claude/agents"));
+      await waitFor(() => expect(agents.textContent).toBe("agents"));
+    } finally {
+      fx.answer(null);
+    }
+  });
+
+  test("p4-review-critic-code#code-2: a folder the server says is gone, in the server's own words, is offered no «Повторить» — reading it again gives nothing", async () => {
+    fx.answer((path) => (path.startsWith("/api/env/dir?at=user%3Aagents") ? Promise.resolve(serverSays("ENOENT")) : null));
+    try {
+      await open("user:hooks/secret-guard.mjs");
+      const agents = node("user:agents") as HTMLElement;
+      await userEvent.click(agents);
+      await waitFor(() => expect(document.querySelector("[data-slot=env-missing]")?.textContent).toBe("Папка agents не прочитана — папки больше нет"));
+      expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+      expect(agents.title).toBe("~/.claude/agents — Папка не прочитана: папки больше нет");
+    } finally {
+      fx.answer(null);
+    }
+  });
+
   test("a folder loads when it first opens; a failed load says why, and opening it again retries", async () => {
     let fail = true;
     fx.answer((path) => (fail && path.startsWith("/api/env/dir?at=user%3Aagents") ? Promise.resolve(json(500, { error: "Окружение не прочитано", cause: "EIO: диск не ответил" })) : null));
@@ -402,21 +542,11 @@ describe("the tree", () => {
       await open("user:hooks/secret-guard.mjs");
       const agents = node("user:agents") as HTMLElement;
       await userEvent.click(agents);
-      await waitFor(() => expect(agents.textContent).toContain("Папка не прочитана: EIO: диск не ответил"));
+      // p4-review-critic-craft-2#craft-26: the row says what is wrong after its name; the cause is whole in its title, and
+      // the reader the same press opens holds it with «Повторить»
+      await waitFor(() => expect(agents.textContent).toBe("agentsне прочитана"));
       expect(agents.getAttribute("data-failed")).not.toBeNull();
-      // p3-assess-craft-env#craft-2: the row's title holds the whole cause, and the way out is on screen, never cut: in
-      // the 264 px rail — less its border and scrollbar, the margin, a second level's indent and the row's end — the
-      // cause gives its room first, then a long name
       expect(agents.title).toBe("~/.claude/agents — Папка не прочитана: EIO: диск не ответил");
-      await applyStylesheet();
-      const ask = agents.querySelector("[data-slot=wait-ask]") as HTMLElement;
-      expect(ask.textContent).toBe(" · откройте ещё раз");
-      const row = ask.parentElement as HTMLElement;
-      const widths = flexRow(row, 264 - 1 - 15 - 24 - 20 - 12);
-      expect(widths.get(ask)).toBe(contentWidth(ask));
-      expect([...widths.values()].reduce((a, b) => a + b, 0) + 4 * (widths.size - 1)).toBeLessThanOrEqual(264 - 1 - 15 - 24 - 20 - 12);
-      const label = [...row.children].find((el) => el.textContent === "agents") as HTMLElement;
-      expect(Number(getComputedStyle(agents.querySelector("[data-slot=ask-cause]") as HTMLElement).flexShrink)).toBeGreaterThan(100 * Number(getComputedStyle(label).flexShrink));
       expect(agents.querySelector("[data-slot=dot]")?.getAttribute("data-tone")).toBe("warning");
       fail = false;
       await userEvent.click(agents);
@@ -427,7 +557,28 @@ describe("the tree", () => {
     }
   });
 
-  test("p3-assess-craft-env#craft-2: a folder read once whose new read failed is read again when it is opened again, as its row says", async () => {
+  test("p4-review-critic-craft-2#craft-26: in the 264 px rail a third-level folder that did not read keeps its whole name — «не прочитана» gives its room first", async () => {
+    fx.answer((path) => (path.startsWith("/api/env/dir?at=user%3Askills%2Ffsloop-audit") ? Promise.resolve(json(500, { error: "Окружение не прочитано", cause: "EIO: диск не ответил" })) : null));
+    try {
+      await open("user:skills/impeccable");
+      await waitFor(() => expect(node("user:skills/fsloop-audit")).not.toBeNull());
+      const folder = node("user:skills/fsloop-audit") as HTMLElement;
+      await userEvent.click(folder);
+      await waitFor(() => expect(folder.textContent).toContain("не прочитана"));
+      await applyStylesheet();
+      const name = [...folder.querySelectorAll("span")].find((el) => el.textContent === "fsloop-audit") as HTMLElement;
+      const row = name.parentElement as HTMLElement;
+      // the rail less its border and scrollbar, the margin, a third level's indent and the row's end
+      const room = 264 - 1 - 15 - 24 - 36 - 12;
+      const widths = flexRow(row, room);
+      expect(widths.get(name)).toBe(contentWidth(name));
+      expect([...widths.values()].reduce((a, b) => a + b, 0) + 4 * (widths.size - 1)).toBeLessThanOrEqual(room + 0.01);
+    } finally {
+      fx.answer(null);
+    }
+  });
+
+  test("p3-assess-craft-env#craft-2: a folder read once whose new read failed is read again when it is opened again", async () => {
     let fail = false;
     fx.answer((path) => (fail && path.startsWith("/api/env/dir?at=user%3Askills") ? Promise.resolve(json(500, { error: "Окружение не прочитано", cause: "EACCES" })) : null));
     try {
@@ -438,23 +589,23 @@ describe("the tree", () => {
       await waitFor(() => expect(rail.querySelector("[data-env-node='user:skills/notes']")).not.toBeNull());
       fail = true;
       act(() => void window.dispatchEvent(new Event("focus")));
-      await waitFor(() => expect(skills.textContent).toContain("откройте ещё раз"));
+      await waitFor(() => expect(skills.textContent).toContain("не прочитана"));
       fail = false;
       await userEvent.click(skills);
       await userEvent.click(skills);
-      await waitFor(() => expect(skills.textContent).not.toContain("откройте ещё раз"));
+      await waitFor(() => expect(skills.textContent).not.toContain("не прочитана"));
     } finally {
       fx.answer(null);
     }
   });
 
-  test("a folder the disk no longer holds says so, and asks for nothing: opening it again would give nothing", async () => {
+  test("a folder the server no longer finds, with no cause of its own, reads the same words in its title", async () => {
     fx.answer((path) => (path.startsWith("/api/env/dir?at=user%3Aagents") ? Promise.resolve(json(404, { error: "Папка agents не найдена" })) : null));
     try {
       await open("user:hooks/secret-guard.mjs");
       const agents = node("user:agents") as HTMLElement;
       await userEvent.click(agents);
-      await waitFor(() => expect(agents.textContent).toBe("agentsПапка не прочитана: папки больше нет"));
+      await waitFor(() => expect(agents.textContent).toBe("agentsне прочитана"));
       expect(agents.title).toBe("~/.claude/agents — Папка не прочитана: папки больше нет");
     } finally {
       fx.answer(null);
@@ -485,6 +636,10 @@ describe("the reader", () => {
   test("any other text as one mono block; a binary file and a cut one say so", async () => {
     const view = await open("user:hooks/secret-guard.mjs");
     await waitFor(() => expect(document.querySelector("[data-slot=env-text]")?.textContent).toBe("// keeps stored values out of the transcript\n"));
+    // p4-review-critic-craft-2#craft-29: the box is a Tab stop while it scrolls, so it has a name; its end edge is marked
+    const box = screen.getByRole("region", { name: "secret-guard.mjs" });
+    expect(box.getAttribute("data-slot")).toBe("env-text");
+    expect(box.parentElement?.querySelector(":scope > [data-slot=overflow-cue]")?.getAttribute("data-cue-edge")).toBe("end");
     view.unmount();
     const binary = await open("project:shop:skills/impeccable/scripts/impeccable.exe");
     await waitFor(() => expect(screen.getByText("Двоичный файл, 72 Б — не показывается")).toBeInTheDocument());
@@ -531,6 +686,36 @@ describe("the reader", () => {
     expect(notify.textContent).toBe("~/.claude/hooks/notify.ps1Notification");
   });
 
+  test("p4-review-critic-craft-2#craft-27, craft-19: a hook's row copies its script's path from its menu; a missing script's row takes no hover ground, for it opens nothing; a found one's opens it and moves focus to its title", async () => {
+    const user = userEvent.setup();
+    await open("hooks");
+    const reader = document.querySelector("[data-slot=env-reader]") as HTMLElement;
+    const rowOf = (text: string) => within(reader).getAllByText(text)[0].closest("[data-slot=list-row]") as HTMLElement;
+    const missing = rowOf("~/.claude/skills/impeccable/scripts/hook.mjs");
+    const found = rowOf("~/.claude/hooks/fsloop/spike-guard.mjs");
+    expect([missing.classList.contains("hover:bg-muted"), found.classList.contains("hover:bg-muted")]).toEqual([false, true]);
+    fireEvent.contextMenu(missing);
+    await user.click(await screen.findByRole("menuitem", { name: "Скопировать путь" }));
+    expect(await navigator.clipboard.readText()).toBe("~/.claude/skills/impeccable/scripts/hook.mjs");
+    await user.click(rowOf("~/.claude/hooks/fsloop/spike-guard.mjs"));
+    await waitFor(() => expect(readerTitle()?.textContent).toBe("spike-guard.mjs"));
+    expect(document.activeElement).toBe(readerTitle());
+  });
+
+  test("p4-review-critic-runtime#runtime-1: hooks that name no script file — the registry says why it lists none, never that there are no hooks", async () => {
+    const snap = await snapshotOf(fx);
+    const none = { ...change(snap, "hooks", { state: "scriptless", cause: "3 хука без пути к файлу скрипта", step: null, places: [], checks: [] }), hooks: [] };
+    fx.answer((path) => (path === "/api/env" ? Promise.resolve(json(200, none)) : null));
+    try {
+      await open("hooks");
+      expect(depValue("hooks")?.textContent).toBe("не проверены · 3 хука без пути к файлу скрипта");
+      expect(document.querySelector("[data-slot=env-no-hooks]")).toBeNull();
+      expect(fact("Состояние")?.textContent).toBe("fsloopUI проверяет только хуки, в команде которых есть путь к файлу скрипта");
+    } finally {
+      fx.answer(null);
+    }
+  });
+
   test("p3-assess-craft-env#craft-3: no hook registered — what is left unprotected, the command that sets the hook and the settings file it goes to; a settings file that was not read is no «нет хуков»", async () => {
     const snap = await snapshotOf(fx);
     const none: EnvSnapshot = { ...change(snap, "hooks", { state: "noHooks", cause: null, step: "запустите `node install.mjs` в репозитории fsloop", places: [], checks: [] }), hooks: [] };
@@ -550,7 +735,7 @@ describe("the reader", () => {
       const unread = { name: "~/.claude/settings.json: прочитан", ok: false, cause: "EACCES" };
       served = change(none, "hooks", { state: "broken", checks: [unread] });
       await open("hooks");
-      await waitFor(() => expect(fact("Проверки")?.textContent).toContain("EACCES"));
+      await waitFor(() => expect(fact("Проверки не пройдены")?.textContent).toContain("EACCES"));
       expect(said()).toBeNull();
     } finally {
       fx.answer(null);
@@ -648,19 +833,36 @@ describe("p3-assess-craft-env#craft-1: the page holds still while the machine ch
     }
   });
 
-  test("entered over an older read, the page takes its rows from the answer it asked for as it was entered, then holds them", async () => {
+  test("p4-review-critic-craft-2#craft-5: entered over an older read, the page draws one set of status rows, roots and folder rows, before and after the answer to its own read — a part fixed just before turns green in its own row; entered again, it draws what that read brought", async () => {
     const snap = await snapshotOf(fx);
+    const project: EnvSource = { id: "project:aaa", kind: "project", label: "aaa", path: "~/dev/aaa", configEnv: false, folders: [] };
+    const fixed = { ...change(snap, "impeccable", inPlace), sources: [project, ...snap.sources] };
+    /** `~/.claude/skills` as a terminal left it: a new folder, and impeccable's link made again. */
+    const skills = async () => {
+      const dir = (await (await fx.app.handle(new Request("http://127.0.0.1:4747/api/env/dir?at=user%3Askills"))).json()) as EnvDir;
+      const entries = dir.entries.map((e) => (e.name === "impeccable" ? { ...e, mtime: "2026-01-05T09:00:00.000Z" } : e));
+      return json(200, { ...dir, entries: [{ ...entries[0], name: "aaa-new" }, ...entries] });
+    };
+    const roots = () => [...document.querySelectorAll<HTMLElement>("[data-slot=env-rail] [data-env-node]")].map((n) => n.dataset.envNode);
+    writePref("fold:env", true);
     try {
-      renderShell(fx.transport, { path: "/" });
-      await waitFor(() => expect(within(footRow()).getByText("2 проблемы")).toBeInTheDocument());
+      await open("user:skills/impeccable");
+      await waitFor(() => expect(node("user:skills/find-skills")).not.toBeNull());
+      const [status, tree] = [statusRows(), roots()];
+      expect(status).toEqual(["impeccable", "Хуки настроек", "Установлены"]);
       // fixed in a terminal beside the window: no focus came back, the press on the foot row is the first the page hears
-      serve(change(snap, "impeccable", inPlace));
+      fx.answer((path) => (path === "/api/env" ? Promise.resolve(json(200, fixed)) : path === "/api/env/dir?at=user%3Askills" ? skills() : null));
+      await userEvent.click(footRow());
+      // both answers are on the page: the status row's value, and the folder's new listing, which dates the open link
+      await waitFor(() => expect(depValue("impeccable")?.textContent).toMatch(/^установлен/));
+      await waitFor(() => expect(fact("Изменён")?.textContent).toMatch(/^05\.01/));
+      expect(statusRows()).toEqual(status);
+      expect(roots()).toEqual(tree);
       await userEvent.click(footRow());
       await waitFor(() => expect(statusRows()).toEqual(["Хуки настроек", "Установлены"]));
-      serve(change(change(snap, "impeccable", inPlace), "hooks", inPlace));
-      windowBack();
-      await waitFor(() => expect(depValue("hooks")?.textContent).toBe("установлен"));
-      expect(statusRows()).toEqual(["Хуки настроек", "Установлены"]);
+      await userEvent.click(within(depValue("impeccable") as HTMLElement).getByRole("link"));
+      await waitFor(() => expect(node("user:skills/aaa-new")).not.toBeNull());
+      expect(node("source:project:aaa")).not.toBeNull();
     } finally {
       fx.answer(null);
     }
@@ -670,7 +872,7 @@ describe("p3-assess-craft-env#craft-1: the page holds still while the machine ch
     const snap = await snapshotOf(fx);
     try {
       await open("project:fsloop:repo-skills/fsloop");
-      const rows = ["Состояние", "Где находит запуск", "Путь", "Версия"];
+      const rows = ["Где его находит запуск", "Версия"];
       await waitFor(() => expect(readerRows()).toEqual(rows));
       const calm = change(change(snap, "impeccable", inPlace), "hooks", inPlace);
       serve(change(calm, "fsloop", { version: "коммит b71c02e" }));
@@ -686,22 +888,22 @@ describe("p3-assess-craft-env#craft-1: the page holds still while the machine ch
     }
   });
 
-  test("«Проверки» that failed when the reader opened says they passed, in its place; opened again, it is gone — a count of passed checks answers no question", async () => {
+  test("p4-review-critic-craft-2#craft-23: «Проверки не пройдены» of a reader opened with a failed check reads «—» once it passes, in its place; opened again, it is gone", async () => {
     const snap = await snapshotOf(fx);
     const check = { name: "~/bin/socket есть", ok: false, cause: "нет файла" };
     serve(change(snap, "ai-socket", { state: "broken", cause: "нет ~/bin/socket", checks: [check] }));
     try {
       await open("user:skills/ai-socket");
-      await waitFor(() => expect(fact("Проверки")?.textContent).toBe("~/bin/socket есть — нет файла"));
+      await waitFor(() => expect(fact("Проверки не пройдены")?.textContent).toBe("~/bin/socket есть — нет файла"));
       serve(change(snap, "ai-socket", { checks: [{ ...check, ok: true, cause: null }] }));
       windowBack();
-      await waitFor(() => expect(fact("Проверки")?.textContent).toBe("1 пройдена"));
+      await waitFor(() => expect(fact("Проверки не пройдены")?.querySelector("[data-slot=dash]")).not.toBeNull());
       const rail = document.querySelector("[data-slot=env-rail]") as HTMLElement;
       await userEvent.click(rail.querySelector("[data-env-node='user:skills/find-skills']") as HTMLElement);
       await waitFor(() => expect(readerTitle()?.textContent).toBe("find-skills"));
       await userEvent.click(rail.querySelector("[data-env-node='user:skills/ai-socket']") as HTMLElement);
-      await waitFor(() => expect(fact("Состояние")).not.toBeNull());
-      expect(fact("Проверки")).toBeNull();
+      await waitFor(() => expect(fact("Где его находит запуск")).not.toBeNull());
+      expect(fact("Проверки не пройдены")).toBeNull();
     } finally {
       fx.answer(null);
     }
@@ -709,15 +911,13 @@ describe("p3-assess-craft-env#craft-1: the page holds still while the machine ch
 
   test("the tree's rows hold through the page's own re-read: a file added or gone in an open folder, a new root — nothing moves; the gone file answers in the reader; the folder opened again, and the page entered again, show the disk", async () => {
     const agents = join(home, ".claude", "agents");
-    const [added, gone] = [join(agents, "added.md"), join(agents, "gone.md")];
+    const [added, gone, team] = [join(agents, "added.md"), join(agents, "gone.md"), join(agents, "team")];
     writeFileSync(gone, "# Gone\n");
+    mkdirSync(team);
+    writePref("fold:env", true);
     const snap = await snapshotOf(fx);
-    let reads = 0;
     let served: EnvSnapshot | null = null;
-    fx.answer((path) => {
-      if (decodeURIComponent(path) === "/api/env/dir?at=user:agents") reads += 1;
-      return path === "/api/env" && served ? Promise.resolve(json(200, served)) : null;
-    });
+    fx.answer((path) => (path === "/api/env" && served ? Promise.resolve(json(200, served)) : null));
     try {
       await open("user:hooks/secret-guard.mjs");
       const rail = document.querySelector("[data-slot=env-rail]") as HTMLElement;
@@ -725,15 +925,17 @@ describe("p3-assess-craft-env#craft-1: the page holds still while the machine ch
       const rows = () => [...rail.querySelectorAll<HTMLElement>("[data-env-node]")].filter((n) => !n.closest("[hidden]")).map((n) => n.dataset.envNode);
       await userEvent.click(row("user:agents") as HTMLElement);
       await waitFor(() => expect(row("user:agents/gone.md")).not.toBeNull());
-      const [before, asked] = [rows(), reads];
+      await userEvent.click(row("user:agents/team") as HTMLElement);
+      await waitFor(() => expect(readerTitle()?.textContent).toBe("team"));
+      const before = rows();
       // the tree as it stands: every row 32 px, so the same rows in the same order are the same offsets
       writeFileSync(added, "# Added\n");
       rmSync(gone);
-      served = { ...snap, sources: [{ id: "project:aaa", kind: "project", label: "aaa", path: "~/dev/aaa", configEnv: false, folders: [] }, ...snap.sources] };
+      utimesSync(team, new Date("2026-01-05T09:00:00Z"), new Date("2026-01-05T09:00:00Z"));
+      served ={ ...snap, sources: [{ id: "project:aaa", kind: "project", label: "aaa", path: "~/dev/aaa", configEnv: false, folders: [] }, ...snap.sources] };
       windowBack();
-      // the page read the environment and the open folder's address in the reader again
-      await waitFor(() => expect(reads).toBeGreaterThan(asked));
-      await act(async () => void (await new Promise((done) => setTimeout(done, 20))));
+      // the folder's new listing is on the page: it alone dates the folder the reader holds (p4-review-critic-code#code-4)
+      await waitFor(() => expect(fact("Изменён")?.textContent).toMatch(/^05\.01/));
       expect(rows()).toEqual(before);
       await userEvent.click(row("user:agents/gone.md") as HTMLElement);
       await waitFor(() => expect(document.querySelector("[data-slot=env-missing]")?.textContent).toBe("Файл gone.md не найден"));
@@ -744,15 +946,22 @@ describe("p3-assess-craft-env#craft-1: the page holds still while the machine ch
       await waitFor(() => expect(row("user:agents/added.md")).not.toBeNull());
       expect(row("user:agents/gone.md")).toBeNull();
       expect(row("source:project:aaa")).toBeNull();
+      // entered again: the new root is there; the folder's rows are its last listing, and what the disk lost since shows
+      // at the next entry, once this one's own read has answered (p4-review-critic-craft-2#craft-5)
       rmSync(added);
       await userEvent.click(footRow());
-      await waitFor(() => expect(document.querySelector("[data-slot=env-rail] [data-env-node='source:project:aaa']")).not.toBeNull());
-      await waitFor(() => expect(document.querySelector("[data-slot=env-rail] [data-env-node='user:agents/reviewer.md']")).not.toBeNull());
-      await waitFor(() => expect(document.querySelector("[data-slot=env-rail] [data-env-node='user:agents/added.md']")).toBeNull());
+      await waitFor(() => expect(node("source:project:aaa")).not.toBeNull());
+      await waitFor(() => expect(node("user:agents/reviewer.md")).not.toBeNull());
+      await waitFor(async () => {
+        await userEvent.click(footRow());
+        expect(node("user:agents/reviewer.md")).not.toBeNull();
+        expect(node("user:agents/added.md")).toBeNull();
+      });
     } finally {
       fx.answer(null);
       rmSync(added, { force: true });
       rmSync(gone, { force: true });
+      rmSync(team, { recursive: true, force: true });
     }
   });
 
@@ -927,11 +1136,6 @@ describe("p1-review-critic-code-2#code-11, code-33: the page's words, at their w
     expect(words(hookEvents(["PreToolUse", "PostToolUse"], "Edit|Write"))).toBe(5);
   });
 
-  test("checksPassed:«все 5 пройдены» for fsloop's five, «1 пройдена» for one, «2 из 4 пройдены» where two failed", () => {
-    expect([checksPassed(5, 5), checksPassed(1, 1), checksPassed(2, 4), checksPassed(1, 2)]).toEqual(["все 5 пройдены", "1 пройдена", "2 из 4 пройдены", "1 из 2 пройдена"]);
-    expect(words(checksPassed(2, 4))).toBe(4);
-  });
-
   test("a folder's counts: past the cap, its dot entries, what it holds", () => {
     // db.ren.net's vuln-check/.cache: 1822 entries in one folder
     expect(moreEntries(1322)).toBe("и ещё 1322 записи — показаны первые 500");
@@ -968,7 +1172,7 @@ describe("p1-review-critic-code-2#code-41: the tree's words", () => {
     expect(treeAnnouncement("expanded", "skills")).toBe("skills: открыта");
     expect(treeAnnouncement("collapsed", "skills")).toBe("skills: закрыта");
     expect(treeAnnouncement("loading", "skills")).toBe("skills: загрузка…");
-    expect(treeAnnouncement("load-failed", "skills")).toBe("Папка skills не прочитана — откройте ещё раз");
+    expect(treeAnnouncement("load-failed", "skills")).toBe("Папка skills не прочитана");
     expect(treeAnnouncement("selected", "skills")).toBeNull();
     const code = readFileSync(join(process.cwd(), "src/env/tree.tsx"), "utf8")
       .replace(/\r\n/g, "\n")

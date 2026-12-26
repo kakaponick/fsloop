@@ -25,10 +25,14 @@ export interface PartFailedProps {
 }
 
 export function PartFailed({ what, cause, gender = "m", onRetry, className }: PartFailedProps) {
+  const text = partFailedText(what, cause, gender);
   return (
     <div role="alert" data-slot="part-failed" className={cn("flex min-h-7 w-fit max-w-full items-center gap-2 text-sm text-foreground", className)}>
       <Dot tone="warning" />
-      <span className="min-w-0 break-words">{partFailedText(what, cause, gender)}</span>
+      {/* whole in its title where a caller cuts it to one line («Окружение агента»'s identity line) */}
+      <span title={text} className="min-w-0 break-words">
+        {text}
+      </span>
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry}>
           {RETRY}

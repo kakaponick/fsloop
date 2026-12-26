@@ -38,6 +38,12 @@ describe("ENV_STATE", () => {
     expect(ENV_STATE.noHooks).toMatchObject({ compact: "нет ни одного", tone: "warning", rank: 2, full: "нет ни одного — сессии входа, которые сохранили прогоны, ничто не защищает" });
     expect(waits("noHooks")).toBe(true);
   });
+  test("p4-review-critic-runtime#runtime-1: hooks whose script no command names are «не проверены» — neutral: nothing is asked, and nothing says they are in place", () => {
+    expect(ENV_STATE.scriptless).toMatchObject({ compact: "не проверены", tone: "neutral", full: "не проверены — fsloopUI проверяет только хуки, в команде которых есть путь к файлу скрипта" });
+    expect(waits("scriptless")).toBe(false);
+    expect(statusFold([dep("fsloop", "broken"), dep("impeccable", "installed"), dep("ui-sdk", "installed"), dep("hooks", "scriptless")])).toEqual(["impeccable", "ui-sdk"]);
+    expect(depLine({ state: "scriptless", version: null, cause: "13 хуков без пути к файлу скрипта" })).toBe("не проверены · 13 хуков без пути к файлу скрипта");
+  });
   test("the limits the server reads under and the page states: 256 KB of a file, 500 entries of a folder", () => {
     expect([TEXT_MAX, DIR_MAX]).toEqual([262_144, 500]);
   });

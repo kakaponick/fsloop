@@ -5,12 +5,12 @@
 // read. `version` moves with every answer, so the reader reads again. The folders the tree has opened are held here
 // too, once for every tree on the page — the rail's and the narrow popover's — and every folder read so far is read
 // again with each new answer. The tree's rows change only by the operator's own act (rules/ui → Strict 1): a read the
-// page starts by itself keeps each folder's rows as they stand and its new listing beside them (`latest`), and the
-// folder takes it when it is opened again; entering the page, or «Повторить», places every new listing.
+// page starts by itself — the one it is entered with too — keeps each folder's rows as they stand and its new listing
+// beside them (`latest`), and the folder takes it when it is opened again; the page as it is entered draws every last
+// listing, and «Повторить» places every new one.
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { EnvDir, EnvSnapshot } from "../../shared/env.ts";
+import { GONE, type EnvDir, type EnvSnapshot } from "../../shared/env.ts";
 import { useApi } from "@/api";
-import { FOLDER_GONE } from "./words.ts";
 
 export type EnvView =
   | { status: "loading" }
@@ -36,6 +36,9 @@ export interface EnvStore {
   /** Reads the environment again — the first load's retry too —; while a read runs, that read. `own` — the operator's
    * act: the tree's rows take the new listings. */
   reload: (own?: boolean) => Promise<void>;
+  /** The page is entered over what was read before: every folder draws its last listing now, and the environment is read
+   * again, its answer changing values where they stand and no row. */
+  enter: () => void;
   folders: EnvFolders;
 }
 
@@ -72,7 +75,7 @@ export function EnvProvider({ children }: { children: ReactNode }) {
           });
           return res.value;
         }
-        cause = res.cause ?? (res.status === 404 ? FOLDER_GONE : res.error);
+        cause = res.cause ?? (res.status === 404 ? GONE.dir : res.error);
       } catch (e) {
         cause = causeOf(e);
       }
@@ -132,6 +135,12 @@ export function EnvProvider({ children }: { children: ReactNode }) {
     reading.current = once;
     return once;
   }, [api, load, readOnce]);
+  const listings = useRef(latest);
+  listings.current = latest;
+  const enter = useCallback(() => {
+    setDirs((d) => ({ ...d, ...listings.current }));
+    void reload();
+  }, [reload]);
   useEffect(() => {
     void reload();
   }, [reload]);
@@ -148,7 +157,7 @@ export function EnvProvider({ children }: { children: ReactNode }) {
     };
   }, [reload]);
   const folders = useMemo(() => ({ dirs, latest, failed, load, reopen }), [dirs, latest, failed, load, reopen]);
-  const store = useMemo(() => ({ view, reload, folders }), [view, reload, folders]);
+  const store = useMemo(() => ({ view, reload, enter, folders }), [view, reload, enter, folders]);
   return createElement(EnvContext.Provider, { value: store }, children);
 }
 

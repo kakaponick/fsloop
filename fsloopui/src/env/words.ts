@@ -1,13 +1,15 @@
 // «Окружение агента»'s own words (common.md → Design conventions «Where a view keeps its words»). The states' words
 // are the shared map's (`shared/env.ts`); everything else the page says is here, built once and tested.
 import { DIR_MAX, ENV_STATE, type EnvPlace, type EnvSource, type EnvState, type SourceKind } from "../../shared/env.ts";
-import { count, plural, type Forms } from "../../shared/text.ts";
+import { count, type Forms } from "../../shared/text.ts";
 import type { GlossaryEntry } from "../ui/tooltip.tsx";
 
 export const ENV_TITLE = "Окружение агента";
 /** PartFailed's «<Что> не прочитано: …», neuter. */
 export const ENV_WHAT = "Окружение";
 export const TREE_LABEL = "Папки окружения";
+/** The `data-slot` of the box the tree scrolls in: the page draws it, the tree brings its open row into its view. */
+export const TREE_SCROLL = "env-tree-scroll";
 export const STATUS_LABEL = "Что нужно fsloop";
 /** The status line that folds the rows «установлен» while something waits (p1-assess-craft-env#cand-5). */
 export const INSTALLED_ROW = "Установлены";
@@ -37,18 +39,21 @@ export const sourceTitle = (s: Pick<EnvSource, "kind" | "configEnv" | "path">): 
 export const EMPTY_FOLDER = "Папка пуста";
 export const PICK_NODE = "Выберите папку или файл в дереве";
 
-/** Why a folder the disk no longer holds did not read. */
-export const FOLDER_GONE = "папки больше нет";
-/** The way out of a folder that did not read: opened again, it is read again. */
-export const OPEN_AGAIN = "откройте ещё раз";
+/** What the row of a folder that did not read says after its name: its cause is whole in the row's title, and the reader
+ * the same press opens holds it with «Повторить» (p4-review-critic-craft-2#craft-26). */
+export const UNREAD = "не прочитана";
 /** What the tree announces as a folder opens, closes, loads or fails to load; null — nothing (code-41). */
 export function treeAnnouncement(type: string, label: string): string | null {
-  const said: Record<string, string> = { expanded: `${label}: открыта`, collapsed: `${label}: закрыта`, loading: `${label}: загрузка…`, "load-failed": `Папка ${label} не прочитана — ${OPEN_AGAIN}` };
+  const said: Record<string, string> = { expanded: `${label}: открыта`, collapsed: `${label}: закрыта`, loading: `${label}: загрузка…`, "load-failed": `Папка ${label} ${UNREAD}` };
   return said[type] ?? null;
 }
 
-/** A branch that did not load: «Папка не прочитана: <причина>», whole in its row's title; `OPEN_AGAIN` follows it. */
-export const folderFailed = (cause: string): string => `Папка не прочитана: ${cause}`;
+/** A branch that did not load, whole in its row's title: «Папка не прочитана: <причина>». */
+export const folderFailed = (cause: string): string => `Папка ${UNREAD}: ${cause}`;
+/** What the reader could not read, as `PartFailed` starts its sentence: «Папка agents», «Файл hook.mjs», the name alone
+ * where the read failed before it was known which it is. */
+export const unreadWhat = (folder: boolean | null, name: string): { what: string; gender: "m" | "f" } =>
+  folder === null ? { what: name, gender: "m" } : folder ? { what: `Папка ${name}`, gender: "f" } : { what: `Файл ${name}`, gender: "m" };
 const ENTRY: Forms = ["запись", "записи", "записей"];
 /** Entries past the folder's cap, the server's own: «и ещё 1322 записи — показаны первые 500». */
 export const moreEntries = (n: number): string => `и ещё ${count(n, ENTRY)} — показаны первые ${DIR_MAX}`;
@@ -77,11 +82,15 @@ export const refusedText = (name: string, cause: string): string => `${name} н�
 /** The reader's facts, in the order they stand. */
 export const FACT = {
   state: "Состояние",
-  places: "Где находит запуск",
-  checks: "Проверки",
+  /** In the state's place where the row is the step alone: a part that works, its state the status row's. */
+  step: "Что сделать",
+  places: "Где его находит запуск",
+  /** Over a check's own name, which says what should be: «~/bin/socket есть». */
+  checks: "Проверки не пройдены",
   path: "Путь",
   link: "Ссылка ведёт в",
   version: "Версия",
+  program: "Программа",
   recorded: "Версия записана в",
   contents: "В папке",
   size: "Размер",
@@ -90,22 +99,20 @@ export const FACT = {
   masked: "Скрыто значений",
 } as const;
 
-/** «Где находит запуск»'s glossary where a place says its program's version (p2-assess-craft-env#craft-1; PRODUCT.md →
- * Glossary «программа»). */
+/** «Программа»'s glossary, behind «Подробнее» (p2-assess-craft-env#craft-1, p4-review-critic-craft-2#craft-22; PRODUCT.md
+ * → Glossary «программа»). */
 export const PROGRAM_GLOSSARY: readonly GlossaryEntry[] = [{ value: "программа", meaning: "команда impeccable, которую запускает навык, со своей версией" }];
 
 /** «Состояние» of a dependency's copy: the meaning its full form gives after the state word — the word itself stands in
  * the status row above, or in «Установлены» (p2-assess-craft-env#craft-5, `ux 2`). */
 export const stateMeaning = (state: EnvState): string => ENV_STATE[state].full.slice(ENV_STATE[state].compact.length).replace(/^ — /, "");
 
+/** A step as a status row says it, one line of plain text: its code marks dropped. */
+export const plainStep = (step: string): string => step.replaceAll("`", "");
+
 /** A place reached through links: «через 2 ссылки». */
 export const hops = (n: number): string => `через ${count(n, ["ссылку", "ссылки", "ссылок"])}`;
 
-const PASSED: Forms = ["пройдена", "пройдены", "пройдены"];
-/** «Проверки» when none to list failed: «все 5 пройдены», «1 пройдена»; «2 из 4 пройдены» where the failed ones are
- * shown by the rows that hold their fact. */
-export const checksPassed = (passed: number, total: number): string =>
-  passed < total ? `${passed} из ${total} ${plural(passed, PASSED)}` : total === 1 ? count(1, PASSED) : `все ${count(total, PASSED)}`;
 /** «12 файлов, 3 папки». */
 export function contentsText(files: number, folders: number): string {
   const parts = [folders ? count(folders, ["папка", "папки", "папок"]) : null, files ? count(files, ["файл", "файла", "файлов"]) : null].filter(Boolean);

@@ -7,7 +7,7 @@
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { inflateSync } from "node:zlib";
-import { DEPS, DIR_MAX, TEXT_MAX, worstState, type DepId, type EnvCheck, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvPlace, type EnvSnapshot, type EnvSource, type EnvState, type SourceKind } from "../shared/env.ts";
+import { DEPS, DIR_MAX, GONE, TEXT_MAX, worstState, type DepId, type EnvCheck, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvPlace, type EnvSnapshot, type EnvSource, type EnvState, type SourceKind } from "../shared/env.ts";
 import { plural } from "../shared/text.ts";
 import { discover } from "./discover.ts";
 import { maskSecrets } from "./mask.ts";
@@ -90,8 +90,8 @@ const storeUpdate = (scope: "-g" | "-p"): string => `npx skills update ${scope} 
 function updateStep(skill: boolean, stored: boolean, copies: { locked: boolean; from: string } | null): string {
   const own = skill ? `обновите навык${stored ? ` командой \`${storeUpdate("-g")}\`` : ""}` : null;
   if (!copies) return own ?? "";
-  if (copies.locked) return own ? `${own}, а копии проектов — командой \`${storeUpdate("-p")}\` в каждом проекте` : `обновите копии проектов командой \`${storeUpdate("-p")}\` в каждом проекте`;
-  return own ? `${own} и скопируйте его поверх копий проектов` : `скопируйте навык из \`${copies.from}\` поверх копий проектов`;
+  if (copies.locked) return own ? `${own}, а копии в проектах — командой \`${storeUpdate("-p")}\` в каждом из них` : `обновите копии в проектах командой \`${storeUpdate("-p")}\` в каждом из них`;
+  return own ? `${own} и скопируйте его поверх копий в проектах` : `скопируйте навык из \`${copies.from}\` поверх копий в проектах`;
 }
 
 /** A missing hook script: put it back, or drop its hook — «верните скрипт или уберите его хук из файла настроек». */
@@ -116,7 +116,7 @@ export const CAUSE = {
 function whyNot(e: unknown, what: "file" | "dir"): string {
   const code = (e as NodeJS.ErrnoException | null)?.code;
   if (code === "EACCES" || code === "EPERM") return "нет доступа";
-  if (code === "ENOENT" || code === "ENOTDIR") return what === "file" ? "файла больше нет" : "папки больше нет";
+  if (code === "ENOENT" || code === "ENOTDIR") return GONE[what];
   if (code === "EBUSY") return what === "file" ? "файл занят другой программой" : "папка занята другой программой";
   return `не открывается${code ? ` (${code})` : ""}`;
 }
@@ -643,12 +643,14 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     real: string;
   }
 
-  const SCRIPT = /(?:"[^"]*?\.(?:mjs|cjs|js|ts|ps1|exe|sh)"|'[^']*?\.(?:mjs|cjs|js|ts|ps1|exe|sh)'|[^\s"']+\.(?:mjs|cjs|js|ts|ps1|exe|sh))(?=[\s"']|$)/g;
+  const SCRIPT = /(?:"[^"]*?\.(?:mjs|cjs|js|ts|py|ps1|cmd|bat|exe|sh)"|'[^']*?\.(?:mjs|cjs|js|ts|py|ps1|cmd|bat|exe|sh)'|[^\s"']+\.(?:mjs|cjs|js|ts|py|ps1|cmd|bat|exe|sh))(?=[\s"']|$)/g;
   const PROJECT_DIR = /^(?:\$\{?CLAUDE_PROJECT_DIR\}?|%CLAUDE_PROJECT_DIR%)/;
 
-  /** The hooks each settings file registers: event, matcher and the script path a command runs — nothing else; and the
-   * settings files that exist but could not be read, with why. */
-  function readHooks(): { hooks: Hook[]; unread: Unread[] } {
+  /** The hooks each settings file registers: event, matcher and the script path a command runs — nothing else; how many
+   * are registered in all, the ones that name no script file among them; and the settings files that exist but could not
+   * be read, with why. */
+  function readHooks(): { hooks: Hook[]; registered: number; unread: Unread[] } {
+    let registered = 0;
     const unread: Unread[] = [];
     const files: { path: string; owner: string; project: string | null }[] = [];
     for (const s of sources)
@@ -669,6 +671,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         for (const g of groups as { matcher?: unknown; hooks?: unknown }[]) {
           const matcher = typeof g?.matcher === "string" && g.matcher !== "" ? g.matcher : null;
           for (const h of Array.isArray(g?.hooks) ? (g.hooks as { command?: unknown; onFailure?: unknown }[]) : []) {
+            registered++;
             const command = typeof h?.command === "string" ? h.command.replace(/\\+/g, "/") : "";
             for (const token of command.match(SCRIPT) ?? []) {
               const raw = token.replace(/^["']|["']$/g, "");
@@ -685,7 +688,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         }
       }
     }
-    return { hooks: out, unread };
+    return { hooks: out, registered, unread };
   }
 
   /** A file's tree address, when it lies in a source's folder and its path has no dot segment. */
@@ -718,7 +721,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
         if (!g.names.includes(p.who)) g.names.push(p.who);
       } else by.set(k, { ...p, names: [p.who] });
     }
-    return [...by.values()].map((g) => ({ who: g.names.join(", "), path: g.names.length > 1 && g.folded ? g.folded : g.path, chain: g.chain, version: g.version, state: g.state }));
+    return [...by.values()].map((g) => ({ who: g.names.join(", "), path: g.names.length > 1 && g.folded ? g.folded : g.path, chain: g.chain, version: g.version, ...(g.program ? { program: g.program } : {}), state: g.state }));
   }
 
   const link = (p: string) => (existsSync(p) || isLinkAt(p) ? follow(p, []) : null);
@@ -800,8 +803,9 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
   /** A copy's scripts/VERSION is the version of its program, the `impeccable` command its scripts run: «программа 0.1.16».
    * The skill's own version is another scale, «навык 4.7.0»; each says which it is (p1-assess-craft-env#craft-5). */
   const programWord = (version: string | null) => (version ? `программа ${version}` : null);
-  /** A place's copy on both scales, «навык 4.7.0 · программа 0.1.16» (p2-assess-craft-env#craft-1). */
-  const copyWord = (copy: { skill: string | null; version: string | null }) => [copy.skill ? `навык ${copy.skill}` : null, programWord(copy.version)].filter(Boolean).join(" · ") || null;
+  /** A place's copy on both scales, each in its own field: the reader's place line says the skill's, the program's waits
+   * behind «Подробнее» (p4-review-critic-craft-2#craft-22). */
+  const copyVersions = (copy: { skill: string | null; version: string | null }) => ({ version: copy.skill ? `навык ${copy.skill}` : null, program: copy.version });
 
   /** One copy of impeccable: its realpath, versions and what a launch needs of it. */
   function impeccableCopy(dir: string) {
@@ -842,7 +846,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
           path: display(join(p.root, ".claude", "skills", "impeccable")),
           folded: "<проект>/.claude/skills/impeccable",
           chain: [],
-          version: copyWord(own),
+          ...copyVersions(own),
           state: own.broken ? "broken" : behind || behindLatest(own) ? "outdated" : "installed",
         });
         continue;
@@ -855,7 +859,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
           continue;
         }
         if (copy.broken) broken ??= `${c.label}: ${copy.broken}`;
-        places.push({ key: copy.real, who: p?.label ?? c.label, path: display(userCopy?.c === c ? path : join(userCopy?.c.root ?? c.root, "skills", "impeccable")), chain: link(join(userCopy?.c.root ?? c.root, "skills", "impeccable"))?.chain ?? [], version: copyWord(copy), state: copy.broken ? "broken" : behindLatest(copy) ? "outdated" : "installed" });
+        places.push({ key: copy.real, who: p?.label ?? c.label, path: display(userCopy?.c === c ? path : join(userCopy?.c.root ?? c.root, "skills", "impeccable")), chain: link(join(userCopy?.c.root ?? c.root, "skills", "impeccable"))?.chain ?? [], ...copyVersions(copy), state: copy.broken ? "broken" : behindLatest(copy) ? "outdated" : "installed" });
       }
     }
     const skill = userCopy?.copy?.skill ?? null;
@@ -872,8 +876,8 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       state,
       // the skill's version and the engine's are two scales: each says which it is
       version: skill ? `навык ${skill}${behindRelease ? `, вышла ${latest}` : ""}` : programWord(engineVersion),
-      // the copies' program version is their place line's, beside the path that names whose copy it is (p2-verdict-critic-craft-verdict#craft-4)
-      cause: broken ?? (old.length ? `${inProjects(old.length)} своя копия` : state === "missing" ? "ни один запуск его не находит" : null),
+      // the copies' program version is the reader's, behind «Подробнее»: no second scale here (p2-verdict-critic-craft-verdict#craft-4)
+      cause: broken ?? (old.length ? `${inProjects(old.length)} копия старее` : state === "missing" ? "ни один запуск его не находит" : null),
       step: state === "installed" ? null : broken ? STEP.reinstall : state === "missing" ? STEP.installImpeccable : behindRelease || old.length ? updateStep(behindRelease, stored, old.length && userCopy ? { locked: old.every((o) => o.locked), from: display(join(userCopy.c.root, "skills", "impeccable")) } : null) : null,
       recordedIn: stored ? display(join(home, ".agents", ".skill-lock.json")) : null,
       at: userAt ? `${userAt}:skills/impeccable` : null,
@@ -1022,19 +1026,21 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
   }
 
   /** «Хуки настроек»: a settings file that cannot be read hides its hooks, so it is «сломан» and named first; a
-   * registered script that is gone is «сбой», the state that says the hook fails on its events; no hook in any file is
-   * «нет ни одного», never «установлен» (rules/ui → Conventions 4), with the command that sets fsloop's own. */
-  function hooksDep(hooks: Hook[], unread: Unread[]): EnvDep {
+   * registered script that is gone is «сбой», the state that says the hook fails on its events; hooks of which none
+   * names a script file are «не проверены», counted, their commands never quoted; no hook in any file is «нет ни
+   * одного», never «установлен» (rules/ui → Conventions 4), with the command that sets fsloop's own. */
+  function hooksDep(hooks: Hook[], registered: number, unread: Unread[]): EnvDep {
     const missing = [...new Set(hooks.filter((h) => !h.exists).map((h) => h.script))];
     const bySettings = [...new Set(hooks.map((h) => h.settings))];
     const n = missing.length;
     const unreadCause = unread.length ? `${unread[0].settings} не прочитан: ${unread[0].cause}` : null;
+    const state: EnvState = unread.length ? "broken" : n ? "scriptMissing" : hooks.length ? "installed" : registered ? "scriptless" : "noHooks";
     return {
       id: "hooks",
-      state: unread.length ? "broken" : n ? "scriptMissing" : hooks.length ? "installed" : "noHooks",
+      state,
       version: null,
-      cause: unreadCause ?? (n ? `${n} ${plural(n, ["скрипт не найден", "скрипта не найдены", "скриптов не найдены"])}` : null),
-      step: unread.length ? STEP.settings : n ? scriptStep(n) : hooks.length ? null : STEP.installFsloop,
+      cause: unreadCause ?? (n ? `${n} ${plural(n, ["скрипт не найден", "скрипта не найдены", "скриптов не найдены"])}` : state === "scriptless" ? `${registered} ${plural(registered, ["хук", "хука", "хуков"])} без пути к файлу скрипта` : null),
+      step: unread.length ? STEP.settings : n ? scriptStep(n) : state === "noHooks" ? STEP.installFsloop : null,
       recordedIn: null,
       at: "hooks",
       places: [
@@ -1059,8 +1065,8 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     rootsReal = projectRoots();
     sources = readSources();
     dotRoots = dotRootsOf();
-    const { hooks, unread } = readHooks();
-    const byId: Record<DepId, () => EnvDep> = { fsloop: () => fsloopDep(hooks, unread), impeccable: impeccableDep, "mattpocock-skills": mattpocockDep, "ui-sdk": uiSdkDep, "ai-socket": aiSocketDep, hooks: () => hooksDep(hooks, unread) };
+    const { hooks, registered, unread } = readHooks();
+    const byId: Record<DepId, () => EnvDep> = { fsloop: () => fsloopDep(hooks, unread), impeccable: impeccableDep, "mattpocock-skills": mattpocockDep, "ui-sdk": uiSdkDep, "ai-socket": aiSocketDep, hooks: () => hooksDep(hooks, registered, unread) };
     return {
       readAt: new Date(now()).toISOString(),
       sources: sources.map(({ id, kind, label, path, configEnv, folders }) => ({ id, kind: kind as SourceKind, label, path, configEnv, folders: [...folders].map(([key, f]) => ({ key, label: f.label })) })),

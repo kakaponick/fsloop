@@ -4,20 +4,21 @@
 // then 16 px per level and a chevron on a branch — no file or folder icons, the chevron already tells a branch. Names
 // are mono; a link reads «name ⇢», its target whole in the row's title and in the reader's «Ссылка ведёт в» — cut to
 // the row, it told nothing the name did not (p2-verdict-critic-craft-verdict#craft-1). Each root names its kind in one
-// word (p2-assess-craft-env#craft-2). A folder that did not read says why, whole in its title, and that opening it again
-// reads it again. A link the viewer does not follow is a leaf that says why in its title. The open
-// address wears the current mark; the open folders are kept as last left. A press on a row opens it in the reader,
-// except one that folds a folder the open address lies in (craft-4).
+// word (p2-assess-craft-env#craft-2). A folder that did not read says «не прочитана» after its name, its cause whole in
+// its title; the reader the same press opens holds the cause and «Повторить». A link the viewer does not follow is a
+// leaf that says why in its title. The open address wears the current mark, its row brought into view when it was not
+// pressed here; the open folders are kept as last left. A press on a row opens it in the reader, except one that folds
+// a folder the open address lies in (craft-4).
 import { Tree, TreeGroup, TreeItem, TreeItemIndicator, TreeItemLabel } from "@ui-sdk/react/tree";
 import { ChevronRightIcon, LoaderCircleIcon } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { EnvEntry, EnvSource } from "../../shared/env.ts";
 import { cn } from "@/lib/utils";
-import { AskAfter, copyItem, Dot, Loading, MarginCell, Menu, TARGET_MARK, usePref, type MenuGroups } from "@/ui";
+import { copyItem, Dot, Loading, MarginCell, Menu, revealIn, TARGET_MARK, usePref, type MenuGroups } from "@/ui";
 import { FOCUS_TREE_ROW } from "@/ui/marks.tsx";
 import { envPath } from "../app/routes.ts";
 import type { EnvFolders } from "./state.tsx";
-import { COPY, displayPath, FOLDER_GONE, folderFailed, LINK_BROKEN, LINK_OUTSIDE, moreEntries, NO_FOLDERS, OPEN_AGAIN, rootKinds, sourceTitle, splitAt, TREE_LABEL, treeAnnouncement } from "./words.ts";
+import { COPY, displayPath, folderFailed, LINK_BROKEN, LINK_OUTSIDE, moreEntries, NO_FOLDERS, rootKinds, sourceTitle, splitAt, TREE_LABEL, TREE_SCROLL, treeAnnouncement, UNREAD } from "./words.ts";
 
 /** The open folders, kept in the browser as last left (`ui` → Persisted preferences). */
 export const TREE_OPEN = "env:tree-open";
@@ -53,14 +54,10 @@ const ROW = "flex h-8 w-full min-w-0 cursor-pointer items-stretch text-left hove
 /** The margin cell's dot, centred in the 32 px row. */
 const MARGIN = "items-center";
 const BODY = "flex min-w-0 flex-1 items-center gap-1 pr-3 pl-[calc(0.25rem+(var(--tree-level)-1)*1rem)]";
-/** A row's name; beside a failed read it gives its room only after the cause has given all of its own. */
-const NAME = "min-w-0 truncate font-mono text-xs text-foreground";
-/** Why a folder did not read, then its way out at its own width (`AskAfter`): the cause is cut first, whole in the
- * row's title (p3-assess-craft-env#craft-2). */
-const UNREAD = "text-xs [&>[data-slot=ask-cause]]:shrink-[999]";
-const unreadNote = (why: string | undefined) =>
-  // opening a folder the disk no longer holds gives nothing: its line is the cause alone
-  why === FOLDER_GONE ? <span className="min-w-0 truncate">{folderFailed(why)}</span> : why && <AskAfter cause={folderFailed(why)} ask={OPEN_AGAIN} />;
+/** A row's name; beside «не прочитана» it stands whole, up to the row less its chevron and a link's mark: which folder it
+ * is reads first, and the note gives its room — the dot and the title say the rest. */
+const nameClass = (unread: boolean) => cn("truncate font-mono text-xs text-foreground", unread ? "max-w-[calc(100%-2.5rem)] shrink-0" : "min-w-0");
+const unreadNote = (why: string | undefined) => why && <span className="min-w-0 truncate text-xs text-ink-2">{UNREAD}</span>;
 /** Focus stays on the item: its own row shows it, never the rows of its open group. */
 const ITEM = FOCUS_TREE_ROW;
 
@@ -107,6 +104,20 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
       live = false;
     };
   }, [unread, load]);
+
+  // An address opened from outside this tree — a status row, a place, a URL — brings its row into view once the folders
+  // it lies in have answered, by as little as shows it; a row pressed here stays where it stands (rules/ui →
+  // Conventions 12; p4-review-critic-craft-2#craft-18).
+  const box = useRef<HTMLDivElement>(null);
+  const shown = useRef<string | null>(null);
+  const reached = ready && (current === null || ancestorsOf(current).every((at) => at.startsWith("source:") || at in dirs || at in failed));
+  useLayoutEffect(() => {
+    if (!reached || shown.current === current) return;
+    shown.current = current;
+    const row = current && box.current?.querySelector<HTMLElement>(`[data-env-node="${CSS.escape(current)}"]`);
+    const scroller = row && row.closest<HTMLElement>(`[data-slot=${TREE_SCROLL}]`);
+    if (row && scroller) revealIn(scroller, row, { nearest: true, focus: false });
+  }, [current, reached]);
 
   // the row the context menu opened on
   const [menuAt, setMenuAt] = useState<string | null>(null);
@@ -159,9 +170,9 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
       <TreeItem key={entry.name} value={at} branch={branch} label={entry.name} className={ITEM}>
         <TreeItemLabel data-env-node={at} title={title} className={cn(ROW, at === current && TARGET_MARK)}>
           <MarginCell className={MARGIN}>{entry.broken || why ? <Dot tone="warning" /> : null}</MarginCell>
-          <span className={cn(BODY, why && UNREAD)}>
+          <span className={BODY}>
             <Chevron branch={branch} />
-            <span className={cn(NAME, entry.broken && "max-w-[60%] shrink-0")}>{entry.name}</span>
+            <span className={cn(nameClass(Boolean(why)), entry.broken && "max-w-[60%] shrink-0")}>{entry.name}</span>
             {entry.kind === "link" && (
               <span className={cn("flex font-mono text-xs whitespace-nowrap text-muted-foreground", entry.broken ? "min-w-0" : "shrink-0")}>
                 <span className="shrink-0 whitespace-pre">{entry.broken ? "⇢ " : "⇢"}</span>
@@ -179,6 +190,7 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
   return (
     <Menu kind="context" groups={menuGroups()} label={menuName ?? TREE_LABEL} header={menuName ? { text: menuName, title: (menuAt && displayPath(menuAt, sources)) ?? menuName } : null}>
       <div
+        ref={box}
         className={cn("min-w-0", className)}
         onContextMenuCapture={(e) => {
           const node = (e.target as HTMLElement).closest<HTMLElement>("[data-slot=tree-item]")?.querySelector<HTMLElement>(":scope > [data-env-node]");
@@ -197,6 +209,7 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
             if (value.startsWith("source:") || isPlaceholder(value)) return;
             // a press that folds a folder the open address lies in tidies the tree; what is read stays (craft-4)
             if (current && expanded.includes(value) && ancestorsOf(current).includes(value)) return;
+            shown.current = value;
             onOpen(value);
           }}
           announcement={({ type, label }) => treeAnnouncement(type, label)}
@@ -227,9 +240,9 @@ export function EnvTree({ sources, folders, current, onOpen, className }: EnvTre
                       <TreeItem key={f.key} value={at} branch label={f.label} className={ITEM}>
                         <TreeItemLabel data-env-node={at} title={[displayPath(at, sources) ?? f.label, why && folderFailed(why)].filter(Boolean).join(" — ")} className={cn(ROW, at === current && TARGET_MARK)}>
                           <MarginCell className={MARGIN}>{why ? <Dot tone="warning" /> : null}</MarginCell>
-                          <span className={cn(BODY, why && UNREAD)}>
+                          <span className={BODY}>
                             <Chevron branch />
-                            <span className={NAME}>{f.label}</span>
+                            <span className={nameClass(Boolean(why))}>{f.label}</span>
                             {unreadNote(why)}
                           </span>
                         </TreeItemLabel>

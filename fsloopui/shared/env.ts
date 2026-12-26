@@ -5,7 +5,7 @@
 import { count, type Forms } from "./text.ts";
 import type { StateEntry, Tone } from "./states.ts";
 
-export type EnvState = "broken" | "missing" | "scriptMissing" | "noHooks" | "outdated" | "optional" | "installed";
+export type EnvState = "broken" | "missing" | "scriptMissing" | "noHooks" | "outdated" | "optional" | "scriptless" | "installed";
 
 /** Worst first: `rank` orders the states, and the worst over places is the lowest. The amber states share a rank: a row
  * holds one of them, never two. */
@@ -16,8 +16,13 @@ export const ENV_STATE: Record<EnvState, StateEntry> = {
   noHooks: { compact: "нет ни одного", full: "нет ни одного — сессии входа, которые сохранили прогоны, ничто не защищает", tone: "warning", rank: 2, meaning: "Ни в одном файле настроек нет хуков: сессии входа, которые сохранили прогоны, ничто не защищает." },
   outdated: { compact: "устарел", full: "устарел — работает, но есть версия новее", tone: "warning", rank: 2, meaning: "Работает, но вышла версия новее или где-то лежит копия старше остальных." },
   optional: { compact: "не установлен", full: "не установлен — необязателен: fsloop обходится без него", tone: "neutral", rank: 3, meaning: "Не установлен; fsloop обходится без него." },
+  scriptless: { compact: "не проверены", full: "не проверены — fsloopUI проверяет только хуки, в команде которых есть путь к файлу скрипта", tone: "neutral", rank: 3, meaning: "Хуки записаны, но ни в одной команде нет пути к файлу скрипта, и проверить их fsloopUI не может." },
   installed: { compact: "установлен", full: "установлен — запуск находит его в каждом месте", tone: "success", rank: 4, meaning: "Каждый запуск находит его, проверки проходят, новее версии нет." },
 };
+
+/** Why a folder or a file the disk no longer holds did not read: the server's cause, and what the page reads to know
+ * that reading it again gives nothing. */
+export const GONE = { dir: "папки больше нет", file: "файла больше нет" } as const;
 
 /** A file's text is read up to this many bytes; a longer one is cut (CONTRACT → Limits). */
 export const TEXT_MAX = 256 * 1024;
@@ -70,6 +75,8 @@ export interface EnvPlace {
   /** Each link hop from the place to the copy, display paths. */
   chain: string[];
   version: string | null;
+  /** The version of the program an impeccable copy's scripts run, a scale of its own beside the skill's `version`. */
+  program?: string | null;
   state: EnvState;
 }
 
@@ -78,10 +85,10 @@ export interface EnvDep {
   state: EnvState;
   /** «0.1.16», «навык 4.7.0, вышла 4.10.0», «коммит a606d6d · есть неотправленные коммиты». */
   version: string | null;
-  /** Why the state is not «установлен», naming where. */
+  /** Why the state is not «установлен», naming where; how many hooks could not be checked. */
   cause: string | null;
   /** What the operator does to make it «установлен», where the server knows it: «обновите навык командой
-   * `npx skills update -g impeccable` и скопируйте его поверх копий проектов». */
+   * `npx skills update -g impeccable` и скопируйте его поверх копий в проектах». */
   step: string | null;
   /** Where the version is recorded (a display path). */
   recordedIn: string | null;

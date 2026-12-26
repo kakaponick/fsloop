@@ -442,32 +442,33 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
   test("impeccable: behind its release, and four projects load an older copy of their own — one line, each project's copy at the same place in it", () => {
     const d = dep("impeccable");
     // p1-assess-craft-env#craft-5, cand-6: each version names its scale in plain words — «навык», «программа»
-    expect(d).toMatchObject({ at: "user:skills/impeccable", version: "навык 4.7.0, вышла 4.10.0", cause: "в 4 проектах своя копия", recordedIn: "~/.agents/.skill-lock.json" });
+    expect(d).toMatchObject({ at: "user:skills/impeccable", version: "навык 4.7.0, вышла 4.10.0", cause: "в 4 проектах копия старее", recordedIn: "~/.agents/.skill-lock.json" });
     // p1-verdict-critic-craft-verdict-2#craft-3: the copies that lie at the same place in their projects, at one version, fold into one line
     expect(d?.places).toEqual([
-      { who: "admin, bots, shop, trigger", path: "<проект>/.claude/skills/impeccable", chain: [], version: "навык 4.5.0 · программа 0.1.14", state: "outdated" },
-      { who: "fsloop", path: "~/.claude/skills/impeccable", chain: ["~/.agents/skills/impeccable"], version: "навык 4.7.0 · программа 0.1.16", state: "outdated" },
+      { who: "admin, bots, shop, trigger", path: "<проект>/.claude/skills/impeccable", chain: [], version: "навык 4.5.0", program: "0.1.14", state: "outdated" },
+      { who: "fsloop", path: "~/.claude/skills/impeccable", chain: ["~/.agents/skills/impeccable"], version: "навык 4.7.0", program: "0.1.16", state: "outdated" },
     ]);
     expect(d?.checks).toContainEqual({ name: "программа 0.1.16 скачана", ok: true, cause: null });
   });
 
   test("p2-assess-craft-env#craft-1: each place says both scales, and the copy a launch finds behind the release (4.7.0 of 4.10.0) is «устарел», not «установлен»", () => {
     const d = dep("impeccable");
-    expect(d?.places.map((p) => [p.who, p.version, p.state])).toEqual([
-      ["admin, bots, shop, trigger", "навык 4.5.0 · программа 0.1.14", "outdated"],
-      ["fsloop", "навык 4.7.0 · программа 0.1.16", "outdated"],
+    // p4-review-critic-craft-2#craft-22: each scale in its own field, so the place line may say the skill's alone
+    expect(d?.places.map((p) => [p.who, p.version, p.program, p.state])).toEqual([
+      ["admin, bots, shop, trigger", "навык 4.5.0", "0.1.14", "outdated"],
+      ["fsloop", "навык 4.7.0", "0.1.16", "outdated"],
     ]);
   });
 
   test("p2-assess-craft-env#craft-3, p3-review-critic-runtime#runtime-2, p3-review-critic-craft#craft-6: the step names the command that updates the skill in the global store it is recorded in, and how the project copies follow — no project lock records them, so they are copied over from it", () => {
-    expect(dep("impeccable")?.step).toBe("обновите навык командой `npx skills update -g impeccable` и скопируйте его поверх копий проектов");
+    expect(dep("impeccable")?.step).toBe("обновите навык командой `npx skills update -g impeccable` и скопируйте его поверх копий в проектах");
   });
 
-  test("p2-verdict-critic-craft-verdict#craft-4: the status line says only that four projects keep a copy of their own — no second version scale; the copy's program stays in its place line", () => {
+  test("p2-verdict-critic-craft-verdict#craft-4: the status line says only that four projects keep an older copy (p4-review-critic-craft-2#craft-24: what is wrong, not that there is a copy) — no second version scale; the copy's program stays its place's", () => {
     const d = dep("impeccable");
-    expect(d?.cause).toBe("в 4 проектах своя копия");
+    expect(d?.cause).toBe("в 4 проектах копия старее");
     expect(d?.cause).not.toMatch(/программ/);
-    expect(d?.places.find((p) => p.who === "admin, bots, shop, trigger")?.version).toBe("навык 4.5.0 · программа 0.1.14");
+    expect(d?.places.find((p) => p.who === "admin, bots, shop, trigger")?.program).toBe("0.1.14");
   });
 
   test("p1-assess-craft-env#cand-6: one word for a skill, «навык», in every word the server sends", () => {
@@ -476,7 +477,7 @@ describe("snapshot — the sources and STATUS's states on the measured shapes", 
 
   test("p1-review-critic-craft#craft-5, craft-8: impeccable's failed checks name the row that shows their fact, and the copy carries the step that clears it", () => {
     const d = dep("impeccable");
-    expect(d?.step).toBe("обновите навык командой `npx skills update -g impeccable` и скопируйте его поверх копий проектов");
+    expect(d?.step).toBe("обновите навык командой `npx skills update -g impeccable` и скопируйте его поверх копий в проектах");
     expect(d?.checks.map((c) => [c.ok, c.shownIn ?? null])).toEqual([
       [true, null],
       [true, null],
@@ -597,12 +598,12 @@ describe("snapshot — the other states", () => {
     const dep = variant(({ projects }) => {
       for (const p of ["admin", "bots", "shop", "trigger"]) writeFileSync(join(projects, p, "skills-lock.json"), JSON.stringify({ version: 1, skills: { impeccable: { source: "example/impeccable", sourceType: "github" } } }));
     });
-    expect(dep("impeccable")?.step).toBe("обновите навык командой `npx skills update -g impeccable`, а копии проектов — командой `npx skills update -p impeccable` в каждом проекте");
+    expect(dep("impeccable")?.step).toBe("обновите навык командой `npx skills update -g impeccable`, а копии в проектах — командой `npx skills update -p impeccable` в каждом из них");
   });
 
   test("p3-review-critic-craft#craft-6: the skill at its release and the project copies behind it, recorded in no project lock: the step names the copy they are copied from", () => {
     const dep = variant(({ home }) => writeFileSync(join(home, ".impeccable", "update-check.json"), JSON.stringify({ latestVersion: "4.7.0" })));
-    expect(dep("impeccable")?.step).toBe("скопируйте навык из `~/.claude/skills/impeccable` поверх копий проектов");
+    expect(dep("impeccable")?.step).toBe("скопируйте навык из `~/.claude/skills/impeccable` поверх копий в проектах");
   });
 
   test("u29: no settings file registers a hook — «нет ни одного», never «установлен», with the command that sets fsloop's own", () => {
@@ -612,6 +613,46 @@ describe("snapshot — the other states", () => {
     });
     expect(dep.snap.hooks).toEqual([]);
     expect(dep("hooks")).toMatchObject({ state: "noHooks", cause: null, step: "запустите `node install.mjs` в репозитории fsloop", at: "hooks", places: [], checks: [] });
+  });
+
+  /** Every settings file emptied, then `~/.claude/settings.local.json` alone registers these hooks. */
+  const onlyHooks =
+    (hooks: unknown[], more: (paths: ReturnType<typeof writeEnv>) => void = () => {}) =>
+    (paths: ReturnType<typeof writeEnv>) => {
+      const { claude, account, projects } = paths;
+      for (const path of [join(claude, "settings.json"), join(account, "settings.json"), ...readdirSync(projects).map((p) => join(projects, p, ".claude", "settings.json"))]) writeFileSync(path, "{}");
+      writeFileSync(join(claude, "settings.local.json"), JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Bash", hooks }] } }));
+      more(paths);
+    };
+
+  test("p4-review-critic-runtime#runtime-1: hooks are registered and none names a script file — never «нет ни одного»: the row counts them, and no command leaves the server", () => {
+    const dep = variant(
+      onlyHooks([
+        { type: "command", command: "npx made-up-lint --staged" },
+        { type: "command", command: "node made-up-guard.mjs" },
+        { type: "prompt", prompt: "made-up question to the model" },
+      ]),
+    );
+    expect(dep("hooks")).toMatchObject({ state: "scriptless", cause: "3 хука без пути к файлу скрипта", step: null, at: "hooks", places: [], checks: [] });
+    expect(dep.snap.hooks).toEqual([]);
+    expect(JSON.stringify(dep.snap)).not.toMatch(/made-up-lint|made-up-guard|made-up question/);
+  });
+
+  test("p4-review-critic-runtime#runtime-1: a `.py` and a `.cmd` script are scripts: listed, and checked on the disk", () => {
+    const hooks = [
+      { type: "command", command: "python ~/.claude/hooks/made-up.py" },
+      { type: "command", command: "~/.claude/hooks/made-up.cmd --quiet" },
+    ];
+    const both = ({ claude }: ReturnType<typeof writeEnv>) => {
+      for (const name of ["made-up.py", "made-up.cmd"]) writeFileSync(join(claude, "hooks", name), "# made up\n");
+    };
+    const inPlace = variant(onlyHooks(hooks, both));
+    expect(inPlace("hooks")).toMatchObject({ state: "installed", cause: null });
+    expect(inPlace.snap.hooks.map((h) => [h.script, h.exists, h.at])).toEqual([
+      ["~/.claude/hooks/made-up.py", true, "user:hooks/made-up.py"],
+      ["~/.claude/hooks/made-up.cmd", true, "user:hooks/made-up.cmd"],
+    ]);
+    expect(variant(onlyHooks(hooks))("hooks")).toMatchObject({ state: "scriptMissing", cause: "2 скрипта не найдены" });
   });
 
   test("every hook script in place: «Хуки настроек» «установлен»", () => {
