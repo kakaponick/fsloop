@@ -11,6 +11,7 @@ import { DECISION, FINDING_STATUS } from "../../shared/states.ts";
 import { readRun } from "../../server/run.ts";
 import { applyStylesheet, contentWidth } from "../app/layout-testing.ts";
 import { fixtureApp, keyOf, NOW } from "../app/testing.tsx";
+import { CellCutsProvider } from "../table/cell-cut.tsx";
 import { UiProvider } from "../ui/provider.tsx";
 import { FindingArticle } from "./article.tsx";
 import { FACT, SECTION } from "./words.ts";
@@ -166,6 +167,23 @@ describe("p2-assess-critic-improve#improve-1 (1): the fact line", () => {
     const b = show({ ...finding, effectiveStatus: "candidate", decision: "candidate", units: [], why: null, duplicateOf: null, repeatedBy: null });
     expect(within(side(b.container)).queryByRole("heading", { name: SECTION.decision })).toBeNull();
     expect(side(b.container)).not.toHaveTextContent(FINDING_STATUS.candidate.compact);
+  });
+
+  test("p4-review-critic-code#code-3: an observation whose row reads it whole is not said again where the record joined its list with «:;» — the row's sentence and the article's text are cut by one rule", () => {
+    const joined = "Every list of the run marks its rows alike (row, card):; the edge mark is neutral.";
+    const one = { ...finding, rule: "ux 2", fix: null, fixCommand: null, question: null, observation: joined };
+    const { container } = render(
+      <MemoryRouter>
+        <UiProvider>
+          {/* the row's cell shows its sentence whole */}
+          <CellCutsProvider value={{ put: () => {}, cut: () => false }}>
+            <FindingArticle run={run} finding={{ ...one, summary: "Every list of the run marks its rows alike (row, card): the edge mark is neutral." }} now={NOW} inRow />
+          </CellCutsProvider>
+        </UiProvider>
+      </MemoryRouter>,
+    );
+    expect(within(container).queryByRole("heading", { name: SECTION.observation })).toBeNull();
+    expect(within(container).getByRole("heading", { name: SECTION.rule })).toBeInTheDocument();
   });
 
   test("p3-assess-craft-findings#craft-4: the question's heading says whose question it is and what the fix does to it", () => {

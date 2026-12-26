@@ -8,6 +8,7 @@ import { createRef, Profiler, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NOUNS } from "../../shared/text.ts";
 import { applyStylesheet, ringRoom, usedBlockSize } from "../app/layout-testing.ts";
+import { forceColours } from "../ui/forced-colours-testing.ts";
 import { OPEN_FRAME } from "../ui/marks.tsx";
 import { revealIn } from "../ui/reveal.ts";
 import { UiProvider } from "../ui/provider.tsx";
@@ -190,6 +191,8 @@ describe("states (rules/ui → Tables 2, Strict 1–2; Conventions 14, 15)", () 
     await user.click(screen.getByRole("button", { name: "Сбросить фильтры" }));
     expect(pageIds()).toHaveLength(50);
     expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveValue("");
+    // f47's debt, p4 craft-31: focus goes on from the search, not from the page's body
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveFocus();
   });
 
   test("a part that failed: its message in the table's place, with «Повторить»", async () => {
@@ -232,6 +235,16 @@ describe("columns (table #3, #10, #15; rules/ui → Tables 5)", () => {
     const cell = within(row("f-007")).getByText(/^Finding 7/).closest("div") as HTMLElement;
     expect(cell).toHaveClass("truncate");
     expect(cell).toHaveAttribute("title", ROWS[6].text);
+  });
+
+  test("p4-review-critic-craft#craft-30: in forced colours the focused resize handle keeps an outline the system colours; outside them its hairline alone", async () => {
+    renderUi(view());
+    const handle = document.querySelector("[data-slot=resize-handle]") as HTMLElement;
+    act(() => handle.focus());
+    await applyStylesheet();
+    expect(getComputedStyle(handle).outlineStyle).toBe("none");
+    forceColours();
+    expect([getComputedStyle(handle).outlineStyle, getComputedStyle(handle).outlineWidth]).toEqual(["solid", "2px"]);
   });
 
   test("a resizable column: the handle is always there, nudged by keyboard, clamped, kept per table, reset by a double click", async () => {

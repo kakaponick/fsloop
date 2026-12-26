@@ -11,6 +11,7 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger, createCollapsibleController } from "@ui-sdk/react/collapsible";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { CONTROL_FOCUS } from "./button.tsx";
 import { LinkButton } from "./link-button.tsx";
 import { ScrollBox } from "./overflow-cue.tsx";
 
@@ -143,7 +144,7 @@ export function Clamp({ children: content, lines = 2, expandable = true, what, t
           </div>
         ))}
       <CollapsiblePanel className="contents">
-        <ScrollBox label={what} frameClassName="w-full" className="max-h-text-cap w-full overflow-y-auto rounded-sm outline-none [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-ring">
+        <ScrollBox label={what} frameClassName="w-full" className={cn("max-h-text-cap w-full overflow-y-auto rounded-sm [scrollbar-gutter:stable]", CONTROL_FOCUS)}>
           {children}
         </ScrollBox>
         <CollapsibleTrigger render={<LinkButton className={IN_TEXT} aria-label={`Свернуть ${what}`} />}>{COLLAPSE}</CollapsibleTrigger>

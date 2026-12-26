@@ -2,8 +2,9 @@
 // run's group comes from its own record alone, never from the clock: «Ждут вас» (an open run with a failed stage
 // check or a blocked unit), «Открытые» (every other open run, newest start first), «Закрытые» (newest close first),
 // then the folders without run.json. The rows keep the places they were given: a row's state updates in place, while a
-// new run and a run whose group or rank changed wait in the strip as new or moved, and a run whose folder is gone as
-// left (the verb «убрать»); all are placed on its click.
+// new run and a run whose group or rank changed wait in the strip as new or moved — one that started to wait on the
+// operator as that, «1 прогон ждёт вас» (calibrate craft-18) —, and a run whose folder is gone as left (the verb
+// «убрать»); all are placed on its click.
 import type { RunCard } from "../../shared/model.ts";
 import type { HeldCounts } from "../ui/index.ts";
 import { timeOf } from "./time.ts";
@@ -81,20 +82,25 @@ export function heldView(placement: Placement, cards: readonly RunCard[]): { gro
   const idealGroup = new Map<string, Group>();
   for (const g of GROUPS) for (const k of ideal[g]) idealGroup.set(k, g);
   const placed = new Set(Object.values(placement.order).flat());
+  // a run that asks for the operator since the list was placed is named by its wait, not as a new or a moved row
+  const asks = (key: string) => idealGroup.get(key) === "waiting";
   let moved = 0;
   let left = 0;
+  let waits = cards.filter((c) => !placed.has(c.key) && asks(c.key)).length;
   const groups = {} as Record<Group, PlacedCard[]>;
   for (const g of GROUPS) {
     const keys = placement.order[g];
     groups[g] = keys.map((key) => ({ key, card: current.get(key) ?? placement.cards[key], gone: !current.has(key) }));
     // A run whose folder is gone leaves the list on the strip's click: the strip's «left» kind, verb «убрать».
     left += keys.filter((k) => !current.has(k)).length;
-    moved += keys.filter((k) => current.has(k) && idealGroup.get(k) !== g).length;
+    const regrouped = keys.filter((k) => current.has(k) && idealGroup.get(k) !== g);
+    waits += regrouped.filter(asks).length;
+    moved += regrouped.filter((k) => !asks(k)).length;
     // Within the group, a row out of the order it should keep with its neighbours has moved.
     const stay = keys.filter((k) => idealGroup.get(k) === g);
     const at = new Map(ideal[g].map((k, i) => [k, i]));
     moved += stay.length - keptInOrder(stay.map((k) => at.get(k) ?? 0));
   }
-  const fresh = cards.filter((c) => !placed.has(c.key)).length;
-  return { groups, counts: { fresh, moved, left } };
+  const fresh = cards.filter((c) => !placed.has(c.key) && !asks(c.key)).length;
+  return { groups, counts: { fresh, moved, left, waits } };
 }

@@ -99,6 +99,17 @@ describe("a unit's detail at the production limits", () => {
     expect(document.querySelector("[data-slot=fact-list]")).not.toHaveTextContent("—");
   });
 
+  test("p4-review-critic-craft-3#craft-22: the brief's path copies itself where it stands, as the environment's paths do", async () => {
+    const user = userEvent.setup();
+    mount(unit, checks, { ...run, errors: base.errors });
+    const path = within(value("Бриф юнита")).getByRole("button", { name: "Скопировать путь units/u3/brief.md" });
+    expect(path).toHaveTextContent(/^units\/u3\/brief\.md$/);
+    expect(path.querySelector(".font-mono")).toHaveTextContent("units/u3/brief.md");
+    expect(path.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    await user.click(path);
+    expect(await navigator.clipboard.readText()).toBe("units/u3/brief.md");
+  });
+
   test("code-25: «Ждёт юнитов» and the default sort read one `waitsOf` of query.ts — the ids not committed yet, an unknown one kept", () => {
     // u23 is blocked, u77 the run does not hold, u1 is committed
     expect(waitsOf(run.units, unit)).toEqual(["u23", "u77"]);
@@ -425,7 +436,7 @@ describe("a unit's detail at the production limits", () => {
     expect(within(section("Проверки юнита")).getByRole("columnheader", { name: "Попытки" })).toHaveClass("text-right");
     for (const r of rows) expect(r[2]).toHaveClass("text-right", "tabular-nums");
     const line = section("Проверки юнита").querySelector("[data-slot=unit-check]") as HTMLElement;
-    expect([...line.classList].find((c) => c.startsWith("grid-cols-"))).toBe("grid-cols-[minmax(0,12rem)_9rem_4rem_7.5rem_minmax(0,1fr)]");
+    expect([...line.classList].find((c) => c.startsWith("grid-cols-"))).toBe("grid-cols-check");
     expect(textWidth("Попытки", { size: 12 })).toBeLessThanOrEqual(64);
   });
 

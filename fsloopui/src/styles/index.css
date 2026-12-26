@@ -50,6 +50,10 @@
   --grid-template-columns-finding: 3.75rem 4.5rem minmax(0, 1fr) 7.75rem;
   --grid-template-columns-finding-run: 3.75rem 11.75rem minmax(0, 1fr) 7.75rem;
   --grid-template-columns-article: minmax(0, var(--container-measure)) minmax(16rem, 1fr);
+  /* An opened unit's two lists, each one's header and lines alike: a launch — agent and task, model, start, state,
+     tokens —; a check — its label, outcome, attempts, end, log line. */
+  --grid-template-columns-launch: minmax(0, 1fr) 9rem 7.5rem 9rem 8rem;
+  --grid-template-columns-check: minmax(0, 12rem) 9rem 4rem 7.5rem minmax(0, 1fr);
   /* The cap of an expanded text that scrolls inside (rules/ui → Layout 6). */
   --spacing-text-cap: 20rem;
   /* The frame viewer's stage: the image box never changes between frames. */

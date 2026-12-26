@@ -210,11 +210,7 @@ function Journal({ run }: { run: LoadedRun }) {
                 noun={DECISION_NOUN}
                 filters={filterSummary([], {}, prefs.search)}
                 onlySearch
-                onReset={() => {
-                  setPrefs({ filters: {}, search: "" });
-                  // the button goes with the empty state: focus lands on the field it cleared (craft-31)
-                  focusSearch(root.current);
-                }}
+                onReset={() => setPrefs({ filters: {}, search: "" })}
               />
             ) : (
               <FlatList label={JOURNAL_PART} oneGroup={oneStage}>

@@ -11,7 +11,6 @@
 // reads the open address again and changes its values where they stand: the rows are the ones the address opened with.
 // What the address is — a folder or a file — comes from its folder's listing, which the page holds for the tree, so it
 // is asked for once (p2-assess-craft-env#craft-6).
-import { CopyIcon } from "lucide-react";
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type Ref } from "react";
 import { Link } from "react-router-dom";
 import { depLine, DEPS, ENV_STATE, GONE, TEXT_MAX, waits, type DepId, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvPlace, type EnvSnapshot, type EnvSource, type EnvState } from "../../shared/env.ts";
@@ -19,7 +18,7 @@ import type { Tone } from "../../shared/states.ts";
 import { mskDateTime, mskTime } from "../../shared/text.ts";
 import { useApi, type EnvRead } from "@/api";
 import { cn } from "@/lib/utils";
-import { ASK_LINE, AskAfter, Button, CONTROL_FOCUS, copyItem, copyLabel, copyText, Dash, Dot, FactList, flatItem, FlatList, GroupHeading, Hint, LINK_LOOK, ListRow, Loading, Menu, PartFailed, RunningText, ScrollBox, useFold, type Fact, type FactListProps } from "@/ui";
+import { ASK_LINE, AskAfter, CONTROL_FOCUS, copyItem, CopyText, Dash, Dot, FactList, flatItem, FlatList, GroupHeading, LINK_LOOK, ListRow, Loading, Menu, PartFailed, RunningText, ScrollBox, useFold, type Fact, type FactListProps } from "@/ui";
 import { useNow } from "../app/clock.tsx";
 import { envPath } from "../app/routes.ts";
 import type { EnvFolders } from "./state.tsx";
@@ -169,24 +168,6 @@ function SlashPath({ path }: { path: string }) {
         </Fragment>
       ))}
     </span>
-  );
-}
-
-/** A path or a command that copies itself: the text where it stands is the control, its glyph after the last character —
- * the idiom of «Соглашения»' places. */
-function CopyText({ value, what, children }: { value: string; what: string; children: ReactNode }) {
-  return (
-    <Hint label={copyLabel(what)}>
-      <Button
-        size="none"
-        aria-label={`${copyLabel(what)} ${value}`}
-        className="inline max-w-full rounded-sm px-0 text-left align-baseline whitespace-normal text-foreground [&_svg]:ml-1 [&_svg]:inline [&_svg]:size-3 [&_svg]:align-[-0.0625em]"
-        onClick={() => void copyText(value, what)}
-      >
-        {children}
-        <CopyIcon aria-hidden="true" className="text-muted-foreground" />
-      </Button>
-    </Hint>
   );
 }
 
@@ -515,7 +496,8 @@ const FileText = memo(function FileText({ name, file }: { name: string; file: En
     <div className="flex min-w-0 flex-col gap-2">
       {file.truncated && <p className="m-0 text-xs text-muted-foreground">{truncatedText(TEXT_MAX, file.size)}</p>}
       {/\.md$/i.test(name) ? (
-        <RunningText text={markdown(file.text ?? "")} />
+        // a document read whole: its prose stops at the measure, its tables take the reader's width (p4 craft-25)
+        <RunningText text={markdown(file.text ?? "")} measure="prose" />
       ) : (
         <ScrollBox tag="pre" slot="env-text" label={name} cue={["end"]} cueClassName="rounded-md" frameClassName="max-w-full" className="m-0 max-w-full overflow-x-auto rounded-md border border-border bg-code px-3 py-2 font-mono text-xs [scrollbar-gutter:stable]" inner={<code className="block w-max min-w-full" />}>
           {file.text}
@@ -622,10 +604,9 @@ function HooksRegistry({ snap, titleRef, onLeave }: Pick<EnvReaderProps, "snap" 
 export function DepValue({ dep, line }: { dep: EnvDep; line: string }) {
   const ink = waits(dep.state) ? "text-foreground" : "text-ink-2";
   if (!dep.at && dep.step) {
-    const step = plainStep(dep.step);
     return (
-      <span data-slot="env-dep" data-dep={dep.id} title={`${line} · ${step}`} className={cn(ASK_LINE, ink)}>
-        <AskAfter cause={line} ask={step} />
+      <span data-slot="env-dep" data-dep={dep.id} title={`${line} · ${plainStep(dep.step)}`} className={cn(ASK_LINE, ink)}>
+        <AskAfter cause={line} ask={dep.step} />
       </span>
     );
   }

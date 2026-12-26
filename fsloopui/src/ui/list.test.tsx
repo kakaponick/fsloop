@@ -158,6 +158,24 @@ describe("AskAfter — the ask after a cause that gives way (code-9: beside List
     expect(view.container.querySelector("[data-slot=wait-ask]")).toHaveClass("shrink-0");
   });
 
+  test("p4-fix-f48-implement#open-1: the ask's own code reads in mono, its marks gone; an ask with none is plain text as before", () => {
+    const ask = (text: string) => {
+      const view = render(
+        <span className={ASK_LINE}>
+          <AskAfter cause="нет skills/fsloop" ask={text} />
+        </span>,
+      );
+      return view.container.querySelector("[data-slot=wait-ask]") as HTMLElement;
+    };
+    const step = ask("запустите `node install.mjs` в репозитории fsloop");
+    expect(step.textContent).toBe(" · запустите node install.mjs в репозитории fsloop");
+    expect(within(step).getByText("node install.mjs")).toHaveClass("font-mono");
+    expect(within(step).getByText("node install.mjs").tagName).toBe("CODE");
+    const plain = ask("сообщите в сессии прогона");
+    expect(plain.textContent).toBe(" · сообщите в сессии прогона");
+    expect(plain.children).toHaveLength(0);
+  });
+
   test("code-9: the shell's settings dialogs take it from `@/ui`, not from the run lead's module", () => {
     expect(source("app/agent-settings.tsx")).not.toMatch(/from ["']\.\/facts\.tsx["']/);
   });

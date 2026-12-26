@@ -8,7 +8,7 @@ import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useRef, useState, type WheelEvent } from "react";
 import { count, NOUNS, num, ofCount } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { Button } from "./button.tsx";
+import { Button, FOCUS_OUTLINE } from "./button.tsx";
 import { CLOSE } from "./absent.tsx";
 import { BACKDROP, DIALOG_BOX } from "./dialog.tsx";
 import { Hint } from "./tooltip.tsx";
@@ -123,7 +123,7 @@ export function FrameViewer({ frames, index, onIndexChange, returnFocus, now = (
               ref={stage}
               aria-keyshortcuts="ArrowLeft ArrowRight"
               onWheel={onWheel}
-              className="h-stage-h w-stage-w rounded-md bg-muted outline-none [scrollbar-width:none]"
+              className={cn("h-stage-h w-stage-w rounded-md bg-muted [scrollbar-width:none]", FOCUS_OUTLINE)}
               render={(part) => <div {...part} data-slot="frame-stage" />}
             >
               <CarouselContent className="size-full">

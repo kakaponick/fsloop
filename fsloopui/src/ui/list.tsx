@@ -22,7 +22,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { firstSentence as sentenceOf, LIST_MARK } from "../../shared/first-sentence.ts";
+import { firstSentence, LIST_MARK } from "../../shared/first-sentence.ts";
 import type { Tone } from "../../shared/states.ts";
 import { count as countText, num, ofCount, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
@@ -103,13 +103,8 @@ export function lineNodes(text: string, paint: (text: string) => ReactNode = (t)
  * mono through the caller's `paint`, the plain text whole in its title — «Журнал»'s question. */
 export const codeLine = (text: string, paint?: (text: string) => ReactNode): { text: ReactNode; title: string } => ({ text: lineNodes(oneLine(text), paint), title: rowLine(text) });
 
-export { LIST_MARK };
-/** The colon of a list an older run's record joined on one line: «…, card):; the edge mark…». */
-const JOINED_LIST = /:;(?=\s)/g;
-
-/** The first sentence of running text on one line, its code marks kept, by the one rule a finding's summary is cut by
- * (`shared/first-sentence.ts`). */
-export const firstSentence = (text: string): string => sentenceOf(text.replace(JOINED_LIST, ":"));
+/** The one rule a finding's summary and a row's running text are cut by. */
+export { firstSentence, LIST_MARK };
 
 /** The width a text draws at on the line, in px: its plain words, or its code in mono. */
 export type MeasureText = (text: string, mono: boolean) => number;
@@ -332,8 +327,8 @@ export function ListRow({ name, fact, second, secondId, third, tone, mark, onSec
 export const ASK_LINE = "flex min-w-0";
 
 /** The variable part — a cause, a launch name — in a span that truncates, then the ask or the fix as fixed words that
- * keep their width; the caller's `ASK_LINE` box carries the whole in its title. The run lead's waits and the settings
- * dialogs' lines use it. */
+ * keep their width; the caller's `ASK_LINE` box carries the whole in its title. A command the ask names in code marks
+ * reads in mono (`lineNodes`). The run lead's waits, the settings dialogs' lines and the environment's steps use it. */
 export function AskAfter({ cause, ask }: { cause: ReactNode; ask: string }) {
   return (
     <>
@@ -341,7 +336,9 @@ export function AskAfter({ cause, ask }: { cause: ReactNode; ask: string }) {
         {cause}
       </span>
       {/* the separator keeps to the ask, so a line never ends on it: no break inside it, its width kept */}
-      <span data-slot="wait-ask" className="shrink-0 whitespace-pre text-foreground">{` · ${ask}`}</span>
+      <span data-slot="wait-ask" className="shrink-0 whitespace-pre text-foreground">
+        {ask.includes("`") ? <>{" · "}{lineNodes(ask)}</> : ` · ${ask}`}
+      </span>
     </>
   );
 }

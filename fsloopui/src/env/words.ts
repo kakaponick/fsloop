@@ -107,7 +107,7 @@ export const PROGRAM_GLOSSARY: readonly GlossaryEntry[] = [{ value: "прогр�
  * the status row above, or in «Установлены» (p2-assess-craft-env#craft-5, `ux 2`). */
 export const stateMeaning = (state: EnvState): string => ENV_STATE[state].full.slice(ENV_STATE[state].compact.length).replace(/^ — /, "");
 
-/** A step as a status row says it, one line of plain text: its code marks dropped. */
+/** A step as a status row's title says it, plain text: its code marks dropped. */
 export const plainStep = (step: string): string => step.replaceAll("`", "");
 
 /** A place reached through links: «через 2 ссылки». */

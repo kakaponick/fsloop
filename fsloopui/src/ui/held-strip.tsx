@@ -4,10 +4,12 @@
 // «показать» (new or moved only), «убрать» (left the filter only), «обновить список» (both). The line is always
 // reserved, so the strip's arrival moves nothing (Strict 1). A narrow host (the sidebar) reads the compact form. A row
 // that left is named in the host's word: «вне фильтра» where a filter took it out, «пропал» where a list has no filter.
+// A row that started to wait on the operator leads the line, «1 прогон ждёт вас», whatever else it did.
 // Its words are announced as they change (code-12), so the button's name is not re-read on every count.
 import { count, num, plural, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { useAnnounce } from "./announce.ts";
+import { CONTROL_FOCUS_INSET } from "./button.tsx";
 
 export type NounGender = "m" | "f" | "n";
 
@@ -18,6 +20,9 @@ export interface HeldCounts {
   moved: number;
   /** Rows a change took out of the active filter or search, still shown «вне фильтра». */
   left: number;
+  /** Rows, new or placed before, that started to wait on the operator: counted here alone, and first in the line
+   * (calibrate craft-18). */
+  waits?: number;
 }
 
 export interface HeldNoun {
@@ -35,8 +40,8 @@ export type HeldLeftKind = "filter" | "gone";
 
 export type HeldVerb = "показать" | "убрать" | "обновить список";
 
-export function heldVerb({ fresh, moved, left }: HeldCounts): HeldVerb | null {
-  const arrived = fresh + moved > 0;
+export function heldVerb({ fresh, moved, left, waits = 0 }: HeldCounts): HeldVerb | null {
+  const arrived = fresh + moved + waits > 0;
   if (arrived && left > 0) return "обновить список";
   if (left > 0) return "убрать";
   if (arrived) return "показать";
@@ -49,6 +54,8 @@ export function heldStripText(counts: HeldCounts, noun: HeldNoun, { compact = fa
   if (!verb) return null;
   const one = (n: number) => plural(n, noun.forms) === noun.forms[0];
   const parts: string[] = [];
+  const waits = counts.waits ?? 0;
+  if (waits > 0) parts.push(`${compact ? num(waits) : count(waits, noun.forms)} ${one(waits) ? "ждёт" : "ждут"} вас`);
   if (counts.fresh > 0) {
     const adjective = one(counts.fresh) ? NEW_ONE[noun.gender] : "новых";
     parts.push(compact ? `${num(counts.fresh)} ${adjective}` : `${num(counts.fresh)} ${adjective} ${plural(counts.fresh, noun.forms)}`);
@@ -88,7 +95,7 @@ export function HeldStrip({ counts, noun, leftKind = "filter", onApply, classNam
           title={full}
           aria-label={full}
           onClick={onApply}
-          className="flex h-full w-full min-w-0 items-center px-2 text-left text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className={cn("flex h-full w-full min-w-0 items-center px-2 text-left text-muted-foreground hover:bg-muted hover:text-foreground", CONTROL_FOCUS_INSET)}
         >
           <span className="hidden truncate @md:inline">{full}</span>
           <span className="truncate @md:hidden">{compact}</span>

@@ -115,6 +115,35 @@ describe("empty state", () => {
     expect(onReset).toHaveBeenCalledOnce();
   });
 
+  test("f47's debt, p4 craft-31: the reset leaves with the empty state, so focus goes to the search of the view it stands in — the nearest one round it, never another region's", async () => {
+    const user = userEvent.setup();
+    const search = (name: string) => (
+      <div data-slot="table-search">
+        <input aria-label={name} />
+      </div>
+    );
+    const reset = <EmptyState form="filtered" noun={NOUNS.run} filters={[]} onlySearch onReset={() => {}} />;
+    const { rerender } = render(
+      <div>
+        <aside>{search("прогоны")}</aside>
+        <main>
+          {search("находки")}
+          <div>{reset}</div>
+        </main>
+      </div>,
+    );
+    await user.click(screen.getByRole("button", { name: "Сбросить поиск" }));
+    expect(screen.getByRole("textbox", { name: "находки" })).toHaveFocus();
+    rerender(
+      <div>
+        <aside>{search("прогоны")}</aside>
+        <main>{reset}</main>
+      </div>,
+    );
+    await user.click(screen.getByRole("button", { name: "Сбросить поиск" }));
+    expect(screen.getByRole("textbox", { name: "прогоны" })).not.toHaveFocus();
+  });
+
   test("Strict 1: the empty state owns its spacing and sits at its final size — a call site adds none; its words start on the list's content edge", () => {
     const { container } = render(<EmptyState form="never" noun={NOUNS.finding} />);
     const empty = container.querySelector("[data-slot=empty-state]") as HTMLElement;

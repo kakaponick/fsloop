@@ -20,7 +20,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { count, num, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { Button } from "./button.tsx";
+import { Button, CONTROL_FOCUS_INSET } from "./button.tsx";
 import { Menu } from "./menu.tsx";
 import { pack } from "./pack.ts";
 
@@ -103,8 +103,10 @@ export function foldTabs(tabs: readonly { id: string; width: number }[], keep: R
 
 /** The strip: 40 px, a --rule line under it on which the chosen tab's underline sits. */
 const STRIP = "flex h-10 items-stretch gap-1 border-b border-rule";
-const TAB =
-  "relative inline-flex h-full flex-none cursor-pointer items-center gap-1.5 px-2 text-sm font-normal whitespace-nowrap outline-none transition-colors duration-(--duration-fast) ease-(--ease) hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset data-[selected]:text-foreground motion-reduce:transition-none after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-transparent data-[selected]:after:bg-pencil";
+const TAB = cn(
+  "relative inline-flex h-full flex-none cursor-pointer items-center gap-1.5 px-2 text-sm font-normal whitespace-nowrap transition-colors duration-(--duration-fast) ease-(--ease) hover:text-foreground data-[selected]:text-foreground motion-reduce:transition-none after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-transparent data-[selected]:after:bg-pencil",
+  CONTROL_FOCUS_INSET,
+);
 /** The sticky strip: on the page's ground at the top of what scrolls it, sideways when narrow. */
 const STICKY_LIST = "sticky top-0 z-10 w-full max-w-full shrink-0 overflow-x-auto overflow-y-hidden bg-background";
 /** A folding list in its caller's wrapping row: half the row at least, so it never collapses to nothing (u18 craft-1),

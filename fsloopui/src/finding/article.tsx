@@ -5,6 +5,7 @@
 // section twice, nor the sentence its row shows whole; then the run's decision with its units, the user's verdict and the frames the text cites.
 import { CopyIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { plainColons } from "../../shared/first-sentence.ts";
 import type { Finding, Run } from "../../shared/model.ts";
 import { DECISION, FINDING_STATUS, stageOf, UNIT_STATE, type Decision, type FindingStatus } from "../../shared/states.ts";
 import { frameSrc } from "@/api";
@@ -67,8 +68,8 @@ export function textSections(f: Pick<Finding, "rule" | "observation" | "fix" | "
   return out;
 }
 
-/** A text as a row's sentence reads it: one plain line, no colon at its end (`firstSentence`). */
-const asSentence = (text: string): string => rowLine(text).replace(/\s*:$/, "");
+/** A text as a row's sentence reads it: one plain line, its colons by the sentence's own rule. */
+const asSentence = (text: string): string => plainColons(rowLine(text));
 
 /** Whether a section only repeats the sentence of the row above it: the critic's whole observation is that sentence. */
 const repeatsRow = (f: Pick<Finding, "summary">, s: { title: string; text: string }): boolean => (s.title === SECTION.observation || s.title === SECTION.whole) && asSentence(s.text) === asSentence(f.summary);

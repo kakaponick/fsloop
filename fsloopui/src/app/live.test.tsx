@@ -81,7 +81,8 @@ describe("the live store", () => {
     ]);
     expect(usedBlockSize(strip())).toBe(28);
     app.write(3, "units.md", UNITS_BLOCKED);
-    const show = await within(sidebar()).findByRole("button", { name: "1 прогон сместился · показать" });
+    // calibrate craft-18: the strip names the wait, not a mere move
+    const show = await within(sidebar()).findByRole("button", { name: "1 прогон ждёт вас · показать" });
     await applyStylesheet();
     expect(boxes()).toEqual(before);
     expect(usedBlockSize(strip())).toBe(28);
@@ -108,7 +109,7 @@ describe("the live store", () => {
     await waitFor(() => expect(headings()).toEqual(["Ждут вас1", "Открытые1", "Закрытые1"]));
     expect((popover() as HTMLElement).querySelector("[data-slot=held-strip] button")).toBeNull();
     app.write(24, "units.md", UNITS_BLOCKED);
-    expect(await within(popover() as HTMLElement).findByRole("button", { name: "1 прогон сместился · показать" })).toBeInTheDocument();
+    expect(await within(popover() as HTMLElement).findByRole("button", { name: "1 прогон ждёт вас · показать" })).toBeInTheDocument();
     expect(headings()).toEqual(["Ждут вас1", "Открытые1", "Закрытые1"]);
     expect(sidebar().querySelector("[data-slot=band] button")).toHaveTextContent(/^Прогоны · 1 ждёт вас$/);
   });

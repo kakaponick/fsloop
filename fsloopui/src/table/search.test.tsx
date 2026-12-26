@@ -4,10 +4,12 @@
 import "../ui/test-setup.ts";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, test } from "vitest";
+import { applyStylesheet } from "../app/layout-testing.ts";
+import { forceColours } from "../ui/forced-colours-testing.ts";
 import { UiProvider } from "../ui/provider.tsx";
 import { SearchBox } from "./search.tsx";
 
@@ -81,6 +83,32 @@ describe("p2-fix-critic-ui-sdk#code-6: the search is ui-sdk's Autocomplete — i
     expect(field()).toHaveFocus();
     await user.keyboard("f");
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  test("p4-review-critic-craft#craft-30: in forced colours, where the group's ring is not painted, the focused field keeps an outline the system colours", async () => {
+    render(<Host />, { wrapper: UiProvider });
+    act(() => field().focus());
+    await applyStylesheet();
+    expect(getComputedStyle(field()).outlineStyle).toBe("none");
+    forceColours();
+    expect([getComputedStyle(field()).outlineStyle, getComputedStyle(field()).outlineWidth]).toEqual(["solid", "2px"]);
+  });
+
+  test("p4-review-critic-craft#craft-30: in forced colours, where the muted ground is not painted, the term the arrows stand on in the history keeps an outline; the others draw none", async () => {
+    const user = userEvent.setup();
+    render(<Host />, { wrapper: UiProvider });
+    await user.click(field());
+    await user.keyboard("{ArrowDown}");
+    await screen.findByRole("listbox");
+    await user.keyboard("{ArrowDown}");
+    const terms = screen.getAllByRole("option");
+    const on = terms.find((term) => term.hasAttribute("data-highlighted")) as HTMLElement;
+    const off = terms.find((term) => term !== on) as HTMLElement;
+    await applyStylesheet();
+    expect(getComputedStyle(on).outlineStyle).toBe("none");
+    forceColours();
+    expect([getComputedStyle(on).outlineStyle, getComputedStyle(on).outlineWidth, getComputedStyle(on).outlineOffset]).toEqual(["solid", "2px", "-2px"]);
+    expect(getComputedStyle(off).outlineStyle).not.toBe("solid");
   });
 });
 

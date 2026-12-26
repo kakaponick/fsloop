@@ -16,6 +16,7 @@ import { Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, use
 import { accusative, capital, num } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { Button, CLOSE, EmptyState, ExpandChevron, FOCUS_ROW, GlossaryTooltip, HeldStrip, isTextField, Loading, markProps, OPEN_FRAME, OutOfFilter, PartFailed, ScrollBox, TARGET_MARK, revealIn, WHEEL_GESTURE_GAP, type EmptyWhen, type Gender, type GlossaryEntry, type HeldNoun, type MarkState } from "@/ui";
+import { FOCUS_OUTLINE } from "@/ui/button.tsx";
 import { clampWidth, mergeWidths, placeColumns, RESIZE_STEP, sameColumns, sameWidths, tableMinWidth, type ColumnLayout } from "./columns.ts";
 import { ColumnsMenu } from "./columns-menu.tsx";
 import { CollapseAll } from "./collapse-all.tsx";
@@ -1248,7 +1249,7 @@ function HeaderCell<R>({ column, pastMark, sort, onSort, width, onResizeStart, o
             e.preventDefault();
             onResizeKey(e.key === "ArrowRight" ? RESIZE_STEP : -RESIZE_STEP);
           }}
-          className="group/resize absolute inset-y-0 right-0 flex w-2 cursor-col-resize justify-end outline-none"
+          className={cn("group/resize absolute inset-y-0 right-0 flex w-2 cursor-col-resize justify-end", FOCUS_OUTLINE)}
         >
           <span className="my-1.5 w-px bg-border group-hover/resize:w-0.5 group-hover/resize:bg-muted-foreground group-focus-visible/resize:w-0.5 group-focus-visible/resize:bg-ring group-active/resize:w-0.5 group-active/resize:bg-foreground" />
         </div>

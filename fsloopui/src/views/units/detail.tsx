@@ -16,12 +16,13 @@ import type { Finding, Run, Unit, UnitCheck } from "../../../shared/model.ts";
 import { agentKind, launchState, UNIT_STATE } from "../../../shared/states.ts";
 import { mskDateTime, mskTime, tokens } from "../../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { Dash, FactList, Fold, GlossaryTooltip, HeldStrip, NotRecorded, PartFailed, StatusDot, type Fact, type GlossaryEntry, type HeldNoun } from "@/ui";
+import { CopyText, Dash, FactList, Fold, GlossaryTooltip, HeldStrip, NotRecorded, PartFailed, StatusDot, type Fact, type GlossaryEntry, type HeldNoun } from "@/ui";
 // From the files, not the index: the index reaches the app's links, which reach this view (a cycle at load time).
 import { ExpandingFindings } from "@/finding/expanding.tsx";
 import { ShortIds, shortIds } from "@/finding/cells.tsx";
 import { useCellCut } from "@/table/cell-cut.tsx";
 import { ObjectLink } from "../../app/links.tsx";
+import { COPY } from "../../env/words.ts";
 import { useHeld } from "./held.ts";
 import { briefFailure, checkGroups, closingIds, launchRows, waitsOf, type CheckLine } from "./query.ts";
 import { briefPart, CHECK_HEAD, closesTitle, FACT, HELD_NOUN, LAUNCH_HEAD, LAUNCH_STATE_GLOSSARY, LOG_LINE_GLOSSARY, LOG_WORD, PROVENANCE_FOLD, PROVENANCE_LABEL, SECTION, SECTION_NONE } from "./words.ts";
@@ -40,9 +41,9 @@ export interface UnitDetailProps {
   commitInRow?: boolean;
 }
 
-/** The lists' columns: one template per list, shared by its header row and its lines so they align. */
-const LAUNCH_GRID = "grid grid-cols-[minmax(0,1fr)_9rem_7.5rem_9rem_8rem] items-center gap-x-3";
-const CHECK_GRID = "grid grid-cols-[minmax(0,12rem)_9rem_4rem_7.5rem_minmax(0,1fr)] items-center gap-x-3";
+/** The lists' columns: one template of the theme per list, shared by its header row and its lines so they align. */
+const LAUNCH_GRID = "grid grid-cols-launch items-center gap-x-3";
+const CHECK_GRID = "grid grid-cols-check items-center gap-x-3";
 
 /** A section: its heading in the page's title type on a 28 px line, which also holds the strip of the lines a live
  * change brought — reserved, so the strip's arrival moves nothing — then its list. A `quiet` section holds nothing to
@@ -101,6 +102,13 @@ const CHECK_GLOSSARY = { [CHECK_HEAD[4]]: LOG_LINE_GLOSSARY };
 
 const Mono = ({ children, className }: { children: ReactNode; className?: string }) => <span className={cn("font-mono text-xs break-all", className)}>{children}</span>;
 
+/** The brief's path, which copies itself as a path of «Окружение агента» does (p4 craft-22). */
+const BriefPath = ({ path }: { path: string }) => (
+  <CopyText value={path} what={COPY.path}>
+    <Mono>{path}</Mono>
+  </CopyText>
+);
+
 /** «Ждёт юнитов»: each unit it waits for, linked to its address, with its state; an id the run lacks reads
  * «не найден». */
 function Waits({ run, ids }: { run: DetailRun; ids: readonly string[] }) {
@@ -155,7 +163,7 @@ function factRows(run: DetailRun, u: Unit, commitInRow: boolean, waits: readonly
         </span>
       ) : null,
     },
-    { key: "brief", holds: true, value: failed ? <PartFailed what={briefPart(u.brief ?? `units/${u.id}/brief.md`)} cause={failed.cause} /> : u.brief ? <Mono>{u.brief}</Mono> : <NotRecorded /> },
+    { key: "brief", holds: true, value: failed ? <PartFailed what={briefPart(u.brief ?? `units/${u.id}/brief.md`)} cause={failed.cause} /> : u.brief ? <BriefPath path={u.brief} /> : <NotRecorded /> },
   ];
 }
 

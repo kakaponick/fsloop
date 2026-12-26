@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { firstSentence } from "./first-sentence.ts";
+import { firstSentence, plainColons } from "./first-sentence.ts";
 
 describe("the first sentence of running text, for a one-line row", () => {
   test("ends at its stop before the next sentence, on one line, its code marks kept", () => {
@@ -33,6 +33,20 @@ describe("the first sentence of running text, for a one-line row", () => {
   test("a colon with no list after it goes: the line promises nothing it does not hold", () => {
     // tga/a098a7d4: the record keeps the lead-in and not the list under it
     expect(firstSentence("The background strip has four problems:")).toBe("The background strip has four problems");
+  });
+
+  test("p4-review-critic-code#code-3: a list an older record joined on one line («…, card):; the edge mark…») loses the «;» after its colon, for the server's summary and the client's line alike", () => {
+    // 00558d48's convention 14, as an older block parser joined its list
+    expect(firstSentence("u2 owns both, for every list (table row, rail item, journal entry, card):; the edge mark (a changed row) is neutral. The target is pencil.")).toBe(
+      "u2 owns both, for every list (table row, rail item, journal entry, card): the edge mark (a changed row) is neutral.",
+    );
+    // the record keeps the joined lead-in and nothing after it
+    expect(firstSentence("Every list of the run, whatever it holds (row, card):;")).toBe("Every list of the run, whatever it holds (row, card)");
+  });
+
+  test("p4-review-critic-code#code-3: the colon rule alone, for a text compared with a summary", () => {
+    expect(plainColons("Every list of the run (row, card):; the edge mark, then:")).toBe("Every list of the run (row, card): the edge mark, then");
+    expect(plainColons("The bar reads «0 крит.»: nothing waits.")).toBe("The bar reads «0 крит.»: nothing waits.");
   });
 
   test("a list mark that opens the text goes; an empty text stays empty", () => {

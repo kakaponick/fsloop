@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { glossaryLines } from "../ui/index.ts";
 import { cardOf } from "../../server/card.ts";
 import { readRun } from "../../server/run.ts";
-import { arrange, GROUPS } from "./held.ts";
+import { arrange, GROUPS, heldView, place } from "./held.ts";
 import {
   bandCount,
   GROUP_LABEL,
@@ -48,6 +48,19 @@ describe("the sidebar's groups, computed once (held.ts)", () => {
       card({ id: "c2", closed: true, updatedAt: "2026-11-22T10:00:00Z" }),
     ];
     expect(arrange(cards)).toEqual({ waiting: ["tga/w2", "tga/w1"], open: ["tga/o2", "tga/o1"], closed: ["tga/c2", "tga/c1"], unrecorded: ["tga/u1"] });
+  });
+
+  test("p4-fix-calibrate-shell#craft-18: a run that started to wait since the list was placed — an open one, a new one — is counted as a wait and as nothing else; one that waited then and still does is not", () => {
+    const a = card({ id: "a", startedAt: "2026-11-16T09:00:00Z" });
+    const b = card({ id: "b", startedAt: "2026-11-16T10:00:00Z" });
+    const w = card({ id: "w", startedAt: "2026-11-16T08:00:00Z", redGate: GATE });
+    const placed = place([a, b, w]);
+    expect(heldView(placed, [a, b, w]).counts).toEqual({ fresh: 0, moved: 0, left: 0, waits: 0 });
+    const newWait = card({ id: "n1", startedAt: "2026-11-16T12:00:00Z", redGate: GATE });
+    const newRun = card({ id: "n2", startedAt: "2026-11-16T12:00:00Z" });
+    expect(heldView(placed, [{ ...a, redGate: GATE }, b, w, newWait, newRun]).counts).toEqual({ fresh: 1, moved: 0, left: 0, waits: 2 });
+    // a wait that ended is a run that moved
+    expect(heldView(placed, [a, b, { ...w, redGate: null }]).counts).toEqual({ fresh: 0, moved: 1, left: 0, waits: 0 });
   });
 });
 
@@ -704,6 +717,8 @@ describe("the sidebar over the fixture root of 63", () => {
     await user.click(within(sidebar().querySelector("[data-slot=empty-state]") as HTMLElement).getByRole("button", { name: "Сбросить поиск" }));
     expect(search).toHaveValue("");
     expect(rows()).toHaveLength(63);
+    // f47's debt, p4 craft-31: the button went with the empty state; focus goes on from the field it cleared
+    expect(search).toHaveFocus();
   });
 
   test("one Tab stop, ↑/↓ move, Enter opens; the open run's row is the stop", async () => {

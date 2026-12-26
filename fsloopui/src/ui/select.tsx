@@ -12,9 +12,9 @@ import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useContext, useId, type ComponentProps, type ReactNode } from "react";
 import { num } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { CONTROL_FOCUS } from "./button.tsx";
+import { CONTROL_FOCUS, FOCUS_OUTLINE } from "./button.tsx";
 import { InToolbar } from "./in-toolbar.ts";
-import { OVERLAY, OVERLAY_MOTION } from "./overlay.ts";
+import { OVERLAY, OVERLAY_MOTION, ROW_HIGHLIGHT } from "./overlay.ts";
 
 export interface CountOption {
   value: string;
@@ -70,7 +70,7 @@ function Trigger(props: ComponentProps<typeof SelectTrigger>) {
 const CONTENT = cn(OVERLAY, OVERLAY_MOTION, "z-50 max-w-(--available-width) min-w-(--anchor-width) overflow-hidden outline-none");
 const LIST = "max-h-70 overflow-y-auto p-1";
 /** An option: 28 px, 8 px before its row and 32 px after it, where the chosen one's check stands. */
-const OPTION = "relative flex h-7 cursor-default items-center rounded-sm pr-8 pl-2 text-sm outline-none select-none data-[highlighted]:bg-muted data-[disabled]:text-muted-foreground";
+const OPTION = cn("relative flex h-7 cursor-default items-center rounded-sm pr-8 pl-2 text-sm select-none data-[disabled]:text-muted-foreground", ROW_HIGHLIGHT);
 
 function Option({ option, label }: { option: CountOption; label: string }) {
   return (
@@ -178,7 +178,7 @@ export function CountCombobox({ label, value, onValueChange, options, single = f
         <Chevron />
       </Trigger>
       <SelectContent align="start" sideOffset={4} className={cn(CONTENT, "min-w-56")}>
-        <SelectInput placeholder={placeholder} aria-label={placeholder} className="h-8 w-full border-0 border-b border-border bg-transparent px-2.5 text-sm text-foreground outline-none placeholder:text-muted-foreground" />
+        <SelectInput placeholder={placeholder} aria-label={placeholder} className={cn("h-8 w-full border-0 border-b border-border bg-transparent px-2.5 text-sm text-foreground placeholder:text-muted-foreground focus-visible:-outline-offset-2", FOCUS_OUTLINE)} />
         <SelectEmpty className="px-2.5 py-2 text-sm text-muted-foreground">Нет совпадений — измените запрос</SelectEmpty>
         <SelectList className={LIST}>
           {options.map((option) => (

@@ -9,6 +9,7 @@ import { STAGE_WORDS, stageOf, STEPS, type Step } from "../../shared/states.ts";
 import { capital, count, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { Button } from "./button.tsx";
+import { focusSearch } from "./flat-list.tsx";
 
 export type EmptyStateProps = (
   | {
@@ -79,6 +80,16 @@ export function emptyWhen(run: { closed: boolean | null; mode: string | null; no
   return once && at !== null && STEPS.indexOf(at) > STEPS.indexOf(step) ? { form: "never" } : { form: "not-yet", step };
 }
 
+/** Where focus stops looking for a search: another region's search is no way on from this list. */
+const REGION = "main, aside, [role=dialog]";
+
+/** «Сбросить …» goes with the empty state it stands in, so its focus goes to the search of its view — the nearest one
+ * round it —, never to the page's body (p4 craft-31). A view with no search leaves it. */
+function focusViewSearch(reset: HTMLElement) {
+  const before = document.activeElement;
+  for (let at = reset.parentElement; at && document.activeElement === before; at = at.matches(REGION) ? null : at.parentElement) focusSearch(at);
+}
+
 export function EmptyState(props: EmptyStateProps) {
   const { title, description } = emptyStateText(props);
   return (
@@ -94,7 +105,14 @@ export function EmptyState(props: EmptyStateProps) {
         )}
       </div>
       {props.form === "filtered" && (
-        <Button variant="outline" size="sm" onClick={props.onReset}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={(e) => {
+            focusViewSearch(e.currentTarget as HTMLElement);
+            props.onReset();
+          }}
+        >
           {resetLabel({ onlySearch: props.onlySearch ?? false })}
         </Button>
       )}

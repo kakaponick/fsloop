@@ -3,11 +3,12 @@
 // beside it. `input` draws the group round an input (the search, the journal's jump field), `textarea` the textarea
 // itself (the verdict's note). A caller adds only its own box: its width, its padding, its height.
 import { cn } from "@/lib/utils";
+import { FOCUS_OUTLINE } from "./button.tsx";
 
 const EASE = "transition-colors duration-(--duration-fast) ease-(--ease) motion-reduce:transition-none";
 const HAIRLINE = "rounded-md border border-border bg-transparent text-sm";
 
 export const FIELD = {
   input: cn("flex h-7 items-center", HAIRLINE, EASE, "has-[input:focus-visible]:border-pencil has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-ring/40"),
-  textarea: cn(HAIRLINE, EASE, "px-2 py-1 text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-pencil focus-visible:ring-2 focus-visible:ring-ring/40"),
+  textarea: cn(HAIRLINE, EASE, FOCUS_OUTLINE, "px-2 py-1 text-foreground placeholder:text-muted-foreground focus-visible:border-pencil focus-visible:ring-2 focus-visible:ring-ring/40"),
 } as const;

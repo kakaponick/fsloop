@@ -8,9 +8,14 @@ import { Button as Base } from "@ui-sdk/react/button";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-/** Focus on every control: the ring in --ring, drawn only for the keyboard. The outline is hidden, never removed: forced
- * colours paint no shadow, and there it is the focus — on focus alone, or every control would wear one (craft-30). */
-export const CONTROL_FOCUS = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
+/** A focused part's outline, hidden and never removed: forced colours paint no shadow and no ground, and there it is the
+ * focus — on focus alone, or every control would wear one (craft-30). By itself for a part that shows its focus its own
+ * way: a field's border, a handle's hairline, the frame viewer's stage. */
+export const FOCUS_OUTLINE = "focus-visible:outline-hidden";
+/** Focus on every control: the ring in --ring, drawn only for the keyboard, over that outline. */
+export const CONTROL_FOCUS = `${FOCUS_OUTLINE} focus-visible:ring-2 focus-visible:ring-ring`;
+/** The same ring inside the control's own box, where what holds it cuts at its edge: a tab, the held strip. */
+export const CONTROL_FOCUS_INSET = `${CONTROL_FOCUS} focus-visible:ring-inset focus-visible:-outline-offset-2`;
 
 const VARIANT = {
   ghost: "text-ink-2 hover:bg-muted hover:text-foreground",

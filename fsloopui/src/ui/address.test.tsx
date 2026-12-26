@@ -123,29 +123,22 @@ describe("p2-verdict-critic-craft-verdict-3#craft-1: the shared reveal moves the
     expect(SCROLLER.split(" ")).toEqual(expect.arrayContaining(["relative", "min-h-0", "overflow-y-auto", "[scrollbar-gutter:stable]"]));
   });
 
-  test("useReveal: an address reveals its object once; an address set by a click on the object itself leaves it where it is (Strict 1)", async () => {
+  test("useReveal: an address reveals its object once — a redraw under the same address moves nothing (Strict 1)", async () => {
     placeBoxes();
     const user = userEvent.setup();
     function List() {
       const [target, setTarget] = useState<string | null>(null);
-      const { scroller, hold } = useReveal(target, (box, id) => box.querySelector<HTMLElement>(`[data-id="${id}"]`));
+      const [, redraw] = useState(0);
+      const { scroller } = useReveal(target, (box, id) => box.querySelector<HTMLElement>(`[data-id="${id}"]`));
       return (
         <>
           <button type="button" onClick={() => setTarget("2")}>
             открыть 2
           </button>
+          <button type="button" onClick={() => redraw((n) => n + 1)}>
+            обновить
+          </button>
           <div ref={scroller} data-testid="scroller" data-top="100" className={SCROLLER}>
-            <article data-id="1" data-top="300" tabIndex={-1}>
-              <button
-                type="button"
-                onClick={() => {
-                  hold("1");
-                  setTarget("1");
-                }}
-              >
-                1
-              </button>
-            </article>
             <article data-id="2" data-top="900" tabIndex={-1}>
               2
             </article>
@@ -159,9 +152,9 @@ describe("p2-verdict-critic-craft-verdict-3#craft-1: the shared reveal moves the
     expect(scroller.scrollTop).toBe(792);
     expect(document.activeElement).toBe(document.querySelector('[data-id="2"]'));
     scroller.scrollTop = 100;
-    await user.click(screen.getByRole("button", { name: "1" }));
+    await user.click(screen.getByRole("button", { name: "обновить" }));
     expect(scroller.scrollTop).toBe(100);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "1" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "обновить" }));
   });
 
   test("design-3: useReveal under a sticky heading keeps its room — the object `gap` under the scroller's top, past the heading", async () => {
@@ -189,55 +182,6 @@ describe("p2-verdict-critic-craft-verdict-3#craft-1: the shared reveal moves the
     // (900 − 100) − 40
     expect(screen.getByTestId("scroller").scrollTop).toBe(760);
     expect(document.activeElement).toBe(document.querySelector('[data-id="2"]'));
-  });
-
-  test("p2-verdict-critic-code-verdict-2#verdict-1: an entry held by a click on its own number while it is already the address is revealed and focused when addressed again later", async () => {
-    placeBoxes();
-    const user = userEvent.setup();
-    function List() {
-      const [target, setTarget] = useState<string | null>(null);
-      const { scroller, hold } = useReveal(target, (box, id) => box.querySelector<HTMLElement>(`[data-id="${id}"]`));
-      return (
-        <>
-          <button type="button" onClick={() => setTarget("1")}>
-            открыть 1
-          </button>
-          <button type="button" onClick={() => setTarget("2")}>
-            открыть 2
-          </button>
-          <div ref={scroller} data-testid="scroller" data-top="100" className={SCROLLER}>
-            <article data-id="1" data-in="scroller" data-top="300" tabIndex={-1}>
-              <button
-                type="button"
-                onClick={() => {
-                  hold("1");
-                  setTarget("1");
-                }}
-              >
-                1
-              </button>
-            </article>
-            <article data-id="2" data-in="scroller" data-top="900" tabIndex={-1}>
-              2
-            </article>
-          </div>
-        </>
-      );
-    }
-    render(<List />);
-    const scroller = screen.getByTestId("scroller");
-    const first = document.querySelector<HTMLElement>('[data-id="1"]');
-    // the rail's link to 1: 300 − 100 − 8
-    await user.click(screen.getByRole("button", { name: "открыть 1" }));
-    expect(scroller.scrollTop).toBe(192);
-    // 1 is already the address: a click on its own number leaves the URL as it is
-    await user.click(screen.getByRole("button", { name: "1" }));
-    await user.click(screen.getByRole("button", { name: "открыть 2" }));
-    expect(scroller.scrollTop).toBe(792);
-    // «Перейти к #» 1, later: 1 comes back 8 px under the scroller's top, focused
-    await user.click(screen.getByRole("button", { name: "открыть 1" }));
-    expect(scroller.scrollTop).toBe(192);
-    expect(document.activeElement).toBe(first);
   });
 });
 

@@ -222,6 +222,9 @@ describe("the status rows", () => {
         expect(widths.get(ask)).toBe(contentWidth(ask));
         expect([...widths.values()].reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(room + 0.01);
       }
+      // p4-fix-f48-implement#open-1: the command the step names reads in mono (rules/ui → Copy 1)
+      const code = [...document.querySelectorAll("[data-slot=wait-ask] code")];
+      expect(code.map((c) => [c.textContent, c.classList.contains("font-mono")])).toEqual([["node install.mjs", true]]);
     } finally {
       fx.answer(null);
     }
@@ -652,6 +655,15 @@ describe("the reader", () => {
     expect(reader.textContent).toContain("••••••");
     const masked = [...reader.querySelectorAll("[data-slot=fact]")].find((f) => f.querySelector("dt")?.textContent === "Скрыто значений");
     expect(masked?.querySelector("dd")?.textContent).toBe("2 — похожи на ключи и токены");
+  });
+
+  test("p4-review-critic-craft-3#craft-25: a markdown file is a document read whole, as the final report — its prose stops at the measure, and nothing holds its tables to it", async () => {
+    await open("user:skills/notes/README.md");
+    const reader = document.querySelector("[data-slot=env-reader]") as HTMLElement;
+    await waitFor(() => expect(reader.textContent).toContain("The old key was"));
+    const text = reader.querySelector("[data-slot=running-text]") as HTMLElement;
+    expect(text).not.toHaveClass("max-w-measure");
+    expect(text.querySelector("p")).toHaveClass("max-w-measure");
   });
 
   test("any other text as one mono block; a binary file and a cut one say so", async () => {

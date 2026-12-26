@@ -15,7 +15,7 @@
 // moves focus to it; hidden by the search it shows anyway, «вне фильтра»; an address the run lacks reads the shared
 // «не найдено» line. Enter and a click open a row and write its address, so Back returns to it (`useAddressedRows`); its
 // menu — a right click, the ContextMenu key, Shift+F10 — copies the address.
-import { memo, useMemo, useRef, type ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Convention, Launch } from "../../../shared/model.ts";
 import { stageOf } from "../../../shared/states.ts";
@@ -33,7 +33,6 @@ import {
   flatItem,
   FlatList,
   focusListStop,
-  focusSearch,
   folderFailure,
   GlossaryTooltip,
   GROUP_HEADING,
@@ -205,7 +204,6 @@ export function ConventionsView({ run }: ViewProps) {
 }
 
 function Conventions({ run }: { run: LoadedRun }) {
-  const root = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => groupsOf(run), [run]);
   const resolve = useMemo(() => resolverFor(run), [run]);
   const total = run.conventions.length;
@@ -231,7 +229,7 @@ function Conventions({ run }: { run: LoadedRun }) {
   ];
 
   return (
-    <div ref={root} data-slot="conventions-view" className={VIEW_FRAME}>
+    <div data-slot="conventions-view" className={VIEW_FRAME}>
       {/* it keeps the list's scrollbar gutter, so its control ends where the rows do (craft-17) */}
       {total > 0 && !failed && <AdaptiveToolbar items={toolbar} label={TOOLBAR_LABEL} className="[scrollbar-gutter:stable]" />}
       <ScrollBox ref={scroller} slot="conventions-scroll" cue={["bottom"]} frameClassName="flex min-h-0 flex-1 flex-col" className={cn(SCROLLER, "flex-1", GROUP_HEADING.scrollPad.plain)}>
@@ -320,11 +318,7 @@ function Conventions({ run }: { run: LoadedRun }) {
                 noun={NOUNS.convention}
                 filters={filterSummary([], {}, prefs.search)}
                 onlySearch
-                onReset={() => {
-                  setPrefs({ filters: {}, search: "" });
-                  // the button goes with the empty state: focus lands on the field it cleared (craft-31)
-                  focusSearch(root.current);
-                }}
+                onReset={() => setPrefs({ filters: {}, search: "" })}
               />
             )}
           </>

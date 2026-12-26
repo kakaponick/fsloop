@@ -11,10 +11,16 @@ const STOP = /[.!?…](?=\s+[«"(`\p{Lu}\d]|$)/gu;
 /** The number that marks an inline list's item («…: 1. The list…»): its dot ends no sentence. */
 const ITEM_NUMBER = /(?:^|[:;.]\s)\d{1,2}$/;
 const OPENS_LIST = /\s*:$/;
+/** The colon of a list an older run's record joined on one line: «…, card):; the edge mark…». */
+const JOINED_LIST = /:;(?=\s|$)/g;
 /** A sentence shorter than this names too little: the line runs on to the next stop. */
 const SHORT = 40;
 
 const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/** The colon rule alone: a joined list's «:;» reads «:», a colon that closes the text goes — so a whole text compares
+ * with the sentence cut from it (finding/article.tsx). */
+export const plainColons = (text: string): string => text.replace(JOINED_LIST, ":").replace(OPENS_LIST, "");
 
 /** The text with every code span and «quote» blanked at its own length: a stop inside one ends no sentence. */
 function blanked(text: string): string {
@@ -35,7 +41,7 @@ function toStop(text: string, from: number): string {
 
 /** The first sentence of running text on one line, its code marks kept. */
 export function firstSentence(text: string): string {
-  const body = text.replace(/\r\n/g, "\n").replace(LIST_MARK, "").trim();
+  const body = text.replace(/\r\n/g, "\n").replace(JOINED_LIST, ":").replace(LIST_MARK, "").trim();
   const end = PARAGRAPH_END.exec(body);
   const lead = oneLine(end ? body.slice(0, end.index) : body);
   const sentence = toStop(lead, SHORT);

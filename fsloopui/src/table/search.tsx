@@ -15,6 +15,7 @@ import { Fragment, useContext, useRef, useState, type ComponentProps, type React
 import { cn } from "@/lib/utils";
 import { FIELD, FieldCap, Hint, InToolbar, LIST_ROW, OVERLAY, OVERLAY_MOTION, RESET_SEARCH } from "@/ui";
 import { KitButton } from "./controls.tsx";
+import { FOCUS_OUTLINE } from "@/ui/button.tsx";
 import { hitRanges } from "@/ui/hits.ts";
 
 export const SEARCH_LABEL = "Поиск";
@@ -60,7 +61,7 @@ export function SearchBox({ value, onChange, placeholder, history, onCommit, sho
       event.preventDefault();
       search.clear({ reason: "escape-key", event: event.nativeEvent });
     },
-    className: "h-full min-w-0 flex-1 bg-transparent px-1.5 text-sm text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden",
+    className: cn("h-full min-w-0 flex-1 bg-transparent px-1.5 text-sm text-foreground placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden", FOCUS_OUTLINE),
   };
   return (
     <Autocomplete
