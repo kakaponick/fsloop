@@ -8,7 +8,7 @@
 import type { ReactNode } from "react";
 import type { JournalRef, Run } from "../../../shared/model.ts";
 import { reportWord, SEVERITY, UNIT_STATE } from "../../../shared/states.ts";
-import { Dot, NotFound, stateWord, type DotState } from "@/ui";
+import { Dot, NotFound, numberText, stateWord, type DotState } from "@/ui";
 import { ObjectLink, type ObjectKind } from "../../app/links.tsx";
 import { writtenLang } from "./words.ts";
 
@@ -84,7 +84,8 @@ export function RefLink({ run, refItem, highlight = plain }: { run: RunLike; ref
     return (
       <span data-slot="ref" className="flex min-w-0 items-baseline gap-2">
         <ObjectLink run={run} kind={target.kind} id={target.id} className="shrink-0">
-          <span className="font-mono text-xs">{highlight(refItem.id)}</span>
+          {/* a decision by its number, «#12», as its own row and address write it; any other id as the run wrote it */}
+          <span className="font-mono text-xs">{highlight(numberText(target.kind, target.id))}</span>
         </ObjectLink>
         {fact && (
           <span data-slot="ref-fact" title={text ?? undefined} className="line-clamp-2 min-w-0 text-muted-foreground">

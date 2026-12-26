@@ -4,7 +4,8 @@
 // opens in place into why, as running text, and the basis it names — each ref with the fact it resolves to; a
 // decision that names none draws no such block. The search narrows it, the hits marked — it finds a decision by its
 // number too («#12», «j12»), and by its stage —; new entries wait in the strip at its end while the run is open (Live
-// data), and «показать» brings the first it places into view. The order is the server's (code-1). A journal that
+// data), and «показать» brings the first it places into view. One control beside the search opens every row it keeps,
+// or closes them all (`ExpandAll`). The order is the server's (code-1). A journal that
 // cannot be read fails in the list's place (rules/ui → Conventions 14).
 //
 // The list is the view's one column (f25, j49 «интерфейс перегружен»): the stage rail, the jump field, «Последнее
@@ -46,6 +47,7 @@ import {
   revealIn,
   runLine,
   RunningText,
+  ScrollBox,
   SCROLLER,
   useOpenRows,
   useReveal,
@@ -53,6 +55,7 @@ import {
   type HeldNoun,
 } from "@/ui";
 import { AdaptiveToolbar, filterSummary, Highlight, pushHistory, runQuery, SearchBox, StatusBar, tokens, useRunView, useTableView, type SearchDef, type ToolbarItem } from "@/table";
+import { ExpandAll } from "@/table/expand-all.tsx";
 import { useNow } from "../../app/clock.tsx";
 import { resolverFor, routerLink } from "../../app/links.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
@@ -60,15 +63,15 @@ import { isoOf } from "../../app/time.ts";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { isRef, RefLink } from "./ref-link.tsx";
-import { CAPTION, CAPTION_TEXT, JOURNAL_PART, LABELS, SEARCH_PLACEHOLDER, STAGE_GLOSSARY, TOOLBAR_LABEL, writtenLang } from "./words.ts";
+import { ALL_ROWS, CAPTION, CAPTION_TEXT, JOURNAL_PART, LABELS, SEARCH_PLACEHOLDER, STAGE_GLOSSARY, TOOLBAR_LABEL, writtenLang } from "./words.ts";
 
 /** The journal's noun: an entry is one decision of the run (PRODUCT.md → Glossary: журнал решений). */
 const DECISION_NOUN = NOUNS.decision;
 const NOUN: HeldNoun = { forms: DECISION_NOUN, gender: "n" };
 export const JOURNAL_VIEW = "journal";
 
-/** The placeholder names every field searched — the question, the decision, the why, the stage — and «id» for its
- * number («#12», «j12») and its refs' ids, the product's word for an identifier (cand-20). */
+/** The search looks in the question, the decision, the why and the stage; a decision's number («#12», «j12») and its
+ * refs' ids match as identifiers. */
 export const SEARCH: SearchDef<JournalEntry> = {
   identifiers: (e) => [`#${e.n}`, `j${e.n}`, ...e.refs.map((r) => r.id)],
   text: (e) => [e.question, e.decision, e.why, stageOf(e.stage).full],
@@ -128,7 +131,7 @@ function Journal({ run }: { run: LoadedRun }) {
   const [table, setTable] = useTableView(JOURNAL_VIEW);
   const target = entry !== null && shown.some((e) => e.n === entry) ? entry : null;
   // A link opens the entry it names, once per address (Conventions 12); the operator closes it as any other.
-  const { opened, toggle } = useOpenRows(target);
+  const { opened, toggle, openOnly } = useOpenRows(target);
   // the search is the view's one narrowing (improve-9): a stage a browser kept from the old «Этап» narrows nothing
   const q = runQuery({ rows: shown, rowId: (e) => e.n, columns: [], filters: [], search: SEARCH, state: { sort: null, filters: {}, search: prefs.search }, include: target ? new Set([target]) : undefined });
   const resolve = useMemo(() => resolverFor(run), [run]);
@@ -166,7 +169,10 @@ function Journal({ run }: { run: LoadedRun }) {
   const toolbar: ToolbarItem[] =
     failure || shown.length === 0
       ? []
-      : [{ id: "search", kind: "pinned", flex: true, node: <SearchBox value={prefs.search} onChange={(v) => setPrefs({ search: v })} placeholder={SEARCH.placeholder} history={table.history} onCommit={(term) => setTable({ history: pushHistory(table.history, term) })} /> }];
+      : [
+          { id: "search", kind: "pinned", flex: true, node: <SearchBox value={prefs.search} onChange={(v) => setPrefs({ search: v })} placeholder={SEARCH.placeholder} history={table.history} onCommit={(term) => setTable({ history: pushHistory(table.history, term) })} /> },
+          { id: "expand-all", kind: "pinned", end: true, node: <ExpandAll what={ALL_ROWS} rows={q.rows.map((e) => e.n)} opened={opened} onChange={openOnly} list={list} /> },
+        ];
 
   const missing = entry !== null && !target ? entry : null;
   const empty = emptyWhen(run, emptyStep(run));
@@ -176,7 +182,7 @@ function Journal({ run }: { run: LoadedRun }) {
       {/* an open run keeps the line for the controls its first decisions bring (Strict 1); a closed one has none to bring */}
       {(toolbar.length > 0 || run.closed !== true) && <AdaptiveToolbar items={toolbar} label={TOOLBAR_LABEL} />}
       {/* the one column: the group headings and «Этап» say the stages, so no rail says them again (p1-assess craft-1, j49) */}
-      <div ref={list} data-slot="journal-scroll" className={cn(SCROLLER, "flex-1", GROUP_HEADING.scrollPad.plain)}>
+      <ScrollBox ref={list} slot="journal-scroll" cue={["bottom"]} frameClassName="flex min-h-0 flex-1 flex-col" className={cn(SCROLLER, "flex-1", GROUP_HEADING.scrollPad.plain)}>
         {failure ? (
           <PartFailed what={JOURNAL_PART} cause={failure.cause} className="mt-4" />
         ) : (
@@ -195,8 +201,7 @@ function Journal({ run }: { run: LoadedRun }) {
                 id={missing}
                 range={shownRange}
                 slot="entry-missing"
-                // on the rows' content edge, after the margin
-                className="pt-1 pr-3 pl-8"
+                margin
                 onClose={() => {
                   unaddress();
                   // the button goes with the line: focus lands on the list's Tab stop
@@ -212,7 +217,8 @@ function Journal({ run }: { run: LoadedRun }) {
               <FlatList label={JOURNAL_PART} oneGroup={oneStage}>
                 {groups.map((g) => (
                   <div key={`${g.stage}:${g.rows[0].n}`} data-slot="journal-group" className="flex flex-col">
-                    <GroupHeading label={<Highlight text={stageOf(g.stage).full} tokens={toks} />} count={g.total} shown={g.rows.length} noun={DECISION_NOUN} />
+                    {/* the count says its noun: over the rows' own «#1»…«#12» a bare «12» reads as one of them */}
+                    <GroupHeading label={<Highlight text={stageOf(g.stage).full} tokens={toks} />} count={g.total} shown={g.rows.length} noun={DECISION_NOUN} countNoun />
                     <ol role="list" className="m-0 flex list-none flex-col p-0">
                       {g.rows.map((e) => (
                         <li key={e.n}>
@@ -226,7 +232,7 @@ function Journal({ run }: { run: LoadedRun }) {
             )}
           </>
         )}
-      </div>
+      </ScrollBox>
       {/* a closed run's journal changes no more: no line waits for decisions that cannot come (ux goal → Compact) */}
       {run.closed !== true && (
         <HeldStrip
@@ -292,8 +298,9 @@ const Entry = memo(function Entry({ entry: e, run, resolve, toks, open, target, 
           hl(own)
         )
       }
-      // a decision kept only for a hit in its why or its basis says so on its row (craft-10); the stage is its heading's
-      search={outside ? undefined : { tokens: toks, shown: [question.title, decision.title, own, `j${e.n}`, stageOf(e.stage).full] }}
+      // a decision kept only for a hit in its why, its basis or past its line's cut says so on its row (craft-10); the
+      // stage is its heading's
+      search={outside ? undefined : { tokens: toks, shown: [question.title, own, `j${e.n}`, stageOf(e.stage).full] }}
       open={open}
       onOpenChange={(next) => onOpenChange(e.n, next)}
       marks={{ target, edge }}

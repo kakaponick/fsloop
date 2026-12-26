@@ -83,12 +83,13 @@ const oneLine = (text: string): string =>
  * it in its form (cand-20). A line's title, and its text where the row draws no code. */
 export const rowLine = (text: string): string => oneLine(text.replace(/`/g, ""));
 
-/** One line of text as a row draws it: each `code` span in mono, as the open row shows it, and the words between as
- * written, all through the caller's `paint` (a search's hits); a stray mark is no code (journal craft-2, craft-4). */
+/** One line of text as a row draws it: each `code` span in mono at its 12/16 step — in a 13 px line too, where mono at
+ * the line's own size reads bolder than the sentence (findings craft-3) —, and the words between as written, all
+ * through the caller's `paint` (a search's hits); a stray mark is no code (journal craft-2, craft-4). */
 export function lineNodes(text: string, paint: (text: string) => ReactNode = (t) => t): ReactNode[] {
   return text.split(/(`[^`]+`)/).map((part, k) =>
     k % 2 ? (
-      <code key={k} className="font-mono">
+      <code key={k} className="font-mono text-xs">
         {paint(part.slice(1, -1))}
       </code>
     ) : (
@@ -284,16 +285,19 @@ export interface ListRowProps extends Omit<ComponentPropsWithRef<"div">, "title"
   tone?: Tone;
   /** A part of the row's own in its margin where it has no state: the chevron of a row that opens in place. */
   mark?: ReactNode;
+  /** Told what L2 draws of its running text, as its room cuts it; null — not cut yet, its first sentence whole. */
+  onSecondCut?: (cut: string | null) => void;
   /** The open row of an `ExpandRow`: its lines wrap whole, with no title repeating them, and its frame takes the rule. */
   whole?: boolean;
   /** What the row is: a link (`<a href>`, the router's link), a collapsible's trigger; a `div` by default. */
   render?: RenderProp;
 }
 
-function Line({ line, ink, whole, id }: { line: RowLine; ink: string; whole: boolean; id?: string }) {
+function Line({ line, ink, whole, id, onSecondCut }: { line: RowLine; ink: string; whole: boolean; id?: string; onSecondCut?: (cut: string | null) => void }) {
   // the line's own box, measured once it is laid out: its ref is set before this part's layout effects run
   const box = useRef<HTMLSpanElement>(null);
   const cut = useCut(box, line, whole);
+  useLayoutEffect(() => onSecondCut?.(cut), [cut, onSecondCut]);
   return (
     <span ref={box} id={id} data-slot="list-line" className={cn("flex min-w-0 text-xs", ink, whole ? "min-h-4" : "h-4")}>
       <span title={whole ? undefined : isRun(line) ? line.title : titleOf(line)} className={cn("min-w-0", whole ? "break-words" : ["truncate", LINK_CLIP])}>
@@ -303,7 +307,7 @@ function Line({ line, ink, whole, id }: { line: RowLine; ink: string; whole: boo
   );
 }
 
-export function ListRow({ name, fact, second, secondId, third, tone, mark, whole = false, render, className, ...rest }: ListRowProps) {
+export function ListRow({ name, fact, second, secondId, third, tone, mark, onSecondCut, whole = false, render, className, ...rest }: ListRowProps) {
   const count = 1 + (second !== undefined ? 1 : 0) + (third !== undefined ? 1 : 0);
   const pad = count === 1 ? "py-1.5" : "py-1";
   const children = (
@@ -318,7 +322,7 @@ export function ListRow({ name, fact, second, secondId, third, tone, mark, whole
           </span>
           {fact != null && <span className="ml-auto shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">{fact}</span>}
         </span>
-        {second !== undefined && <Line line={second} ink="text-ink-2" whole={whole} id={secondId} />}
+        {second !== undefined && <Line line={second} ink="text-ink-2" whole={whole} id={secondId} onSecondCut={onSecondCut} />}
         {third !== undefined && <Line line={third} ink="text-muted-foreground" whole={whole} />}
       </span>
     </>
@@ -372,15 +376,21 @@ export function ExpandChevron({ open }: { open: boolean }) {
  * and «внутри чего?»). */
 export const FOUND_INSIDE = "найдено поиском под строкой";
 
-/** The search over a list of `ExpandRow`s: its tokens, and the plain texts the closed row shows — its lines, its
- * number, its group's heading. */
+/** The search over a list of `ExpandRow`s: its tokens, and the plain texts the closed row shows — its name, its number,
+ * its group's heading. A second line of running text (`runLine`) is the row's own to add: it alone knows where its room
+ * cuts it. */
 export interface RowSearch {
   tokens: readonly string[];
   shown: readonly string[];
 }
 
-/** The search keeps the row, and none of what the closed row shows holds a hit: the hit lies in its detail. */
-const foundInside = (search: RowSearch | undefined): boolean => !!search && search.tokens.length > 0 && !search.shown.some((text) => hitRanges(text, search.tokens).length > 0);
+/** The search keeps the row, and none of what the closed row shows holds a hit — its running text as far as the line
+ * draws it (`cut`), so a hit past «…» is not shown (craft-verdict-1): the hit lies under the row. */
+function foundInside(search: RowSearch | undefined, second: RowLine | undefined, cut: string | null): boolean {
+  if (!search || search.tokens.length === 0) return false;
+  const drawn = second !== undefined && isRun(second) ? [rowLine(cut ?? firstSentence(second.run))] : [];
+  return ![...search.shown, ...drawn].some((text) => hitRanges(text, search.tokens).length > 0);
+}
 
 /** The chevron's hover and open grounds on the muted ground of an open detail: the ghost button's own are that same
  * muted and would show nothing there, so ink over it takes their place — a step off muted in both themes (craft-6). */
@@ -404,7 +414,7 @@ interface ExpandRowBase {
 }
 
 /** A row of lines (`ListRow`): the row itself is the trigger, its margin holds the chevron. */
-export interface ExpandRowOfLines extends ExpandRowBase, Omit<ListRowProps, "render" | "whole" | "onClick" | "secondId" | "tone" | "mark"> {
+export interface ExpandRowOfLines extends ExpandRowBase, Omit<ListRowProps, "render" | "whole" | "onClick" | "secondId" | "tone" | "mark" | "onSecondCut"> {
   /** The list's search: a row kept only for a hit in its closed detail says so at its fact. */
   search?: RowSearch;
 }
@@ -478,7 +488,8 @@ function triggerProps<P extends object>(props: P): Omit<P, (typeof EXPAND_KEYS)[
 
 function LinesTrigger({ row: props, isOpen, ink, marked, secondId, ...area }: { row: ExpandRowOfLines; isOpen: boolean; ink: string; marked: Marked; secondId: string } & Area) {
   const { fact, className, ...row } = triggerProps(props);
-  const inside = !isOpen && foundInside(props.search);
+  const [cut, setCut] = useState<string | null>(null);
+  const inside = !isOpen && foundInside(props.search, props.second, cut);
   return (
     <CollapsibleTrigger
       render={(trigger) => (
@@ -497,6 +508,7 @@ function LinesTrigger({ row: props, isOpen, ink, marked, secondId, ...area }: { 
           secondId={secondId}
           aria-describedby={row.second !== undefined ? secondId : undefined}
           mark={<ExpandChevron open={isOpen} />}
+          onSecondCut={props.search?.tokens.length ? setCut : undefined}
           whole={isOpen}
           data-edge={marked["data-edge"]}
           data-target={marked["data-target"]}
@@ -539,8 +551,9 @@ function CellsTrigger({ row: props, isOpen, ink, marked, onToggle, ...area }: { 
 }
 
 /** The rows a list has open (code-9): as the operator leaves them, and the row a link names opened once per address —
- * the operator closes it as any other, and the same address keeps it closed (rules/ui → Conventions 12). */
-export function useOpenRows(target: string | null): { opened: ReadonlySet<string>; toggle: (key: string, open: boolean) => void } {
+ * the operator closes it as any other, and the same address keeps it closed (rules/ui → Conventions 12). `openOnly`
+ * sets them all at once: every row, or none (`ExpandAll`). */
+export function useOpenRows(target: string | null): { opened: ReadonlySet<string>; toggle: (key: string, open: boolean) => void; openOnly: (keys: ReadonlySet<string>) => void } {
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(target === null ? [] : [target]));
   const [revealed, setRevealed] = useState(target);
   if (target !== revealed) {
@@ -557,7 +570,7 @@ export function useOpenRows(target: string | null): { opened: ReadonlySet<string
       }),
     [],
   );
-  return { opened, toggle };
+  return { opened, toggle, openOnly: setOpened };
 }
 
 /** The heading's heights: a scroller passes the one it holds as `revealIn`'s (or `useReveal`'s) `head` and takes the
@@ -578,12 +591,17 @@ export interface GroupHeadingProps {
   shown?: number;
   /** The rows' noun, for the count's title («64 прогона», «1 из 64 прогонов»). */
   noun?: Forms;
+  /** The noun stands in the count's face («12 решений»): only over rows whose right column prints numbers of their own,
+   * where a bare «12» reads as one of them — «Журнал»'s «#12» (journal craft-3). */
+  countNoun?: boolean;
   /** The group's shared fact, on a fixed 20 px second line inside the sticky box (the rail's result line). */
   fact?: string;
   /** The region's ground under the sticky box: the sheet, the sidebar's shell, or an overlay's raised ground — where
    * the rows above end on no rule of their own, so the heading draws one above it too (craft-15). */
   ground?: "sheet" | "shell" | "raised";
-  level?: 2 | 3 | 4;
+  /** The heading's level; `text` — no heading element, for a list that stands before the page's own first heading (the
+   * sidebar; design-16). */
+  level?: 2 | 3 | 4 | "text";
   /** Off over a list of settings, whose rows draw their margin with no rule (`MarginCell`'s `ruled`). */
   ruled?: boolean;
   /** The count becomes a control that brings the group's rows into view, named by its full form («12 решений»). */
@@ -595,18 +613,22 @@ export interface GroupHeadingProps {
  * rule already stands there (a row is never ruled twice, craft-6). */
 const RAISED = "border-t bg-popover [[data-slot=list-row]+&]:border-t-0";
 
-export function GroupHeading({ label, count: passed, shown: kept = passed, noun: forms, fact, ground = "sheet", level = 3, ruled = true, onCount, className }: GroupHeadingProps) {
+/** A count that is a control: its target 24 × 24 px at least, its number where the bare one stands (shell craft-7). */
+const COUNT_TARGET = "inline-flex h-6 min-w-6 items-center justify-end text-muted-foreground tabular-nums";
+
+export function GroupHeading({ label, count: passed, shown: kept = passed, noun: forms, countNoun = false, fact, ground = "sheet", level = 3, ruled = true, onCount, className }: GroupHeadingProps) {
   // the one group of a list whose tab and status bar say its count never counts (f24 open-1): one rule, here
   const alone = useContext(OneGroup);
   const [count, shown, noun] = alone ? [undefined, undefined, undefined] : [passed, kept, forms];
-  const Heading = `h${level}` as const;
+  const Heading = level === "text" ? "div" : (`h${level}` as const);
   const known = count !== undefined && shown !== undefined;
   const narrowed = known && shown !== count;
-  const title = known && noun ? (narrowed ? `${num(shown)} ${ofCount(count, noun)}` : countText(count, noun)) : undefined;
-  const face = !known ? null : narrowed ? `${num(shown)} из ${num(count)}` : num(count);
+  const full = known && noun ? (narrowed ? `${num(shown)} ${ofCount(count, noun)}` : countText(count, noun)) : undefined;
+  const face = !known ? null : countNoun && full !== undefined ? full : narrowed ? `${num(shown)} из ${num(count)}` : num(count);
   // the bare face is the eye's; a screen reader hears its full form, «1 решение», never a bare «1» (journal craft-4) —
-  // named in place, so the heading's own text stays the face
-  const named = title === undefined ? {} : onCount ? {} : { role: "img", "aria-label": title };
+  // named in place, so the heading's own text stays the face; a face that is the full form needs neither (ux 2)
+  const title = face === full ? undefined : full;
+  const named = title === undefined || onCount ? {} : { role: "img", "aria-label": title };
   return (
     <div
       data-slot="group-heading"
@@ -618,8 +640,8 @@ export function GroupHeading({ label, count: passed, shown: kept = passed, noun:
           <span className={cn("min-w-0 truncate text-xs font-semibold text-ink-2", LINK_CLIP)}>{label}</span>
           {/* a heading that never counts (no count, no noun) keeps no room for one (cand-2) */}
           <span data-slot="group-count" title={title} {...named} className={cn("ml-auto shrink-0 text-right text-muted-foreground tabular-nums", (count !== undefined || noun !== undefined) && "min-w-count")}>
-            {onCount && face !== null && title !== undefined ? (
-              <LinkButton aria-label={title} onClick={onCount} className="text-muted-foreground tabular-nums">
+            {onCount && face !== null && full !== undefined ? (
+              <LinkButton aria-label={title} onClick={onCount} className={COUNT_TARGET}>
                 {face}
               </LinkButton>
             ) : (

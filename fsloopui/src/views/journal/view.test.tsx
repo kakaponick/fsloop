@@ -18,6 +18,7 @@ import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { applyStylesheet, innerWidth, leftEdge, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { drawnWidth, lineRoom } from "../../ui/line-testing.ts";
+import { observeResizes } from "../../ui/resize-testing.ts";
 import { JournalView, SEARCH } from "./index.tsx";
 import { refObject } from "./ref-link.tsx";
 import { CAPTION_TEXT, LABELS, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
@@ -103,8 +104,11 @@ describe("the journal as an index of decisions", () => {
     expect(refs(5).querySelector("[data-slot=dot]")).toHaveAttribute("data-tone", "danger");
     expect(within(refs(14)).getByRole("link", { name: "u15" })).toHaveAttribute("href", runPath(KEY, { view: "units", unit: "u15" }));
     expect(refs(14)).toHaveTextContent("u15закоммичен · part 15");
-    expect(within(refs(11)).getByRole("link", { name: "j10" })).toHaveAttribute("href", runPath(KEY, { view: "journal", entry: "10" }));
-    expect(refs(11)).toHaveTextContent("j10Question 10: which way?");
+    // p3-assess-craft-journal#craft-2: a decision is written one way in the whole view, «#10», as its row prints it
+    expect(within(refs(11)).getByRole("link", { name: "#10" })).toHaveAttribute("href", runPath(KEY, { view: "journal", entry: "10" }));
+    expect(refs(11)).toHaveTextContent("#10Question 10: which way?");
+    // the run's own id stays searchable
+    expect(SEARCH.identifiers?.(run.journal[10])).toContain("j10");
     expect(refs(7)).toHaveTextContent("юнит u99 не найден");
     // cand-17: a ref's fact wraps to two lines, whole in its title
     const finding = refs(5).querySelector("[data-slot=ref-fact]");
@@ -168,7 +172,8 @@ describe("craft-3: grouped by pass · stage under the sticky headings", () => {
     renderView(fx, KEY, path(), JournalView);
     await loaded();
     const heads = headings(scroller());
-    expect(heads.map((h) => h.textContent)).toEqual(["проход 1 · карта59", "проход 1 · ревью40", "проход 2 · ревью44"]);
+    // p3-assess-craft-journal#craft-3: the count carries its noun — over a column of «#1»…«#59» a bare «59» reads as one
+    expect(heads.map((h) => h.textContent)).toEqual(["проход 1 · карта59 решений", "проход 1 · ревью40 решений", "проход 2 · ревью44 решения"]);
     for (const h of heads) expect(h).toHaveClass("sticky", "top-0", "h-7");
     // the heading leads its group's rows
     expect(heads[1].parentElement?.querySelector("[data-entry]")).toHaveAttribute("data-entry", "60");
@@ -179,12 +184,12 @@ describe("craft-3: grouped by pass · stage under the sticky headings", () => {
     expect(row(1).closest("ol")).toHaveAttribute("role", "list");
   });
 
-  test("p2-assess-craft-journal#craft-4: a group's bare count is heard with its noun — «1 решение», «59 решений» — its face unchanged", () => {
+  test("p2-assess-craft-journal#craft-4, p3-assess-craft-journal#craft-3: a group's count is read and heard with its noun — «1 решение», «12 решений» — one text for the eye and the screen reader, no title repeating it (ux 2)", () => {
     renderOver(fx, { ...run, journal: tga57() }, path(), JournalView);
-    const spike = headings(scroller())[1];
-    expect(spike).toHaveTextContent(/^проход 1 · разведка1$/);
-    expect(within(spike).getByRole("img", { name: "1 решение" })).toHaveTextContent(/^1$/);
-    expect(within(headings(scroller())[0]).getByRole("img", { name: "12 решений" })).toBeInTheDocument();
+    const [map, spike] = headings(scroller());
+    expect(within(spike).getByRole("heading", { level: 3 })).toHaveAccessibleName(/^проход 1 · разведка\s*1 решение$/);
+    expect(within(spike).getByText("1 решение")).toHaveAttribute("data-slot", "group-count");
+    expect(within(map).getByText("12 решений")).not.toHaveAttribute("title");
   });
 
   test("p2-assess-craft-journal#craft-2: the run's text as written — its code in mono on the closed row, as the open row shows it; the plain text whole in the title", () => {
@@ -275,7 +280,7 @@ describe("craft-3: grouped by pass · stage under the sticky headings", () => {
     writePref(`table:journal:run:${KEY}`, { filters: {}, search: "#12" });
     renderView(fx, KEY, path(), JournalView);
     await loaded(11);
-    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта1 из 59", "проход 2 · ревью10 из 44"]);
+    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта1 из 59 решений", "проход 2 · ревью10 из 44 решений"]);
   });
 });
 
@@ -284,10 +289,12 @@ describe("search, «Этап», and a link to an entry", () => {
     const user = userEvent.setup({ delay: null });
     renderView(fx, KEY, path(), JournalView);
     await loaded();
-    expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search"]);
+    expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search", "expand-all"]);
     const search = screen.getByRole("combobox", { name: /^Поиск/ });
-    // cand-20: the placeholder names every field searched, within the room the toolbar's field leaves at 1440
-    expect(search).toHaveAttribute("placeholder", "Вопрос, решение, почему, этап, id");
+    // p3-assess-craft-journal#craft-6: the placeholder names what is searched by the words the view shows — a row's
+    // number «#12», the decision, «Основание», the stage —, within the room the toolbar's field leaves at 1440 (cand-20)
+    expect(search).toHaveAttribute("placeholder", "#12, решение, основание, этап");
+    expect(SEARCH.placeholder).toContain(LABELS.refs.toLowerCase());
     expect(SEARCH.placeholder.length).toBeLessThanOrEqual(34);
     await user.click(search);
     await user.paste("#12");
@@ -523,10 +530,11 @@ describe("p1-assess-craft-journal#craft-1: one list, no stage rail", () => {
     await loaded();
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(document.querySelector("[data-slot=journal-rail]")).toBeNull();
-    // the list's scroller stands in the view's own column, between the toolbar and the status bar
-    expect(scroller().parentElement).toHaveAttribute("data-slot", "journal-view");
+    // the list's scroller, in its frame, stands in the view's own column, between the toolbar and the status bar
+    expect(scroller().parentElement?.parentElement).toHaveAttribute("data-slot", "journal-view");
+    expect(scroller().parentElement).toHaveClass("min-h-0", "flex-1");
     expect(scroller()).toHaveClass("flex-1");
-    expect(headings(document.body).map((h) => h.textContent)).toEqual(["проход 1 · карта59", "проход 1 · ревью40", "проход 2 · ревью44"]);
+    expect(headings(document.body)).toHaveLength(3);
   });
 
   test("improve-7 (2): G typed into the search stays a letter of the search", async () => {
@@ -591,7 +599,7 @@ describe("keyboard, caption and the entry's address", () => {
   test("craft-7, p1-assess-craft-journal#craft-4, p1-map-craft-journal#craft-7: one caption first in the list's scroller, what the list is — the open row's chevron and its labels say the rest — whole on one line at a 900 px viewport", async () => {
     renderView(fx, KEY, path({ entry: "999" }), JournalView);
     await loaded();
-    const caption = scroller().firstElementChild as HTMLElement;
+    const caption = scroller().firstElementChild?.firstElementChild as HTMLElement;
     expect(caption).toHaveAttribute("data-slot", "list-caption");
     // p1-review-critic-code-2#code-28: the caption's words, written here, and their count — never the constant itself;
     // p2-assess-craft-journal#craft-1: it names the stages, the one place the journal names the whole set
@@ -605,9 +613,12 @@ describe("keyboard, caption and the entry's address", () => {
     const text = caption.lastElementChild as HTMLElement;
     const room = innerWidth(text, scroller(), column) - 24;
     expect(textWidth(CAPTION_TEXT, { size: 12 })).toBeLessThanOrEqual(room);
-    // the not-found line's text starts on the rows' content edge, after the margin
+    // p3-assess-craft-journal#craft-5: the not-found line opens with the list's margin cell, as the caption does, and
+    // its text starts on the rows' content edge, after it
     const line = scroller().querySelector("[data-slot=entry-missing]") as HTMLElement;
-    expect(leftEdge(line, scroller()) + px(getComputedStyle(line).paddingLeft)).toBe(32);
+    expect(leftEdge(line, scroller())).toBe(0);
+    expect(line.firstElementChild).toHaveAttribute("data-slot", "list-margin");
+    expect(px(getComputedStyle(line.lastElementChild as HTMLElement).paddingLeft)).toBe(8);
   });
 
   test("p2-assess-craft-journal#craft-1, p3-decompose-design-check#design-3: the one stage glossary, on the caption's «этапам» — the four stage words that leave a question, with their meanings; no heading carries one", async () => {
@@ -645,7 +656,7 @@ describe("f2: the list idiom's rules on the journal", () => {
       .replace(/^\s*\/\/.*$/gm, "");
     expect(code.match(/[а-яё][^"'`\n]*/gi) ?? []).toEqual([]);
     expect(SEARCH.placeholder).toBe(SEARCH_PLACEHOLDER);
-    expect(SEARCH_PLACEHOLDER).toBe("Вопрос, решение, почему, этап, id");
+    expect(SEARCH_PLACEHOLDER).toBe("#12, решение, основание, этап");
     // p1-assess-craft-journal#craft-9, p1-verdict-critic-craft-verdict-2#craft-4: named for all it holds — the search
     // alone since improve-9
     expect(TOOLBAR_LABEL).toBe("Поиск по журналу решений");
@@ -681,11 +692,11 @@ describe("f8: decisions in number order, reachable narrow, measured", () => {
     const journal = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 7].map((n) => entry(n, "p1-map")).concat(entry(13, "p1-spike"));
     const a = renderOver(fx, { ...run, journal }, path(), JournalView);
     expect(rows().map((r) => r.dataset.entry)).toEqual(["1", "2", "3", "4", "5", "6", "8", "9", "10", "11", "12", "7", "13"]);
-    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта12", "проход 1 · разведка1"]);
+    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта12 решений", "проход 1 · разведка1 решение"]);
     a.unmount();
     // a stage the run comes back to is a group of its own, each heading its own total
     renderOver(fx, { ...run, journal: [entry(1, "p1-map"), entry(2, "p1-map"), entry(3, "p1-map"), entry(4, "p1-spike"), entry(5, "p1-map")] }, path(), JournalView);
-    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта3", "проход 1 · разведка1", "проход 1 · карта1"]);
+    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта3 решения", "проход 1 · разведка1 решение", "проход 1 · карта1 решение"]);
   });
 
   test("p1-fix-f2-implement#open-3: a journal of one stage says its count once — the view's tab says it, the status bar what a search keeps; its heading counts nothing, a search or not", async () => {
@@ -726,6 +737,46 @@ describe("f8: decisions in number order, reachable narrow, measured", () => {
     expect(whole).toBeGreaterThanOrEqual(10);
   });
 
+});
+
+describe("u28: a set read in one go, and a list that says it goes on", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test("p3-assess-craft-conventions#craft-1: «Развернуть все решения» opens the 143 decisions in one press and «Свернуть все решения» closes them — the control «Соглашения» uses", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderOver(fx, run, path(), JournalView);
+    const open = () => rows().filter((r) => r.getAttribute("aria-expanded") === "true");
+    await user.click(screen.getByRole("button", { name: "Развернуть все решения" }));
+    await act(settle);
+    expect(open()).toHaveLength(143);
+    expect(block(143, LABELS.why)).toHaveTextContent("because 143 keeps the law");
+    await user.click(screen.getByRole("button", { name: "Свернуть все решения" }));
+    await act(settle);
+    expect(open()).toHaveLength(0);
+  });
+
+  test("p3-assess-craft-journal#craft-4: while decisions run past the list's edge its bottom wears the overflow cue; at the end it is gone; drawn over the list, it takes no height", async () => {
+    // the frame's list: 540 px over the fixture's 143 decisions, row #11 ending flush at its edge
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.slot === "journal-scroll" ? 540 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.slot === "journal-scroll" ? 28 * 4 + 143 * 44 : 0;
+    });
+    const { report } = observeResizes();
+    renderOver(fx, run, path(), JournalView);
+    report();
+    await applyStylesheet();
+    const cue = document.querySelector("[data-slot=overflow-cue][data-cue-edge=bottom]") as HTMLElement;
+    expect(getComputedStyle(cue).visibility).toBe("visible");
+    expect(getComputedStyle(cue).position).toBe("absolute");
+    scroller().scrollTop = 28 * 4 + 143 * 44 - 540;
+    fireEvent.scroll(scroller());
+    await waitFor(() => expect(getComputedStyle(cue).visibility).toBe("hidden"));
+  });
 });
 
 /** tga/a098a7d4, the largest real run: 57 decisions over its stages as its journal.md writes them. */
@@ -775,7 +826,7 @@ describe("f25: fewer controls — the toolbar holds the search and «Этап» 
     for (const at of [TOOLBAR_AT[1440], TOOLBAR_AT[900]]) {
       width = at;
       const before = measure();
-      expect(before.items.map(([id]) => id)).toEqual(["search"]);
+      expect(before.items.map(([id]) => id)).toEqual(["search", "expand-all"]);
       expect(before.folded).toBe(false);
       await user.click(within(toolbar).getByRole("combobox", { name: /^Поиск/ }));
       await user.paste("#999");

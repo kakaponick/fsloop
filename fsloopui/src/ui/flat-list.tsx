@@ -58,15 +58,20 @@ interface ItemProps {
 
 const ROOT = "[data-slot=flat-list]";
 
-/** Each attached list's root and the call that focuses its stop (code-17). */
-const stops = new WeakMap<Element, () => void>();
+/** Each attached list's root and the call that finds its stop (code-17). */
+const stops = new WeakMap<Element, () => HTMLElement | null>();
 
-/** Puts focus on the Tab stop of the first flat list in `within` (or `within` itself) — the item its roving group holds
- * the stop on — without scrolling it: where focus lands when the control that held it goes («Закрыть» on a «не
- * найдено» line). */
-export function focusListStop(within: Element | null): void {
+/** The Tab stop of the first flat list in `within` (or `within` itself): the item its roving group holds the stop on —
+ * the row the operator was on, where he has been on one. */
+export function listStop(within: Element | null): HTMLElement | null {
   const root = within?.matches(ROOT) ? within : within?.querySelector(ROOT);
-  if (root) stops.get(root)?.();
+  return (root && stops.get(root)?.()) ?? null;
+}
+
+/** Puts focus on that stop without scrolling the list: where focus lands when the control that held it goes («Закрыть»
+ * on a «не найдено» line). */
+export function focusListStop(within: Element | null): void {
+  listStop(within)?.focus({ preventScroll: true });
 }
 
 const isCurrent = (el: HTMLElement) => {
@@ -96,11 +101,11 @@ const flatList = definePrimitive({
     let root: HTMLElement | null = null;
     /** An item of this list, not of a list nested in one of its items. */
     const ours = (el: Element) => el.closest(ROOT) === root;
-    const focusStop = () => {
+    const findStop = (): HTMLElement | null => {
       const state = context.store.get();
       const items = roving.items();
       const stop = items.find((item) => roving.tabIndex(state, item) === "0") ?? items[0];
-      stop?.el.focus({ preventScroll: true });
+      return stop?.el ?? null;
     };
     const gate = (active: Element | null) => {
       if (context.options().gate) gateItems(joined.keys(), active);
@@ -139,7 +144,7 @@ const flatList = definePrimitive({
       sync,
       attach(el: HTMLElement) {
         root = el;
-        stops.set(el, focusStop);
+        stops.set(el, findStop);
         // a live update deep in a memoised row adds or drops items without rendering the list
         const watch = new MutationObserver(sync);
         watch.observe(el, { subtree: true, childList: true, attributes: true, attributeFilter: [ITEM, "aria-current"] });

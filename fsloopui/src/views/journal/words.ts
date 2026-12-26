@@ -6,8 +6,11 @@ import { glossaryFrom, type GlossaryEntry } from "@/ui";
 /** What failed, when the journal cannot be read: «Журнал решений не прочитан: <причина>»; the list's name too. */
 export const JOURNAL_PART = "Журнал решений";
 
-/** The search's placeholder: every field it looks in, «id» for a decision's number and its refs' ids (cand-20). */
-export const SEARCH_PLACEHOLDER = "Вопрос, решение, почему, этап, id";
+/** The search's placeholder, by the words the view shows: a row's number as it prints it, the decision — its question,
+ * answer and why —, «Основание», and the headings' stage (cand-20, craft-6). */
+export const SEARCH_PLACEHOLDER = "#12, решение, основание, этап";
+/** The rows' noun for «Развернуть все …» and «Свернуть все …». */
+export const ALL_ROWS = "решения";
 /** The toolbar's name for a screen reader: all it holds — the search, the view's one narrowing (improve-9). */
 export const TOOLBAR_LABEL = "Поиск по журналу решений";
 

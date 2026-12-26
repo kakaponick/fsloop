@@ -58,6 +58,7 @@ import {
   type HeldCounts,
 } from "@/ui";
 import { Highlight, pushHistory, SearchBox } from "@/table";
+import { ExpandAll } from "@/table/expand-all.tsx";
 import { LIVENESS_GLOSSARY } from "../app/words.ts";
 import { PlaceButton } from "../views/conventions/index.tsx";
 import { FINDING_TEXT, frames, GOAL, REPORT_TEXT, RUNS, type KitRun } from "./fixtures.ts";
@@ -143,8 +144,8 @@ function AbsentSection() {
         <Case label="Адрес, которого нет в списке: что есть в прогоне и выход">
           <div className="flex flex-col gap-1">
             <MissingLine kind="entry" id="999" range={["1", "143"]} slot="kit-entry-missing" onClose={() => {}} />
-            <MissingLine kind="convention" id="99" range={["1", "26"]} slot="kit-convention-missing" onClose={() => {}} />
-            <MissingLine kind="convention" id="3" range={null} slot="kit-convention-none" onClose={() => {}} />
+            <MissingLine kind="convention" id="99" count={26} slot="kit-convention-missing" margin onClose={() => {}} />
+            <MissingLine kind="convention" id="3" count={0} slot="kit-convention-none" onClose={() => {}} />
             <MissingLine kind="finding" id="x#none-1" count={723} slot="kit-finding-missing" onClose={() => {}} />
             <MissingLine kind="unit" id="u99" ids={["u1", "u32", "f1", "f10"]} slot="kit-unit-missing" onClose={() => {}} />
           </div>
@@ -446,10 +447,11 @@ function AddressCase() {
               Открыть решение #{n}
             </Button>
           ))}
+          <ExpandAll what="решения" rows={entries} opened={open} onChange={setOpen} list={scroller} />
         </div>
         <div ref={scroller} className={`${SCROLLER} h-60 rounded-md border ${GROUP_HEADING.scrollPad.plain}`}>
           <FlatList label="Решения">
-            <GroupHeading label="проход 1 · карта" count={entries.length} noun={NOUNS.decision} level={3} />
+            <GroupHeading label="проход 1 · карта" count={entries.length} noun={NOUNS.decision} countNoun level={3} />
             {entries.map((n) => (
               <ExpandRow
                 key={n}

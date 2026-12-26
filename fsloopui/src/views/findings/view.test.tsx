@@ -70,8 +70,8 @@ describe("the view's configuration at the production shape", () => {
       const f = { ...run.findings[0], summary, frames } as Finding;
       const { container, unmount } = render(<MemoryRouter>{column.cell(f, { tokens: [], hl })}</MemoryRouter>);
       expect([...container.querySelectorAll("code")].map((c) => [c.textContent, c.className])).toEqual([
-        ["READ_LABEL = TITLE", "font-mono"],
-        ["AppSidebar", "font-mono"],
+        ["READ_LABEL = TITLE", "font-mono text-xs"],
+        ["AppSidebar", "font-mono text-xs"],
       ]);
       expect([...container.querySelectorAll("code > mark")].map((m) => m.textContent)).toEqual(["READ_LABEL = TITLE", "AppSidebar"]);
       expect(container.textContent).not.toContain("`");

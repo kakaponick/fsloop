@@ -43,8 +43,8 @@ describe("the finding row's sentence (p2-assess-craft-findings#craft-4)", () => 
     );
     const sentence = container.querySelector("[data-slot=finding-row] > :nth-child(3)") as HTMLElement;
     expect([...sentence.querySelectorAll("code")].map((c) => [c.textContent, c.className])).toEqual([
-      ["READ_LABEL = TITLE", "font-mono"],
-      ["AppSidebar", "font-mono"],
+      ["READ_LABEL = TITLE", "font-mono text-xs"],
+      ["AppSidebar", "font-mono text-xs"],
     ]);
     expect(sentence).toHaveTextContent(/^Two constants read the same: READ_LABEL = TITLE beside AppSidebar$/);
     expect(sentence).toHaveAttribute("title", "Two constants read the same: READ_LABEL = TITLE beside AppSidebar");

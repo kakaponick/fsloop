@@ -512,9 +512,9 @@ describe("p3-decompose-design-check: the list's shared parts of pass 3 (u19)", (
     const second = lines(document.querySelector("[data-slot=list-row]") as HTMLElement)[1];
     expect(second).toHaveTextContent(/^none: every brief Slice: —, ## Parity —$/);
     expect([...second.querySelectorAll("code")].map((c) => [c.textContent, c.className])).toEqual([
-      ["Slice: —", "font-mono"],
-      ["## Parity", "font-mono"],
-      ["—", "font-mono"],
+      ["Slice: —", "font-mono text-xs"],
+      ["## Parity", "font-mono text-xs"],
+      ["—", "font-mono text-xs"],
     ]);
     // the caller's paint (a search's hits) reaches the code and the words between alike
     expect(second.querySelectorAll("code > b")).toHaveLength(3);
@@ -624,6 +624,89 @@ describe("p3-decompose-design-check: the list's shared parts of pass 3 (u19)", (
     const caption = container.querySelector("[data-slot=list-caption]") as HTMLElement;
     expect(caption).toHaveTextContent("Что прогон решил без вас, по этапам.");
     expect(caption.querySelector("[title]")).toHaveAttribute("title", "Что прогон решил без вас, по этапам.");
+  });
+});
+
+describe("u28: the list's shared parts of pass 4", () => {
+  test("p3-assess-craft-findings#craft-3: a code span takes the mono step 12/16 inside a 13 px line, so it reads no louder than the sentence round it", async () => {
+    // tga/a098a7d4: a finding's sentence, as «Находки» draws it
+    render(<p className="text-sm">{codeLine("the reader is written twice: `DataTableRegion` and `READ_LABEL = TITLE`").text}</p>);
+    await applyStylesheet();
+    const line = document.querySelector("p") as HTMLElement;
+    const step = (el: Element) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight];
+    const xs = document.body.appendChild(Object.assign(document.createElement("span"), { className: "text-xs" }));
+    await applyStylesheet();
+    expect(step(xs)).not.toEqual(step(line));
+    for (const code of line.querySelectorAll("code")) expect(step(code)).toEqual(step(xs));
+    xs.remove();
+  });
+
+  test("p3-assess-craft-journal#craft-3: `countNoun` puts the noun in the count's face, which then needs no title and no second name; the face stays bare where no one asks", () => {
+    const { rerender } = render(<GroupHeading label="проход 1 · карта" count={12} noun={NOUNS.decision} countNoun />);
+    const count = () => document.querySelector("[data-slot=group-count]") as HTMLElement;
+    expect(count()).toHaveTextContent(/^12 решений$/);
+    expect(count()).not.toHaveAttribute("title");
+    expect(screen.queryByRole("img")).toBeNull();
+    rerender(<GroupHeading label="проход 1 · карта" count={59} shown={1} noun={NOUNS.decision} countNoun />);
+    expect(count()).toHaveTextContent(/^1 из 59 решений$/);
+    rerender(<GroupHeading label="проход 1 · карта" count={12} noun={NOUNS.decision} />);
+    expect(count()).toHaveTextContent(/^12$/);
+    expect(count()).toHaveAttribute("title", "12 решений");
+  });
+
+  test("p3-assess-craft-shell#craft-5, design-16: `level=\"text\"` draws the label as plain text — no heading before the page's own —, its look and its height the same", async () => {
+    const { container } = render(
+      <div>
+        <GroupHeading label="Открытые" count={3} noun={NOUNS.run} ground="shell" level={2} />
+        <GroupHeading label="Закрытые" count={66} noun={NOUNS.run} ground="shell" level="text" />
+      </div>,
+    );
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Открытые3"]);
+    const [heading, plain] = [...container.querySelectorAll<HTMLElement>("[data-slot=group-heading]")];
+    expect(plain).toHaveTextContent(/^Закрытые66$/);
+    expect(plain.lastElementChild?.firstElementChild?.tagName).toBe("DIV");
+    expect(plain.lastElementChild?.firstElementChild?.className).toBe(heading.lastElementChild?.firstElementChild?.className);
+    await applyStylesheet();
+    expect(usedBlockSize(plain)).toBe(GROUP_HEADING.height);
+  });
+
+  test("p3-assess-craft-shell#craft-7: a count that is a control takes a target of 24 × 24 px at least, and its heading stays 28 px", async () => {
+    const { container } = render(
+      <div>
+        <GroupHeading label="Ждут вас" count={2} noun={NOUNS.run} ground="shell" level={2} onCount={() => {}} />
+      </div>,
+    );
+    await applyStylesheet();
+    const s = getComputedStyle(screen.getByRole("button", { name: "2 прогона" }));
+    expect([s.minWidth, s.height]).toEqual(["24px", "24px"]);
+    expect(usedBlockSize(container.querySelector("[data-slot=group-heading]") as HTMLElement)).toBe(GROUP_HEADING.height);
+  });
+
+  test("p3-verdict-critic-craft-verdict-2#craft-verdict-1: a hit past the cut the line draws marks the row; the same hit inside a wider line does not", () => {
+    const solution = "фиксированный столбец берёт ширину по самому широкому обычному значению из карты `*_ORDINARY_VALUES` рядом со столбцами и по заголовку вместе с иконкой сортировки.";
+    const mark = (room: number, token: string) => {
+      const restore = lineRoom(room);
+      try {
+        const { container, unmount } = render(<ExpandRow name="Ширины столбцов" second={runLine(solution, { lead: "—" })} detail={solution} search={{ tokens: [token], shown: ["Ширины столбцов"] }} />);
+        const inside = container.querySelector("[data-slot=found-inside]") !== null;
+        unmount();
+        return inside;
+      } finally {
+        restore();
+      }
+    };
+    expect(mark(640, "столбцами")).toBe(true);
+    expect(mark(1200, "столбцами")).toBe(false);
+    // the words the cut keeps are on the row at both widths
+    expect(mark(640, "обычному")).toBe(false);
+  });
+
+  test("p3-assess-craft-conventions#craft-1: `openOnly` sets the rows a list has open at once", () => {
+    const { result } = renderHook(() => useOpenRows("3"));
+    act(() => result.current.openOnly(new Set(["1", "2", "3"])));
+    expect([...result.current.opened]).toEqual(["1", "2", "3"]);
+    act(() => result.current.openOnly(new Set()));
+    expect([...result.current.opened]).toEqual([]);
   });
 });
 

@@ -8,6 +8,7 @@ import { NOT_RECORDED } from "../../shared/states.ts";
 import { capital, count, NOUNS } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { Button } from "./button.tsx";
+import { MarginCell } from "./list.tsx";
 import type { Gender } from "./part-failed.tsx";
 import { StatusDot } from "./status-dot.tsx";
 
@@ -40,10 +41,10 @@ const NOT_FOUND: Record<Gender, string> = { m: "не найден", f: "не н�
 
 /** The objects a view lists by their number (a journal's decisions, a run's conventions): how the number is written —
  * a decision «#12», as its head, its range and the glossary write it (PRODUCT.md → Glossary: «решение #12»), a
- * convention its bare ordinal — the plural a range takes, and the genitive of «адрес <чего>». */
+ * convention its bare ordinal — and the genitive of «адрес <чего>». */
 export const NUMBERED = {
-  entry: { mark: "#", many: "решения", of: "решения" },
-  convention: { mark: "", many: "соглашения", of: "соглашения" },
+  entry: { mark: "#", of: "решения" },
+  convention: { mark: "", of: "соглашения" },
 } as const;
 
 export type NumberedKind = keyof typeof NUMBERED;
@@ -75,15 +76,18 @@ export function NotFound({ kind, id, start = false, highlight, className }: { ki
   );
 }
 
-/** The objects a list holds by count, with the noun the count agrees: the findings, the reports of «Отчёты». */
-const COUNTED = { finding: NOUNS.finding, report: NOUNS.report } as const;
+/** The objects a list holds by count, with the noun the count agrees: the findings, the reports of «Отчёты», the
+ * conventions, whose rows print no number a range could be matched to (conventions craft-3). */
+const COUNTED = { finding: NOUNS.finding, report: NOUNS.report, convention: NOUNS.convention } as const;
 
-/** What a list holds, in the form its kind is counted by — one builder per kind: a numbered list its first and last
- * number (null when it holds none), the findings and the reports their count, the units their ids. */
-export type Holds = { kind: NumberedKind; range: readonly [string, string] | null } | { kind: keyof typeof COUNTED; count: number } | { kind: "unit"; ids: readonly string[] };
+/** What a list holds, in a form its rows show — one builder per kind: the decisions, whose rows print their numbers,
+ * the first and the last (null when it holds none), the findings, the reports and the conventions their count, the
+ * units their ids. */
+export type Holds = { kind: "entry"; range: readonly [string, string] | null } | { kind: keyof typeof COUNTED; count: number } | { kind: "unit"; ids: readonly string[] };
 
-/** The plural a list of units takes before its ids. */
+/** The plural a list of units takes before its ids, and one of decisions before its range. */
 const UNITS_WORD = "юниты";
+const ENTRIES_WORD = "решения";
 
 /** A run's unit ids as ranges, the prefixes in the run's order: «u1–u32, f1–f10» — a range only over numbers that
  * follow one another, so a gap splits it («u1–u19, u21–u32» without u20), each end the id as the run writes it
@@ -118,8 +122,8 @@ function idRanges(ids: readonly string[]): string {
   return out.join(", ");
 }
 
-/** What the run holds, after a «не найдено»: «: в этом прогоне решения #1–#43», «: в этом прогоне соглашение 1»,
- * «: в этом прогоне 723 находки», «: в этом прогоне 98 отчётов», «: в этом прогоне юниты u1–u32, f1–f10»; nothing
+/** What the run holds, after a «не найдено»: «: в этом прогоне решения #1–#43», «: в этом прогоне решение #1»,
+ * «: в этом прогоне 26 соглашений», «: в этом прогоне 723 находки», «: в этом прогоне 98 отчётов», «: в этом прогоне юниты u1–u32, f1–f10»; nothing
  * when it holds none. */
 function heldText(holds: Holds): string {
   const lead = ": в этом прогоне ";
@@ -127,14 +131,14 @@ function heldText(holds: Holds): string {
   if (holds.kind === "unit") return holds.ids.length ? `${lead}${holds.ids.length === 1 ? OBJECT_WORDS.unit.word : UNITS_WORD} ${idRanges(holds.ids)}` : "";
   if (!holds.range) return "";
   const [first, last] = holds.range;
-  return `${lead}${first === last ? OBJECT_WORDS[holds.kind].word : NUMBERED[holds.kind].many} ${numberRange(holds.kind, first, last)}`;
+  return `${lead}${first === last ? OBJECT_WORDS.entry.word : ENTRIES_WORD} ${numberRange("entry", first, last)}`;
 }
 
 /** The one line for an address its list does not hold: «Решение #99 не найдено: в этом прогоне решения #1–#43.»,
  * «Находка … не найдена: в этом прогоне 723 находки.», «Юнит u99 не найден: в этом прогоне юниты u1–u32, f1–f10.» */
-export function missingText(kind: NumberedKind, id: string, range: readonly [string, string] | null): string;
+export function missingText(kind: "entry", id: string, range: readonly [string, string] | null): string;
 export function missingText(holds: Holds, id: string): string;
-export function missingText(of: NumberedKind | Holds, id: string, range: readonly [string, string] | null = null): string {
+export function missingText(of: "entry" | Holds, id: string, range: readonly [string, string] | null = null): string {
   const holds: Holds = typeof of === "string" ? { kind: of, range } : of;
   return `${notFoundText(holds.kind, id, { start: true })}${heldText(holds)}.`;
 }
@@ -142,17 +146,25 @@ export function missingText(of: NumberedKind | Holds, id: string, range: readonl
 /** The word of the way out of a «не найдено» line. */
 export const CLOSE = "Закрыть";
 
-export type MissingLineProps = Holds & { id: string; onClose: () => void; slot: string; className?: string };
+export type MissingLineProps = Holds & {
+  id: string;
+  onClose: () => void;
+  slot: string;
+  /** The line stands in a list on the margin («Журнал», «Соглашения»): it opens with the list's margin cell, its text
+   * on the rows' content edge, as `ListCaption` does. */
+  margin?: boolean;
+  className?: string;
+};
 
 /** An address that names an object its list does not hold (ux 1: what went wrong, what the run holds, the way out):
  * «Решение #99 не найдено: в этом прогоне решения #1–#43.» and «Закрыть», which the caller turns into dropping the
  * address and focusing its list. One line, so it sits in a reserved one: the sentence truncates, whole in its title,
  * and «Закрыть» keeps its box. A polite status, so a screen reader hears it once. The sentence reads in one ink:
  * here «не найден» is the news, not an absent value, so what is missing is as loud as what the run holds (craft-15). */
-export function MissingLine({ id, onClose, slot, className, ...holds }: MissingLineProps) {
+export function MissingLine({ id, onClose, slot, margin = false, className, ...holds }: MissingLineProps) {
   const of = holds as Holds;
-  return (
-    <p role="status" data-slot={slot} className={cn("m-0 flex max-w-measure min-w-0 items-baseline gap-x-2", className)}>
+  const line = (
+    <>
       <span data-slot="missing-sentence" className="min-w-0 truncate text-foreground" title={missingText(of, id)}>
         <NotFound kind={of.kind} id={id} start className="text-foreground" />
         {heldText(of)}.
@@ -160,6 +172,18 @@ export function MissingLine({ id, onClose, slot, className, ...holds }: MissingL
       <Button variant="ghost" size="xs" className="shrink-0" onClick={onClose}>
         {CLOSE}
       </Button>
+    </>
+  );
+  if (margin)
+    return (
+      <p role="status" data-slot={slot} className={cn("m-0 flex h-7 min-w-0", className)}>
+        <MarginCell />
+        <span className="flex max-w-measure min-w-0 flex-1 items-baseline gap-x-2 pt-1 pr-3 pl-2">{line}</span>
+      </p>
+    );
+  return (
+    <p role="status" data-slot={slot} className={cn("m-0 flex max-w-measure min-w-0 items-baseline gap-x-2", className)}>
+      {line}
     </p>
   );
 }

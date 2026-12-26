@@ -8,6 +8,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
 import { MissingLine, missingText, NotFound, notFoundText, numberRange } from "./absent.tsx";
 import { AddressMenu, addressWhat, itemName } from "./address.tsx";
 import { revealIn, SCROLLER, useReveal } from "./reveal.ts";
@@ -293,19 +294,38 @@ describe("p2-verdict-critic-craft-verdict-3#craft-5: one «не найдено»
   test("the line's words: the range the run holds, agreed; no range when the list is empty", () => {
     expect(missingText("entry", "999", ["1", "143"])).toBe("Решение #999 не найдено: в этом прогоне решения #1–#143.");
     expect(words(missingText("entry", "999", ["1", "143"]))).toBe(9);
-    expect(missingText("convention", "99", ["1", "26"])).toBe("Соглашение 99 не найдено: в этом прогоне соглашения 1–26.");
-    expect(words(missingText("convention", "99", ["1", "26"]))).toBe(9);
+    // p3-assess-craft-conventions#craft-3: no row prints a convention's number, so the run's are counted, never ranged
+    expect(missingText({ kind: "convention", count: 26 }, "99")).toBe("Соглашение 99 не найдено: в этом прогоне 26 соглашений.");
+    expect(words(missingText({ kind: "convention", count: 26 }, "99"))).toBe(9);
+    expect(missingText({ kind: "convention", count: 1 }, "9")).toBe("Соглашение 9 не найдено: в этом прогоне 1 соглашение.");
     expect(missingText("entry", "7", ["1", "1"])).toBe("Решение #7 не найдено: в этом прогоне решение #1.");
-    expect(missingText("convention", "9", null)).toBe("Соглашение 9 не найдено.");
+    expect(missingText({ kind: "convention", count: 0 }, "9")).toBe("Соглашение 9 не найдено.");
+  });
+
+  test("p3-assess-craft-journal#craft-5, design-7: `margin` opens the line with the list's own margin cell, its text on the rows' content edge, 28 px as before; without it the line is as it was", async () => {
+    render(
+      <div>
+        <MissingLine margin kind="entry" id="999" range={["1", "143"]} onClose={() => {}} slot="on-margin" />
+        <MissingLine kind="finding" id="x#none-1" count={723} onClose={() => {}} slot="plain" />
+      </div>,
+    );
+    const line = document.querySelector("[data-slot=on-margin]") as HTMLElement;
+    expect(line.firstElementChild).toHaveAttribute("data-slot", "list-margin");
+    expect(line.firstElementChild).toHaveClass("w-margin", "border-r", "border-rule");
+    expect(line).toHaveTextContent(/^Решение #999 не найдено: в этом прогоне решения #1–#143\.\s*Закрыть$/);
+    expect(document.querySelector("[data-slot=plain] [data-slot=list-margin]")).toBeNull();
+    await applyStylesheet();
+    expect(usedBlockSize(line)).toBe(28);
+    expect(getComputedStyle(line.lastElementChild as HTMLElement).paddingLeft).toBe("8px");
   });
 
   test("MissingLine: a polite status with the id in mono, then «Закрыть», which is the caller's way out", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    renderUi(<MissingLine kind="convention" id="99" range={["1", "26"]} onClose={onClose} slot="convention-missing" />);
+    renderUi(<MissingLine kind="convention" id="99" count={26} onClose={onClose} slot="convention-missing" />);
     const line = document.querySelector("[data-slot=convention-missing]") as HTMLElement;
     expect(line).toHaveAttribute("role", "status");
-    expect(line).toHaveTextContent(/^Соглашение 99 не найдено: в этом прогоне соглашения 1–26\.\s*Закрыть$/);
+    expect(line).toHaveTextContent(/^Соглашение 99 не найдено: в этом прогоне 26 соглашений\.\s*Закрыть$/);
     expect(line.querySelector("[data-slot=not-found] .font-mono")).toHaveTextContent(/^99$/);
     await user.click(within(line).getByRole("button", { name: "Закрыть" }));
     expect(onClose).toHaveBeenCalledOnce();

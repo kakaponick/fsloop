@@ -19,7 +19,7 @@ export { FieldCap, type FieldCapProps } from "./field-cap.tsx";
 export { InToolbar } from "./in-toolbar.ts";
 export { ScrollBox, type CueEdge, type ScrollBoxProps } from "./overflow-cue.tsx";
 export { Fold, FoldTrigger, useFold, type FoldProps } from "./fact-list.tsx";
-export { flatItem, FlatList, focusListStop, type FlatListProps } from "./flat-list.tsx";
+export { flatItem, FlatList, focusListStop, listStop, type FlatListProps } from "./flat-list.tsx";
 export { useAnnounce } from "./announce.ts";
 export { FrameStrip, FrameThumb, FrameViewer, THUMB, WHEEL_GESTURE_GAP, type Frame } from "./frames.tsx";
 export { ListPopover, type ListPopoverProps } from "./list-popover.tsx";

@@ -12,16 +12,17 @@ import { join } from "node:path";
 import { settle } from "@ui-sdk/core/testing";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import type { Convention } from "../../../shared/model.ts";
-import { FOUND_INSIDE, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
+import { FOUND_INSIDE, glossaryLines, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
 import { applyStylesheet, leftEdge, SCROLLBAR, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { rowLine } from "@/ui";
 import { drawnWidth, lineRoom } from "../../ui/line-testing.ts";
+import { observeResizes } from "../../ui/resize-testing.ts";
 import { conventionPath, ConventionsView, copiedWhat, emptyFor, partsOf, placesOf, SEARCH } from "./index.tsx";
-import { groupTitle, LABELS, LAW_NAMES, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
+import { checkName, CONVENTION_GLOSSARY, LABELS, LAW_NAMES, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
 
 const N = 40;
 const SMALL = 24;
@@ -31,6 +32,8 @@ afterAll(() => fx.close());
 const run = loadedRun(fx, N, KEY);
 
 const scroller = () => document.querySelector("[data-slot=conventions-scroll]") as HTMLElement;
+/** What the scroller scrolls: the scroll area's content part (`ScrollBox`). */
+const content = () => scroller().firstElementChild as HTMLElement;
 const rows = () => [...scroller().querySelectorAll<HTMLElement>("[data-convention]")];
 const row = (n: number) => scroller().querySelector(`[data-convention="${n}"]`) as HTMLElement;
 const loaded = (count = 26) => waitFor(() => expect(rows()).toHaveLength(count), { timeout: 4000 });
@@ -102,7 +105,7 @@ describe("«Соглашения» as an index of conventions", () => {
     // the run header with its tabs takes at most 230 px at 1440 (src/app/runpage.test.tsx → design-17)
     const list = 900 - 230 - px(v.paddingTop) - px(v.paddingBottom) - 2 * px(v.rowGap) - toolbar - status;
     // f24 craft-1: no caption above the rows — the list opens on its group's heading
-    expect(scroller().querySelector(":scope > [data-slot=list-caption]")).toBeNull();
+    expect(content().querySelector(":scope > [data-slot=list-caption]")).toBeNull();
     const head = usedBlockSize(heading("p1-decompose-design-check")) as number;
     expect(head).toBe(GROUP_HEADING.height);
     const step = 44 + px(getComputedStyle(row(1).closest("li") as HTMLElement).borderBottomWidth);
@@ -196,8 +199,8 @@ describe("«Соглашения» as an index of conventions", () => {
     expect(within(h).getByRole("heading", { level: 3 })).toHaveTextContent(/^Соглашения проверки дизайна, проход 1$/);
     const link = within(h).getByRole("link", { name: "проверки дизайна, проход 1" });
     expect(within(h).getAllByRole("link")).toHaveLength(1);
-    expect(groupTitle(1)).toBe("Соглашения проверки дизайна, проход 1");
-    expect(groupTitle(null)).toBe("Соглашения проверки дизайна");
+    // a check outside any pass: «Соглашения проверки дизайна»
+    expect(checkName(null)).toBe("проверки дизайна");
     expect(link).toHaveAttribute("href", runPath(KEY, { view: "reports", report: "p1-decompose-design-check" }));
     expect(link).not.toHaveAttribute("title");
     expect(within(h).getByRole("heading", { level: 3 })).toBeInTheDocument();
@@ -221,15 +224,18 @@ describe("«Соглашения» as an index of conventions", () => {
   test("f24 craft-1: no caption — the rows show what opening does (the chevron); an unknown convention's line first in the list's scroller", async () => {
     renderOver(fx, run, at("99"), ConventionsView);
     // a caption of the list's own; the line of a check that recorded none stays in its group
-    expect(scroller().querySelector(":scope > [data-slot=list-caption]")).toBeNull();
-    expect(scroller().firstElementChild).toHaveAttribute("data-slot", "convention-missing");
+    expect(content().querySelector(":scope > [data-slot=list-caption]")).toBeNull();
+    expect(content().firstElementChild).toHaveAttribute("data-slot", "convention-missing");
     // p2-assess craft-5: one concept, one word — the open row's block and the search's placeholder both say «место в коде»
     expect(LABELS).toEqual({ example: "Место в коде", rule: "Правило" });
     expect(SEARCH_PLACEHOLDER).toBe("Текст соглашения, место в коде, правило");
     await applyStylesheet();
-    // the not-found line's text starts on the rows' content edge, after the margin
+    // p3-assess-craft-journal#craft-5: the not-found line opens with the list's margin cell, its rule running on, and
+    // its text starts on the rows' content edge, after it
     const line = scroller().querySelector("[data-slot=convention-missing]") as HTMLElement;
-    expect(leftEdge(line, scroller()) + px(getComputedStyle(line).paddingLeft)).toBe(32);
+    expect(leftEdge(line, scroller())).toBe(0);
+    expect(line.firstElementChild).toHaveAttribute("data-slot", "list-margin");
+    expect(px(getComputedStyle(line.lastElementChild as HTMLElement).paddingLeft)).toBe(8);
   });
 
   test("design-5: Enter and a click open a row in place — the solution whole, then «Пример» and «Правило», as running text; several rows stay open", async () => {
@@ -521,7 +527,7 @@ describe("the address, the search and the states", () => {
     const user = userEvent.setup({ delay: null });
     const view = renderOver(fx, run, at("99"), ConventionsView);
     const missing = document.querySelector("[data-slot=convention-missing]") as HTMLElement;
-    expect(missing).toHaveTextContent(/^Соглашение 99 не найдено: в этом прогоне соглашения 1–26\.\s*Закрыть$/);
+    expect(missing).toHaveTextContent(/^Соглашение 99 не найдено: в этом прогоне 26 соглашений\.\s*Закрыть$/);
     expect(rows()).toHaveLength(26);
     await user.click(within(missing).getByRole("button", { name: "Закрыть" }));
     expect(document.querySelector("[data-slot=convention-missing]")).toBeNull();
@@ -602,7 +608,10 @@ describe("the address, the search and the states", () => {
     const errors = [...run.errors, { file: "reports/p1-decompose-design-check.md", cause: "файла нет" }];
     renderOver(fx, { ...run, launches, errors, conventions: run.conventions.filter((c) => c.launch !== "p1-decompose-design-check") }, PATH, ConventionsView);
     const group = heading("p1-decompose-design-check").parentElement as HTMLElement;
-    expect(within(group).getByRole("alert")).toHaveTextContent("Отчёт p1-decompose-design-check.md не прочитан: файла нет");
+    const alert = within(group).getByRole("alert");
+    expect(alert).toHaveTextContent("Отчёт p1-decompose-design-check.md не прочитан: файла нет");
+    // it stands on the list's margin as the rows do, never placed by hand (p3-assess-craft-journal#craft-5)
+    expect(alert.previousElementSibling).toHaveAttribute("data-slot", "list-margin");
     expect(group).not.toHaveTextContent(NONE_WRITTEN);
     // p1-review-critic-code-2#code-40: the heading's unknown-count form — its box kept, empty — never a call site
     // reaching into the heading's internals
@@ -618,6 +627,91 @@ describe("the address, the search and the states", () => {
     renderOver(fx, { ...small, source: "live", launches: [], conventions: [], errors }, runPath(keyOf(SMALL), { view: "conventions" }), ConventionsView);
     expect(screen.getByRole("alert")).toHaveTextContent("Список соглашений не прочитан: EISDIR: illegal operation on a directory, read");
     expect(screen.queryByText("В этом прогоне не было проверки дизайна")).toBeNull();
+  });
+});
+
+describe("u28: a set read in one go", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  test("p3-assess-craft-conventions#craft-1: «Развернуть все соглашения» opens every row the list shows and «Свернуть все соглашения» closes them; under a search, the rows it keeps", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderOver(fx, run, PATH, ConventionsView);
+    expect([...document.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["search", "expand-all"]);
+    await user.click(screen.getByRole("button", { name: "Развернуть все соглашения" }));
+    await act(settle);
+    expect(rows().filter((r) => r.getAttribute("aria-expanded") === "true")).toHaveLength(26);
+    expect(panel(26)?.querySelector("[data-slot=convention-solution]")).toHaveTextContent("one solution for every brief");
+    await user.click(screen.getByRole("button", { name: "Свернуть все соглашения" }));
+    await act(settle);
+    expect(rows().filter((r) => r.getAttribute("aria-expanded") === "true")).toHaveLength(0);
+    view.unmount();
+    writePref(`table:conventions:run:${KEY}`, { filters: {}, search: "part-1" });
+    renderOver(fx, run, PATH, ConventionsView);
+    const kept = rows().length;
+    expect(kept).toBeLessThan(26);
+    await user.click(screen.getByRole("button", { name: "Развернуть все соглашения" }));
+    await act(settle);
+    expect(rows().map((r) => r.getAttribute("aria-expanded"))).toEqual(Array.from({ length: kept }, () => "true"));
+  });
+
+  test("p3-assess-craft-conventions#craft-2: one glossary, on the word «Соглашения» of the first heading shown — what a convention is and who writes them —, the link to the report beside it; no later heading carries one", async () => {
+    const user = userEvent.setup({ delay: null });
+    const split = run.conventions.map((c) => (c.n > 20 ? { ...c, launch: "p2-decompose-design-check", stage: "p2-decompose" } : c));
+    renderOver(fx, { ...run, conventions: split }, PATH, ConventionsView);
+    const first = heading("p1-decompose-design-check");
+    const term = within(first).getByRole("button", { name: "Соглашения" });
+    expect([...document.querySelectorAll("[data-slot=glossary-term]")]).toEqual([term]);
+    expect(term.querySelector("a")).toBeNull();
+    expect(within(first).getByRole("link", { name: "проверки дизайна, проход 1" })).toBeInTheDocument();
+    expect(within(first).getByRole("heading", { level: 3 })).toHaveTextContent(/^Соглашения проверки дизайна, проход 1/);
+    expect(heading("p2-decompose-design-check")).toHaveTextContent(/^Соглашения проверки дизайна, проход 2/);
+    await user.tab();
+    act(() => term.focus());
+    const tip = await screen.findByRole("tooltip");
+    // PRODUCT.md → Glossary «соглашение прогона»: a design decision the design check fixed once for every unit
+    expect([...tip.querySelectorAll("span")].map((s) => s.textContent)).toEqual([
+      "соглашение — решение по дизайну, принятое один раз для всех юнитов прогона",
+      "проверка дизайна — до начала работы агент сверяет задания юнитов друг с другом",
+    ]);
+    expect(glossaryLines(CONVENTION_GLOSSARY)).toHaveLength(2);
+  });
+
+  test("p3-verdict-critic-craft-verdict-2#craft-verdict-1: a convention the search keeps for a word past its line's cut says so at 900, where the line is cut before it, and not at 1440, where the line draws it", () => {
+    // tga/a098a7d4 reports/p1-decompose-design-check.md, «Ширины столбцов по умолчанию на 1280», as written
+    const wide: Convention = { ...base, n: 2, pattern: "Ширины столбцов по умолчанию на 1280", solution: "фиксированный столбец берёт ширину по самому широкому обычному значению из карты `*_ORDINARY_VALUES` рядом со столбцами и по заголовку вместе с иконкой сортировки. Ширина без запаса сверх этого, иначе на 1440 остаются пустые полосы." };
+    writePref(`table:conventions:run:${KEY}`, { filters: {}, search: "столбцами" });
+    const ROW_EDGE = 24 + 8 + 12;
+    const room = { 1440: 1440 - 320 - SCROLLBAR - 2 * 24 - ROW_EDGE, 900: 900 - SCROLLBAR - 2 * 16 - ROW_EDGE };
+    for (const width of [900, 1440] as const) {
+      const restore = lineRoom(room[width]);
+      const view = renderOver(fx, { ...run, conventions: [wide] }, PATH, ConventionsView);
+      expect(lines(row(2))[1].querySelector("mark[data-slot=hit]") !== null, `${width}`).toBe(width === 1440);
+      expect(row(2).querySelector("[data-slot=found-inside]") !== null, `${width}`).toBe(width === 900);
+      view.unmount();
+      restore();
+    }
+  });
+
+  test("p3-assess-craft-journal#craft-4: while rows run past the list's edge its bottom wears the overflow cue; at the end it is gone; drawn over the list, it takes no height", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.slot === "conventions-scroll" ? 500 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.dataset.slot === "conventions-scroll" ? 28 + 26 * 44 : 0;
+    });
+    const { report } = observeResizes();
+    renderOver(fx, run, PATH, ConventionsView);
+    report();
+    await applyStylesheet();
+    const cue = document.querySelector("[data-slot=overflow-cue][data-cue-edge=bottom]") as HTMLElement;
+    expect(getComputedStyle(cue).visibility).toBe("visible");
+    expect(getComputedStyle(cue).position).toBe("absolute");
+    scroller().scrollTop = 28 + 26 * 44 - 500;
+    fireEvent.scroll(scroller());
+    await waitFor(() => expect(getComputedStyle(cue).visibility).toBe("hidden"));
   });
 });
 

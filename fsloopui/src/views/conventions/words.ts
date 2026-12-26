@@ -2,13 +2,20 @@
 // `shared/states.ts`; a convention's noun from `shared/text.ts`.
 import { STAGE_WORDS } from "../../../shared/states.ts";
 import type { Forms } from "../../../shared/text.ts";
+import type { GlossaryEntry } from "@/ui";
 
-/** A group's heading opens on what its rows are — the list the operator is on, plain text. */
+/** A group's heading opens on what its rows are — the list the operator is on; on the first heading shown the word
+ * carries the set's one glossary. */
 export const GROUP_LEAD = "Соглашения";
+/** What a convention is and who writes it (PRODUCT.md → Glossary «соглашение прогона»; conventions craft-2). */
+export const CONVENTION_GLOSSARY: readonly GlossaryEntry[] = [
+  { value: "соглашение", meaning: "решение по дизайну, принятое один раз для всех юнитов прогона" },
+  { value: "проверка дизайна", meaning: "до начала работы агент сверяет задания юнитов друг с другом" },
+];
+/** The rows' noun for «Развернуть все …» and «Свернуть все …». */
+export const ALL_ROWS = "соглашения";
 /** Then where they come from: the design check, the link to its report (craft-3) — «проверки дизайна, проход 1». */
 export const checkName = (pass: number | null): string => (pass === null ? "проверки дизайна" : `проверки дизайна, проход ${pass}`);
-/** The heading whole (craft-4): «Соглашения проверки дизайна, проход 1». */
-export const groupTitle = (pass: number | null): string => `${GROUP_LEAD} ${checkName(pass)}`;
 /** A check that recorded none: the fact, no cause the view cannot know (craft-8). */
 export const NONE_WRITTEN = "Эта проверка дизайна соглашений не записала.";
 
