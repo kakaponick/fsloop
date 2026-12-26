@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, describe, test } from "node:test";
@@ -1325,6 +1325,85 @@ describe("the skill's own files", () => {
     // debug.md is fsloop-debug's own, the orchestrator never reads it.
     const beside = readdirSync(here).filter((f) => f.endsWith(".md") && f !== "SKILL.md" && f !== "debug.md");
     for (const file of beside) assert.ok(rows.includes(file), `${file} is in the folder and not in the table`);
+  });
+});
+
+describe("update", () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const box = mkdtempSync(join(tmpdir(), "fsl-update-"));
+  after(() => rmSync(box, { recursive: true, force: true }));
+  const git = (cwd, ...args) => {
+    const r = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false", ...args], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  const upstream = join(box, "upstream");
+  const clone = join(box, "clone");
+  const claude = join(box, "claude");
+  const release = (file, text) => {
+    writeFileSync(join(upstream, file), text);
+    git(upstream, "add", "-A");
+    git(upstream, "commit", "-qm", `change ${file}`);
+    return git(upstream, "rev-parse", "--short", "HEAD");
+  };
+  const update = (dir = clone) => {
+    const r = spawnSync(process.execPath, [join(dir, "skills", "fsloop", "fsl.mjs"), "update"], { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: claude } });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim().split(/\r?\n/);
+  };
+
+  mkdirSync(upstream);
+  git(upstream, "init", "-q", "-b", "main");
+  for (const part of ["install.mjs", "agents", "hooks", "skills/fsloop-audit", "skills/fsloop/fsl.mjs", "skills/fsloop/SKILL.md"]) cpSync(join(root, part), join(upstream, part), { recursive: true });
+  const first = release("README.md", "one\n");
+  git(box, "clone", "-q", upstream, clone);
+
+  test("a clone at its upstream stays, one behind is brought up and installed", () => {
+    assert.deepEqual(update(), [`fsloop ${first} — current`]);
+
+    const second = release("README.md", "two\n");
+    const lines = update();
+    assert.equal(lines[0], `fsloop ${first} → ${second} — updated`);
+    assert.ok(!lines.some((l) => l.startsWith("changed: ")), "SKILL.md did not change");
+    assert.ok(existsSync(join(claude, "skills", "fsloop", "SKILL.md")), "the installer linked the skill");
+    assert.match(readFileSync(join(claude, "settings.json"), "utf8"), /spike-guard/);
+
+    const third = release("skills/fsloop/SKILL.md", "new rules\n");
+    assert.deepEqual(update(), [`fsloop ${second} → ${third} — updated`, `changed: ${join(clone, "skills", "fsloop", "SKILL.md")}`]);
+  });
+
+  test("work in the clone is never touched: an edit in the way, a commit of its own, no upstream", () => {
+    const at = git(clone, "rev-parse", "--short", "HEAD");
+    release("README.md", "three\n");
+    writeFileSync(join(clone, "README.md"), "mine\n");
+    assert.match(update()[0], new RegExp(`^fsloop ${at} — not updated: git merge: .*README\\.md`));
+    assert.equal(readFileSync(join(clone, "README.md"), "utf8"), "mine\n");
+
+    git(clone, "commit", "-qam", "mine");
+    const mine = git(clone, "rev-parse", "--short", "HEAD");
+    assert.match(update()[0], new RegExp(`^fsloop ${mine} — not updated: git merge: .*fast-forward`));
+
+    git(clone, "checkout", "-q", "--detach");
+    assert.match(update()[0], /— not updated: git merge: /);
+    assert.equal(git(clone, "rev-parse", "--short", "HEAD"), mine);
+  });
+
+  test("an unreachable repository leaves the version installed", () => {
+    const lone = join(box, "lone");
+    git(box, "clone", "-q", upstream, lone);
+    git(lone, "remote", "set-url", "origin", join(box, "gone"));
+    assert.match(update(lone)[0], /— not updated: git fetch: /);
+  });
+
+  test("a copy inside a project never pulls the project", () => {
+    const project = join(box, "project");
+    git(box, "clone", "-q", upstream, project);
+    cpSync(join(project, "skills"), join(project, ".claude", "skills"), { recursive: true });
+    const at = git(project, "rev-parse", "HEAD");
+    release("README.md", "four\n");
+    const r = spawnSync(process.execPath, [join(project, ".claude", "skills", "fsloop", "fsl.mjs"), "update"], { encoding: "utf8", env: { ...process.env, CLAUDE_CONFIG_DIR: claude } });
+    assert.match(r.stdout, /not updated: .*is not in a clone of fsloop/);
+    assert.equal(git(project, "rev-parse", "HEAD"), at);
   });
 });
 

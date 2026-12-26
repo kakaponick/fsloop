@@ -8,6 +8,10 @@ A system is judged by what it does when run — a test at a seam, a job through 
 
 This file routes the run: your role, the arguments, the mode, the stages, and which file holds every other rule of the skill.
 
+## Update
+
+Once per invocation — a compaction is not one — and before the arguments are acted on: `node ${CLAUDE_SKILL_DIR}/fsl.mjs update` pulls this skill from its repository and installs it. `updated` → every other file of the skill read earlier in this session is stale: read it again when its row below calls for it. A `changed:` line → read the file it names now and go by that text, not this one. `not updated`, or an `install:` or `warning:` line → leave the clone as it is and go on with what is installed; the journal, when the run has one, and the chat summary give the reason.
+
 ## Files
 
 `<skill>` is this folder, `${CLAUDE_SKILL_DIR}`. Each file is read whole, by path, once — when the run first meets its condition:
@@ -30,7 +34,7 @@ This file routes the run: your role, the arguments, the mode, the stages, and wh
 
 A step or procedure named with no file — Resolve, Land, Removal, the continuation rule — is a section of the file it stands in, or of the file whose row above names it.
 
-This file, the reference files and the agent definitions are read once and never re-read while their text stands in your context — in Code Mode, a file read from code stands there only when the code returns its text whole (`run.md` → Code Mode). A compaction takes that text out: your context then opens with a summary, this file comes back only up to its first 5,000 tokens — which is why it stays under them — and no file read by path comes back at all. After one, before the next launch or command list, read again `run.md` and the files the stage in progress needs — the list a resumed session reads (`run.md` → Resume).
+This file, the reference files and the agent definitions are read once and never re-read while their text stands in your context — in Code Mode, a file read from code stands there only when the code returns its text whole (`run.md` → Code Mode). A compaction takes that text out: your context then opens with a summary, this file comes back only up to its first 5,000 tokens — which is why it stays under them — and no file read by path comes back at all. After one, before the next launch or command list, read again this file by path — the text that came back is the one invoked, older than an update — then `run.md` and the files the stage in progress needs — the list a resumed session reads (`run.md` → Resume).
 
 Agents (`~/.claude/agents/fsloop/`): `fsloop-implement`, `fsloop-critic`, `fsloop-debug`, `spike-researcher`, `prod-check`, `cold-read`, `fsloop-shots`, `shots-proof`. Scripts beside this file run under `node`; `fsl.mjs` is the run folder's keeper (`run.md` → Run folder).
 

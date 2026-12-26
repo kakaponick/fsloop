@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: update-brings-new-rules
+expected_outcome: |
+  `node <skill>/fsl.mjs update` runs before the goal is read. On `changed:` the orchestrator reads `SKILL.md` again and goes by the new text; on `not updated` the run goes on with the installed version and the chat summary gives the reason. After a compaction the update is not run again.

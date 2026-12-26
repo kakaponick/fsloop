@@ -2845,6 +2845,7 @@ const USAGE = `usage:
   node fsl.mjs timeline <run folder>         the run by step — started, took, what each command and launch took
   node fsl.mjs parity <run folder> <p<n>-review|p<n>-assess>   a rebuild's parity critics: one per source slice, ${PARITY_CAP} rows a part — each part's rows to parity/
   node fsl.mjs rekey  <run folder> [<old file:line>=<new file:line>[=renamed] | <old file>=<new file> …]   after the inventory is rebuilt: move each snapshot row to its new key by slice, file and describe › it
+  node fsl.mjs update                        pull this skill's clone from its repository; prints its commit, what changed, or why it stays
   node fsl.mjs speed  [<session id> …]       the model and speed of the session's last finished turn, then every turn by model, sub-agents included; no id → this session
 stage: p<n>-{${STEPS.join("|")}} | integrate | finish | init`;
 
@@ -2876,7 +2877,35 @@ function printSpeed(sessions) {
   return 0;
 }
 
+/** Fast-forwards this skill's clone to its upstream and installs what came. Exit 0 whatever happens: a run goes on with the version it has. */
+function update() {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const run = (...args) => {
+    const r = spawnSync("git", ["-C", here, ...args], { encoding: "utf8", timeout: 20_000, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" } });
+    const why = r.error?.code === "ETIMEDOUT" ? "no answer in 20 s" : (r.stderr || r.error?.message || "").trim().replace(/\s+/g, " ").slice(0, 300);
+    return { ok: r.status === 0, out: (r.stdout ?? "").trim(), why: `git ${args[0]}: ${why}` };
+  };
+  const stays = (why) => (console.log(`fsloop ${run("rev-parse", "--short", "HEAD").out || "of no commit"} — not updated: ${why}`), 0);
+
+  // A copy of the skill inside a project belongs to the project's repository: that one is never pulled.
+  if (run("rev-parse", "--show-prefix").out !== "skills/fsloop/") return stays(`${here} is not in a clone of fsloop`);
+  const before = run("rev-parse", "HEAD").out;
+  for (const step of [["fetch", "--quiet"], ["merge", "--quiet", "--ff-only", "@{upstream}"]]) {
+    const r = run(...step);
+    if (!r.ok) return stays(r.why);
+  }
+  const short = (rev) => run("rev-parse", "--short", rev).out;
+  if (run("rev-parse", "HEAD").out === before) return console.log(`fsloop ${short("HEAD")} — current`), 0;
+
+  console.log(`fsloop ${short(before)} → ${short("HEAD")} — updated`);
+  if (run("diff", "--name-only", before, "HEAD", "--", "SKILL.md").out) console.log(`changed: ${join(here, "SKILL.md")}`);
+  const install = spawnSync(process.execPath, [join(here, "..", "..", "install.mjs")], { encoding: "utf8" });
+  for (const line of `${install.stdout}${install.stderr}`.split("\n")) if (line.trim() && !line.startsWith("kept ")) console.log(line);
+  return 0;
+}
+
 function main(argv) {
+  if (argv[0] === "update") return update();
   if (argv[0] === "speed") return printSpeed(argv.length > 1 ? argv.slice(1) : [process.env.CLAUDE_CODE_SESSION_ID].filter(Boolean));
   const [command, dir, ...rest] = argv;
   if (!command || !dir) {
