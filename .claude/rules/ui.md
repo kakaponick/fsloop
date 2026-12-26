@@ -119,3 +119,13 @@ Run 00558d48:
 - **«Свернуть все <noun>»** — one table-kit part, an icon-only 28 px button always in its box, blocked with «Нет открытых строк — откройте строку» — `fsloopui/src/table/collapse-all.tsx` (`CollapseAll`) — `ui` → Blocked action. A flat list of expanding rows takes `ExpandAll` in its place: it opens every row the search keeps, closes them all while any is open, and is never blocked — `fsloopui/src/table/expand-all.tsx` — `ux 6`.
 - **A button drawn as a link** — `LinkButton` of `@/ui`, underlined at rest in regular weight; its underline `LINK_LOOK` is the one link look every link part reads; a jump inside the report reader is such a button calling `revealIn`, never a `#hash` — `fsloopui/src/ui/link-button.tsx` — Conventions 12; `code` → No duplication.
 - **A released box folds back** — «свернуть» returns it to its held height — `fsloopui/src/ui/clamp.tsx` — Strict 1.
+
+Run a64b4978:
+
+- **A part that would say one thing on every row** — a closed run leaves the column, the «Вид» or the part out of the set the view opens with (`useState(() => …)` over the keys), never `hidden: true`, which is stored for every run; an open run draws every column a live change can fill — `fsloopui/src/views/units/columns.tsx` (`columnsFor`) — Strict 1; `ux 2`.
+- **A press on a glossary term** — keeps its glossary open and does nothing else. In a sortable header the term is the one Tab stop: Enter and Space on it sort, the pointer sorts by the icon — `fsloopui/src/ui/tooltip.tsx` (`GlossaryTooltip`) — `ui` → Glossary, Keyboard.
+- **A cause that is missing** — not on record: «причина не записана» (`NO_REASON`), last on its line; under a label that already says «причина», «не записано». A failed read or write always has its cause: `partFailedText`, then the way out at its own width — `fsloopui/src/app/words.ts`, `fsloopui/src/ui/part-failed.tsx` — Conventions 4, 14.
+- **Asking the operator to act in the session** — a verb and its object, then «в сессии прогона», last, which copies the session's id; the cause before it truncates, the ask never does; a closed run asks nothing — `fsloopui/src/ui/list.tsx` (`AskAfter`), `fsloopui/src/app/run-session.tsx` (`InRunSession`) — `ux 1`, `ux 3`.
+- **A group heading's count** — the bare number; with its noun only where the rows' right column prints numbers of its own («Журнал») — `fsloopui/src/ui/list.tsx` (`GroupHeading`) — Copy 3.
+- **What an open row's detail repeats** — only a text its row cuts, the cut measured on the cell as the row opens — `fsloopui/src/table/cell-cut.tsx` (`createCellCuts`) — `ux 2`; `ui` → Truncation.
+- **Tabs and the region they change** — the region is `CountTabsContent` inside `CountTabs`, with the tab's value — `fsloopui/src/app/run-page.tsx` — Components 2.
