@@ -3,7 +3,7 @@
 // the toolbar's right cluster, an icon-only 28 px button. With no row open it opens every row the list draws; with any
 // open it closes them all, as the tables' `CollapseAll` does. Its name says what the next press does. A list that
 // draws no row — a search that keeps none — leaves it nothing to do: its box stays, empty (Strict 1).
-import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
+import { ListChevronsDownUpIcon, ListChevronsUpDownIcon } from "lucide-react";
 import { useEffect, useRef, type RefObject } from "react";
 import { GROUP_HEADING, Hint, listStop } from "@/ui";
 import { collapseAllLabel } from "./collapse-all.tsx";
@@ -69,7 +69,7 @@ export function ExpandAll({ what, rows, opened, onChange, list }: ExpandAllProps
       {rows.length > 0 && (
         <Hint label={label}>
           <KitButton size="icon-sm" aria-label={label} onClick={press}>
-            {open ? <ChevronsDownUpIcon aria-hidden="true" /> : <ChevronsUpDownIcon aria-hidden="true" />}
+            {open ? <ListChevronsDownUpIcon aria-hidden="true" /> : <ListChevronsUpDownIcon aria-hidden="true" />}
           </KitButton>
         </Hint>
       )}

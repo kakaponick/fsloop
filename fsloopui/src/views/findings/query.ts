@@ -96,6 +96,7 @@ export function filtersFor(run: FilterRun): FilterDef<Finding>[] {
       values: FACETS.verdict,
       options: [{ value: OBJECTED, label: "с возражением" }, ...(Object.keys(VERDICT) as Verdict[]).map((v) => ({ value: v, label: VERDICT[v].compact })), { value: NONE, label: "без оценки" }],
       byPreset: true,
+      byOperator: true,
     },
     { id: "report", label: "Отчёт", values: FACETS.report, options: reportOptions(run), placeholder: "Найти отчёт" },
     { id: "unit", label: "Юнит", values: FACETS.unit, options: [...unitIds.map((id) => ({ value: id, label: title.has(id) ? `${id} «${title.get(id)}»` : id })), { value: NONE, label: "без юнита" }], placeholder: "Найти юнит" },

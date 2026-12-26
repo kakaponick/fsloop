@@ -16,8 +16,8 @@ import { FindingId, SeverityCell, StateCell, stateTextIn } from "./cells.tsx";
 
 type RowRun = Pick<Run, "findings" | "units" | "launches" | "journal"> & { key: string };
 
-/** Severity · id · sentence · state: the local id's column, or the run's compact id's. */
-const GRID = { local: "grid-cols-[3.75rem_4.5rem_minmax(0,1fr)_7.75rem]", run: "grid-cols-[3.75rem_11.75rem_minmax(0,1fr)_7.75rem]" } as const;
+/** Severity · id · sentence · state: the local id's column, or the run's compact id's (the theme's grids). */
+const GRID = { local: "grid-cols-finding", run: "grid-cols-finding-run" } as const;
 
 /** `host` — the unit whose detail lists the row: its rows come from several reports, so the id is the run's
  * (`FindingId`), and its state leaves that unit out («исправлена», not «исправлена · u22»), since the page already

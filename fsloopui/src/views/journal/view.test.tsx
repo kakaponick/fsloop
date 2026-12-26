@@ -21,7 +21,7 @@ import { createLiveStore, LiveProvider } from "../../app/live.tsx";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { fixtureApp, keyOf, loadedRun, NOW, renderOver, renderView } from "../reports/testing.tsx";
-import { applyStylesheet, innerWidth, leftEdge, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
+import { applyStylesheet, innerWidth, leftEdge, ringRoom, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { drawnWidth, lineRoom } from "../../ui/line-testing.ts";
 import { observeResizes } from "../../ui/resize-testing.ts";
 import { JournalView, SEARCH } from "./index.tsx";
@@ -957,11 +957,17 @@ describe("p4-review: the open row's address, the live list's first rows, a close
   test("p4-review-critic-craft-2#craft-17: the toolbar keeps the list's scrollbar gutter, so its control ends where the rows do", async () => {
     renderOver(fx, run, path(), JournalView);
     await applyStylesheet();
-    const toolbar = getComputedStyle(document.querySelector("[data-slot=adaptive-toolbar]") as HTMLElement);
-    expect(toolbar.getPropertyValue("scrollbar-gutter")).toBe(getComputedStyle(scroller()).getPropertyValue("scrollbar-gutter"));
-    expect(toolbar.getPropertyValue("scrollbar-gutter")).toBe("stable");
-    // a gutter stands only on a scroll box
-    expect(toolbar.overflow).toBe("hidden");
+    const toolbar = document.querySelector("[data-slot=adaptive-toolbar]") as HTMLElement;
+    const gutter = (el: HTMLElement) => getComputedStyle(el).getPropertyValue("scrollbar-gutter");
+    expect(gutter(toolbar)).toBe(gutter(scroller()));
+    expect(gutter(toolbar)).toBe("stable");
+    // a gutter stands only on a scroll box; the room for a control's 2 px focus ring is taken back by the margin
+    expect(ringRoom(toolbar)).toEqual({ overflow: "hidden", padding: ["2px", "2px", "2px", "2px"], margin: ["-2px", "-2px", "-2px", "-2px"] });
+    // so the line is as wide as the rows, in the view's box at 1440 and at 900
+    for (const width of Object.values(TOOLBAR_AT)) {
+      expect(innerWidth(scroller(), scroller(), width)).toBe(width - SCROLLBAR);
+      expect(innerWidth(toolbar, toolbar, width + 2 + 2)).toBe(width - SCROLLBAR);
+    }
   });
 
   /** The view over a clock the test moves: a tick alone re-renders only what reads the clock. */
@@ -1050,7 +1056,7 @@ describe("f25: fewer controls — the toolbar holds the search and «Этап» 
     // each item as wide as the text it shows, plus its chrome: a word that appears in an item widens it
     let width: number = TOOLBAR_AT[1440];
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      const w = this.dataset.slot === "adaptive-toolbar" ? width : this.dataset.toolbarItem !== undefined ? 40 + textWidth(this.textContent ?? "") : 0;
+      const w = this.getAttribute("role") === "toolbar" ? width : this.dataset.toolbarItem !== undefined ? 40 + textWidth(this.textContent ?? "") : 0;
       return { width: w, height: 28, x: 0, y: 0, top: 0, left: 0, right: w, bottom: 28, toJSON: () => ({}) } as DOMRect;
     });
     const user = userEvent.setup({ delay: null });

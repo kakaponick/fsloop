@@ -2,9 +2,10 @@
 // checkbox margin, «Серьёзность», then «Находка» — the sentence, the content, the one width-free column — then the
 // compact «ID», whole, and «Состояние». Each fixed column clears its header, its sort icon and its widest ordinary
 // value. The operator's verdict is the pencil square beside the severity, on every row at every width; «Оценка», its
-// word, waits in the columns menu (craft-1, verdict-3 craft-2; ux 2). At 1440 the sentence keeps 519 px, at least 71
-// characters of a sentence it cuts; at 900 «Состояние» yields to it — 471 px, at least 65 — and the opened row says the
-// run's decision. A column the user showed yields first, then «Оценка», then «Состояние» (table #10, rules/ui → Layout 1).
+// word, waits in the columns menu (craft-1, verdict-3 craft-2; ux 2). At 1440 and at 900 the sentence keeps 519 px, at
+// least 68 characters of a sentence it cuts: at 900 «ID» yields to it, the row still saying what the run decided, and the
+// opened row names the id whole (p4 craft-2). A column the user showed yields first, then «Оценка», then «ID», then
+// «Состояние» (table #10, rules/ui → Layout 1).
 import type { Finding } from "../../../shared/model.ts";
 import { FINDING_STATUS, SEVERITY, stageOf, VERDICT } from "../../../shared/states.ts";
 import { codeLine, Dash, glossaryFrom, NotRecorded, rowLine, stateWord, type GlossaryEntry } from "@/ui";
@@ -35,8 +36,8 @@ const VERDICT_GLOSSARY: readonly GlossaryEntry[] = [...glossaryFrom(VERDICT, ["w
 export const CONFIDENCE_GLOSSARY: readonly GlossaryEntry[] = enumGlossary(CONFIDENCE);
 export const CAUSE_GLOSSARY: readonly GlossaryEntry[] = enumGlossary(CAUSE);
 
-/** The sentence's floor: past the room the 900 frame leaves it beside «Состояние» (331 px), so the state yields there;
- * low enough that at 1440 a column of 200 px the user shows still stands beside the defaults. */
+/** The sentence's floor: past the room the 900 frame leaves it beside «ID» and «Состояние» (331 px), so the id yields
+ * there; low enough that at 1440 a column of 200 px the user shows still stands beside the defaults. */
 export const SENTENCE_MIN = 332;
 /** «ID» at its widest ordinary form: `ID_CHARS` mono characters of 7.2 px and the cell's padding. */
 const ID_WIDTH = Math.ceil(ID_CHARS * 7.2) + 16;
@@ -66,6 +67,8 @@ export const COLUMNS: readonly TableColumn<Finding>[] = [
     id: "summary",
     label: "Находка",
     min: SENTENCE_MIN,
+    // what the row is about: always shown
+    primary: true,
     // the title the plain text (craft-4)
     cell: (f, c) =>
       f.frames.length ? (
@@ -87,7 +90,7 @@ export const COLUMNS: readonly TableColumn<Finding>[] = [
     resizable: true,
     min: 96,
     max: 480,
-    primary: true,
+    yields: 7,
     rank: idRank,
     glossary: ID_GLOSSARY,
     cell: (f, c) => <FindingId id={f.id} hl={c.hl} />,
@@ -95,7 +98,7 @@ export const COLUMNS: readonly TableColumn<Finding>[] = [
   },
   // the report's name is the id's first part (ux 2): in the columns menu, for its readable name
   { id: "report", label: "Отчёт", width: 200, resizable: true, min: 112, max: 320, hidden: true, yields: 5, rank: stageRank, cell: (f, c) => c.hl(reportWord(f)), text: (f) => (f.launch ? `${f.launchName} — ${f.launch}` : reportWord(f)) },
-  { id: "state", label: "Состояние", width: 156, yields: 7, rank: stateRank, glossary: STATE_GLOSSARY, cell: (f) => <StateCell finding={f} />, text: stateText },
+  { id: "state", label: "Состояние", width: 156, yields: 8, rank: stateRank, glossary: STATE_GLOSSARY, cell: (f) => <StateCell finding={f} />, text: stateText },
   // the square beside the severity is the verdict on every row (ux 2): its word waits in the columns menu (craft-1);
   // shown, «не та серьёзность», 120 px, and the cell's padding
   { id: "verdict", label: "Оценка", width: 136, hidden: true, yields: 6, rank: verdictRank, glossary: VERDICT_GLOSSARY, cell: (f) => <VerdictCell finding={f} />, text: (f) => (f.verdict ? VERDICT[f.verdict.verdict].compact : undefined) },

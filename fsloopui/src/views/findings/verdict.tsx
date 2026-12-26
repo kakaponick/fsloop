@@ -86,8 +86,9 @@ export interface Verdicts {
   draft: (id: string) => string | undefined;
   setDraft: (id: string, text: string) => void;
   subscribe: (listener: () => void) => () => void;
-  /** Saves `verdict` with the note on the findings named; null clears their verdict and keeps no note. */
-  save: (ids: readonly string[], verdict: Verdict | null, note: string) => void;
+  /** Saves `verdict` with the note — one for all, or each finding's own — on the findings named; null clears their
+   * verdict and keeps no note. */
+  save: (ids: readonly string[], verdict: Verdict | null, note: string | ((id: string) => string)) => void;
   /** Changes whenever a shown verdict does: a key for the rows' memo. */
   version: number;
 }
@@ -104,43 +105,48 @@ export function useVerdicts(runKey: string, now: number): Verdicts {
   const [drafts] = useState(createDrafts);
   const [version, setVersion] = useState(0);
 
-  function save(ids: readonly string[], verdict: Verdict | null, note: string) {
-    const kept = verdict === null ? null : note.trim() || null;
-    const mine: WrittenVerdict = { verdict, note: kept, at: new Date(now).toISOString() };
+  /** One request: a note and the findings that take it; the cause when it failed, else null. */
+  async function write(ids: readonly string[], mine: WrittenVerdict, note: string): Promise<string | null> {
     // settles this write's own entries only: a later verdict on the same finding keeps its place
-    const settle = (o: Readonly<Record<string, WrittenVerdict>>, put: WrittenVerdict | null) => {
-      const next = { ...o };
-      for (const id of ids) {
-        if (next[id] !== mine) continue;
-        if (put) next[id] = put;
-        else delete next[id];
-      }
-      return next;
-    };
-    setOverlay((o) => ({ ...o, ...Object.fromEntries(ids.map((id) => [id, mine])) }));
+    const settle = (put: WrittenVerdict | null) =>
+      setOverlay((o) => {
+        const next = { ...o };
+        for (const id of ids) {
+          if (next[id] !== mine) continue;
+          if (put) next[id] = put;
+          else delete next[id];
+        }
+        return next;
+      });
+    try {
+      settle(await api.verdict({ run: runKey, findings: [...ids], verdict: mine.verdict, note: mine.note }));
+      // the saved note is the field's text now; a text typed on since stays a draft
+      for (const id of ids) if (drafts.get(id) === note) drafts.set(id, undefined);
+      return null;
+    } catch (e) {
+      // the rows go back to what the run holds; the note stays in its field for another try (a clear carries none)
+      settle(null);
+      if (mine.verdict !== null) for (const id of ids) drafts.set(id, note);
+      return e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  function save(ids: readonly string[], verdict: Verdict | null, note: string | ((id: string) => string)) {
+    const noteOf = typeof note === "string" ? () => note : note;
+    // a request carries one note: the findings that share theirs go together
+    const byNote = new Map<string, string[]>();
+    for (const id of ids) byNote.set(noteOf(id), [...(byNote.get(noteOf(id)) ?? []), id]);
+    const at = new Date(now).toISOString();
+    const writes = [...byNote].map(([text, own]) => ({ text, own, mine: { verdict, note: verdict === null ? null : text.trim() || null, at } satisfies WrittenVerdict }));
+    setOverlay((o) => ({ ...o, ...Object.fromEntries(writes.flatMap((w) => w.own.map((id) => [id, w.mine]))) }));
     setVersion((v) => v + 1);
     // a clear is announced once, here, whichever control made it — the toggle, the key, the dialog: the pressed state
     // and the row's square go silently (`ui` → Every async action surfaces its full lifecycle)
     if (verdict === null) announce(clearedText(ids.length));
     void (async () => {
-      let saved: WrittenVerdict | null = null;
-      let cause = "";
-      try {
-        saved = await api.verdict({ run: runKey, findings: [...ids], verdict, note: kept });
-      } catch (e) {
-        cause = e instanceof Error ? e.message : String(e);
-      }
-      if (saved) {
-        const done = saved;
-        setOverlay((o) => settle(o, done));
-        // the saved note is the field's text now; a text typed on since stays a draft
-        for (const id of ids) if (drafts.get(id) === note) drafts.set(id, undefined);
-      } else {
-        // the rows go back to what the run holds; the note stays in its field for another try (a clear carries none)
-        setOverlay((o) => settle(o, null));
-        if (verdict !== null) for (const id of ids) drafts.set(id, note);
-        notify.error(SAVE_FAILED, { cause: failedCause(cause), action: { label: RETRY, onClick: () => save(ids, verdict, note) } });
-      }
+      const causes = await Promise.all(writes.map((w) => write(w.own, w.mine, w.text)));
+      const failed = writes.flatMap((w, i) => (causes[i] === null ? [] : w.own));
+      if (failed.length) notify.error(SAVE_FAILED, { cause: failedCause(causes.find((c) => c !== null) ?? ""), action: { label: RETRY, onClick: () => save(failed, verdict, noteOf) } });
       setVersion((v) => v + 1);
     })();
   }
@@ -283,18 +289,20 @@ export function FindingVerdict({ finding, verdicts, now, listRated = false }: { 
   );
 }
 
-/** «Оценить…»: the same control over one finding or a selection, one note for all; choosing saves and closes. */
+/** «Оценить…»: the same control over one finding or a selection; choosing saves and closes. A note typed here goes to every
+ * finding; until one is, each keeps its own (p4 craft-1). */
 export function VerdictDialog({ rows, verdicts, now, onClose }: { rows: readonly Finding[] | null; verdicts: Verdicts; now: number; onClose: () => void }) {
   const ids = useMemo(() => (rows ?? []).map((r) => r.id), [rows]);
   const shared = rows && rows.length && rows.every((r) => r.verdict?.verdict === rows[0].verdict?.verdict) ? (rows[0].verdict?.verdict ?? null) : null;
   const first = rows?.[0];
-  const draft = first ? verdicts.draft(first.id) : undefined;
-  const sameDraft = rows?.every((r) => verdicts.draft(r.id) === draft);
   const [note, setNote] = useState<string | null>(null);
-  const text = note ?? (sameDraft && draft !== undefined ? draft : rows?.length === 1 ? (first?.verdict?.note ?? "") : "");
-  // the note the findings already share, saved: what a press of the held verdict compares the field with
-  const savedNote = rows?.every((r) => (r.verdict?.note ?? "") === (first?.verdict?.note ?? "")) ? (first?.verdict?.note ?? "") : null;
-  const noteChanged = savedNote === null ? text.trim() !== "" : text.trim() !== savedNote;
+  /** A finding's own note: the draft typed in its detail, else the saved one. */
+  const own = new Map((rows ?? []).map((r) => [r.id, verdicts.draft(r.id) ?? r.verdict?.note ?? ""]));
+  // the field opens on the note the findings share — one finding's own always —, and empty where they differ
+  const opened = new Set(own.values()).size === 1 ? ([...own.values()][0] ?? "") : "";
+  const text = note ?? opened;
+  const noteOf = (id: string) => (text === opened ? (own.get(id) ?? "") : text);
+  const noteChanged = rows?.some((r) => noteOf(r.id).trim() !== (r.verdict?.note ?? "")) ?? false;
   const close = () => {
     setNote(null);
     onClose();
@@ -317,7 +325,7 @@ export function VerdictDialog({ rows, verdicts, now, onClose }: { rows: readonly
             // the verdict every finding of the dialog shares, pressed again: with a note changed it is the natural save —
             // the note goes with that verdict, so nothing typed is lost; else it clears the verdict on all of them with
             // its saved note, as the detail's toggle and the key do (craft-1; rules/ui → Conventions 6)
-            if (v !== shared || noteChanged) verdicts.save(ids, v, text);
+            if (v !== shared || noteChanged) verdicts.save(ids, v, noteOf);
             else verdicts.save(ids, null, "");
             close();
           }}

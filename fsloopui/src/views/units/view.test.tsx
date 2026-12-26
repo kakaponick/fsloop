@@ -406,7 +406,7 @@ describe("the view's configuration at the production shape", () => {
           );
           const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
             const w =
-              this.dataset.slot === "adaptive-toolbar"
+              this.getAttribute("role") === "toolbar"
                 ? width
                 : this.hasAttribute("data-flex-field")
                   ? WIDTHS.search - CHROME
@@ -993,7 +993,7 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
       ["1440", 1440 - 320 - 15 - 2 * 24],
       ["900", 900 - 15 - 2 * 16],
     ] as const)
-      test(`p4-review-critic-craft-3#craft-17 (Strict 1): at ${frame} a search and a filter leave the counts strip where it stood — «N из 42 юнитов» stands after it`, async () => {
+      test(`p4-review-critic-craft-3#craft-17 (Strict 1): at ${frame} a search and a filter leave the counts strip as it stood — «N из 42 юнитов» stands in the selection's place`, async () => {
         const callbacks: (() => void)[] = [];
         vi.stubGlobal(
           "ResizeObserver",
@@ -1008,8 +1008,8 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
         const slotWidth = (el: HTMLElement): number => {
           const d = el.dataset;
           if (d.slot === "status-bar") return width;
-          if (d.slot === "shown") return word(el.textContent ?? "");
-          if (d.slot === "selected") return SELECTED;
+          // the selection's reserve, wider where what stands in it is
+          if (d.slot === "selected") return Math.max(SELECTED, word(el.textContent ?? ""));
           if (d.slot === "age") return AGE;
           if (d.stripSizer === "more") return word(d.label ?? "");
           // an entry's room is its widest form's
@@ -1031,20 +1031,21 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
             x: slots.slice(0, at).reduce((x, s) => x + slotWidth(s) + 16, 0),
             // each entry by the forms its box is sized by: its word alone changes with its count
             boxes: [...slots[at].querySelectorAll<HTMLElement>(":scope > [data-slot=state-count]")].map((e) => [...e.querySelectorAll<HTMLElement>("[data-slot=strip-form]")].map((s) => s.dataset.text).join("|")),
+            folded: slots[at].querySelector(":scope > [data-slot=strip-more]") !== null,
+            slots: slots.map((s) => s.dataset.slot),
           };
         };
+        const place = () => bar().querySelector("[data-slot=selected]") as HTMLElement;
         const rest = strip();
-        expect(rest.x).toBe(0);
+        // the four groups of the run's six states, whole — nothing behind «ещё N юнитов»
+        expect(rest).toMatchObject({ x: 0, folded: false, slots: ["counts-strip", "selected", "age"] });
+        expect(rest.boxes).toHaveLength(4);
+        expect(place()).toHaveClass("ml-auto");
+        expect(place()).toHaveTextContent(/^$/);
         const stands = (shown: string) => {
-          const now = strip();
-          expect(bar()).toHaveTextContent(shown);
-          expect(now.x).toBe(0);
-          // every entry left on the line keeps its box, so its place; at 1440 they all are, at 900 the count's room folds
-          // the last ones into «ещё N юнитов» (`stripFit`)
-          expect(now.boxes).toEqual(rest.boxes.slice(0, frame === "1440" ? rest.boxes.length : now.boxes.length));
-          expect(now.boxes.length).toBeGreaterThan(0);
-          expect([...bar().children].map((c) => (c as HTMLElement).dataset.slot)).toEqual(["counts-strip", "shown", "selected", "age"]);
-          expect(bar().querySelector("[data-slot=shown]")).toHaveClass("ml-auto");
+          // the same groups in the same boxes, none folded, and the same slots beside them
+          expect(strip()).toEqual(rest);
+          expect(within(place()).getByText(shown)).toHaveAttribute("data-slot", "shown");
         };
         await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
         await user.paste("c0ffee05");

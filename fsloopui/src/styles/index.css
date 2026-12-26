@@ -43,6 +43,13 @@
   --container-measure: 75ch;
   /* The container width from which the sheet's gutter grows from 16 to 24 px (DESIGN.md → The grid; `@min-sheet`). */
   --container-sheet: 60rem;
+  /* The container width from which a view sets a second column beside its text (DESIGN.md → The shell; `@min-beside`). */
+  --container-beside: 52rem;
+  /* The shared grids (`grid-cols-…`): a finding's compact row — severity, id, sentence, state —, its id the report's
+     own or the run's compact one; an open finding's text beside its decision and verdict. */
+  --grid-template-columns-finding: 3.75rem 4.5rem minmax(0, 1fr) 7.75rem;
+  --grid-template-columns-finding-run: 3.75rem 11.75rem minmax(0, 1fr) 7.75rem;
+  --grid-template-columns-article: minmax(0, var(--container-measure)) minmax(16rem, 1fr);
   /* The cap of an expanded text that scrolls inside (rules/ui → Layout 6). */
   --spacing-text-cap: 20rem;
   /* The frame viewer's stage: the image box never changes between frames. */

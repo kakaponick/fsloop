@@ -93,6 +93,20 @@ function tailSplit(rule: string): { rule: string; observation: string } | null {
   return { rule: before, observation: rule.slice(m.index + 1).trim() };
 }
 
+/** A text that opens on the rules it cites — «Rules: table #10, ux 2 (a clipped value …). At 1280 …» — split after that
+ * sentence, so a row leads with what is wrong (p4 craft-3); null where it cites none, or holds nothing after them. A stop
+ * inside code, «…» or (…) ends no sentence. */
+function citedLead(text: string): { rule: string; observation: string } | null {
+  const lead = /^\s*rules?:\s+/i.exec(text)?.[0].length;
+  if (!lead) return null;
+  const blank = (span: string) => "Q".padEnd(span.length, "x");
+  const plain = [/`[^`]*`/g, /«[^«»]*»/g, /\([^()]*\)/g].reduce((t, span) => t.replace(span, blank), text);
+  const end = /\.\s+(?=[\p{Lu}\d])/u.exec(plain.slice(lead));
+  if (!end) return null;
+  const stop = lead + end.index;
+  return { rule: text.slice(lead, stop), observation: text.slice(stop + 1).trim() };
+}
+
 /** A finding's summary: the first sentence of its text by the one rule (`shared/first-sentence.ts`), at most 220
  * characters. */
 export function firstSentence(text: string): string {
@@ -161,6 +175,11 @@ export function splitText(body: string, { structured }: { structured: boolean })
   // A segment with no citation in it is not a rule: the whole text stays one unsplit observation.
   if (rule && !observation && !CITATION.test(rule)) [rule, observation] = [null, rule];
   if (rule && rule === observation) rule = null;
+  const cited = citedLead(observation ?? rule ?? "");
+  if (cited) {
+    rule = [observation ? rule : null, trimRule(cited.rule)].filter(Boolean).join("; ");
+    observation = cited.observation;
+  }
   return { rule, observation, fixCommand, fix: orNull(fixPart), question };
 }
 

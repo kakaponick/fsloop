@@ -83,7 +83,8 @@ export interface AdaptiveToolbarProps {
 }
 
 export function AdaptiveToolbar({ items, label, className }: AdaptiveToolbarProps) {
-  const root = useRef<HTMLDivElement | null>(null);
+  // the line itself: its width is the room the items have, the box round it is wider by the ring's room and the gutter
+  const line = useRef<HTMLDivElement | null>(null);
   const widths = useRef(new Map<string, number>());
   const [folded, setFolded] = useState<readonly string[]>([]);
   // a flexible item's cap where its floor is past `FLEX_CAP`
@@ -91,7 +92,7 @@ export function AdaptiveToolbar({ items, label, className }: AdaptiveToolbarProp
   const ids = items.map((i) => `${i.id}:${i.kind}`).join("|");
 
   useLayoutEffect(() => {
-    const el = root.current;
+    const el = line.current;
     if (!el) return;
     const measure = () => {
       const available = el.getBoundingClientRect().width;
@@ -153,8 +154,11 @@ export function AdaptiveToolbar({ items, label, className }: AdaptiveToolbarProp
   );
 
   return (
-    <div ref={root} data-slot="adaptive-toolbar" className={cn("flex h-7 min-w-0 shrink-0 overflow-hidden", className)}>
-      <Toolbar aria-label={label} className="flex min-w-0 flex-1 items-center gap-2">
+    // The box clips what does not fit, but not the 2 px focus ring of its 28 px controls: padding makes the ring's room
+    // and the same margin takes it back, so the line keeps its place (p4 craft-10). It clips by `hidden`, never `clip`:
+    // a view whose list keeps a scrollbar gutter gives the line the same one, and a gutter stands only on a scroll box.
+    <div data-slot="adaptive-toolbar" className={cn("-m-0.5 box-content flex h-7 min-w-0 shrink-0 overflow-hidden p-0.5", className)}>
+      <Toolbar ref={line} aria-label={label} className="flex min-w-0 flex-1 items-center gap-2">
         <InToolbar.Provider value="horizontal">
           {items.map((item, i) => (
             <ItemSlot key={item.id} item={item} hidden={hidden.has(item.id)} cap={caps[item.id]} after={i === lastFoldable && folded.length > 0 ? overflow : null} />

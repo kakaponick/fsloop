@@ -20,7 +20,8 @@ import { InToolbar, KitButton, KitCheckbox } from "./controls.tsx";
 
 export const COLUMNS_LABEL = "Столбцы";
 export const PAGED_LABEL = "Делить строки на страницы";
-export const RESET_COLUMNS = "Сбросить столбцы и страницы";
+/** The columns, their widths, the sort and the page split together (p4 craft-21): the table as it comes. */
+export const RESET_COLUMNS = "Сбросить настройки таблицы";
 export const ALWAYS_SHOWN = "всегда виден";
 /** A column the user keeps that the table's box is too narrow for (design-9): what happened to it, and why. */
 export const YIELDED = "скрыт по ширине окна";

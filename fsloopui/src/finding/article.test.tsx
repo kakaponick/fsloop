@@ -49,6 +49,19 @@ describe("p2-assess-critic-improve#improve-1 (1): the fact line", () => {
     expect(FACT.stage).toBe("этап");
   });
 
+  test("p4-review-critic-craft-3#craft-2: a detail whose row does not show the id names it whole, first on the line; one whose row does leaves it out", () => {
+    const { container } = render(
+      <MemoryRouter>
+        <UiProvider>
+          <FindingArticle run={run} finding={finding} now={NOW} inRow idInRow={false} />
+        </UiProvider>
+      </MemoryRouter>,
+    );
+    expect(facts(container).map(own)[0]).toBe(`id ${finding.id}`);
+    expect(facts(container)[0].querySelector(".font-mono")).toHaveTextContent(finding.id);
+    expect(facts(container)).toHaveLength(6);
+  });
+
   describe("p3-review-critic-craft-2#craft-1: where each fact ends — the report's name set off in quotes, each fact once", () => {
     test("the report's name in «», its link inside them: its own «·» never reads as the line's", () => {
       const { container } = show();

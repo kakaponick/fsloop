@@ -5,7 +5,7 @@ import { NOUNS } from "../../shared/text.ts";
 import { selectAllText } from "./data-table.tsx";
 import { filterSummary } from "./filters.tsx";
 import { menuHeader } from "./row-menu.tsx";
-import { ageText, ofTotal, selectedText, shownText } from "./status-bar.tsx";
+import { ageText, keptText, ofTotal, selectedText, shownText } from "./status-bar.tsx";
 
 /** Words split on plain spaces: a number grouped by no-break spaces is one word. */
 const words = (s: string) => s.split(" ").length;
@@ -21,6 +21,12 @@ describe("«<shown> из <total noun>»", () => {
     expect(ofTotal(21, NOUNS.launch)).toBe("из 21 запуска агента");
     expect(words(shownText(12_345, 55_555, NOUNS.finding))).toBe(4);
     expect(shownText(12_345, 55_555, NOUNS.finding)).toBe(`12${NBSP}345 из 55${NBSP}555 находок`);
+  });
+
+  test("p4-review-critic-craft-3#craft-12: as a screen reader hears it, what the count is of", () => {
+    expect(keptText(12, 1054, NOUNS.finding)).toBe("Показано 12 из 1054 находок");
+    expect(keptText(0, 61, NOUNS.finding)).toBe("Показано 0 из 61 находки");
+    expect(words(keptText(12_345, 55_555, NOUNS.finding))).toBe(5);
   });
 
   test("all the rows: the count with its noun, nothing repeated", () => {

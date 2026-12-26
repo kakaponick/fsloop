@@ -17,7 +17,7 @@ import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import type { Convention } from "../../../shared/model.ts";
 import type { ViewProps } from "../index.ts";
 import { FOUND_INSIDE, glossaryLines, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
-import { applyStylesheet, leftEdge, SCROLLBAR, usedBlockSize } from "../../app/layout-testing.ts";
+import { applyStylesheet, innerWidth, leftEdge, ringRoom, SCROLLBAR, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
 import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
 import { rowLine } from "@/ui";
@@ -743,10 +743,16 @@ describe("p4-review: the open row's address, what a search says, a pattern's cod
   test("p4-review-critic-craft-2#craft-17: the toolbar keeps the list's scrollbar gutter, so its control ends where the rows do", async () => {
     renderOver(fx, run, PATH, ConventionsView);
     await applyStylesheet();
-    const toolbar = getComputedStyle(document.querySelector("[data-slot=adaptive-toolbar]") as HTMLElement);
-    expect(toolbar.getPropertyValue("scrollbar-gutter")).toBe("stable");
+    const toolbar = document.querySelector("[data-slot=adaptive-toolbar]") as HTMLElement;
+    expect(getComputedStyle(toolbar).getPropertyValue("scrollbar-gutter")).toBe("stable");
     expect(getComputedStyle(scroller()).getPropertyValue("scrollbar-gutter")).toBe("stable");
-    expect(toolbar.overflow).toBe("hidden");
+    // a gutter stands only on a scroll box; the room for a control's 2 px focus ring is taken back by the margin
+    expect(ringRoom(toolbar)).toEqual({ overflow: "hidden", padding: ["2px", "2px", "2px", "2px"], margin: ["-2px", "-2px", "-2px", "-2px"] });
+    // so the line is as wide as the rows, in the view's box at 1440 and at 900
+    for (const width of [1440 - 320 - SCROLLBAR - 2 * 24, 900 - SCROLLBAR - 2 * 16]) {
+      expect(innerWidth(scroller(), scroller(), width)).toBe(width - SCROLLBAR);
+      expect(innerWidth(toolbar, toolbar, width + 2 + 2)).toBe(width - SCROLLBAR);
+    }
   });
 });
 

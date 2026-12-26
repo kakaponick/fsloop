@@ -95,6 +95,9 @@ export interface DataTableProps<R> {
   /** The rows' noun after «Свернуть все» («находки», «юниты»): a table whose rows expand draws the kit's
    * «Свернуть все» in its right cluster, after the facts (improve-4; the design check's convention). */
   collapseAll?: string;
+  /** What the view does with the selected rows, read in the status bar where «Выбрано N» would stand: «Оценить 12
+   * находок» (p4 craft-6). */
+  selectionAction?: { label: (count: number) => string; run: (rows: readonly R[]) => void };
   /** One line under the toolbar — the list's not-found line (design-17): its 28 px reserved from the first paint of a
    * notice until the user closes it, a live change that brings the named row included (craft-2). Falsy: no line. */
   notice?: TableNotice | null | false;
@@ -111,8 +114,9 @@ export interface DataTableProps<R> {
   /** The data's last update and the shared clock, for the status bar's age. */
   updatedAt?: string | null;
   now?: string | number;
-  /** The run is closed: no live change can move its rows, so no held strip waits at the table's foot and the status
-   * bar shows no data age (f17 distill: ux goal → Compact, ux 2). */
+  /** The run is closed: no live change can move its rows, so no held strip waits at the table's foot — but while a filter
+   * of the operator's own value acts (`byOperator`) — and the status bar shows no data age (f17 distill: ux goal →
+   * Compact, ux 2). */
   closed?: boolean;
   /** The ids the table shows, on every page, in its held order — a live row waiting in the strip is not one of them —
    * reported whenever they change: what a view counts as the list the user reads (code-1). */
@@ -140,6 +144,8 @@ export interface TableHandle {
   reveal: (id: string) => boolean;
   /** The row whose own line or open detail holds focus now; null — focus is on no row. */
   focused: () => string | null;
+  /** The ids of the selected rows the data holds, on every page. */
+  selected: () => readonly string[];
 }
 
 /** The notice slot's line: the address its list lacks — a link's `finding=`, `unit=` — and the line itself. */
@@ -179,7 +185,9 @@ const FILL_FALLBACK = 50;
 const CURRENT_MARK = TARGET_MARK;
 
 /** The ruled margin every row and the header open with (design-15): 24 px, its `--rule` line on the right. */
-const MARGIN_CELL = "w-margin border-r border-r-rule p-0 align-middle";
+const MARGIN_CELL = "relative w-margin border-r border-r-rule p-0 align-middle";
+/** The margin's checkbox takes the whole cell as its target (p4 craft-9): its unseen overlay fills the cell's box. */
+const MARGIN_BOX = "mx-auto before:absolute before:inset-0";
 
 /** The sort icon in the header's muted ink at full strength (improve-3): a dimmed idle icon fell to about 2:1 on the
  * dark paper, so a column's sort read only on hover. */
@@ -361,7 +369,7 @@ const tableRows = definePrimitive({
 });
 
 export function DataTable<R>(props: DataTableProps<R>) {
-  const { id, runKey, label, rows, failed, rowId, rowTitle, noun, columns, filters = [], presets = [], search, actions = [], detail, defaultSort = null, defaultPaged = true, empty, counts, barOrder, toolbarEnd, collapseAll, notice, marks, updatedAt, now, closed = false, searchShortcut = true, className } = props;
+  const { id, runKey, label, rows, failed, rowId, rowTitle, noun, columns, filters = [], presets = [], search, actions = [], detail, defaultSort = null, defaultPaged = true, empty, counts, barOrder, toolbarEnd, collapseAll, selectionAction, notice, marks, updatedAt, now, closed = false, searchShortcut = true, className } = props;
   const [tprefs, setT] = useTableView(id, { sort: defaultSort, paged: defaultPaged });
   const [rprefs, setR] = useRunView(id, runKey);
   // the stored filters as the view defines them: a value of a filter the view no longer has, or that no preset holds
@@ -671,7 +679,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
   const allSelected = display.length > 0 && display.every((x) => isSelected.has(x));
   const someSelected = !allSelected && display.some((x) => isSelected.has(x));
   /** The selected rows the data still holds: what the row menu acts on (table #4), counted in the status bar. */
-  const selectedCount = selected.filter((x) => byId.has(x)).length;
+  const heldSelection = selected.filter((x) => byId.has(x));
 
   // ── the row menu: the row it opened on, or every selected row the table knows (table #4) ───────
   const [menuFor, setMenuFor] = useState<readonly string[]>([]);
@@ -744,7 +752,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
     if (!tr || !scroller.current?.contains(tr)) return null;
     return tr.dataset.rowId ?? tr.dataset.detailFor ?? null;
   };
-  useImperativeHandle(props.handle, () => ({ pageRows: () => drawn, reveal: revealRowId, focused: focusedRow }));
+  useImperativeHandle(props.handle, () => ({ pageRows: () => drawn, reveal: revealRowId, focused: focusedRow, selected: () => heldSelection }));
   const model = useReactTable({
     data: pageRowsData,
     columns: columnDefs,
@@ -760,7 +768,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
   const shownColumns = ordered.map((c) => c.id);
   const slack = ordered.find((c) => c.width === undefined);
   const minWidth = tableMinWidth(ordered, widths);
-  const changed = !sameColumns(columns, tprefs.columns) || !sameWidths(columns, stored) || tprefs.paged !== defaultPaged;
+  const changed = !sameColumns(columns, tprefs.columns) || !sameWidths(columns, stored) || tprefs.paged !== defaultPaged || sort?.id !== defaultSort?.id || sort?.desc !== defaultSort?.desc;
   const hl = (text: string | null | undefined): ReactNode => (text ? <Highlight text={text} tokens={toks} /> : null);
   const ctx: CellContext = { tokens: toks, hl };
 
@@ -807,7 +815,11 @@ export function DataTable<R>(props: DataTableProps<R>) {
         paged={tprefs.paged}
         onPagedChange={(paged) => setT({ paged })}
         changed={changed}
-        onReset={() => setT({ columns: null, widths: {}, paged: defaultPaged })}
+        // the sort goes with them (p4 craft-21): no column sorts by the list's own order, so nothing else brings it back
+        onReset={() => {
+          setT({ columns: null, widths: {}, paged: defaultPaged, sort: null });
+          restart();
+        }}
       />
     ),
   });
@@ -934,6 +946,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
               {...(mergeProps(rowTrigger(trigger), own) as typeof own)}
               // a table row, whatever the trigger would be: the collapsible writes no role or Tab stop of its own over these
               role="row"
+              aria-selected={chosen}
               data-row-id={rid}
               data-state={chosen ? "selected" : undefined}
               data-menu={menuOpen && menuFor.includes(rid) ? "" : undefined}
@@ -948,12 +961,13 @@ export function DataTable<R>(props: DataTableProps<R>) {
               className={cn("h-8 hover:bg-muted data-[menu]:bg-muted data-[state=selected]:bg-muted", FOCUS_ROW, pin ? "cursor-pointer" : "cursor-default", isOpen && [OPEN_FRAME.muted, OPEN_FRAME.row], mp.className, current && CURRENT_MARK)}
             >
               <td
-                className={cn(MARGIN_CELL, "relative border-b")}
+                data-no-row-click=""
+                className={cn(MARGIN_CELL, "border-b")}
                 onPointerDown={(e) => {
                   if (e.button === 0) startDrag(e, rid);
                 }}
               >
-                <KitCheckbox aria-label={`${SELECT_ROW}: ${rowTitle(row)}`} checked={chosen} tabStop={false} onCheckedChange={(_, details) => rowsKit.api.pick(rid, details.event as MouseEvent | undefined)} className="mx-auto" />
+                <KitCheckbox aria-label={`${SELECT_ROW}: ${rowTitle(row)}`} checked={chosen} tabStop={false} onCheckedChange={(_, details) => rowsKit.api.pick(rid, details.event as MouseEvent | undefined)} className={MARGIN_BOX} />
               </td>
               {ordered.map((c) => {
                 const full = c.text?.(row) ?? undefined;
@@ -1067,7 +1081,8 @@ export function DataTable<R>(props: DataTableProps<R>) {
         frameClassName="size-full"
         onWheel={onWheel}
         className="size-full scroll-pt-8 overflow-auto rounded-md border [scrollbar-gutter:stable]"
-        inner={<table aria-label={label} className="w-full table-fixed border-separate border-spacing-0 text-sm" style={{ minWidth }} />}
+        // rows that take the arrow keys, open and are selected are a grid's, not a plain table's (p4 craft-11)
+        inner={<table role={detail ? "treegrid" : "grid"} aria-multiselectable aria-label={label} className="w-full table-fixed border-separate border-spacing-0 text-sm" style={{ minWidth }} />}
       >
           <colgroup>
             <col className="w-margin" />
@@ -1079,10 +1094,10 @@ export function DataTable<R>(props: DataTableProps<R>) {
           <thead className="sticky top-0 z-10 bg-background">
             <tr>
               <th className={cn(MARGIN_CELL, "h-8 border-b border-b-rule")}>
-                <KitCheckbox aria-label={selectAllText(display.length, noun)} checked={allSelected ? true : someSelected ? "indeterminate" : false} onCheckedChange={(_, details) => rowsKit.api.selection.toggleAll({ reason: "item-press", event: details.event })} className="mx-auto" />
+                <KitCheckbox aria-label={selectAllText(display.length, noun)} checked={allSelected ? true : someSelected ? "indeterminate" : false} onCheckedChange={(_, details) => rowsKit.api.selection.toggleAll({ reason: "item-press", event: details.event })} className={MARGIN_BOX} />
               </th>
               {ordered.map((c) => (
-                <HeaderCell key={c.id} column={c} sort={sort} onSort={() => setSort(nextSort(sort, c.id))} width={widths[c.id]} onResizeStart={startResize} onResizeKey={(delta) => setWidth(c, (widths[c.id] ?? 0) + delta)} onResizeReset={() => setWidth(c, null)} />
+                <HeaderCell key={c.id} column={c} pastMark={Boolean(detail) && c === slack} sort={sort} onSort={() => setSort(nextSort(sort, c.id))} width={widths[c.id]} onResizeStart={startResize} onResizeKey={(delta) => setWidth(c, (widths[c.id] ?? 0) + delta)} onResizeReset={() => setWidth(c, null)} />
               ))}
               {!slack && <th className="h-8 border-b border-rule" aria-hidden="true" />}
             </tr>
@@ -1102,7 +1117,9 @@ export function DataTable<R>(props: DataTableProps<R>) {
       <div ref={region} data-slot="table-region" className="relative min-h-0 flex-1">
         {body}
       </div>
-      {!closed && (
+      {/* on a closed run only the operator's own act takes a row out of the list, and only out of a filter of his own
+          value: the strip stands while one acts, to place the row (p4 craft-4) */}
+      {(!closed || filters.some((f) => f.byOperator && chosen[f.id])) && (
         <HeldStrip
           counts={held.counts}
           noun={noun}
@@ -1121,7 +1138,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
         total={result?.total}
         pager={result && size ? { page: pg.page, pageCount: pg.pageCount, onPage: (p) => goPage(p), pageSize: tprefs.pageSize, onPageSize: (s) => setT({ pageSize: s }) } : null}
         strip={result && counts ? counts(result.rows.filter((r) => !result.outside.has(rowId(r)))) : undefined}
-        selected={{ count: selectedCount, noun }}
+        selected={{ count: heldSelection.length, noun, action: selectionAction && { label: selectionAction.label, run: () => selectionAction.run(heldSelection.map((x) => byId.get(x) as R)) } }}
         updatedAt={updatedAt}
         now={now}
         order={barOrder}
@@ -1162,8 +1179,13 @@ function ExpandMark({ open, onToggle }: { open: boolean; onToggle: () => void })
   );
 }
 
+/** The cell's 8 px, the expand mark's 20 px box and the 6 px after it. */
+const PAST_MARK = "pl-8.5";
+
 interface HeaderCellProps<R> {
   column: TableColumn<R>;
+  /** Its cells open with the row's expand mark: the header's text starts where theirs does (p4 craft-14). */
+  pastMark: boolean;
   sort: SortSpec | null;
   onSort: () => void;
   width: number | undefined;
@@ -1172,7 +1194,7 @@ interface HeaderCellProps<R> {
   onResizeReset: () => void;
 }
 
-function HeaderCell<R>({ column, sort, onSort, width, onResizeStart, onResizeKey, onResizeReset }: HeaderCellProps<R>) {
+function HeaderCell<R>({ column, pastMark, sort, onSort, width, onResizeStart, onResizeKey, onResizeReset }: HeaderCellProps<R>) {
   const dir = sort?.id === column.id ? (sort.desc ? "desc" : "asc") : false;
   const sortable = Boolean(column.rank);
   const sortLabel = `Сортировать: ${column.label}`;
@@ -1183,7 +1205,7 @@ function HeaderCell<R>({ column, sort, onSort, width, onResizeStart, onResizeKey
     <th
       data-col={column.id}
       aria-sort={dir === "desc" ? "descending" : dir === "asc" ? "ascending" : sortable ? "none" : undefined}
-      className={cn("relative h-8 border-b border-rule px-2 text-left align-middle text-xs font-normal whitespace-nowrap text-muted-foreground", column.numeric && "text-right")}
+      className={cn("relative h-8 border-b border-rule px-2 text-left align-middle text-xs font-normal whitespace-nowrap text-muted-foreground", column.numeric && "text-right", pastMark && PAST_MARK)}
     >
       <div onClickCapture={termSorts} className={cn("flex min-w-0 items-center gap-1", column.numeric && "justify-end")}>
         {column.glossary ? (

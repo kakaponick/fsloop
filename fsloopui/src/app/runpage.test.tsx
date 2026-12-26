@@ -885,7 +885,7 @@ describe("improve-5 (3) · the page's outline on every view: h1 the run, a visua
 
   const level = (h: HTMLElement) => Number(h.getAttribute("aria-level") ?? h.tagName.slice(1));
   const cases: [string, string, string, () => Promise<unknown>][] = [
-    ["Находки", "findings", "", () => screen.findByRole("table")],
+    ["Находки", "findings", "", () => screen.findByRole("treegrid")],
     ["Юниты", "units", "&unit=u22", () => screen.findAllByRole("heading", { level: 3 })],
     ["Отчёты", "reports", "&report=p1-map-map", () => screen.findAllByRole("heading", { level: 3 })],
     ["Соглашения", "conventions", "", () => screen.findAllByRole("heading", { level: 3 })],

@@ -31,6 +31,9 @@ export interface FindingArticleProps {
   /** Whether that row shows the run's state; where it does not — «Состояние» yielded to the box or was hidden —
    * «Решение прогона» says it. */
   stateInRow?: boolean;
+  /** Whether that row shows the finding's id; where it does not — «ID» yielded to the box or was hidden — the fact line
+   * opens with it, whole (p4 craft-2). */
+  idInRow?: boolean;
   /** The report the article is read inside (its launch id): a finding of it leaves «отчёт» out — a link to the page the
    * user is on carries nothing (ux 2). */
   report?: string;
@@ -87,10 +90,20 @@ const Sep = ({ slot }: { slot?: string }) => (
   </span>
 );
 
-function FactLine({ run, finding: f, inRow, report }: { run: ArticleRun; finding: Finding; inRow: boolean; report?: string }) {
+function FactLine({ run, finding: f, inRow, idInRow, report }: { run: ArticleRun; finding: Finding; inRow: boolean; idInRow: boolean; report?: string }) {
   const label = (text: string) => <span className="text-muted-foreground">{text}</span>;
+  const facts: { key: string; node: ReactNode }[] = [];
+  if (!idInRow)
+    facts.push({
+      key: "id",
+      node: (
+        <span>
+          {label(FACT.id)} <span className="font-mono text-xs break-all">{f.id}</span>
+        </span>
+      ),
+    });
   // a row's detail leaves out the severity its row shows right above it (ux 2)
-  const facts: { key: string; node: ReactNode }[] = inRow ? [] : [{ key: "severity", node: <SeverityCell finding={f} form="full" /> }];
+  if (!inRow) facts.push({ key: "severity", node: <SeverityCell finding={f} form="full" /> });
   // the critic's enums in Russian, the raw value and its meaning in the title (ux 0)
   for (const [key, words, name, value] of [
     ["confidence", CONFIDENCE, FACT.confidence, f.confidence],
@@ -242,7 +255,7 @@ function Decision({ run, finding: f, withState }: { run: ArticleRun; finding: Fi
   );
 }
 
-export function FindingArticle({ run, finding: f, verdict, now, inRow = false, stateInRow = inRow, report, className }: FindingArticleProps) {
+export function FindingArticle({ run, finding: f, verdict, now, inRow = false, stateInRow = inRow, idInRow = true, report, className }: FindingArticleProps) {
   // the row's sentence said again only where its cell cut it, measured as the row opened (craft-5, design-10)
   const cut = useCellCut(f.id);
   const all = textSections(f);
@@ -255,10 +268,10 @@ export function FindingArticle({ run, finding: f, verdict, now, inRow = false, s
   const base = `finding-${f.id.replace(/[^\w-]/g, "-")}`;
   return (
     <article data-slot="finding-article" aria-label={`Находка ${f.id}`} className={cn("@container/finding flex flex-col gap-4", className)}>
-      <FactLine run={run} finding={f} inRow={inRow} report={report} />
-      {/* from 52 rem the decision and the verdict stand beside the text; the frames follow the text in its own column's
+      <FactLine run={run} finding={f} inRow={inRow} idInRow={idInRow} report={report} />
+      {/* from 52 rem (`beside`) the decision and the verdict stand beside the text; the frames follow the text in its own column's
           flow, so no row of the grid waits on the side column's height (map craft-8) */}
-      <div className="grid items-start gap-x-10 gap-y-4 @min-[52rem]/finding:grid-cols-[minmax(0,var(--container-measure))_minmax(16rem,1fr)]">
+      <div className="grid items-start gap-x-10 gap-y-4 @min-beside/finding:grid-cols-article">
         <div data-slot="finding-text" className="flex min-w-0 flex-col gap-3 empty:hidden">
           {sections.map((s, i) => (
             <Section key={s.title} title={s.title} id={`${base}-t${i}`}>

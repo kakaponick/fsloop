@@ -262,6 +262,18 @@ describe("search (table #12)", () => {
       expect(found("which way")).toHaveLength(142);
     });
 
+    test("p4-review-critic-craft-2#craft-14: a bare number no decision holds is text — «500» keeps the one that reads «HTTP 500»; «#500», «j500» stay ids, a held number stays its decision's", () => {
+      const rows = DECISIONS.map((d) => (d.n === "11" ? { ...d, question: "Every page that reads a queue got HTTP 500 at line 12" } : d));
+      const kept = (search: string) => runQuery({ rows, rowId: (d) => d.n, columns: [], filters: [], search: NUMBERED, state: { sort: null, filters: {}, search } }).rows.map((d) => d.n);
+      expect(kept("500")).toEqual(["11"]);
+      expect(kept("#500")).toEqual([]);
+      expect(kept("j500")).toEqual([]);
+      expect(kept("12")).toEqual(["12"]);
+      expect(kept("5 500")).toEqual(["5"]);
+      // «00» is part of #100's number, never its text
+      expect(kept("00")).toEqual(["11"]);
+    });
+
     test("a search whose rows have no number of their own reads a number as any token", () => {
       expect(found("#14", { ...NUMBERED, number: undefined })).toEqual(["14", "140", "141", "142", "143"]);
     });
@@ -294,6 +306,18 @@ describe("a row asked for by id", () => {
 
 describe("paging", () => {
   const list = Array.from({ length: 723 }, (_, i) => i);
+
+  test("p4-review-critic-craft-3#craft-13: the same list, page and size give the same array, so a clock tick rebuilds no row; another list, page or size a new one", () => {
+    const own = [...list];
+    for (const size of [50, ALL_ROWS, null] as const) {
+      const rows = pageOf(own, 1, size).rows;
+      expect(pageOf(own, 1, size).rows, String(size)).toBe(rows);
+      expect(pageOf([...own], 1, size).rows, String(size)).not.toBe(rows);
+    }
+    const first = pageOf(own, 1, 50).rows;
+    expect(pageOf(own, 2, 50).rows[0]).toBe(50);
+    expect(pageOf(own, 1, 50).rows).toEqual(first);
+  });
 
   test("723 rows at 50 a page are 15 pages; every row once, in order", () => {
     const seen: number[] = [];

@@ -84,8 +84,10 @@ describe("theme tokens", () => {
     for (const name of ["background", "foreground", "muted", "muted-foreground", "border", "primary", "primary-foreground", "destructive", "warning", "success", "code"]) expect(colours.has(name), name).toBe(true);
   });
 
-  test("no component writes a raw colour, a palette colour or an arbitrary size", () => {
-    for (const { file, text } of components) {
+  test("no component writes a raw colour, a palette colour or an arbitrary size — the finding's parts, which every view shows, included (p4-review-critic-craft-3#craft-15)", () => {
+    const finding = sources.filter(({ file }) => file.startsWith("finding/"));
+    expect(finding.map(({ file }) => file)).toEqual(expect.arrayContaining(["finding/row.tsx", "finding/article.tsx"]));
+    for (const { file, text } of [...components, ...finding]) {
       expect(text, file).not.toMatch(/#[0-9a-fA-F]{3,8}\b(?![\w-])|\brgba?\(|\bhsla?\(|\boklch\(/);
       expect(text, file).not.toMatch(/\b(?:bg|text|border|ring|fill|stroke|decoration|outline|shadow|from|to|via)-(?:red|green|blue|amber|yellow|emerald|gray|zinc|neutral|slate|stone|orange|lime|teal|cyan|sky|indigo|violet|purple|fuchsia|pink|rose|white|black)(?:-\d+)?\b/);
       expect(text, file).not.toMatch(/\[[^\]\s"]*\d(?:px|rem|em|ch|vh|vw|%)[^\]\s"]*\]/);
@@ -176,6 +178,7 @@ const CONTRACT = [
   ...["bg-destructive", "bg-warning", "bg-success", "bg-overlay"],
   ...["font-sans", "font-display", "font-mono", "text-xs", "text-sm", "text-base", "text-lg", "text-xl", "title-lg", "title-xl"],
   ...["size-dot", "w-margin", "w-sidebar", "w-facts", "w-thumb-w", "h-thumb-h", "min-w-count", "h-strip", "max-w-measure", "max-h-text-cap", "w-stage-w", "h-stage-h", "max-h-dialog-cap"],
+  ...["grid-cols-finding", "grid-cols-finding-run", "grid-cols-article"],
   ...["rounded-sm", "rounded-md", "rounded-lg"],
   ...["ease", "duration-fast", "duration-base"],
   ...["shadow-overlay", "shadow-current", "shadow-edge", "shadow-focus-row", "shadow-open-row", "shadow-open-detail", "shadow-overflow", "shadow-overflow-end"],

@@ -37,8 +37,8 @@ export function UnitsView({ run }: ViewProps) {
 }
 
 /** The status bar's order on this view (rules/ui → Strict 1): the counts strip alone at the start, so a state a live
- * change brings appends at its end; packed at the right end, «3 из 42 юнитов», which a search or a filter brings, then
- * the selection's reserved place and the data's age — it comes and goes into the slack and moves none of them. */
+ * change brings appends at its end; packed at the right end, the selection's reserved place, where «3 из 42 юнитов»
+ * stands while a search or a filter acts, then the data's age — so neither moves anything on the bar. */
 export const BAR_ORDER: BarOrder = { start: ["paging"], end: ["shown", "selected", "age"] };
 
 /** No «Вид»: a closed run whose units are all committed (a module-level constant, as the table asks). */

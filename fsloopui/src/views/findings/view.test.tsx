@@ -442,12 +442,17 @@ describe("p1-map-craft-findings#craft-1: the sentence leads — its room at 1440
     for (const [text] of PAGE) if (text.length <= 71) expect(shownChars(text, at.text), text).toBe(text.length);
   });
 
-  test("at 900 the sentence keeps its share — at least 65 characters —: «Состояние» yields, the square stays; the table fits its box", () => {
+  test("p4-review-critic-craft-3#craft-2: at 900 the row still says what the run decided — «ID» yields, «Состояние» and the square stay —, and the sentence keeps 48 px more than the id left it; the table fits its box", () => {
     const at = layout(BOX_900);
-    expect(at.shown).toEqual(["severity", "summary", "id"]);
-    expect(at.yielded).toEqual(["state"]);
-    expect(at.text).toBe(471);
-    expect(leastShown(at.text)).toBeGreaterThanOrEqual(65);
+    expect(at.shown).toEqual(["severity", "summary", "state"]);
+    expect(at.yielded).toEqual(["id"]);
+    // the 471 px it kept beside the id, and the width the id took over the state's
+    expect(at.text).toBe(471 + 204 - 156);
+    expect(leastShown(at.text)).toBeGreaterThanOrEqual(68);
+    // the sentence is the row's name: always there, whatever the menu hides
+    expect(COLUMNS.filter((c) => c.primary).map((c) => c.id)).toEqual(["summary"]);
+    // «Состояние» is the last to go, just after «ID»
+    expect([...COLUMNS].filter((c) => c.yields).sort((a, b) => (a.yields ?? 0) - (b.yields ?? 0)).slice(-2).map((c) => c.id)).toEqual(["id", "state"]);
     expect(at.text + CELL_PAD).toBeGreaterThanOrEqual(COLUMNS.find((c) => c.id === "summary")?.min ?? 0);
     // the severity never yields, so the square it carries is on every row at every width
     expect(COLUMNS.find((c) => c.id === "severity")?.yields).toBeUndefined();
@@ -461,7 +466,7 @@ describe("p1-map-craft-findings#craft-1: the sentence leads — its room at 1440
     // «Отчёт» shown by the user: at 1440 it stands beside the defaults; at 900 it yields first
     const show = (box: number) => placeColumns(COLUMNS, toggleColumn(COLUMNS, null, "report", true), { box, widths: mergeWidths(COLUMNS, null) });
     expect(show(BOX_1440).filter((p) => p.yielded)).toEqual([]);
-    expect(show(BOX_900).filter((p) => p.yielded).map((p) => p.column.id).sort()).toEqual(["report", "state"]);
+    expect(show(BOX_900).filter((p) => p.yielded).map((p) => p.column.id).sort()).toEqual(["id", "report"]);
   });
 });
 
@@ -534,8 +539,6 @@ describe("p1-map-craft-findings#craft-2, f5 craft-2: the primary «ID» tells re
       "p1-verdict-verdict-craft-integrate#craft-124", "p1-verdict-verdict-code-integrate#code-76", "p1-verdict-verdict-craft-integrate-c1#craft-124", "p1-verdict-verdict-code-integrate-c1#code-76",
       "p1-verdict-verdict-f19#code-78", "p1-verdict-verdict-f19-c1#code-78", ...TGA.filter((r) => r.endsWith("-implement")).map((r) => `${r}#open-3`),
     ];
-    expect(ID.yields).toBeUndefined();
-    expect(ID.primary).toBe(true);
     const room = widthOf("id") - CELL_PAD;
     for (const ids of [run.findings.map((f) => f.id), real]) {
       const forms = shortIds(ids);
@@ -568,7 +571,6 @@ describe("p1-map-craft-findings#craft-2, f5 craft-2: the primary «ID» tells re
   });
 
   test("in the view's cells: the compact form shown, the report's part truncating before «#local», the whole id the title, the search and the copy", () => {
-    expect(ID.primary).toBe(true);
     const a = run.findings.find((f) => f.local === "craft-1" && f.launch) as Finding;
     const b = run.findings.find((f) => f.local === "craft-1" && f.launch && f.launch !== a.launch) as Finding;
     expect(b).toBeDefined();
@@ -810,8 +812,8 @@ describe("what the row says whole the opened row does not repeat, at the shell's
   const LINE = "The status bar keeps «обновлено 5 мин назад» after the connection is lost.";
   /** jsdom lays nothing out: the table's box at `viewport`, and each sentence's cell at the room the columns leave it —
    * the cell less its padding, the row's chevron (20 px) and its gap —, its text at the platform face's width. */
-  function shape(viewport: 1440 | 900) {
-    const box = viewport === 1440 ? REGION_1440 : 900 - SCROLLBAR - 2 * 16;
+  function shape(viewport: 1440 | 900 | 800) {
+    const box = viewport === 1440 ? REGION_1440 : viewport - SCROLLBAR - 2 * 16;
     const widths = mergeWidths(COLUMNS, null);
     const fixed = placeColumns(COLUMNS, null, { box, widths }).filter((p) => p.visible).reduce((s, p) => s + (p.column.width ?? 0), 0);
     const room = box - FRAME - SELECT_WIDTH - fixed - CELL_PAD - 26;
@@ -826,15 +828,17 @@ describe("what the row says whole the opened row does not repeat, at the shell's
   const open = (f: Finding) => renderFindingsRun(app, { ...run, project: "admin", version: 1, findings: [f] } as LoadedRun, runPath(KEY, { view: "findings", finding: f.id }));
   const headings = (f: Finding) => within(detail(f.id)).getAllByRole("heading").map((h) => h.textContent);
 
-  test("a sentence the cell shows whole at 1440 and cuts at 900: «Наблюдение» goes at 1440 and reads whole at 900", () => {
+  test("a sentence the cell shows whole at 1440 — and at 900, where the id gives it its width (p4 craft-2) — and cuts at 800: «Наблюдение» goes at 1440 and reads whole at 800", () => {
     const f: Finding = { ...base, summary: LINE, observation: LINE };
+    expect(textWidth(LINE)).toBeLessThanOrEqual(shape(900));
+    vi.restoreAllMocks();
     expect(textWidth(LINE)).toBeLessThanOrEqual(shape(1440));
     const wide = open(f);
     expect(headings(f)).not.toContain(SECTION.observation);
     expect(headings(f)).toContain(SECTION.fix);
     wide.unmount();
     vi.restoreAllMocks();
-    expect(textWidth(LINE)).toBeGreaterThan(shape(900));
+    expect(textWidth(LINE)).toBeGreaterThan(shape(800));
     open(f);
     expect(headings(f)).toContain(SECTION.observation);
     expect(within(detail(f.id)).getByRole("heading", { name: SECTION.observation }).closest("section")).toHaveTextContent(LINE);
@@ -847,15 +851,54 @@ describe("what the row says whole the opened row does not repeat, at the shell's
     expect(headings(f)).toContain(SECTION.observation);
   });
 
-  test("at 900, where «Состояние» yields, the opened row says the run's decision; at 1440 the row does", () => {
+  test("p4-review-critic-craft-3#craft-2: at 900 the row says the state and the opened row names the id whole; at 1440 the row holds both", () => {
+    const f: Finding = { ...base, effectiveStatus: "candidate", decision: "candidate", units: [], unit: null, why: null, duplicateOf: null, repeatedBy: null };
+    const facts = () => detail(f.id).querySelector("[data-slot=finding-facts]");
+    shape(1440);
+    const wide = open(f);
+    expect(row(f.id).querySelector("td[data-col=id]")).not.toBeNull();
+    expect(facts()).not.toHaveTextContent(f.id);
+    wide.unmount();
+    vi.restoreAllMocks();
+    shape(900);
+    open(f);
+    expect(row(f.id).querySelector("td[data-col=id]")).toBeNull();
+    expect(row(f.id).querySelector("td[data-col=state]")).toHaveTextContent("кандидат");
+    expect(facts()).toHaveTextContent(new RegExp(`^id ${f.id}`));
+    expect(headings(f)).not.toContain(SECTION.decision);
+  });
+
+  test("p4-review-critic-craft-3#craft-4: on a closed run a finding the operator rates in «Без оценки» can be put in its place — the strip stands under that view, and under no other", async () => {
+    const user = userEvent.setup({ delay: null });
+    const [a, b] = run.findings.filter((f) => f.launch && f.verdict === null);
+    const closed = { ...run, project: "admin", version: 1, closed: true, findings: [a, b] } as LoadedRun;
+    const strip = () => document.querySelector("[data-slot=held-strip]");
+    writePref(viewKey(FINDINGS_TABLE, KEY), { filters: {}, search: "" });
+    const all = renderFindingsRun(app, closed, runPath(KEY, { view: "findings" }));
+    expect(strip()).toBeNull();
+    all.unmount();
+    writePref(viewKey(FINDINGS_TABLE, KEY), { filters: { verdict: ["none"] }, search: "" });
+    renderFindingsRun(app, closed, runPath(KEY, { view: "findings", finding: a.id }));
+    // its line is there before a row leaves, so the first verdict moves nothing (Strict 1)
+    expect(strip()).toBeEmptyDOMElement();
+    await user.click(within(detail(a.id)).getByRole("button", { name: "согласен" }));
+    await user.click(within(detail(a.id)).getByRole("button", { name: "согласен" }));
+    row(b.id).focus();
+    await user.keyboard("1");
+    expect(within(row(b.id)).getByText("вне фильтра")).toBeInTheDocument();
+    await user.click(within(strip() as HTMLElement).getByRole("button", { name: "1 находка вне фильтра · убрать" }));
+    expect(bodyRows().map((r) => r.dataset.rowId)).toEqual([a.id]);
+    expect(strip()).toBeEmptyDOMElement();
+  });
+
+  test("where the operator hid «Состояние», the opened row says the run's decision; where the row shows it, the row does", () => {
     const f: Finding = { ...base, effectiveStatus: "candidate", decision: "candidate", units: [], unit: null, why: null, duplicateOf: null, repeatedBy: null };
     shape(1440);
     const wide = open(f);
     expect(row(f.id).querySelector("td[data-col=state]")).toHaveTextContent("кандидат");
     expect(headings(f)).not.toContain(SECTION.decision);
     wide.unmount();
-    vi.restoreAllMocks();
-    shape(900);
+    writePref(tableKey(FINDINGS_TABLE), { columns: toggleColumn(COLUMNS, null, "state", false) });
     open(f);
     expect(row(f.id).querySelector("td[data-col=state]")).toBeNull();
     expect(within(detail(f.id)).getByRole("heading", { name: SECTION.decision }).closest("section")).toHaveTextContent(FINDING_STATUS.candidate.full);

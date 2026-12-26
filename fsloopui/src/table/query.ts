@@ -7,7 +7,8 @@
 // - Counts: every option of a filter is counted over the set that passes the search and every other filter.
 // - Search (table #12): the term splits into tokens; identifier fields match if any token is in any of them, free
 //   text if every token is in some free-text field; a row passes if it passes either test. A row with a number of its
-//   own («#12») is found by it exactly, never by a part of another's (p3-assess-craft-journal#craft-1).
+//   own («#12») is found by it exactly, never by a part of another's (p3-assess-craft-journal#craft-1); a bare number no
+//   row holds is text (p4 craft-14).
 // - Paging never drops or repeats a row.
 
 /** A sort: the column and its direction. */
@@ -43,6 +44,9 @@ export interface FilterDef<R> {
   placeholder?: string;
   /** Set by «Вид»'s presets alone (design-3): the toolbar draws no control for it, «Вид» names it. */
   byPreset?: boolean;
+  /** Its value is the operator's own, set in the table («Оценка»): while it filters, his act takes a row out of it, on a
+   * closed run too, so the held strip stands there to place the row (p4 craft-4; rules/ui → Live data 3). */
+  byOperator?: boolean;
 }
 
 /** What tells a filter's place in the toolbar: its id, and whether only presets set it. */
@@ -50,7 +54,7 @@ export type FilterKey = Pick<FilterDef<never>, "id" | "byPreset">;
 
 export interface SearchDef<R> {
   /** The row's own number, digits alone («12»), where its rows are numbered: «#12», «j12» and a bare «12» keep the row
-   * with that number and no other. A bare number beside a word is text («проход 2»). */
+   * with that number and no other. A bare number beside a word is text («проход 2»), as is one no row holds («500»). */
   number?: (row: R) => string;
   /** Identifier fields — ids, file paths, names: any token in any of them passes the row. */
   identifiers: (row: R) => readonly (string | null | undefined)[];
@@ -143,6 +147,15 @@ export function searchPasses<R>(row: R, toks: readonly string[], def: SearchDef<
   return text.length > 0 && toks.every((t) => text.some((f) => f.includes(t)));
 }
 
+/** The search over a whole list: a term of bare numbers no row holds as its own names no row, so it is text — «500» finds
+ * «HTTP 500» (p4 craft-14); «#500» and «j500» stay ids. */
+function searchOver<R>(rows: readonly R[], toks: readonly string[], def: SearchDef<R> | null): SearchDef<R> | null {
+  const own = def?.number;
+  if (!own || !toks.length || !toks.every((t) => /^\d+$/.test(t))) return def;
+  if (rows.some((row) => toks.includes(own(row)))) return def;
+  return { ...def, number: undefined, identifiers: () => [] };
+}
+
 const collator = new Intl.Collator("ru", { numeric: true, sensitivity: "base" });
 
 /** Compares two ranks: numbers before strings, an absent rank after both. */
@@ -210,6 +223,7 @@ export const activeFilterCount = (filters: Filters): number => Object.keys(norma
 
 export function runQuery<R>({ rows, rowId, columns, filters, search, state, include, presets = [] }: QueryInput<R>): QueryResult<R> {
   const toks = tokens(state.search);
+  const searchable = searchOver(rows, toks, search);
   const chosen = filters.map((f) => {
     const values = state.filters[f.id];
     return values && values.length ? new Set(values) : null;
@@ -225,7 +239,7 @@ export function runQuery<R>({ rows, rowId, columns, filters, search, state, incl
   let matched = 0;
   let unsearched = 0;
   for (const row of rows) {
-    const searched = searchPasses(row, toks, search);
+    const searched = searchPasses(row, toks, searchable);
     const values = filters.map((f) => f.values(row));
     let mask = 0;
     for (let i = 0; i < filters.length; i++) {
@@ -266,7 +280,7 @@ export type PageSize = number | typeof ALL_ROWS | typeof FILL_ROWS;
 export type RowsPerPage = number | typeof ALL_ROWS;
 
 export interface Page<T> {
-  rows: T[];
+  rows: readonly T[];
   /** 1-based, clamped into the pages that exist. */
   page: number;
   pageCount: number;
@@ -275,8 +289,20 @@ export interface Page<T> {
   to: number;
 }
 
-/** One page of a list; `null` or «all» is one page of everything. */
+/** The last page taken of each list: a clock tick asks for the same one again (p4 craft-13). */
+const lastPages = new WeakMap<object, { page: number; size: RowsPerPage | null; of: Page<unknown> }>();
+
+/** One page of a list; `null` or «all» is one page of everything. The same list, page and size give the same page, its
+ * array included, so what is built from it is not rebuilt. */
 export function pageOf<T>(list: readonly T[], page: number, size: RowsPerPage | null): Page<T> {
+  const last = lastPages.get(list);
+  if (last && last.page === page && last.size === size) return last.of as Page<T>;
+  const of = cutPage(list, page, size);
+  lastPages.set(list, { page, size, of });
+  return of;
+}
+
+function cutPage<T>(list: readonly T[], page: number, size: RowsPerPage | null): Page<T> {
   if (size === null || size === ALL_ROWS || size <= 0) return { rows: [...list], page: 1, pageCount: 1, from: list.length ? 1 : 0, to: list.length };
   const pageCount = Math.max(1, Math.ceil(list.length / size));
   const p = Math.min(Math.max(1, Math.trunc(page) || 1), pageCount);

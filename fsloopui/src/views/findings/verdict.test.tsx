@@ -14,6 +14,7 @@ import type { Verdict } from "../../../shared/states.ts";
 import { runPath } from "../../app/routes.ts";
 import { clearedText, DIALOG_PROMPT, failedCause, NOTE_SAVE, NOTE_UNSAVED, NOTE_UNSAVED_FIRST, ratedText, SAVE_FAILED, SECTION, verdictLine, verdictTitle, verdictValue } from "@/finding";
 import { shortIds } from "@/finding/cells.tsx";
+import { rateSelectedText } from "@/finding/words.ts";
 import { FINDINGS_TABLE } from "@/finding/facets.ts";
 import { tableKey } from "@/table/view-state.ts";
 import { FIELD, writePref } from "@/ui";
@@ -77,6 +78,14 @@ describe("the verdict's words", () => {
     expect(clearedText(12)).toBe("Оценка снята с 12 находок");
     expect(clearedText(21)).toBe("Оценка снята с 21 находки");
     expect(clearedText(12).split(" ")).toHaveLength(5);
+  });
+
+  test("p4-review-critic-craft-3#craft-6: the status bar's control over the selected findings, the noun in the accusative", () => {
+    expect(rateSelectedText(1)).toBe("Оценить 1 находку");
+    expect(rateSelectedText(21)).toBe("Оценить 21 находку");
+    expect(rateSelectedText(12)).toBe("Оценить 12 находок");
+    expect(rateSelectedText(1054)).toBe("Оценить 1054 находки");
+    expect(rateSelectedText(1054).split(" ")).toHaveLength(3);
   });
 
   test("p3-review-critic-craft#craft-4: the line of the list's last finding rated by a key — its value and time first, then the list's words", () => {
@@ -369,6 +378,76 @@ describe("setting a verdict over u1's handler", () => {
     expect(verdictOf(id)).toBe("Ваша оценка: не та серьёзность");
   });
 
+});
+
+describe("p4-review-critic-craft-3#craft-1: «Оценить…» over several findings loses no note", () => {
+  /** Three findings holding three notes of their own, selected, and «Оценить…» opened over them from the status bar. */
+  async function over(verdicts: readonly [Verdict, string][]) {
+    const user = userEvent.setup({ delay: null });
+    // the page that shows these three alone: each re-render draws three rows
+    pageOf(3);
+    const view = renderFindings(app, KEY, `${runPath(KEY, { view: "findings" })}&page=4`);
+    await loaded(3);
+    const three = bodyRows().map((r) => r.dataset.rowId as string);
+    for (const [i, id] of three.entries()) appendVerdicts(app.fx.dirOf(N), { findings: [id], verdict: verdicts[i][0], note: verdicts[i][1] }, AT);
+    app.fx.app.pulse();
+    app.fx.app.pulse();
+    await waitFor(() => {
+      const s = view.store.getSnapshot().runs[KEY];
+      const read = s?.status === "ready" ? three.map((id) => s.run.findings.find((f) => f.id === id)?.verdict) : [];
+      expect(read.map((v) => [v?.verdict, v?.note])).toEqual(verdicts);
+    });
+    for (const id of three) await user.click(within(row(id)).getByRole("checkbox"));
+    const before = Object.fromEntries(three.map((id) => [id, linesOf(id).length]));
+    await user.click(screen.getByRole("button", { name: "Оценить 3 находки" }));
+    const dialog = await screen.findByRole("dialog", { name: "Оценка для 3 находок" });
+    /** Each finding's lines since the dialog opened. */
+    const written = () => three.map((id) => linesOf(id).slice(before[id]).map((l) => [l.verdict, l.note]));
+    return { user, three, dialog, field: within(dialog).getByLabelText("Заметка к оценке"), written };
+  }
+  const NOTES = ["первая", "вторая", "третья"] as const;
+
+  test("with the note untouched a verdict over all three keeps each its own", async () => {
+    const { user, dialog, field, written } = await over([["agree", NOTES[0]], ["disagree", NOTES[1]], ["agree", NOTES[2]]]);
+    expect(field).toHaveValue("");
+    await user.click(within(dialog).getByRole("button", { name: "ложная находка" }));
+    await waitFor(() => expect(written()).toEqual(NOTES.map((note) => [["false-positive", note]])));
+  });
+
+  test("a typed note goes to all three", async () => {
+    const { user, dialog, field, written } = await over([["agree", NOTES[0]], ["agree", NOTES[1]], ["agree", NOTES[2]]]);
+    await user.click(field);
+    await user.paste("одна на всех");
+    // the verdict the three share, pressed: the natural save of a changed note, not a clear
+    await user.click(within(dialog).getByRole("button", { name: "согласен" }));
+    await waitFor(() => expect(written()).toEqual(NOTES.map(() => [["agree", "одна на всех"]])));
+  });
+
+  test("a note the findings share shows in the field, and the verdict they share, pressed over it untouched, clears it as on one finding", async () => {
+    const { user, dialog, field, written } = await over([["disagree", "общая"], ["disagree", "общая"], ["disagree", "общая"]]);
+    expect(field).toHaveValue("общая");
+    await user.clear(field);
+    await user.paste("общая");
+    await user.click(within(dialog).getByRole("button", { name: "не согласен" }));
+    await waitFor(() => expect(written()).toEqual(NOTES.map(() => [[null, null]])));
+  });
+
+  test("a failed write of several notes raises one toast; «Повторить» writes each finding its own", async () => {
+    const { user, dialog, written } = await over([["agree", NOTES[0]], ["disagree", NOTES[1]], ["agree", NOTES[2]]]);
+    app.fail("Оценка не сохранилась: EBUSY");
+    const raised = screen.queryAllByText(SAVE_FAILED).length;
+    await user.click(within(dialog).getByRole("button", { name: "не та серьёзность" }));
+    const toast = await waitFor(() => {
+      const at = screen.getAllByText("EBUSY");
+      expect(at).toHaveLength(1);
+      return at[0].closest("[data-slot=toast]") as HTMLElement;
+    });
+    expect(screen.queryAllByText(SAVE_FAILED).length - raised).toBe(1);
+    expect(written()).toEqual([[], [], []]);
+    app.fail(null);
+    await user.click(within(toast).getByRole("button", { name: "Повторить" }));
+    await waitFor(() => expect(written()).toEqual(NOTES.map((note) => [["wrong-severity", note]])));
+  });
 });
 
 describe("p2-assess-craft-findings#craft-5, p3-decompose-design-check#design-11: pressing the pressed verdict clears it", () => {

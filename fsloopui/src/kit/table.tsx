@@ -8,7 +8,9 @@ import type { Finding, Unit } from "../../shared/model.ts";
 import { FINDING_STATUS, SEVERITY, UNIT_STATE, VERDICT, type FindingStatus, type UnitState } from "../../shared/states.ts";
 import { NOUNS } from "../../shared/text.ts";
 import { Button, CountLink, Dash, glossaryFrom, notify, RunningText, StatusDot } from "@/ui";
-import { copyAction, DataTable, type BarOrder, type FilterDef, type Preset, type RowAction, type SearchDef, type TableColumn } from "@/table";
+import { copyAction, DataTable, type FilterDef, type Preset, type RowAction, type SearchDef, type TableColumn } from "@/table";
+import { RATE_ACTION, rateSelectedText } from "@/finding/words.ts";
+import { BAR_ORDER } from "../views/units/index.tsx";
 import { unitStrip } from "../views/units/query.ts";
 
 const NOW = "2026-11-16T07:00:00Z";
@@ -102,8 +104,11 @@ const FINDING_SEARCH: SearchDef<KitFinding> = {
   placeholder: "Текст, файл, id, юнит",
 };
 
+const rate = (rows: readonly KitFinding[]) => notify.success(rows.length === 1 ? "Открыта оценка находки" : `Открыта оценка ${rows.length} находок`);
+/** The selection's control in the status bar, as «Находки» draws it. */
+const FINDING_SELECTION = { label: rateSelectedText, run: rate };
 const FINDING_ACTIONS: RowAction<KitFinding>[] = [
-  { id: "rate", label: "Оценить…", scope: "both", group: 1, run: (rows) => notify.success(rows.length === 1 ? "Открыта оценка находки" : `Открыта оценка ${rows.length} находок`) },
+  { id: "rate", label: RATE_ACTION, scope: "both", group: 1, run: rate },
   copyAction<KitFinding>("copy-link", "ссылку", (r) => `http://127.0.0.1:4747/r/tga/a098a7d4?view=findings&finding=${encodeURIComponent(r.id)}`, "single", 2),
   copyAction<KitFinding>("copy-id", "id", (r) => r.id, "both", 2),
   // a finding with no file and line has no path to copy, ever: the item is not listed on it (table #4)
@@ -182,9 +187,6 @@ const unitCounts = (rows: readonly KitUnit[]) =>
     rows,
   );
 
-/** The units view's order: «42 юнита» first, the strip after it, the selection and the age at the right end. */
-const UNIT_BAR_ORDER: BarOrder = { start: ["shown", "paging"], end: ["selected", "age"] };
-
 function Heading({ title, rule }: { title: string; rule: string }) {
   return (
     <div className="flex flex-col gap-0.5">
@@ -227,6 +229,7 @@ export function TableSection() {
             presets={FINDING_PRESETS}
             search={FINDING_SEARCH}
             actions={FINDING_ACTIONS}
+            selectionAction={FINDING_SELECTION}
             detail={(r) => <FindingDetail row={r} />}
             collapseAll="находки"
             defaultSort={{ id: "severity", desc: false }}
@@ -260,7 +263,7 @@ export function TableSection() {
             defaultPaged={false}
             empty={{ form: "not-yet", step: "decompose" }}
             counts={unitCounts}
-            barOrder={UNIT_BAR_ORDER}
+            barOrder={BAR_ORDER}
             updatedAt={UPDATED}
             now={NOW}
             searchShortcut={false}

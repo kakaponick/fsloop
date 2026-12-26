@@ -7,8 +7,8 @@
 // search and sort are the table's view state in the browser (rules/ui → Conventions 12). A link to a finding opens
 // its page, expands, scrolls to and marks it, «вне фильтра» when the filters hide it.
 //
-// The reading pace (improve-14): keys 1–4 set the verdict of the finding in focus — its row, or anything in its
-// detail; with focus elsewhere in the view, the table's current row (craft-6) — and move on to the next finding without a verdict that the filters keep: on the page, else on the pages
+// The reading pace (improve-14): keys 1–4 open «Оценить…» over the ticked findings while any is ticked (p4 craft-7);
+// else they set the verdict of the finding in focus — its row, or anything in its detail; with focus elsewhere in the view, the table's current row (craft-6) — and move on to the next finding without a verdict that the filters keep: on the page, else on the pages
 // after it, else from the first page; its detail opened in place of the rated one's when that was open. With none left,
 // the rated finding's detail says so on its verdict line, after the saved value and its time. «Свернуть все находки» — the table kit's part — in the
 // toolbar's right cluster closes every detail, blocked, with its reason, while none is open.
@@ -26,7 +26,7 @@ import { runKey as runViewKey } from "@/table/view-state.ts";
 import { FindingArticle } from "@/finding/article.tsx";
 import { ShortIds, shortIds, stateUnit } from "@/finding/cells.tsx";
 import { FINDINGS_TABLE } from "@/finding/facets.ts";
-import { RATE_ACTION, ratedText } from "@/finding/words.ts";
+import { RATE_ACTION, ratedText, rateSelectedText } from "@/finding/words.ts";
 import { useNow } from "../../app/clock.tsx";
 import { objectHref } from "../../app/links.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
@@ -189,10 +189,15 @@ function Findings({ run }: { run: LoadedRun }) {
     if (wasOpen) onOpenChange([...open.filter((x) => x !== from && x !== nextId), nextId]);
     table.current?.reveal(nextId);
   };
+  /** The findings «Оценить…» stands over; null — the dialog is closed. */
+  const [rating, setRating] = useState<readonly string[] | null>(null);
   useVerdictKeys((verdict: Verdict) => {
     const host = root.current;
     const at = document.activeElement;
     if (!host || !(at instanceof HTMLElement) || !host.contains(at)) return;
+    // over a selection a key asks for one verdict on all of it, as the status bar's control does (p4 craft-7; ux 6)
+    const picked = table.current?.selected() ?? [];
+    if (picked.length) return setRating(picked);
     // the finding in focus — its row, or anything in its detail; with focus elsewhere in the view (the toolbar, the
     // status bar) the table's current row, its Tab stop as the kit hands it over (code-1) and marks it, which the key
     // rates and leaves as the row's own key would (craft-6)
@@ -253,8 +258,7 @@ function Findings({ run }: { run: LoadedRun }) {
   });
 
   // ── the row menu (table #4) and the verdict dialog ─────────────────────────────────────────────
-  const [rating, setRating] = useState<readonly string[] | null>(null);
-  const actions = useMemo<RowAction<Finding>[]>(
+  const actions =useMemo<RowAction<Finding>[]>(
     () => [
       { id: "rate", label: RATE_ACTION, scope: "both", group: 1, run: (rs) => setRating(rs.map(rowId)) },
       copyAction<Finding>("copy-link", "ссылку", (f) => `${window.location.origin}${runPath(run.key, { view: "findings", finding: f.id })}`, "single", 2),
@@ -337,9 +341,10 @@ function Findings({ run }: { run: LoadedRun }) {
           search={search}
           actions={actions}
           collapseAll={COLLAPSE_WHAT}
+          selectionAction={{ label: rateSelectedText, run: (rs) => setRating(rs.map(rowId)) }}
           notice={notice}
-          // the run's decision where the row does not show it — «Состояние» yields at 900 or the user hid it
-          detail={(f, at) => <FindingDetail run={run} finding={f} stateInRow={at.columns.includes("state")} verdicts={writes} now={now} listRated={f.id === listRated && left.length === 0} />}
+          // what the row does not show: the id — «ID» yields at 900 —, the run's decision
+          detail={(f, at) => <FindingDetail run={run} finding={f} columns={at.columns}verdicts={writes} now={now} listRated={f.id === listRated && left.length === 0} />}
           defaultSort={DEFAULT_SORT}
           empty={empty}
           page={page}
@@ -362,8 +367,8 @@ function Findings({ run }: { run: LoadedRun }) {
   );
 }
 
-function FindingDetail({ run, finding, stateInRow, verdicts, now, listRated }: { run: LoadedRun; finding: Finding; stateInRow: boolean; verdicts: Verdicts; now: number; listRated: boolean }) {
+function FindingDetail({ run, finding, columns, verdicts, now, listRated }: { run: LoadedRun; finding: Finding; columns: readonly string[]; verdicts: Verdicts; now: number; listRated: boolean }) {
   // held from the opening, whatever a resize makes of the row's columns (Strict 1)
-  const [stated] = useState(stateInRow);
-  return <FindingArticle run={run} finding={finding} now={now} inRow stateInRow={stated} verdict={<FindingVerdict finding={finding} verdicts={verdicts} now={now} listRated={listRated} />} />;
+  const [shown] = useState(columns);
+  return <FindingArticle run={run} finding={finding} now={now} inRow stateInRow={shown.includes("state")} idInRow={shown.includes("id")} verdict={<FindingVerdict finding={finding} verdicts={verdicts} now={now} listRated={listRated} />} />;
 }

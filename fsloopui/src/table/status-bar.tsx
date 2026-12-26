@@ -1,18 +1,19 @@
 // The status bar (table #8; ui → Page chrome; the design check): the one bottom strip of every view, with a table or
 // without — pagination or a counts strip, then «<shown> из <total noun>», then the selection «Выбрано N <noun>» in a
 // place reserved before anything is selected (table #5), then «обновлено <compact past>» with the full Moscow time in
-// its title, the age given by the caller's shared clock — on an open run only (f17 distill). It holds no actions but paging. Its height is fixed and
+// its title, the age given by the caller's shared clock — on an open run only (f17 distill). It holds no actions but
+// paging and the one a view gives the selection. Its height is fixed and
 // every number keeps its box, so it never moves what is above it or beside it (rules/ui → Strict 1). The order of
 // its slots is the caller's prop (`order`); the slots it packs at the right end never move with the strip's width,
 // the age never shrinks, and the counts strip shows the form its own room holds whole (`stripFit`): every state,
 // else the view's groups, else the groups that fit and «ещё N» — never a clipped count, never a wordless entry.
 import { Pagination, PaginationItem, PaginationList, PaginationNext, PaginationPrevious } from "@ui-sdk/react/pagination";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ago, count, mskDateTime, num, ofCount, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { Button, CountSelect, Dot, Hint, useAnnounce, type HeldNoun } from "@/ui";
+import { Button, CountSelect, Dot, Hint, LINK_CLIP, LinkButton, useAnnounce, type HeldNoun } from "@/ui";
 import type { Tone } from "../../shared/states.ts";
 import { ALL_ROWS, FILL_ROWS, type PageSize } from "./query.ts";
 
@@ -37,11 +38,27 @@ function SelectedSizer({ text }: { text: string }) {
   return <span aria-hidden="true" data-slot="selected-sizer" data-text={text} className="invisible after:content-[attr(data-text)]" />;
 }
 
+/** A term being typed settles before what it keeps is read out. */
+const SETTLE_MS = 600;
+
+/** `value` once it has held for `SETTLE_MS`. */
+function useSettled<T>(value: T): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [value]);
+  return settled;
+}
+
 /** «из 723 находок», «из 61 находки»: the shared genitive after «из». */
 export const ofTotal = (total: number, noun: Forms): string => ofCount(total, noun);
 
 /** «128 из 723 находок»: the rows the filters keep of all the rows; «723 находки» when they are all. */
 export const shownText = (shown: number, total: number, noun: Forms): string => (shown === total ? count(total, noun) : `${num(shown)} ${ofTotal(total, noun)}`);
+
+/** The same, heard with no bar in sight: «Показано 12 из 1054 находок» — what the count is of (cold-read; ux 1). */
+export const keptText = (shown: number, total: number, noun: Forms): string => `Показано ${shownText(shown, total, noun)}`;
 
 /** «обновлено 5 мин назад». */
 export const ageText = (at: string, now: string | number): string => `обновлено ${ago(at, now)}`;
@@ -92,7 +109,8 @@ export function Pager({ page, pageCount, onPage, pageSize, onPageSize, className
   );
 }
 
-/** A slot of the bar: «paging» — the pager, or the counts strip in its place; «shown» — «<shown> из <total noun>»;
+/** A slot of the bar: «paging» — the pager, or the counts strip in its place; «shown» — «<shown> из <total noun>», in a
+ * list that selects and whose total its tab counts drawn in the selection's place while nothing is selected;
  * «selected» — the selection; «age» — «обновлено …». */
 export type BarSlot = "paging" | "shown" | "selected" | "age";
 
@@ -245,8 +263,9 @@ export interface StatusBarProps {
    * находок», never again on its own (ux 2). */
   counted?: boolean;
   noun: Forms;
-  /** The rows selected, for a list that selects: its place is reserved from the first paint, empty at 0. */
-  selected?: { count: number; noun: HeldNoun };
+  /** The rows selected, for a list that selects: its place is reserved from the first paint, empty at 0. `action` — what
+   * the view does with them: the place then reads it, «Оценить 12 находок», the count its own (p4 craft-6). */
+  selected?: { count: number; noun: HeldNoun; action?: { label: (count: number) => string; run: () => void } };
   /** The data's last update and the shared clock; absent — no age is shown. */
   updatedAt?: string | null;
   now?: string | number;
@@ -265,6 +284,8 @@ export function StatusBar({ pager, strip, counts, shown, total, counted = false,
   const forms = strip ? [strip.entries, strip.groups ?? []].map((l) => l.map((e) => `${e.key}:${e.label}:${e.count}`).join("|")).join("/") : null;
   // a changed selection is heard once, its slot plain text (code-12)
   useAnnounce(selected && selected.count > 0 ? selectedText(selected.count, selected.noun) : null);
+  // what a search or a filter keeps, heard once typing stops (p4 craft-12); a list shown whole has nothing to say
+  useAnnounce(useSettled(loaded && shown !== total ? keptText(shown, total, noun) : null));
   // The strip measures its own room — the bar less its other slots — and its forms' sizers, and shows the form that
   // fits whole; the change commits before the frame paints (the observer's first call comes before it), so a cut or a
   // wordless strip is never drawn (Strict 1).
@@ -289,6 +310,10 @@ export function StatusBar({ pager, strip, counts, shown, total, counted = false,
     // the forms' words and counts, not each render's arrays, decide what is measured
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [forms, loaded]);
+  // What the filters keep comes and goes only where the tab counts the total: it stands in the selection's reserved place
+  // while nothing is selected and yields to a selection, so a search takes no room from the strip (p4 craft-17; Strict 1).
+  const kept = loaded && !(counted && shown === total) ? shownText(shown, total, noun) : null;
+  const inSelection = counted && selected !== undefined && [...order.start, ...order.end].includes("selected");
   // each slot's node, or null when it has nothing to hold; `end` — the first slot packed at the right end
   const slot = (name: BarSlot, end: boolean): ReactNode => {
     const at = end && "ml-auto";
@@ -304,20 +329,30 @@ export function StatusBar({ pager, strip, counts, shown, total, counted = false,
           </div>
         ) : null;
       case "shown":
-        return loaded && !(counted && shown === total) ? (
+        return kept !== null && !inSelection ? (
           <span key={name} data-slot="shown" className={cn("shrink-0", at)}>
-            {shownText(shown, total, noun)}
+            {kept}
           </span>
         ) : null;
-      case "selected":
-        return selected ? (
+      case "selected": {
+        if (!selected) return null;
+        const { count: picked, noun: of, action } = selected;
+        const text = action ? action.label : (n: number) => selectedText(n, of);
+        return (
           <span key={name} data-slot="selected" className={cn("inline-grid shrink-0 text-foreground [&>*]:[grid-area:1/1]", at)}>
-            {[...new Set(SIZED.map((n) => selectedText(n, selected.noun)))].map((text) => (
-              <SelectedSizer key={text} text={text} />
+            {[...new Set(SIZED.map(text))].map((form) => (
+              <SelectedSizer key={form} text={form} />
             ))}
-            <span>{selected.count > 0 ? selectedText(selected.count, selected.noun) : null}</span>
+            {action && picked > 0 ? (
+              <LinkButton onClick={action.run} className={cn("justify-self-start", LINK_CLIP)}>
+                {text(picked)}
+              </LinkButton>
+            ) : (
+              <span>{picked > 0 ? text(picked) : inSelection && kept !== null ? <span data-slot="shown" className="text-muted-foreground">{kept}</span> : null}</span>
+            )}
           </span>
-        ) : null;
+        );
+      }
       case "age":
         return updatedAt && now !== undefined && !closed ? (
           <span key={name} data-slot="age" className={cn("shrink-0", at)} title={mskDateTime(updatedAt)}>
@@ -327,10 +362,11 @@ export function StatusBar({ pager, strip, counts, shown, total, counted = false,
     }
   };
   // a closed run's bar with nothing to say draws nothing (units craft-2; ux goal → Compact, ux 0 rung 2): no pager, no
-  // strip entry, no view counts, a total its tab counts, nothing selected — and no live change can fill a slot on a
-  // closed run, so the table's box takes the 32 px. A search or a filter never decides it: typing would insert the bar
-  // and shrink the table (code-2; Strict 1) — the rows themselves show what they keep. While it loads it keeps its box.
-  const silent = closed && loaded && !pager && !strip?.entries.length && !strip?.groups?.length && !counts && counted && !selected?.count;
+  // strip entry, no view counts, a total its tab counts, no action on a selection — and no live change can fill a slot on
+  // a closed run, so the table's box takes the 32 px. A search, a filter or a ticked box never decides it: the bar would
+  // mount under the pointer and shrink the table (code-2, p4 craft-16; Strict 1) — the rows themselves show what they
+  // keep and which are ticked. While it loads it keeps its box.
+  const silent = closed && loaded && !pager && !strip?.entries.length && !strip?.groups?.length && !counts && counted && !selected?.action;
   if (silent) return null;
   const start = order.start.map((name) => slot(name, false));
   // the end group opens at the bar's right end: its first slot that holds something takes the slack

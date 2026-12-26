@@ -7,14 +7,14 @@ import userEvent from "@testing-library/user-event";
 import { createRef, Profiler, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NOUNS } from "../../shared/text.ts";
-import { applyStylesheet, usedBlockSize } from "../app/layout-testing.ts";
+import { applyStylesheet, ringRoom, usedBlockSize } from "../app/layout-testing.ts";
 import { OPEN_FRAME } from "../ui/marks.tsx";
 import { revealIn } from "../ui/reveal.ts";
 import { UiProvider } from "../ui/provider.tsx";
 import { observeResizes } from "../ui/resize-testing.ts";
 import { drawnShadows, LIGHT } from "../ui/test-marks.ts";
 import { COLLAPSE_BLOCKED, collapseAllLabel } from "./collapse-all.tsx";
-import { columnMoveText } from "./columns-menu.tsx";
+import { columnMoveText, RESET_COLUMNS } from "./columns-menu.tsx";
 import { arrivedText, DataTable, selectAllText, type DataTableProps, type TableColumn, type TableHandle } from "./data-table.tsx";
 import { filterSummary, presetFills } from "./filters.tsx";
 import type { FilterDef, Preset, SearchDef } from "./query.ts";
@@ -273,7 +273,7 @@ describe("columns (table #3, #10, #15; rules/ui → Tables 5)", () => {
     renderUi(view());
     await user.click(screen.getByRole("button", { name: "Столбцы" }));
     const menu = await screen.findByRole("dialog");
-    expect(within(menu).queryByRole("button", { name: "Сбросить столбцы и страницы" })).toBeNull();
+    expect(within(menu).queryByRole("button", { name: "Сбросить настройки таблицы" })).toBeNull();
     expect(within(menu).getByText("всегда виден")).toBeInTheDocument();
     await user.click(within(menu).getByRole("checkbox", { name: "Состояние" }));
     expect(screen.queryByRole("columnheader", { name: /Состояние/ })).toBeNull();
@@ -286,7 +286,7 @@ describe("columns (table #3, #10, #15; rules/ui → Tables 5)", () => {
     await user.click(within(menu).getByRole("switch", { name: "Делить строки на страницы" }));
     expect(pageIds()).toHaveLength(60);
     expect(screen.queryByRole("navigation", { name: "Страницы" })).toBeNull();
-    await user.click(within(menu).getByRole("button", { name: "Сбросить столбцы и страницы" }));
+    await user.click(within(menu).getByRole("button", { name: "Сбросить настройки таблицы" }));
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["", "Серьёзность", "ID", "Находка", "Отчёт", "Состояние"]);
     expect(pageIds()).toHaveLength(50);
   });
@@ -819,7 +819,7 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
     const CHROME = 96;
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       const w =
-        this.dataset.slot === "adaptive-toolbar" ? 1084 : this.dataset.toolbarItem === "search" ? 320 : this.hasAttribute("data-flex-field") ? 320 - CHROME : this.hasAttribute("data-flex-sizer") ? TEXT + PADDING : 0;
+        this.getAttribute("role") === "toolbar" ? 1084 : this.dataset.toolbarItem === "search" ? 320 : this.hasAttribute("data-flex-field") ? 320 - CHROME : this.hasAttribute("data-flex-sizer") ? TEXT + PADDING : 0;
       return { width: w, height: 28, x: 0, y: 0, top: 0, left: 0, right: w, bottom: 28, toJSON: () => ({}) } as DOMRect;
     });
     const { container } = renderUi(
@@ -848,7 +848,7 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
     const WIDTHS: Record<string, number> = { preset: 110, search: 192, "filter-severity": 150, "filter-status": 150, "filter-unit": 110, columns: 28 };
     const user = userEvent.setup();
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      const w = this.dataset.slot === "adaptive-toolbar" ? width : (WIDTHS[this.dataset.toolbarItem ?? ""] ?? 0);
+      const w = this.getAttribute("role") === "toolbar" ? width : (WIDTHS[this.dataset.toolbarItem ?? ""] ?? 0);
       return { width: w, height: 28, x: 0, y: 0, top: 0, left: 0, right: w, bottom: 28, toJSON: () => ({}) } as DOMRect;
     });
     window.localStorage.setItem("fsloopui:table:findings:run:tga/a098a7d4", JSON.stringify({ filters: { unit: ["u2"] }, search: "" }));
@@ -901,7 +901,7 @@ describe("the adaptive toolbar (table #11, #12, #14; rules/ui → Conventions 16
     );
     const WIDTHS: Record<string, number> = { preset: 110, search: 192, "filter-severity": 150, "filter-status": 150, "filter-unit": 110, columns: 28 };
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-      const w = this.dataset.slot === "adaptive-toolbar" ? 560 : (WIDTHS[this.dataset.toolbarItem ?? ""] ?? 0);
+      const w = this.getAttribute("role") === "toolbar" ? 560 : (WIDTHS[this.dataset.toolbarItem ?? ""] ?? 0);
       return { width: w, height: 28, x: 0, y: 0, top: 0, left: 0, right: w, bottom: 28, toJSON: () => ({}) } as DOMRect;
     });
     // «Кандидаты» holds «Состояние: candidate»; «cause» is a filter this table never had (a removed one, kept by the browser)
@@ -2227,5 +2227,125 @@ describe("f31: the table kit takes its behaviour from UI SDK (p2-fix-critic-ui-s
     expect(at("move", 2).split(" ")).toHaveLength(10);
     expect(at("drop", 2).split(" ")).toHaveLength(10);
     expect(at("cancel", 1).split(" ")).toHaveLength(12);
+  });
+});
+
+describe("p4-review-critic-craft-3: the table kit's fixes", () => {
+  const announced = () => [...document.querySelectorAll("[data-ui-sdk-announcer]")].map((region) => region.textContent).join(" ");
+
+  test("#craft-9: the whole 24 px margin cell is the checkbox's target, the header's too; a press that lands in it never opens the row", async () => {
+    const user = userEvent.setup();
+    const { container } = renderUi(view({ rows: FEW }));
+    const cell = row("f-001").querySelector("td") as HTMLElement;
+    for (const at of [cell, container.querySelector("thead th") as HTMLElement]) {
+      expect(at).toHaveClass("relative", "w-margin");
+      // the box's own unseen overlay fills the cell, so a press anywhere in it is the box's
+      expect(within(at).getByRole("checkbox")).toHaveClass("before:absolute", "before:inset-0");
+      expect(within(at).getByRole("checkbox")).not.toHaveClass("relative");
+    }
+    await user.click(cell);
+    expect(screen.queryByText("Деталь f-001")).toBeNull();
+  });
+
+  test("#craft-10: the toolbar's one line clips past the 2 px a control's focus ring takes, on every side, and keeps its 28 px and its place; its box is one a scrollbar gutter stands on", async () => {
+    const { container } = renderUi(view({ rows: FEW }));
+    await applyStylesheet();
+    const bar = container.querySelector("[data-slot=adaptive-toolbar]") as HTMLElement;
+    expect(ringRoom(bar)).toEqual({ overflow: "hidden", padding: ["2px", "2px", "2px", "2px"], margin: ["-2px", "-2px", "-2px", "-2px"] });
+    // 28 px of content: the padding stands outside it, and the margin takes it back
+    expect(getComputedStyle(bar).height).toBe("28px");
+    expect(getComputedStyle(bar).boxSizing).toBe("content-box");
+  });
+
+  test("#craft-10, craft-2#craft-17: what fits is the line's own width — never the ring's room or the gutter round it", () => {
+    const { report } = observeResizes();
+    const WIDTHS: Record<string, number> = { preset: 110, search: 192, "filter-severity": 150, "filter-status": 150, "filter-unit": 110, columns: 28 };
+    // the items and their gaps take 780: the line has 771, its box 2 + 2 px of ring room and a 15 px gutter more
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const width = this.dataset.slot === "adaptive-toolbar" ? 790 : this.getAttribute("role") === "toolbar" ? 771 : (WIDTHS[this.dataset.toolbarItem ?? ""] ?? 0);
+      return { width, height: 28 } as DOMRect;
+    });
+    try {
+      const { container } = renderUi(view());
+      report();
+      expect([...container.querySelectorAll<HTMLElement>("[data-toolbar-item]")].map((el) => el.dataset.toolbarItem)).toEqual(["preset", "search", "filter-severity", "filter-status", "columns"]);
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("#craft-11: rows that open and take arrow keys are a tree grid's, each saying whether it is selected", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ rows: FEW }));
+    expect(screen.getByRole("treegrid", { name: "Находки" })).toHaveAttribute("aria-multiselectable", "true");
+    expect(row("f-001")).toHaveAttribute("aria-selected", "false");
+    expect(row("f-001")).toHaveAttribute("aria-expanded", "false");
+    await user.click(within(row("f-001")).getByRole("checkbox"));
+    expect(row("f-001")).toHaveAttribute("aria-selected", "true");
+    expect(row("f-002")).toHaveAttribute("aria-selected", "false");
+  });
+
+  test("#craft-14: the name column's header stands over its cells' text, past the mark that opens a row; without the mark it keeps the cell's padding", async () => {
+    const pad = async (el: Element) => {
+      await applyStylesheet();
+      return Number.parseFloat(getComputedStyle(el).paddingLeft);
+    };
+    const opens = renderUi(view({ rows: FEW }));
+    const cell = row("f-001").querySelector("td[data-col=summary]") as HTMLElement;
+    const line = cell.firstElementChild as HTMLElement;
+    const mark = line.querySelector("[data-slot=expand-chevron]")?.parentElement as HTMLElement;
+    expect(mark).toHaveAttribute("data-slot", "row-expand");
+    // the cell's 8 px, the mark's 20 px box and the 6 px after it
+    expect(await pad(cell)).toBe(8);
+    expect(line).toHaveClass("gap-1.5");
+    expect(await pad(header("Находка"))).toBe(8 + 20 + 6);
+    expect(await pad(header("ID"))).toBe(8);
+    opens.unmount();
+    renderUi(view({ rows: FEW, detail: undefined }));
+    expect(await pad(header("Находка"))).toBe(8);
+  });
+
+  test("#craft-16 (Strict 1): the first ticked box of a closed table with nothing to say in its bar mounts nothing under it", async () => {
+    const user = userEvent.setup();
+    const { container } = renderUi(view({ rows: FEW, closed: true, defaultPaged: false, counts: () => ({ entries: [] }) }));
+    const under = () => [...(container.querySelector("[data-slot=data-table]") as HTMLElement).children].map((el) => (el as HTMLElement).dataset.slot);
+    const before = under();
+    expect(before).toEqual(["adaptive-toolbar", "table-region"]);
+    await user.click(within(row("f-003")).getByRole("checkbox"));
+    expect(row("f-003").dataset.state).toBe("selected");
+    expect(under()).toEqual(before);
+    await waitFor(() => expect(announced()).toContain("Выбрана 1 находка"));
+  });
+
+  test("#craft-21: the reset brings back the list's own order too, and stands while the order differs", async () => {
+    const user = userEvent.setup();
+    renderUi(view({ rows: FEW }));
+    const own = pageIds();
+    const menu = async () => {
+      await user.click(screen.getByRole("button", { name: "Столбцы" }));
+      return screen.findByRole("dialog");
+    };
+    expect(within(await menu()).queryByRole("button", { name: RESET_COLUMNS })).toBeNull();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "Сортировать: ID" }));
+    expect(pageIds()).toEqual([...own].reverse());
+    await user.click(within(await menu()).getByRole("button", { name: RESET_COLUMNS }));
+    expect(pageIds()).toEqual(own);
+    expect(header("ID")).toHaveAttribute("aria-sort", "none");
+    expect(screen.queryByRole("button", { name: RESET_COLUMNS })).toBeNull();
+  });
+
+  test("#craft-6, #craft-7: the selection's action in the bar takes every selected row; the handle names the selected rows", async () => {
+    const user = userEvent.setup();
+    const run = vi.fn();
+    const handle = createRef<TableHandle>();
+    renderUi(view({ rows: FEW, handle, selectionAction: { label: (n) => `Оценить ${n}`, run } }));
+    expect(handle.current?.selected()).toEqual([]);
+    await user.click(within(row("f-002")).getByRole("checkbox"));
+    await user.click(within(row("f-004")).getByRole("checkbox"));
+    expect(handle.current?.selected()).toEqual(["f-002", "f-004"]);
+    await user.click(screen.getByRole("button", { name: "Оценить 2" }));
+    expect(run.mock.calls.map(([rows]) => (rows as F[]).map((r) => r.id))).toEqual([["f-002", "f-004"]]);
   });
 });

@@ -320,6 +320,25 @@ describe("f5 craft-1: a verdict set from the row menu marks the row beside its s
   });
 });
 
+describe("p4-review-critic-craft-3#craft-7: keys 1–4 over a selection", () => {
+  test("open «Оценить…» over every selected finding instead of rating the one in focus; nothing is written, and the key is no text of the note", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderFindings(app, KEY, runPath(KEY, { view: "findings" }));
+    await loaded();
+    const [a, b, c] = ids();
+    await user.click(within(row(a)).getByRole("checkbox"));
+    await user.click(within(row(b)).getByRole("checkbox"));
+    const before = app.sent.length;
+    row(c).focus();
+    await user.keyboard("1");
+    const dialog = await screen.findByRole("dialog", { name: "Оценка для 2 находок" });
+    expect(within(dialog).getByLabelText("Заметка к оценке")).toHaveValue("");
+    expect(app.sent).toHaveLength(before);
+    expect(row(c)).toBeTruthy();
+    view.unmount();
+  });
+});
+
 describe("p3-review-critic-code#code-18 (rules/ui → Conventions 6): one choice behaves one way", () => {
   test("the key of the verdict a finding holds clears it, as its pressed toggle does — focus stays on the row, now without one", async () => {
     const user = userEvent.setup({ delay: null });

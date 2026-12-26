@@ -3,7 +3,7 @@
 // fact line's labels. State words come from shared/states.ts, never from here.
 import type { Finding, UserVerdict } from "../../shared/model.ts";
 import { NOT_RECORDED, VERDICT, type Verdict } from "../../shared/states.ts";
-import { count, genitive, mskTime, NOUNS, num } from "../../shared/text.ts";
+import { accusative, count, genitive, mskTime, NOUNS, num } from "../../shared/text.ts";
 
 /** The detail's sections, in reading order (surfaces/findings.md → BLOCKS → FindingDetail). */
 export const SECTION = {
@@ -32,6 +32,7 @@ export const ID_GLOSSARY: readonly { value: string; meaning: string }[] = [
 /** The fact line's labels: «уверенность критика», «охват правки» (the raw value's title — the line's own words name
  * them: «критик скорее уверен», «правка в общем компоненте»), «отчёт …», «этап проход 1 · карта», «место src/…». */
 export const FACT = {
+  id: "id",
   confidence: "уверенность критика",
   cause: "охват правки",
   report: "отчёт",
@@ -105,6 +106,8 @@ export const clearedText = (n: number): string => (n === 1 ? "Оценка сн�
 
 /** The row menu's item that opens the dialog. */
 export const RATE_ACTION = "Оценить…";
+/** The same dialog's control in the status bar, over the ticked findings (p4 craft-6): «Оценить 12 находок». */
+export const rateSelectedText = (n: number): string => `Оценить ${num(n)} ${accusative(n, NOUNS.finding, "f")}`;
 
 /** The failed write's toast: its title, and the cause under it without the server's own copy of the title. */
 export const SAVE_FAILED = "Оценка не сохранилась";

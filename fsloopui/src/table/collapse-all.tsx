@@ -2,7 +2,7 @@
 // for every table whose rows expand, drawn by the table in its toolbar's right cluster — an icon-only 28 px button,
 // always in its box, one of the toolbar's own controls. With no row open it cannot run, so it is the blocked action:
 // shown, focusable, inert, its reason in its tooltip — never hidden, never moved.
-import { ChevronsDownUpIcon } from "lucide-react";
+import { ListChevronsDownUpIcon } from "lucide-react";
 import { Hint } from "@/ui";
 import { KitButton } from "./controls.tsx";
 
@@ -27,7 +27,8 @@ export function CollapseAll({ what, open, onCollapse }: CollapseAllProps) {
     <span data-slot="collapse-all" className="inline-flex shrink-0">
       <Hint label={open ? label : COLLAPSE_BLOCKED}>
         <KitButton size="icon-sm" aria-label={label} disabled={!open} onClick={onCollapse}>
-          <ChevronsDownUpIcon aria-hidden="true" />
+          {/* a list's glyph, `ExpandAll`'s too: the bare chevrons read as «✕» at 16 px (p4 craft-5) */}
+          <ListChevronsDownUpIcon aria-hidden="true" />
         </KitButton>
       </Hint>
     </span>
