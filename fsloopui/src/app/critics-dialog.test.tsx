@@ -23,12 +23,14 @@ import { UiProvider } from "../ui/provider.tsx";
 import { ClockProvider } from "./clock.tsx";
 import { CriticsDialog } from "./critics-dialog.tsx";
 import { textWidth } from "./layout-testing.ts";
-import { AB_DOES, abMissed, criticsSaveFailed, INLINE_LINE, LENS_DOES, lensMissed, TELL_THE_RUN } from "./words.ts";
+import { AB_DOES, abMissed, criticsSaveFailed, INLINE_LINE, LENS_DOES, lensMissed, TELL_THE_RUN } from "./settings-words.ts";
+import { inRunSession } from "./words.ts";
 
 /** 24.11.2026 12:00 МСК. */
 const NOW = Date.parse("2026-11-24T09:00:00Z");
 const at = (minute: number) => new Date(Date.UTC(2026, 10, 24, 8, minute)).toISOString();
 const KEY = "fsloop/a64b4978";
+const SESSION = "f2973ade-ab5e-4f9a-8c1f-c71ab1e2cdb5";
 const child = (launches: number) => ({ launches, input: 100, output: 20_000, cacheWrite: 300_000, cacheRead: 1_780_000 });
 const critic = (id: string, stage: string, description: string, lens: string, minute: number, children = child(0)): CriticLaunch => ({ id, stage, agent: "fsloop-critic", description, name: description, startedAt: at(minute), sections: { LENS: { value: lens, items: [] } }, children });
 /** This run's shape at Review: two baselines with their assessments, a design check, the review's code and craft critics. */
@@ -60,7 +62,7 @@ const ACROSS_ROOM = 720 - 2 - 32 - 24 - 8 - 12;
 function runOf({ choices = NONE, launches = BASE, stages = STAGES, locks = LOCKS, running = [], closed = false, error = null }: { choices?: CriticChoices; launches?: CriticLaunch[]; stages?: typeof STAGES; locks?: CriticLocks; running?: { agent: string; description: string; name: string; startedAt: string }[]; closed?: boolean; error?: string | null } = {}): ServedRun {
   const critics = runCritics({ choices, locks, launches, running, stages, abDefault: "sonnet", error });
   const models = roleModels({ defaults: { "fsloop-critic": "opus" }, choices: {}, launches: [], running: [], error: null });
-  return { key: KEY, closed, now: closed ? null : { stage: "p1-fix", step: null, since: null, running: running.length, redGate: null }, launches, findings: [], units: [], journal: [], models, critics } as unknown as ServedRun;
+  return { key: KEY, closed, now: closed ? null : { stage: "p1-fix", step: null, since: null, running: running.length, redGate: null }, launches, findings: [], units: [], journal: [], models, critics, sessions: [{ id: SESSION, transcript: null }] } as unknown as ServedRun;
 }
 
 /** An API whose critics write answers as the server would, or with the refusal given. */
@@ -251,10 +253,20 @@ describe("the dialog of the run's critics", () => {
     // tga a098a7d4's longest critic launch name: the line keeps one line; the launch's part gives way, the ask keeps its
     // width, the whole in the title
     const around = lensMissed;
-    expect(`${around.before}verdict · craft integrate · запуск 2${around.after} · ${TELL_THE_RUN}`).toBe("запуск «verdict · craft integrate · запуск 2» всё равно прошёл · сообщите в сессии прогона");
+    expect(`${around.before}verdict · craft integrate · запуск 2${around.after} · ${inRunSession(TELL_THE_RUN)}`).toBe("запуск «verdict · craft integrate · запуск 2» всё равно прошёл · сообщите в сессии прогона");
     expect(line(craft).querySelector("[data-slot=ask-cause]")).toHaveClass("min-w-0", "truncate");
     expect(line(craft).querySelector("[data-slot=wait-ask]")).toHaveClass("shrink-0");
     expect(line(craft)).toHaveAttribute("title", "запуск «critic craft» всё равно прошёл · сообщите в сессии прогона");
+    // improve-6 · the phrase says which session, and copies its id
+    expect(within(line(craft)).getByRole("button", { name: "в сессии прогона: скопировать её id" })).toHaveAttribute("title", `Скопировать id сессии прогона: ${SESSION}`);
+  });
+
+  test("improve-6: a closed run asks nothing — a lens and an assessment that went against the choice are named, with no ask and no control", async () => {
+    const both = { mode: "off" as const, model: null, at: at(0) };
+    const { dialog } = await open(runOf({ closed: true, choices: { lenses: { "review.craft": { run: false, at: at(18) } }, assessments: { A: { ...both, mode: "inline" }, B: both } } }));
+    expect(line(row(dialog, "review.craft"))).toHaveTextContent(/^запуск «critic craft» всё равно прошёл$/);
+    expect(line(row(dialog, "A"))).toHaveTextContent(/^запуск «critic craft» ушёл с 2 отдельными агентами$/);
+    expect(within(dialog).queryByRole("button", { name: /в сессии прогона/ })).toBeNull();
   });
 
   test("craft-15: each heading in the dialog stands between two rules, so it opens its group and never reads as the foot of the row above", async () => {
@@ -298,7 +310,7 @@ describe("the dialog of the run's critics", () => {
       "запуск «craft · notifications» вёл разбор на opus, sonnet",
     ]);
     expect(lines.map((l) => l.split(" ").length)).toEqual([13, 9, 9, 8, 9]);
-    for (const l of lines) expect(textWidth(l === INLINE_LINE ? l : `${l} · ${TELL_THE_RUN}`, { size: 12 })).toBeLessThanOrEqual(ACROSS_ROOM);
+    for (const l of lines) expect(textWidth(l === INLINE_LINE ? l : `${l} · ${inRunSession(TELL_THE_RUN)}`,{ size: 12 })).toBeLessThanOrEqual(ACROSS_ROOM);
   });
 
   test("code-42: the body takes the A/B heading's exported scroll pad through AppDialog, with no structural selector", async () => {

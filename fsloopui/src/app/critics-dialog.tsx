@@ -40,7 +40,6 @@ import {
   abSpend,
   BY_DEFAULT,
   CRITICS_SETTINGS,
-  CRITICS_TITLE,
   criticsFailedCause,
   criticsResetAsk,
   criticsSaveFailed,
@@ -60,7 +59,8 @@ import {
   runningOn,
   sinceLaunch,
   TELL_THE_RUN,
-} from "./words.ts";
+} from "./settings-words.ts";
+import { CRITICS_TITLE } from "./words.ts";
 
 /** One width per control at its widest form, so a change moves nothing (Strict 1): a lens's «■ не запускать», its
  * «обязателен» as text; the assessment's «■ в контексте критика», its model «как у критика · sonnet» as text. */

@@ -284,6 +284,9 @@ export interface Outcome {
   held: string[];
   /** Why a goal was not met, in the run's own words (outcome.goal.line), present only when the record says it. */
   why?: string;
+  /** The production check after the push, present only when the record holds one: its verdict as fsl.mjs records it —
+   * ok, degraded or failed — and its one line as written, null when the check gave none. */
+  deploy?: { verdict: string; line: string | null };
 }
 
 export interface Stage {

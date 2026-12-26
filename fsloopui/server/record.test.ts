@@ -14,6 +14,17 @@ describe("run.json → outcome", () => {
     expect(recordOf({ outcome: { pushed: true, goalMet: false, goal: { met: false, line: " " } } })?.outcome).toEqual({ pushed: true, goalMet: false, held: [] });
     expect(recordOf({ outcome: { pushed: false, goalMet: true } })?.outcome).toEqual({ pushed: false, goalMet: true, held: [] });
   });
+
+  test("improve-1 · the production check's verdict and its line, outcome.deploy as fsl.mjs records it, ride the outcome; a run with no check, or a deploy with no verdict, adds nothing", () => {
+    // the real outcome of db.ren.net b14919e8's run.json, its anomalies left out
+    const line = "the deploy is healthy, but I could not confirm that `/vulnerabilities/databases` and `/settings` render, because both redirect to login.";
+    const deploy = { verdict: "degraded", line, sha: "86133bd7e83408fd740c72b7a9f22b0339fcca58", deployedAt: "2026-10-27 19:57 UTC (build started 19:53:32, finished by 19:57:38)", anomalies: [], launch: "finish-prod-check" };
+    expect(recordOf({ outcome: { pushed: true, pushLine: "1 push — exit 0 — 5 s — ", skippedBy: null, held: [], deploy, goalMet: false } })?.outcome).toEqual({ pushed: true, goalMet: false, held: [], deploy: { verdict: "degraded", line } });
+    // fsl.mjs writes a verdict the check gave no words for with a null line
+    expect(recordOf({ outcome: { pushed: true, goalMet: false, held: [], deploy: { ...deploy, verdict: "failed", line: null } } })?.outcome).toEqual({ pushed: true, goalMet: false, held: [], deploy: { verdict: "failed", line: null } });
+    expect(recordOf({ outcome: { pushed: true, goalMet: false, held: [], deploy: null } })?.outcome).toEqual({ pushed: true, goalMet: false, held: [] });
+    expect(recordOf({ outcome: { pushed: true, goalMet: false, held: [], deploy: { line } } })?.outcome).toEqual({ pushed: true, goalMet: false, held: [] });
+  });
 });
 
 describe("run.json → critics", () => {

@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, sym
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
-import { build, collect, parseBrief, summarize, timelineOf } from "../../skills/fsloop/fsl.mjs";
+import { build, collect, HELD, parseBrief, summarize, timelineOf } from "../../skills/fsloop/fsl.mjs";
 
 // ── one run folder ───────────────────────────────────────────────────────────────────────────
 
@@ -387,7 +387,8 @@ export const PROJECTS = [
 export const runId = (i: number) => ((0x1a2b3c4d + i * 0x9e3779b) >>> 0).toString(16).padStart(8, "0").slice(-8);
 
 /** The fixture root: 63 run folders — 3 live, 4 open and long silent (one an empty init, one waiting for the user
- * on a blocked unit), 53 closed, 3 without run.json — and one run at the production maximum, whose project is a git
+ * on a blocked unit), 53 closed (folders 5 and 10 short of their goal by a held finding and a degraded production
+ * check), 3 without run.json — and one run at the production maximum, whose project is a git
  * repository holding its commits. Every recorded run's committed units carry their commits. Every mtime is set from
  * `now`, so liveness is reproducible. `only` writes just the folders of those indices (of 0–62), each as the whole
  * root would hold it. */
@@ -433,7 +434,9 @@ export function makeFixtureRoot(dir: string, { now, only }: { now: number; only?
     const session = `5e55${id}-0000-4000-8000-000000000002`;
     if (r.kind === "live-transcript") writeTranscript(projectsRoot, r.project, session, now - MIN);
     const settings = r.kind === "live" ? "open" : n === 0 ? "closed" : null;
-    return writeRun(runDir, { ...smallRun(n, mtime, open, r.kind === "silent-waits", settings), ...base, sessions: live ? [session] : [], record: true, commits: "record" });
+    // Both are runs a failed push leaves with their goal unmet anyway, so no closed run changes its verdict.
+    const unmet = n === 5 ? "held" : n === 10 ? "deploy" : null;
+    return writeRun(runDir, { ...smallRun(n, mtime, open, { waits: r.kind === "silent-waits", settings, unmet }), ...base, sessions: live ? [session] : [], record: true, commits: "record" });
   });
   return { dir, projectsRoot, runs: plan.length };
 }
@@ -464,8 +467,10 @@ function modelsOf(kind: "open" | "closed", started: number): string {
 }
 
 /** A run of an ordinary size: a map, two craft critics, a review critic under a v3 name, one or two units; `waits`
- * blocks its first unit on the user; `settings` writes the operator's models.json and critics.json. */
-function smallRun(n: number, at: number, open: boolean, waits = false, settings: "open" | "closed" | null = null): Omit<RunSpec, "id" | "mtime" | "now"> {
+ * blocks its first unit on the user; `settings` writes the operator's models.json and critics.json; `unmet` closes the
+ * run short of its goal with no goal line: "deploy" — pushed, its production check degraded, as db.ren.net b14919e8;
+ * "held" — a major finding left open holds the push, as tga 96a6e2db. */
+function smallRun(n: number, at: number, open: boolean, { waits, settings, unmet }: { waits: boolean; settings: "open" | "closed" | null; unmet: "deploy" | "held" | null }): Omit<RunSpec, "id" | "mtime" | "now"> {
   const started = at - 6 * HOUR;
   const s1 = SURFACES[n % SURFACES.length];
   const s2 = SURFACES[(n + 7) % SURFACES.length];
@@ -487,8 +492,24 @@ function smallRun(n: number, at: number, open: boolean, waits = false, settings:
     { id: "p1-units-u1-implement", stage: "p1-units", agent: "fsloop-implement", description: "u1 implement", startedAt: iso(started + 3 * HOUR), endedAt: iso(started + 4 * HOUR), seconds: 3600, report: implementReport({ changed: ["src/a.ts"] }) },
   ];
   if (!open) launches.push({ id: "p1-review-critic-code", stage: "p1-review", agent: "fsloop-critic", description: "critic code", startedAt: iso(started + 5 * HOUR), endedAt: iso(started + 5 * HOUR + 15 * MIN), seconds: 900, reportPath: "reports/p1-review-critic-code.md", report: criticReport({ lens: "code", findings: [lines.code(1), lines.code(2)] }) });
-  const fixed = [`p1-map-craft-${s1}#craft-1`, `p1-map-craft-${s1}#craft-2`];
-  const gates = ["p1-map", "p1-spike", "p1-decompose", "p1-units", ...(open ? [] : ["p1-review", "p1-fix", "p1-verdict", "integrate", "finish"])].map((stage, k) => ({ stage, green: true, at: iso(started + (k + 1) * 30 * MIN) }));
+  if (unmet === "deploy")
+    launches.push({
+      id: "finish-prod-check",
+      stage: "finish",
+      agent: "prod-check",
+      description: "prod check",
+      model: "claude-sonnet-5-5",
+      startedAt: iso(at - 10 * MIN),
+      endedAt: iso(at - 5 * MIN),
+      seconds: 300,
+      report: "VERDICT: degraded — the deploy is healthy, but I could not confirm that `/settings` renders, because it redirects to login.\nSHA: 86133bd7\nANOMALIES:\n- —\n",
+    });
+  const heldFinding = "p1-review-critic-code#code-2";
+  const fixed =[`p1-map-craft-${s1}#craft-1`, `p1-map-craft-${s1}#craft-2`];
+  const gates = ["p1-map", "p1-spike", "p1-decompose", "p1-units", ...(open ? [] : ["p1-review", "p1-fix", "p1-verdict", "integrate", "finish"])].map((stage, k) => {
+    const holds = unmet === "held" && stage === "integrate";
+    return { stage, green: !holds, at: iso(started + (k + 1) * 30 * MIN), problems: holds ? [`${heldFinding}: major, open ${HELD}`] : [] };
+  });
   return {
     mode: n % 3 ? "worktree" : "inline",
     N: n % 4 === 0 ? 2 : null,
@@ -496,12 +517,12 @@ function smallRun(n: number, at: number, open: boolean, waits = false, settings:
     goal: `Run ${n}: bring the «${s1}» and «${s2}» pages to the law.\nKeep every fact.\nNo new direction.`,
     started: iso(started),
     launches,
-    findings: { "p1-map": decisionTable(fixed.map((f) => ({ finding: f, decision: "fix", ref: "u1", why: "major local — above the bar" }))), ...(open ? {} : { "p1-review": decisionTable([{ finding: "p1-review-critic-code#code-1", decision: "candidate", why: "a smell, not a defect" }]) }) },
+    findings: { "p1-map": decisionTable(fixed.map((f) => ({ finding: f, decision: "fix", ref: "u1", why: "major local — above the bar" }))), ...(open ? {} : { "p1-review": decisionTable([{ finding: "p1-review-critic-code#code-1", decision: "candidate", why: "a smell, not a defect" }, ...(unmet === "held" ? [{ finding: heldFinding, decision: "open", why: "its fix needs a wider change than the run's goal" }] : [])]) }) },
     units: [{ id: "u1", state: waits ? `blocked: waits for the user — which words the empty «${s1}» list keeps (j1)` : open ? "implement" : "committed 1a2b3c4d", title: `${s1} page`, brief: briefText("u1", `${s1} page`, fixed) }, ...(n % 2 ? [{ id: "u2", state: open ? "ready" : "committed 5e6f7a8b", title: `${s2} page`, brief: briefText("u2", `${s2} page`, [], "u1") }] : [])],
     journal: [{ n: 1, stage: "p1-map", question: "Route: inline or worktree?", decision: "worktree, K=3", why: "two pages and their shared parts" }],
     gates,
     shots: [`p1-baseline-${s1}-1440-light.png`, `p1-baseline-${s1}-1440-dark.png`],
-    files: { ...(open ? {} : { "logs/push.log.lines": `1 push — exit ${n % 5 ? 0 : 1} — 4 s — main\n` }), ...(settings ? { "models.json": modelsOf(settings, started), "critics.json": criticsOf(settings, started) } : {}) },
+    files: { ...(open || unmet === "held" ? {} : { "logs/push.log.lines": `1 push — exit ${n % 5 || unmet === "deploy" ? 0 : 1} — 4 s — main\n` }), ...(settings ? { "models.json": modelsOf(settings, started), "critics.json": criticsOf(settings, started) } : {}) },
   };
 }
 

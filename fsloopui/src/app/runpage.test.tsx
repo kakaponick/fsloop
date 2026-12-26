@@ -11,7 +11,7 @@ import { PASS_OUTCOME } from "../../shared/states.ts";
 import { readPref } from "../ui/storage.ts";
 import { pathEnds, runFacts } from "./facts.tsx";
 import { ObjectLink, objectHref, resolverFor } from "./links.tsx";
-import { commitsLine, dataAgeText, emptyRootText, GOAL_WHAT, IN_RUN_SESSION, leadText, lostText, outcomeLine, passesLine, PASSES_GLOSSARY, runLead, runNotFound, runPart, settingsGlossary, spendLine, tabTitle, WAITS_ASK, waitsMoreText } from "./words.ts";
+import { commitsLine, dataAgeText, emptyRootText, GOAL_WHAT, IN_RUN_SESSION, inRunSession, leadText, lostText, outcomeLine, passesLine, PASSES_GLOSSARY, runLead, runNotFound, runPart, settingsGlossary, spendLine, tabTitle, WAITS_ASK, waitsMoreText } from "./words.ts";
 import { fixtureApp, keyOf, makeCard, MIN, NOW, renderShell, type FixtureApp } from "./testing.tsx";
 import { applyStylesheet, contentWidth, flexRow, flowHeight, textWidth } from "./layout-testing.ts";
 
@@ -43,9 +43,9 @@ describe("the run page's words, built once", () => {
       ],
     });
     expect(runLead(makeCard({ blocked: [{ id: "u7", why: null }] }), NOW)).toMatchObject({ value: "юнит u7 заблокирован", line: [{ text: "решите в сессии прогона" }] });
-    // p3 design check · where the operator acts is one phrase, from one constant, which the ask is built on
+    // p3 design check · where the operator acts is one phrase, from one constant, which the whole ask is built on
     expect(IN_RUN_SESSION).toBe("в сессии прогона");
-    expect(WAITS_ASK).toBe(`решите ${IN_RUN_SESSION}`);
+    expect(inRunSession(WAITS_ASK)).toBe("решите в сессии прогона");
     expect(runLead(makeCard({ blocked: [{ id: "u7", why: null }, { id: "u9", why: null }] }), NOW)).toMatchObject({ value: "2 юнита заблокированы" });
     const stage = runLead(makeCard({ stage: "p2-assess", N: 3, since: "2026-11-15T18:41:00Z", step: "u23 ждёт решения" }), NOW);
     expect(stage).toEqual({ label: "Этап", value: "приёмка · проход 2 из 3", tone: null, line: [{ text: "с 15.11 21:41 МСК" }, { text: "u23 ждёт решения" }], causes: null });
@@ -267,16 +267,20 @@ describe("the run page's frame", () => {
     const first = detail.querySelector("[data-slot=wait]") as HTMLElement;
     expect(first).toHaveTextContent(/^p2-assess-critic-code#code-2 has no decision row · решите в сессии прогона$/);
     expect(first).toHaveAttribute("title", "p2-assess-critic-code#code-2 has no decision row · решите в сессии прогона");
-    const [cause, ask] = [...first.children] as HTMLElement[];
+    const [cause, ask, session] = [...first.children] as HTMLElement[];
     expect(cause.textContent).toBe("p2-assess-critic-code#code-2 has no decision row");
-    expect(ask.textContent).toBe(" · решите в сессии прогона");
+    expect(ask.textContent).toBe(" · решите");
+    // improve-6 · the phrase that says where is the control that copies the session's id
+    expect(session.textContent).toBe(" в сессии прогона");
+    expect(within(session).getByRole("button", { name: "в сессии прогона: скопировать её id" })).toHaveAttribute("title", expect.stringContaining("5e55a5b5ec85-0000-4000-8000-000000000001"));
     const trigger = within(detail).getByRole("button", { name: "ещё 1 · показать" });
     await applyStylesheet();
     expect(getComputedStyle(first).display).toBe("flex");
     const room = 448 - 4 - textWidth(trigger.textContent ?? "");
     const laid = flexRow(first, room);
-    expect(laid.get(ask)).toBe(contentWidth(ask));
-    expect(contentWidth(ask)).toBeGreaterThanOrEqual(textWidth(" · решите в сессии прогона"));
+    for (const part of [ask, session]) expect(laid.get(part)).toBe(contentWidth(part));
+    expect(contentWidth(ask)).toBeGreaterThanOrEqual(textWidth(" · решите"));
+    expect(contentWidth(session)).toBeGreaterThanOrEqual(textWidth("в сессии прогона"));
     // the frame's cause runs past its room: the cause is cut, never the ask
     expect(laid.get(cause) as number).toBeLessThan(contentWidth(cause));
     expect(getComputedStyle(cause).textOverflow).toBe("ellipsis");
@@ -326,6 +330,7 @@ describe("the run page's frame", () => {
     // what is asked and where, once, after every cause
     expect(list.nextElementSibling).toHaveAttribute("data-slot", "wait-ask");
     expect(list.nextElementSibling).toHaveTextContent(/^решите в сессии прогона$/);
+    expect(within(list.nextElementSibling as HTMLElement).getByRole("button", { name: "в сессии прогона: скопировать её id" })).toBeInTheDocument();
     expect(within(list).getByRole("link", { name: "u23" })).toHaveAttribute("href", "/r/admin/a5b5ec85?view=units&unit=u23");
     // code-2 cand-7 · the causes are running text at its own size: no call site sets it
     expect(list.querySelector(".text-sm")).toBeNull();

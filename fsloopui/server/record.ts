@@ -4,7 +4,7 @@
 // passed on to the client.
 import { LOCK_REASONS, NEVER_REASONS } from "../../skills/fsloop/fsl.mjs";
 import { isLensKey, type CriticLocks, type LensKey } from "../shared/critics.ts";
-import type { Pass, SurfaceScore, UnitCheck, UnparsedLine } from "../shared/model.ts";
+import type { Outcome, Pass, SurfaceScore, UnitCheck, UnparsedLine } from "../shared/model.ts";
 import type { Spend } from "../shared/text.ts";
 
 type Obj = Record<string, unknown>;
@@ -140,8 +140,7 @@ export interface RecordJson {
   startedAt: string | null;
   updatedAt: string | null;
   now: { stage: string | null; step: string | null; since: string | null; redGate: { at: string; problems: string[] } | null } | null;
-  /** `why` — a goal not met in the run's own words (outcome.goal.line), present only when the record says it. */
-  outcome: { pushed: boolean; goalMet: boolean | null; held: string[]; why?: string } | null;
+  outcome: Outcome | null;
   stages: StageJson[];
   units: UnitJson[];
   launches: LaunchJson[];
@@ -302,11 +301,14 @@ function nowOf(v: unknown): RecordJson["now"] {
   return { stage: str(o.stage), step: str(o.step), since: str(o.since), redGate: gate && at ? { at, problems: strs(gate.problems) } : null };
 }
 
-/** The run's verdict, and why a goal was not met as fsl.mjs records it (outcome.goal.line) — read here, in the one parse
- * of run.json, so no reader opens the file again (code-2). */
-function outcomeOf(o: Record<string, unknown>): NonNullable<RecordJson["outcome"]> {
+/** The run's verdict, and what says why a goal was not met as fsl.mjs records it — the goal's own line
+ * (outcome.goal.line), the production check's verdict and line (outcome.deploy) — read here, in the one parse of
+ * run.json, so no reader opens the file again (code-2). */
+function outcomeOf(o: Obj): Outcome {
   const why = str(objOf(o.goal)?.line)?.trim();
-  return { pushed: o.pushed === true, goalMet: bool(o.goalMet), held: strs(o.held), ...(why ? { why } : {}) };
+  const deploy = objOf(o.deploy);
+  const verdict = str(deploy?.verdict);
+  return { pushed: o.pushed === true, goalMet: bool(o.goalMet), held: strs(o.held), ...(why ? { why } : {}), ...(verdict ? { deploy: { verdict, line: str(deploy?.line) } } : {}) };
 }
 
 /** A run document as fsl.mjs writes it, read field by field; null when it is not one (not an object, or legacy). */

@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { UiProvider } from "../ui/provider.tsx";
 import { settingsCauses, useSettingsSave } from "./agent-settings.tsx";
-import { CRITICS_SETTINGS, MODELS_SETTINGS } from "./words.ts";
+import { CRITICS_SETTINGS, MODELS_SETTINGS } from "./settings-words.ts";
 
 interface Choice {
   model: string | null;

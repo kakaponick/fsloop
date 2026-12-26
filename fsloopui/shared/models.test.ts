@@ -1,4 +1,4 @@
-// The one map of the run's agent models (surfaces/models.md → BLOCKS «New code», CONTRACT): the nine roles and their
+// The one map of the run's agent models (surfaces/models.md → BLOCKS «New code», CONTRACT): the eight roles and their
 // words, the defaults read from the agents' own frontmatter and run.md, a recorded id → its family word, and «applied
 // from» with the mismatch over a launch list of this run's real shape (launches.md of a64b4978).
 import { readFileSync } from "node:fs";
@@ -7,17 +7,16 @@ import { defaultsFrom, familyOf, frontmatterModel, mapModel, modelsFact, roleMod
 
 const repo = new URL("../../", import.meta.url);
 const text = (rel: string) => readFileSync(new URL(rel, repo), "utf8").replace(/\r\n/g, "\n");
-const AGENTS = ["fsloop-implement", "fsloop-critic", "fsloop-debug", "spike-researcher", "cold-read", "prod-check", "fsloop-shots", "shots-proof"];
+const AGENTS = ["fsloop-implement", "fsloop-critic", "fsloop-debug", "spike-researcher", "prod-check", "fsloop-shots", "shots-proof"];
 
 describe("the roles", () => {
-  test("nine, in the fixed order of how often a role launches, each with its word", () => {
+  test("eight, in the fixed order of how often a role launches, each with its word; no cold-read, whose model is no choice (j118)", () => {
     expect(ROLES.map((r) => [r.key, r.word])).toEqual([
       ["fsloop-implement", "исполнитель"],
       ["fsloop-critic", "критик"],
       ["fsloop-debug", "отладчик"],
       ["Explore", "карта"],
       ["spike-researcher", "разведка"],
-      ["cold-read", "проверка текстов интерфейса"],
       ["prod-check", "проверка продакшена"],
       ["fsloop-shots", "рецепт съёмки кадров"],
       ["shots-proof", "проверка снятых кадров"],
@@ -32,7 +31,6 @@ describe("the roles", () => {
       "fsloop-debug": "opus",
       Explore: "sonnet",
       "spike-researcher": "opus",
-      "cold-read": "sonnet",
       "prod-check": "sonnet",
       "fsloop-shots": "opus",
       "shots-proof": "sonnet",

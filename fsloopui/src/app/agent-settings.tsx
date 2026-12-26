@@ -13,7 +13,9 @@ import { cn } from "@/lib/utils";
 import { AppDialog, ASK_LINE, AskAfter, Button, GROUP_HEADING, Hint, LINK_CLIP, Loading, MarginCell, notify, OwnMark, RETRY, ROW_RULE } from "../ui/index.ts";
 import { useClock } from "./clock.tsx";
 import { LINK_CLASS, objectHref } from "./links.tsx";
-import { OWN_CHOICE, OWN_LEGEND, OWN_MARK, RESET_ALL, type AroundLaunch, type SettingsWords, type Unread } from "./words.ts";
+import { AskInSession } from "./run-session.tsx";
+import { OWN_CHOICE, OWN_LEGEND, OWN_MARK, RESET_ALL, type AroundLaunch, type SettingsWords, type Unread } from "./settings-words.ts";
+import { inRunSession } from "./words.ts";
 
 /** A chosen value after the pencil square, «ваш выбор» in its title (craft-1); a screen reader hears it from the
  * control's name (`ownLabel`), or — read-only — from the value's own words (`SettingValue`'s `own`). */
@@ -49,13 +51,19 @@ const INK: Record<LineInk, string> = { rest: "text-muted-foreground", changed: "
 /** The id of a row's second line, from its word's: a row's select is described by it (`CountSelect` → `describedBy`). */
 export const lineId = (wordId: string): string => `${wordId}-line`;
 
+/** What a line asks of the operator: the verb, and the run's last recorded session, where he does it (improve-6). */
+export interface SessionAsk {
+  verb: string;
+  session: string | null;
+}
+
 /** A row's second line: its ink, its whole text for the title, what it draws, and — a launch that went against the
  * choice — what the operator does about it, kept whole after the part that gives way (improve-14). */
 export interface Line {
   ink: LineInk;
   title: string;
   body: ReactNode;
-  ask?: string;
+  ask?: SessionAsk;
 }
 export const textLine = (ink: LineInk, text: string): Line => ({ ink, title: text, body: text });
 
@@ -79,9 +87,12 @@ export function LaunchSince({ run, launch, words, onLeave }: { run: ServedRun; l
   );
 }
 
-export const launchLine = (ink: LineInk, run: ServedRun, launch: { id: string; name: string }, words: AroundLaunch, onLeave: () => void, ask?: string): Line => {
+/** A line that names a launch; `verb` — what the operator does about it in the run's session, asked of an open run
+ * alone: a closed one has no launch left to change. */
+export const launchLine = (ink: LineInk, run: ServedRun, launch: { id: string; name: string }, words: AroundLaunch, onLeave: () => void, verb?: string): Line => {
   const said = `${words.before}${launch.name}${words.after}`;
-  return { ink, title: ask ? `${said} · ${ask}` : said, body: <LaunchSince run={run} launch={launch} words={words} onLeave={onLeave} />, ask };
+  const ask = verb && !run.closed ? { verb, session: run.sessions.at(-1)?.id ?? null } : undefined;
+  return { ink, title: ask ? `${said} · ${inRunSession(ask.verb)}` : said, body: <LaunchSince run={run} launch={launch} words={words} onLeave={onLeave} />, ask };
 };
 
 /** A setting's row, 44 px (DESIGN.md → Layout, Heights); a row whose line 2 runs across it, 52: 4 + 28 + 16 + 4. */
@@ -112,7 +123,7 @@ export interface SettingRowProps {
   line: ReactNode;
   title: string;
   ink: LineInk;
-  ask?: string;
+  ask?: SessionAsk;
   /** A launch contradicted the choice: the amber dot in the margin. */
   missed: boolean;
   /** The controls take line 1 beside the word and line 2 runs across the row, 52 px: for a row whose controls would
@@ -142,7 +153,7 @@ export function SettingRow({ setting, word, wordId, alias, line, title, ink, ask
   );
   const second = (
     <span id={wordId && lineId(wordId)} data-slot="setting-line" title={title} className={cn("text-xs", ask ? ASK_LINE : "block truncate", LINK_CLIP, INK[ink], across && "pr-3")}>
-      {ask ? <AskAfter cause={line} ask={ask} /> : line}
+      {ask ? <AskInSession cause={line} ask={ask.verb} session={ask.session} /> : line}
     </span>
   );
   const controls = <span className="flex shrink-0 items-center gap-2">{children}</span>;

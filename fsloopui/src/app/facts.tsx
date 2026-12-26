@@ -15,10 +15,11 @@ import { openFindings } from "../finding/open.ts";
 import type { RunCard } from "../../shared/model.ts";
 import { NOT_RECORDED } from "../../shared/states.ts";
 import { duration, mskDateTime, mskTime } from "../../shared/text.ts";
-import { ASK_LINE, AskAfter, Clamp, Dash, Dot, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
+import { ASK_LINE, Clamp, Dash, Dot, LinkButton, NotRecorded, RunningText, StatusDot, type Fact, type LeadFact } from "../ui/index.ts";
 import type { LoadedRun } from "../views/index.ts";
 import { cn } from "@/lib/utils";
 import { resolverFor, routerLink } from "./links.tsx";
+import { AskInSession, InRunSession } from "./run-session.tsx";
 import { SettingsParts } from "./settings.tsx";
 import {
   commitsLine,
@@ -38,6 +39,7 @@ import {
   spendLine,
   stageLine,
   unitsLine,
+  WAITS_ASK,
   WAITS_LABEL,
   waitsMoreText,
   type RunLead,
@@ -104,13 +106,13 @@ function Liveness({ live, lastWriteAt, now }: { live: LivenessValue & { lost: bo
 }
 
 /** What waits under the lead, in Clamp's one-line form: the first cause leads the line, then what is asked and where
- * («решите в сессии прогона») at its own width, so a cut takes the cause and never the ask (craft-1) — the whole in
- * its title —, then «ещё N · показать» when more than one waits, so a cause that arrives live moves nothing (rules/ui
+ * («решите в сессии прогона», the phrase copying the session's id: improve-6) at its own width, so a cut takes the
+ * cause and never the ask (craft-1) — the whole in its title —, then «ещё N · показать» when more than one waits, so a cause that arrives live moves nothing (rules/ui
  * → Strict 1), or «показать» alone where the one cause is cut (p3 craft-1: Clamp notices the cut). The operator's
  * click or Enter opens every cause whole, as fsloop wrote it, its ids linked once the run is read, and the ask once
  * after them, in Clamp's capped region. */
-function Waits({ causes, ask, run }: { causes: WaitCause[]; ask: string; run: LoadedRun | null }) {
-  // craft-1 · the first cause gives way and the ask keeps its width (`AskAfter`); every other cause is a line below
+function Waits({ causes, asked, session, run }: { causes: WaitCause[]; asked: string; session: string | null; run: LoadedRun | null }) {
+  // craft-1 · the first cause gives way and the ask keeps its width (`AskInSession`); every other cause is a line below
   // the clamp's one, until the operator opens it
   const resolve = run ? resolverFor(run) : undefined;
   const hidden = causes.length - 1;
@@ -124,16 +126,17 @@ function Waits({ causes, ask, run }: { causes: WaitCause[]; ask: string; run: Lo
                 key={`${cause.kind}-${i}`}
                 data-slot="wait"
                 data-kind={cause.kind}
-                title={open ? undefined : i === 0 ? `${cause.text} · ${ask}` : cause.text}
+                title={open ? undefined : i === 0 ? `${cause.text} · ${asked}` : cause.text}
                 className={!open && i === 0 ? ASK_LINE : "break-words"}
               >
-                {open ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} /> : i === 0 ? <AskAfter cause={cause.text} ask={ask} /> : cause.text}
+                {open ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} /> : i === 0 ? <AskInSession cause={cause.text} ask={WAITS_ASK} session={session} /> : cause.text}
               </li>
             ))}
           </ul>
           {open && (
             <p data-slot="wait-ask" className="m-0 text-foreground">
-              {ask}
+              {WAITS_ASK}
+              <InRunSession session={session} />
             </p>
           )}
         </>
@@ -226,7 +229,7 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
     ) : (
       l.value
     ),
-    detail: l.causes ? <Waits causes={l.causes} ask={leadText(l)} run={run} /> : l.line.length ? <LeadLine lead={l} runKey={card.key} /> : null,
+    detail: l.causes ? <Waits causes={l.causes} asked={leadText(l)} session={card.sessions.at(-1) ?? null} run={run} /> : l.line.length ? <LeadLine lead={l} runKey={card.key} /> : null,
   };
 
   if (!card.recorded) return { lead, facts: [activity], more: [...(card.mode ? [settingsFact(card)] : []), folder] };

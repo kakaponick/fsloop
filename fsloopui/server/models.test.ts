@@ -47,7 +47,7 @@ describe("writeModels", () => {
     const dir = runDir();
     expect(writeModels(dir, { "fsloop-implement": "sonnet", "fsloop-map": "opus" }, AT, { key: "app/x", closed: false })).toEqual({
       status: 400,
-      error: "Роль fsloop-map неизвестна: fsloop-implement, fsloop-critic, fsloop-debug, Explore, spike-researcher, cold-read, prod-check, fsloop-shots, shots-proof",
+      error: "Роль fsloop-map неизвестна: fsloop-implement, fsloop-critic, fsloop-debug, Explore, spike-researcher, prod-check, fsloop-shots, shots-proof",
     });
     expect(writeModels(dir, { "fsloop-implement": "sonnet", "fsloop-critic": "gpt-5" }, AT, { key: "app/x", closed: false })).toEqual({ status: 400, error: "Модель gpt-5 неизвестна: opus, sonnet, haiku, fable" });
     expect(writeModels(dir, {}, AT, { key: "app/x", closed: false })).toEqual({ status: 400, error: "Не выбрано ни одной роли" });
@@ -104,8 +104,15 @@ describe("readModels", () => {
     expect(writeModels(dir, { "fsloop-implement": "haiku" }, LATER, { key: "app/x", closed: false })).toEqual({ status: 200, answer: { models: { ...edited, "fsloop-implement": { model: "haiku", at: LATER } }, at: LATER } });
   });
 
+  test("j118 · a models.json that names cold-read — a role the operator chose before cold reads were fixed on Sonnet — reads as one with a role the page does not know: skipped, whatever its entry holds, never an error; a write refuses the role", () => {
+    const roles = { "cold-read": { model: "haiku", at: AT }, "fsloop-critic": { model: "opus", at: AT } };
+    expect(readModels(runDir({ models: JSON.stringify({ version: 1, roles }) }))).toEqual({ choices: { "fsloop-critic": { model: "opus", at: AT } }, error: null });
+    expect(readModels(runDir({ models: JSON.stringify({ version: 1, roles: { "cold-read": "opus" } }) }))).toEqual({ choices: {}, error: null });
+    expect(writeModels(runDir(), { "cold-read": "haiku" }, AT, { key: "app/x", closed: false })).toMatchObject({ status: 400, error: expect.stringMatching(/^Роль cold-read неизвестна: /) });
+  });
+
   test("the defaults come from this repo's agents and run.md", () => {
-    expect(agentDefaults()).toMatchObject({ "fsloop-implement": "opus", "cold-read": "sonnet", Explore: "sonnet", "shots-proof": "sonnet" });
+    expect(agentDefaults()).toMatchObject({ "fsloop-implement": "opus", "prod-check": "sonnet", Explore: "sonnet", "shots-proof": "sonnet" });
   });
 
   test("code cand-4: an agent's definition edited while the server runs is read again — no restart", () => {

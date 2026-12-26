@@ -282,7 +282,7 @@ describe("POST /api/models — the second write (surfaces/models.md → CONTRACT
     expect(body).toEqual({ models: { "fsloop-implement": { model: "sonnet", at }, "fsloop-debug": { model: null, at: body.at } }, at: body.at });
     const run = await (await get(`/api/run?run=${encodeURIComponent(`app/${OPEN}`)}`)).json();
     expect(run.models.error).toBeNull();
-    expect(run.models.roles.map((r: { key: string }) => r.key)).toEqual(["fsloop-implement", "fsloop-critic", "fsloop-debug", "Explore", "spike-researcher", "cold-read", "prod-check", "fsloop-shots", "shots-proof"]);
+    expect(run.models.roles.map((r: { key: string }) => r.key)).toEqual(["fsloop-implement", "fsloop-critic", "fsloop-debug", "Explore", "spike-researcher", "prod-check", "fsloop-shots", "shots-proof"]);
     expect(run.models.roles[0]).toMatchObject({ key: "fsloop-implement", default: "opus", choice: { model: "sonnet", at }, applied: null, missed: null });
     expect(run.models.roles[1]).toMatchObject({ key: "fsloop-critic", launches: 2, byModel: { opus: 2 } });
     const card = (await (await get("/api/runs")).json()).list.find((c: { key: string }) => c.key === `app/${OPEN}`);
@@ -296,7 +296,7 @@ describe("POST /api/models — the second write (surfaces/models.md → CONTRACT
     expect((await post({ run: `app/${OPEN}`, models: { "fsloop-critic": "opus" } }, { "content-type": "application/json", origin: "https://evil.example" })).status).toBe(403);
     expect(await refusal(await post({ run: "app/nope", models: { "fsloop-critic": "opus" } }))).toEqual([404, { error: "Прогон app/nope не найден" }]);
     expect(await refusal(await post({ run: `app/${CLOSED}`, models: { "fsloop-critic": "opus" } }))).toEqual([409, { error: `Прогон app/${CLOSED} закрыт — модели не меняются` }]);
-    expect(await refusal(await post({ run: `app/${OPEN}`, models: { "fsloop-map": "opus" } }))).toEqual([400, { error: "Роль fsloop-map неизвестна: fsloop-implement, fsloop-critic, fsloop-debug, Explore, spike-researcher, cold-read, prod-check, fsloop-shots, shots-proof" }]);
+    expect(await refusal(await post({ run: `app/${OPEN}`, models: { "fsloop-map": "opus" } }))).toEqual([400, { error: "Роль fsloop-map неизвестна: fsloop-implement, fsloop-critic, fsloop-debug, Explore, spike-researcher, prod-check, fsloop-shots, shots-proof" }]);
     expect(await refusal(await post({ run: `app/${OPEN}`, models: { "fsloop-critic": "gpt-5" } }))).toEqual([400, { error: "Модель gpt-5 неизвестна: opus, sonnet, haiku, fable" }]);
     expect(await refusal(await post("{"))).toEqual([400, { error: "Тело запроса — не JSON" }]);
     expect(readFileSync(models, "utf8")).toBe(before);

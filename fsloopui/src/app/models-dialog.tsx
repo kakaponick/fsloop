@@ -19,7 +19,6 @@ import {
   inRoleRow,
   missedLaunch,
   modelFailedCause,
-  MODELS_LABEL,
   MODELS_SETTINGS,
   modelSaveFailed,
   modelsResetAsk,
@@ -29,7 +28,8 @@ import {
   runningOn,
   sinceLaunch,
   TELL_THE_RUN,
-} from "./words.ts";
+} from "./settings-words.ts";
+import { MODELS_LABEL } from "./words.ts";
 
 /** One box for every trigger and read-only value, sized to the widest real value — «■ sonnet» — and the chevron
  * (craft-4), so a change moves nothing (Strict 1). */

@@ -1,4 +1,4 @@
-// The models of a run's agents (surfaces/models.md → CONTRACT): the one map of the nine fsloop agent roles — their
+// The models of a run's agents (surfaces/models.md → CONTRACT): the one map of the eight fsloop agent roles — their
 // words, their defaults, a recorded model id → its family word — and the facts the page shows for each role: its
 // launches by model, «applied from» (the first launch of the role that started after the operator's choice) and the
 // mismatch (the role's latest launch since the choice, while it went on another model). The server computes them once
@@ -11,8 +11,9 @@ export type ModelWord = (typeof MODEL_WORDS)[number];
 export const isModelWord = (v: unknown): v is ModelWord => typeof v === "string" && (MODEL_WORDS as readonly string[]).includes(v);
 
 /** The roles in a fixed order, by how often a role launches; never re-sorted live (rules/ui → Strict 1). The key is the
- * agent type exactly as launched, `Explore` included. */
-const ROLE_KEYS = ["fsloop-implement", "fsloop-critic", "fsloop-debug", "Explore", "spike-researcher", "cold-read", "prod-check", "fsloop-shots", "shots-proof"] as const;
+ * agent type exactly as launched, `Explore` included. The cold read is no role here: it always runs on its own model,
+ * so a choice would change nothing (j118). */
+const ROLE_KEYS = ["fsloop-implement", "fsloop-critic", "fsloop-debug", "Explore", "spike-researcher", "prod-check", "fsloop-shots", "shots-proof"] as const;
 export const ROLES = ROLE_KEYS.map((key) => ({ key, word: ROLE_WORDS[key] }));
 export type RoleKey = (typeof ROLE_KEYS)[number];
 export const isRoleKey = (v: unknown): v is RoleKey => typeof v === "string" && ROLES.some((r) => r.key === v);

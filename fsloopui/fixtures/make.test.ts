@@ -213,6 +213,20 @@ describe("makeFixtureRoot", () => {
     expect(init[0]).toMatchObject({ launches: [], findings: [], units: [], closed: false });
   });
 
+  test("improve-1 · two closed runs that did not meet their goal say why without a goal line: one pushed, its production check degraded; one whose push a held finding, among those left standing, stopped", () => {
+    const at = (key: string) => models[runs.findIndex((r) => r.key === key)];
+    const degraded = at(`shop/${runId(10)}`);
+    expect(degraded.closed).toBe(true);
+    expect(degraded.outcome).toEqual({ pushed: true, goalMet: false, held: [], deploy: { verdict: "degraded", line: "the deploy is healthy, but I could not confirm that `/settings` renders, because it redirects to login." } });
+    const held = at(`shop/${runId(5)}`);
+    expect(held.closed).toBe(true);
+    expect(held.outcome).toEqual({ pushed: false, goalMet: false, held: ["p1-review-critic-code#code-2"] });
+    expect(held.findings.find((f) => f.id === "p1-review-critic-code#code-2")).toMatchObject({ severity: "major", status: "open" });
+    // the goals met and unmet over the root stay as they were: the two were unmet by a push that failed
+    const closed = models.filter((r) => r.closed);
+    expect([closed.filter((r) => r.outcome?.goalMet).length, closed.filter((r) => r.outcome?.goalMet === false).length]).toEqual([45, 8]);
+  });
+
   test("u13 · the agents' models: an open run with two roles chosen — one applied, one missed — and a closed run with one", () => {
     const at = (key: string) => models[runs.findIndex((r) => r.key === key)];
     // folder 24, the live run of «fsloop»: its craft critics are «dialogs» and «roles», an hour after its start
