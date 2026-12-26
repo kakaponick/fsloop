@@ -71,6 +71,24 @@ describe("writeRunSetting", () => {
   });
 });
 
+describe("a cause in plain words, never node's own message (p4-review-critic-runtime#runtime-2)", () => {
+  test("a folder in the file's place, a text that is not JSON", () => {
+    const dir = runDir();
+    mkdirSync(join(dir, "count.json"));
+    expect(readRunSetting(dir, COUNT)).toEqual({ error: "на месте файла — папка" });
+    expect(readRunSetting(runDir({ count: "{ hand edit" }), COUNT)).toEqual({ error: "это не JSON: ошибка в строке 1, позиция 3" });
+  });
+
+  test("a run folder gone before the save", () => {
+    const dir = runDir();
+    const saved = writeRunSetting(dir, COUNT, OPEN, (prev) => {
+      rmSync(dir, { recursive: true });
+      return plusOne(prev);
+    });
+    expect(saved).toEqual({ status: 500, error: "Счёт не сохранился: папки прогона больше нет" });
+  });
+});
+
 describe("readRunSetting", () => {
   test("no file is no value; a hand edit with a BOM is read, its entry with no time taken as made at the file's time", () => {
     expect(readRunSetting(runDir(), COUNT)).toEqual({ value: null });

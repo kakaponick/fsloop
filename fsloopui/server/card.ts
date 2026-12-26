@@ -7,12 +7,14 @@ import type { Walk } from "./walk.ts";
 
 const GOAL_MAX = 300;
 
-/** The goal's first lines with newlines collapsed, at most 300 characters cut at a word; the run model keeps it whole. */
+/** The goal's first lines, at most 300 characters cut at a word; the run model keeps it whole. The lines stay lines,
+ * blank ones dropped, as the run page's header draws the whole goal's: it does not wrap anew when the run loads
+ * (p4-fix-calibrate-shell craft-4). */
 export function goalLine(goal: string | null): string | null {
   if (!goal) return null;
-  const s = goal.replace(/\s+/g, " ").trim();
+  const s = goal.replace(/[^\S\n]+/g, " ").replace(/ ?\n\s*/g, "\n").trim();
   if (s.length <= GOAL_MAX) return s || null;
-  const cut = s.slice(0, GOAL_MAX + 1).lastIndexOf(" ");
+  const cut = s.slice(0, GOAL_MAX + 1).search(/\s\S*$/);
   return s.slice(0, cut > 0 ? cut : GOAL_MAX).replace(/[\s,;:—-]+$/, "") + "…";
 }
 

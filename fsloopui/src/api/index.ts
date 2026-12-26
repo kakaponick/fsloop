@@ -27,9 +27,16 @@ export interface Transport {
   events(handlers: StreamHandlers): () => void;
 }
 
+/** The browser's `fetch`; it rejects only when no answer came, in the browser's own words («Failed to fetch»), which no
+ * toast or failed part shows (p4-review-critic-craft craft-24). */
+const ask = (path: string, init: RequestInit): Promise<Response> =>
+  fetch(path, init).catch((e: unknown) => {
+    throw new Error("сервер fsloopUI не ответил", { cause: e });
+  });
+
 export const httpTransport: Transport = {
-  get: (path) => fetch(path, { cache: "no-store" }),
-  post: (path, body) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  get: (path) => ask(path, { cache: "no-store" }),
+  post: (path, body) => ask(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   events(handlers) {
     const source = new EventSource("/api/events");
     source.addEventListener("open", () => handlers.open());

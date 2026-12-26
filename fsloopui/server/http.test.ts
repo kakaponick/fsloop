@@ -1,9 +1,29 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, inject, test } from "vitest";
+import { afterAll, describe, expect, inject, test, vi } from "vitest";
 import { criticReport, ENV_ACCOUNT, ENV_PLANTED, writeEnv, writeRun } from "../fixtures/make.ts";
 import { createApp } from "./http.ts";
+
+/** The disk where a case needs it slow or refusing: `held` — the walks' stats under a folder wait until the test lets
+ * them go; `unread` — a file whose read throws. */
+const fsFake = vi.hoisted(() => ({ held: null as { under: string; until: Promise<void> } | null, unread: null as { path: string; error: Error } | null }));
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  const readFileSync = ((p: unknown, o?: unknown) => {
+    if (fsFake.unread && fsFake.unread.path === p) throw fsFake.unread.error;
+    return (fs.readFileSync as (p: unknown, o?: unknown) => unknown)(p, o);
+  }) as typeof fs.readFileSync;
+  return { ...fs, default: { ...fs, readFileSync }, readFileSync };
+});
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  const stat = (async (p: Parameters<typeof fs.stat>[0], o?: unknown) => {
+    if (fsFake.held && String(p).startsWith(fsFake.held.under)) await fsFake.held.until;
+    return (fs.stat as (p: unknown, o?: unknown) => unknown)(p, o);
+  }) as typeof fs.stat;
+  return { ...fs, default: { ...fs, stat }, stat };
+});
 
 const NOW = Date.parse("2026-11-16T10:00:00Z");
 const temp = mkdtempSync(join(tmpdir(), "fsloopui-http-"));
@@ -145,13 +165,42 @@ describe("handle — the API", () => {
     try {
       const res = await get(`/api/report?run=app/${OPEN}&file=p1-map-craft-shell.md`);
       expect(res.status).toBe(500);
-      const body = await res.json();
-      expect(body.error).toBe("Отчёт p1-map-craft-shell.md не прочитан");
-      expect(body.cause).toMatch(/EISDIR/);
+      // In plain words, never node's «EISDIR: illegal operation on a directory, read» (p4-review-critic-runtime#runtime-2).
+      expect(await res.json()).toEqual({ error: "Отчёт p1-map-craft-shell.md не прочитан", cause: "на месте файла — папка" });
     } finally {
       rmSync(join(dir, "p1-map-craft-shell.md"), { recursive: true });
       // the report as it was: a later case still reads its finding
       writeFileSync(join(dir, "p1-map-craft-shell.md"), text);
+    }
+  });
+
+  test.each([
+    ["EACCES", "EACCES: permission denied, open 'C:\\dev\\app\\report.md'", "нет доступа"],
+    ["EPERM", "EPERM: operation not permitted, open 'C:\\dev\\app\\report.md'", "нет доступа"],
+    ["EBUSY", "EBUSY: resource busy or locked, open 'C:\\dev\\app\\report.md'", "файл занят другой программой"],
+    ["ERR_STRING_TOO_LONG", "Cannot create a string longer than 0x1fffffe8 characters", "файл слишком большой"],
+    ["ERR_FS_FILE_TOO_LARGE", "File size (3221225472) is greater than 2 GiB", "файл слишком большой"],
+    ["EIO", "EIO: i/o error, read", "не открывается (EIO)"],
+  ])("p4-review-critic-runtime#runtime-2: /api/report words %s plainly", async (code, message, cause) => {
+    fsFake.unread = { path: join(runs, CLOSED, "report.md"), error: Object.assign(new Error(message), { code }) };
+    try {
+      const res = await get(`/api/report?run=app/${CLOSED}&file=report.md`);
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "Отчёт report.md не прочитан", cause });
+    } finally {
+      fsFake.unread = null;
+    }
+  });
+
+  test("runtime-2: a verdict the disk refuses is answered in plain words", async () => {
+    const human = join(runs, OPEN, "human.jsonl");
+    mkdirSync(human);
+    try {
+      const res = await app.handle(new Request("http://127.0.0.1:4747/api/verdict", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ run: `app/${OPEN}`, finding: "p1-map-craft-shell#craft-1", verdict: "agree" }) }));
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "Оценка не сохранилась: на месте файла — папка" });
+    } finally {
+      rmSync(human, { recursive: true });
     }
   });
 
@@ -265,6 +314,39 @@ describe("handle — a tick never holds a request (runtime cand-1)", () => {
       expect(answered).toEqual({ status: 200, runs: 63, walked: false });
     } finally {
       big.close();
+    }
+  });
+});
+
+describe("handle — a write never waits for the closed runs (p4-review-critic-runtime#cand-2)", () => {
+  test("a model is saved, and a verdict on a closed run, while a full tick is held at the closed runs' files; the verdict is then in the run", async () => {
+    const at = join(temp, "held");
+    const dirOf = (id: string) => join(at, "app", ".claude", "fsloop", "runs", id);
+    const gates = ["integrate", "finish"].map((stage) => ({ stage, green: true, at: "2026-11-16T09:00:00Z" }));
+    const launches = [{ id: "p1-map-craft-shell", stage: "p1-map", agent: "fsloop-critic", description: "craft shell", report: criticReport({ lens: "craft assess", findings: ["craft-1 [craft] major high local src/shell.tsx:3 — ux 2 — the toolbar is clipped — /impeccable adapt: wrap it."] }) }];
+    writeRun(dirOf(OPEN), { id: OPEN, mtime: NOW, now: NOW, record: true });
+    writeRun(dirOf(CLOSED), { id: CLOSED, mtime: NOW, now: NOW, record: true, gates, launches });
+    // Served as `npm start` serves it, with the poller: its own next tick is an hour away.
+    const served = createApp({ roots: [at], distDir: dist, intervalMs: 3_600_000, git: () => null });
+    const post = async (path: string, body: unknown) => (await served.handle(new Request(`http://127.0.0.1:4747${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }))).status;
+    let release = () => {};
+    try {
+      await served.handle(new Request("http://127.0.0.1:4747/api/runs"));
+      let ticked = false;
+      fsFake.held = { under: dirOf(CLOSED), until: new Promise<void>((done) => (release = done)) };
+      const tick = served.pulse().then(() => (ticked = true));
+      expect(await post("/api/models", { run: `app/${OPEN}`, models: { "fsloop-implement": "sonnet" } })).toBe(200);
+      expect(await post("/api/verdict", { run: `app/${CLOSED}`, finding: "p1-map-craft-shell#craft-1", verdict: "agree" })).toBe(200);
+      expect(ticked).toBe(false);
+      release();
+      await tick;
+      // The re-read after the verdict was held with the tick: the next write in line comes after it.
+      expect(await post("/api/models", { run: `app/${OPEN}`, models: { "fsloop-implement": null } })).toBe(200);
+      expect(served.store.run(`app/${CLOSED}`)?.findings[0].verdict).toMatchObject({ verdict: "agree" });
+    } finally {
+      release();
+      fsFake.held = null;
+      served.close();
     }
   });
 });

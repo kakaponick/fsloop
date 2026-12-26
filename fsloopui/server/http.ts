@@ -7,6 +7,7 @@ import { basename, extname, join, resolve, sep } from "node:path";
 import { HUMAN_VERDICTS } from "../../skills/fsloop/fsl.mjs";
 import { VERDICT, type Verdict } from "../shared/states.ts";
 import type { Git } from "./run.ts";
+import { whyNot, whyNotSaved } from "./cause.ts";
 import { createStore } from "./store.ts";
 import { locksOf } from "../shared/critics.ts";
 import { writeCritics } from "./critics.ts";
@@ -143,14 +144,17 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
   const clients = new Set<ReadableStreamDefaultController<Uint8Array>>();
   const tick = () => encoder.encode(`event: tick\ndata: ${JSON.stringify(store.versions())}\n\n`);
   let sent = JSON.stringify(store.versions());
-  /** The ticks and the writes, one after another: a write is checked against the model of the last tick, and a tick
-   * started by a test twice in a row runs twice. A read never waits here (runtime cand-1). */
+  /** The open runs' ticks and the writes, one after another: a write is checked against the model of the last tick, and
+   * a tick started by a test twice in a row runs twice. A read never waits here (runtime cand-1). */
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T>(work: () => Promise<T>): Promise<T> => {
     const next = queue.then(work);
     queue = next.catch(() => {});
     return next;
   };
+  /** The checks of the runs at rest, one after another beside that line: a write never waits for them
+   * (p4-review-critic-runtime cand-2). */
+  let resting: Promise<unknown> = Promise.resolve();
   const send = (bytes: Uint8Array) => {
     for (const c of clients)
       try {
@@ -167,29 +171,49 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
     send(tick());
   };
 
-  /** One tick: re-read what changed and tell the clients; resolves when it is done. The poller calls it; with
-   * `poll: false` the caller does — a change is read on the second tick that finds it settled (store.refresh). */
-  function pulse({ full = true }: { full?: boolean } = {}): Promise<void> {
-    return serial(async () => {
-      try {
-        await store.refresh({ full });
-      } catch (e) {
-        console.error("fsloopUI: refresh failed", e);
-      }
-      broadcast();
-    });
+  /** Re-reads what changed and tells the clients; resolves when it is done. */
+  async function refreshed(refresh: () => Promise<void>): Promise<void> {
+    try {
+      await refresh();
+    } catch (e) {
+      console.error("fsloopUI: refresh failed", e);
+    }
+    broadcast();
   }
-  /** The first tick, at once and full: it walks every folder and dates every card; every request waits for it. */
-  const first = pulse({ full: true });
+  const tickOpen = () => serial(() => refreshed(store.refreshOpen));
+  const tickRest = () => {
+    const next = resting.then(() => refreshed(store.refreshRest));
+    resting = next;
+    return next;
+  };
+  /** The first tick, at once: it walks every folder and dates every card; every request, write and open tick waits for
+   * it. */
+  const first = tickRest();
+  queue = first;
 
+  /** One tick; `full` — the runs at rest too. The caller moves the server with it where there is no poller
+   * (`poll: false`) — a change is read on the second tick that finds it settled (store.ts → check). */
+  async function pulse({ full = true }: { full?: boolean } = {}): Promise<void> {
+    await Promise.all([tickOpen(), full || store.empty() ? tickRest() : null]);
+  }
+
+  /** A tick still walking when its next is due: the next is skipped, never stacked. */
+  const unstacked = (work: () => Promise<void>) => {
+    let ticking = false;
+    return () => {
+      if (ticking) return;
+      ticking = true;
+      void work().finally(() => (ticking = false));
+    };
+  };
+  const openDue = unstacked(tickOpen);
+  const restDue = unstacked(tickRest);
   let n = 0;
-  let ticking = false;
-  // A tick still walking when the next is due: the next is skipped, never stacked.
   const timer = poll
     ? setInterval(() => {
-        if (ticking) return;
-        ticking = true;
-        void pulse({ full: ++n % 5 === 0 }).finally(() => (ticking = false));
+        openDue();
+        // A root with no run yet is looked through on every tick: its first run shows at once.
+        if (++n % 5 === 0 || store.empty()) restDue();
       }, intervalMs)
     : null;
   // A comment line keeps proxies from closing a quiet stream.
@@ -243,7 +267,7 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
       return new Response(readFileSync(path, "utf8"), { headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "no-store" } });
     } catch (e) {
       const missing = (e as NodeJS.ErrnoException)?.code === "ENOENT";
-      return json(missing ? 404 : 500, { error: `Отчёт ${name} не прочитан`, cause: missing ? "файла нет" : e instanceof Error ? e.message : String(e) });
+      return json(missing ? 404 : 500, { error: `Отчёт ${name} не прочитан`, cause: missing ? "файла нет" : whyNot(e) });
     }
   }
 
@@ -319,7 +343,8 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
       reread(key, "a verdict");
       return json(200, many ? { verdict: saved, findings: [...new Set(ids)] } : { verdict: saved });
     } catch (e) {
-      return json(500, { error: `Оценка не сохранилась: ${e instanceof Error ? e.message : String(e)}` });
+      console.error("fsloopUI: a verdict was not saved", e);
+      return json(500, { error: `Оценка не сохранилась: ${whyNotSaved(e)}` });
     }
   }
 
@@ -346,7 +371,7 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
       return envJson(answer.status, answer.body);
     } catch (e) {
       console.error("fsloopUI: environment read failed", e);
-      return envJson(500, { error: "Окружение не прочитано", cause: e instanceof Error ? e.message : String(e) });
+      return envJson(500, { error: "Окружение не прочитано", cause: whyNot(e, "dir") });
     }
   }
 
@@ -363,7 +388,7 @@ export function createApp({ roots, distDir, intervalMs = 2000, poll = true, now 
       // With no poller the caller moves the server step by step: a request sees every tick it started. The poller's
       // own ticks never hold a request but the first, which dates the cards; neither does the store's walk itself.
       await first;
-      if (!poll) await queue;
+      if (!poll) await Promise.all([queue, resting]);
       // The roots go with the list: the empty-root and not-found texts name them.
       if (url.pathname === "/api/runs") return json(200, { ...store.list(), roots: roots.map((r) => resolve(r)) });
       if (url.pathname === "/api/run") {

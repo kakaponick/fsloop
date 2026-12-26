@@ -3,9 +3,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { RunCard, RunSpend, ServedRun } from "../../shared/model.ts";
-import { createApi, frameSrc, withLive, type StreamHandlers, type Transport } from "./index.ts";
+import { createApi, frameSrc, httpTransport, withLive, type StreamHandlers, type Transport } from "./index.ts";
 
 interface Call {
   method: "GET" | "POST";
@@ -82,6 +82,28 @@ describe("run(key)", () => {
 
   test("any other refusal throws the server's words", async () => {
     await expect(createApi(fakeTransport(() => json(403, { error: "Запрос не с этого адреса" })).transport).run(KEY)).rejects.toThrow("Запрос не с этого адреса");
+  });
+});
+
+describe("httpTransport — a server that does not answer (p4-review-critic-craft#craft-24)", () => {
+  afterEach(() => void vi.unstubAllGlobals());
+
+  test("a rejected fetch reads «сервер fsloopUI не ответил» on every read and write, never the browser's own words", async () => {
+    // As Chrome rejects a fetch to a port nothing listens on.
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("Failed to fetch")));
+    const api = createApi(httpTransport);
+    const calls = [
+      () => api.runs(),
+      () => api.run(KEY),
+      () => api.report(KEY, "p1-map-map.md"),
+      () => api.env(),
+      () => api.envDir("user:skills"),
+      () => api.envFile("user:skills/a.md"),
+      () => api.verdict({ run: KEY, findings: ["craft-18"], verdict: "agree", note: null }),
+      () => api.models({ run: KEY, models: { Explore: null } }),
+      () => api.critics({ run: KEY, lenses: { "review.code": null } }),
+    ];
+    for (const call of calls) await expect(call()).rejects.toThrow(/^сервер fsloopUI не ответил$/);
   });
 });
 

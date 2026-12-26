@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import type { Run } from "../shared/model.ts";
 import { livenessOf } from "../shared/liveness.ts";
 import { briefText, writeRecord, writeRun, writeRunningLaunch, writeTranscript, type RunSpec } from "../fixtures/make.ts";
-import { cardOf, lastWriteOf, writtenOf } from "./card.ts";
+import { cardOf, goalLine, lastWriteOf, writtenOf } from "./card.ts";
 import { readRun } from "./run.ts";
 import { targetsOf, walkRun, type Walk } from "./walk.ts";
 
@@ -86,11 +86,12 @@ describe("cardOf", () => {
     expect(card.redGate).toEqual({ at: "2026-11-16T09:30:00Z", problems: ["u2: verify.log.lines has no green type-check"] });
   });
 
-  test("the goal's first lines, newlines collapsed; K and sessions survive an 8 000-character goal", () => {
+  test("p4-fix-calibrate-shell#craft-4: the goal's first lines keep their line breaks, blank lines dropped; K and sessions survive an 8 000-character goal", () => {
     expect(LONG_GOAL).toHaveLength(8000);
     // At most 300 characters, cut at a word: line 1 whole (159), then line 2 up to the last word that fits.
     const P = "Keep every fact the operator reads. ";
-    expect(card.goal).toBe(`1. ${P.repeat(4)}Keep every f 2. ${P.repeat(3)}Keep every fact the operator…`);
+    expect(card.goal).toBe(`1. ${P.repeat(4)}Keep every f\n2. ${P.repeat(3)}Keep every fact the operator…`);
+    expect(goalLine("Move the prototype to React:\r\n\r\n  - keep   every fact;\n  - no new direction.\n")).toBe("Move the prototype to React:\n- keep every fact;\n- no new direction.");
     const s = run({ sessions: ["5e550000-0000-4000-8000-00000000000a", "5e550000-0000-4000-8000-00000000000b"] });
     const c = cardOf({ key: "k", project: "app", run: readRun(s), lastWriteAt: null });
     expect(c.K).toBe(3);

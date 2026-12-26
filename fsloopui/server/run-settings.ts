@@ -7,6 +7,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { writeAtomic } from "../../skills/fsloop/fsl.mjs";
+import { whyNot, whyNotJson, whyNotSaved } from "./cause.ts";
 
 /** A refused change: the HTTP status and the reason in the operator's words. */
 export interface Refusal {
@@ -83,10 +84,16 @@ export function readRunSetting<T>(runDir: string, setting: RunSetting<T>): { val
     mtime = statSync(path).mtime.toISOString();
   } catch (e) {
     if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return { value: null };
-    return { error: message(e) };
+    return { error: whyNot(e) };
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(text.replace(/^﻿/, ""));
+  } catch (e) {
+    return { error: whyNotJson(e) };
   }
   try {
-    return { value: setting.parse(JSON.parse(text.replace(/^﻿/, "")), mtime) };
+    return { value: setting.parse(json, mtime) };
   } catch (e) {
     return { error: message(e) };
   }
@@ -103,7 +110,8 @@ export function writeRunSetting<T>(runDir: string, setting: RunSetting<T>, run: 
   try {
     writeAtomic(join(runDir, setting.file), JSON.stringify(setting.doc(applied.next), null, 2) + "\n");
   } catch (e) {
-    return { status: 500, error: `${setting.failed}: ${message(e)}` };
+    console.error(`fsloopUI: ${setting.file} was not saved`, e);
+    return { status: 500, error: `${setting.failed}: ${whyNotSaved(e)}` };
   }
   return { status: 200, value: applied.next };
 }

@@ -1,13 +1,14 @@
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { criticReport, decisionTable, writeRecord, writeRun, writeRunningLaunch, writeTranscript } from "../fixtures/make.ts";
+import { criticReport, decisionTable, writeRecord, writeRun, writeRunningLaunch, writeTranscript, type RunSpec } from "../fixtures/make.ts";
 import { createApp } from "./http.ts";
 import { createStore, type Store } from "./store.ts";
 
-/** Every folder the server lists while `on`, sync or not: the walks a tick makes, counted (improve-17). */
-const reads = vi.hoisted(() => ({ on: false, paths: [] as string[], walks: [] as string[] }));
+/** Every folder the server lists while `on`, sync or not: the walks a tick makes, counted (improve-17); every file a
+ * walk stats, by its path (runtime cand-1). `held` — the stats under a folder wait until the test lets them go. */
+const reads = vi.hoisted(() => ({ on: false, paths: [] as string[], walks: [] as string[], stats: [] as string[], held: null as { under: string; until: Promise<void> } | null }));
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
   const readdirSync = ((p: Parameters<typeof fs.readdirSync>[0], o?: unknown) => {
@@ -25,7 +26,12 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     }
     return (fs.readdir as (p: unknown, o?: unknown) => unknown)(p, o);
   }) as typeof fs.readdir;
-  return { ...fs, default: { ...fs, readdir }, readdir };
+  const stat = (async (p: Parameters<typeof fs.stat>[0], o?: unknown) => {
+    if (reads.on) reads.stats.push(String(p));
+    if (reads.held && String(p).startsWith(reads.held.under)) await reads.held.until;
+    return (fs.stat as (p: unknown, o?: unknown) => unknown)(p, o);
+  }) as typeof fs.stat;
+  return { ...fs, default: { ...fs, readdir, stat }, readdir, stat };
 });
 const listed = (dir: string) => reads.paths.filter((p) => resolve(p) === resolve(dir)).length;
 /** The walks alone (walk.ts lists asynchronously): a model read's own listing of the sub-agents is no walk. */
@@ -354,5 +360,141 @@ describe("createStore — closed runs, read when asked for", () => {
     for (const id of ids.slice(0, 2)) setGoal(dirOf(id), "changed");
     expect(s.run(`app/${ids[0]}`)?.goal).toBe(`Run ${ids[0]}.`);
     expect(s.run(`app/${ids[1]}`)?.goal).toBe("changed");
+  });
+
+  test("p4-review-critic-runtime#cand-1: a quiet full tick stats of a closed run only what its model reads — as many files of a folder of 80 as of a folder of 8", async () => {
+    const [small, large] = ["c1053d01", "c1053d02"];
+    const { root: at, dirOf } = closedRoot([small, large]);
+    for (const [id, files] of [[small, 4], [large, 40]] as const)
+      for (const sub of ["shots", "units/u1"]) {
+        mkdirSync(join(dirOf(id), sub), { recursive: true });
+        for (let k = 0; k < files; k++) writeFileSync(join(dirOf(id), sub, `made-up-${k}.png`), "x");
+      }
+    const s = createStore({ roots: [at], git: () => null });
+    await s.refresh({ full: true });
+    reads.stats = [];
+    reads.on = true;
+    await s.refresh({ full: true });
+    reads.on = false;
+    const of = (id: string) => reads.stats.filter((p) => resolve(p).startsWith(resolve(dirOf(id)))).map((p) => relative(dirOf(id), p)).sort();
+    // The folder itself, then the six files a closed run's model is read from.
+    const named = ["", "common.md", "critics.json", "human.jsonl", "models.json", "report.md", "run.json"];
+    expect(of(small)).toEqual(named);
+    expect(of(large)).toEqual(named);
+  });
+
+  /** The finish gate gone and the record saying so, as fsl.mjs leaves a run taken up again. */
+  function reopen(runDir: string) {
+    rmSync(join(runDir, "gates.jsonl"));
+    writeFileSync(join(runDir, "run.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")), closed: false }));
+  }
+  /** A design check's convention that opens a list, as its report writes it. */
+  const toolbar = (solution: string) => `Toolbar:\n  - ${solution}\n  — src/a.tsx:3 — ux 8`;
+  /** A closed run with a critic's finding and a design check's convention, in a root of its own. */
+  function closedWithFinding(over: Pick<RunSpec, "sessions"> = {}) {
+    const at = join(temp, `closed-${++n}`);
+    const runDir = join(at, "app", ".claude", "fsloop", "runs", ID);
+    const gates = ["integrate", "finish"].map((stage) => ({ stage, green: true, at: "2026-11-16T09:00:00Z" }));
+    writeRun(runDir, {
+      id: ID,
+      mtime: NOW - 60_000,
+      now: NOW,
+      record: true,
+      goal: "Close it.",
+      gates,
+      ...over,
+      launches: [
+        { id: "p1-map-craft-shell", stage: "p1-map", agent: "fsloop-critic", description: "craft shell", report: criticReport({ lens: "craft assess", findings: ["craft-1 [craft] major high local src/shell.tsx:1 — ux 2 — the toolbar is clipped — /impeccable adapt: wrap it."] }) },
+        { id: "p1-decompose-design-check", stage: "p1-decompose", agent: "fsloop-critic", description: "design check", report: criticReport({ lens: "design", conventions: [toolbar("One row.")] }) },
+      ],
+    });
+    return { root: at, runDir };
+  }
+
+  test("cand-1: a change to any file the model reads is shown on the second full tick, as before: a verdict, the final report, the record, a frame, the operator's models", async () => {
+    const { root: at, runDir } = closedWithFinding();
+    const s = createStore({ roots: [at], git: () => null });
+    await s.refresh({ full: true });
+    const run = () => s.run(KEY);
+    // Served once, so its model is kept: only a re-read shows a change.
+    expect([run()?.closed, run()?.findings[0].verdict, run()?.finalReport, run()?.goal, run()?.frames, run()?.models.roles[0].choice]).toEqual([true, null, undefined, "Close it.", [], null]);
+    const changes: [string, () => void, () => unknown, unknown][] = [
+      ["human.jsonl", () => writeFileSync(join(runDir, "human.jsonl"), `${JSON.stringify({ finding: "p1-map-craft-shell#craft-1", verdict: "agree", note: null, at: iso(NOW) })}\n`), () => run()?.findings[0].verdict?.verdict, "agree"],
+      ["report.md", () => (writeFileSync(join(runDir, "report.md"), "# Done\n"), utimesSync(join(runDir, "report.md"), new Date(NOW), new Date(NOW))), () => run()?.finalReport, iso(NOW)],
+      ["run.json", () => setGoal(runDir, "Close it again."), () => s.list().list[0].goal, "Close it again."],
+      ["shots", () => (mkdirSync(join(runDir, "shots")), writeFileSync(join(runDir, "shots", "p1-baseline-shell.png"), "x")), () => run()?.frames, ["p1-baseline-shell.png"]],
+      ["models.json", () => writeFileSync(join(runDir, "models.json"), JSON.stringify({ version: 1, roles: { "fsloop-implement": { model: "haiku", at: iso(NOW) } } })), () => run()?.models.roles[0].choice?.model, "haiku"],
+    ];
+    // A convention that opens a list is read whole from its report, not from the record.
+    changes.push(["the design check's report", () => writeFileSync(join(runDir, "reports", "p1-decompose-design-check.md"), criticReport({ lens: "design", conventions: [toolbar("One row, never two.")] })), () => run()?.conventions[0].solution, "- One row, never two."]);
+    for (const [file, change, shown, value] of changes) {
+      const version = s.versions().runs[KEY];
+      change();
+      await s.refresh({ full: true });
+      expect(s.versions().runs[KEY], `${file}: the first tick waits`).toBe(version);
+      await s.refresh({ full: true });
+      expect(s.versions().runs[KEY], file).toBe(version + 1);
+      expect(shown(), file).toEqual(value);
+    }
+  });
+
+  test("cand-1: a closed run opened again is an open one from the second full tick — the ticks between the full ones follow it", async () => {
+    const { root: at, runDir } = closedWithFinding();
+    const s = createStore({ roots: [at], git: () => null });
+    await s.refresh({ full: true });
+    reopen(runDir);
+    await s.refresh({ full: true });
+    expect(s.list().list[0].closed).toBe(true);
+    await s.refresh({ full: true });
+    expect(s.list().list[0].closed).toBe(false);
+    writeFileSync(join(runDir, "journal.md"), journal(2));
+    await s.refresh();
+    await s.refresh();
+    expect(s.run(KEY)?.journal).toHaveLength(2);
+  });
+
+  test("cand-2: a verdict given while a tick beside it reads the same run anew: whichever read ends first, the verdict is there when the touch is done", async () => {
+    const projects = join(temp, `config-${n + 1}`, "projects");
+    const session = "5e550000-0000-4000-8000-0000000000d2";
+    const { root: at, runDir } = closedWithFinding({ sessions: [session] });
+    writeTranscript(projects, "C--dev-app", session, NOW);
+    writeRecord(runDir, NOW, projects);
+    const s = createStore({ roots: [at], git: () => null });
+    await s.refresh({ full: true });
+    expect(s.list().list[0].closed).toBe(true);
+    // Opened again: its read ends with a walk of the session's transcript, held here after the folder was read.
+    reopen(runDir);
+    await s.refresh({ full: true });
+    let release = () => {};
+    reads.stats = [];
+    reads.on = true;
+    reads.held = { under: projects, until: new Promise<void>((done) => (release = done)) };
+    const tick = s.refresh({ full: true });
+    await vi.waitFor(() => expect(reads.stats.some((p) => p.startsWith(projects))).toBe(true));
+    writeFileSync(join(runDir, "human.jsonl"), `${JSON.stringify({ finding: "p1-map-craft-shell#craft-1", verdict: "agree", note: null, at: iso(NOW) })}\n`);
+    const touched = s.touch(KEY);
+    reads.on = false;
+    reads.held = null;
+    release();
+    await touched;
+    expect(s.run(KEY)?.findings[0].verdict?.verdict).toBe("agree");
+    await tick;
+    expect(s.run(KEY)).toMatchObject({ closed: false, findings: [{ verdict: { verdict: "agree" } }] });
+  });
+
+  test("cand-1: a closed run's folder added, renamed or deleted is seen on the next full tick", async () => {
+    const { root: at, dirOf } = closedRoot(["c1053d01"]);
+    const s = createStore({ roots: [at], git: () => null });
+    await s.refresh({ full: true });
+    const keys = () => s.list().list.map((c) => c.key);
+    writeRun(dirOf("c1053d02"), { id: "c1053d02", mtime: NOW, now: NOW, record: true, gates: ["integrate", "finish"].map((stage) => ({ stage, green: true, at: "2026-11-16T09:00:00Z" })) });
+    await s.refresh({ full: true });
+    expect(keys()).toEqual(["app/c1053d01", "app/c1053d02"]);
+    renameSync(dirOf("c1053d02"), dirOf("c1053d03"));
+    await s.refresh({ full: true });
+    expect(keys()).toEqual(["app/c1053d01", "app/c1053d03"]);
+    rmSync(dirOf("c1053d01"), { recursive: true });
+    await s.refresh({ full: true });
+    expect(keys()).toEqual(["app/c1053d03"]);
   });
 });
