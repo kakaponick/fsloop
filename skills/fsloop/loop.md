@@ -11,7 +11,7 @@ The run is one pass: the plan built unit by unit (steps 1–4), one Review of ev
 
    A shape with no source is a decision, not a guess. Then every reshaped surface gets its baseline (`ui.md` → Baseline).
 
-   Done when every UI area has its building blocks and every backend area a reference, every reshaped surface its production shape and its baseline — or, with `map.craft-assess` turned off in `critics.json`, its journal row instead (`run.md` → Critics) —, every unknown a doc or `none`, and `gate p<p>-map` is green — every baseline finding decided.
+   Done when every UI area has its building blocks and every backend area a reference, every reshaped surface its production shape and its baseline, every unknown a doc or `none`, and `gate p<p>-map` is green — every baseline finding decided.
 
 2. **Spike.** Every unknown with no doc, or whose doc leaves unverified what a unit will call, gets a `spike-researcher` launch per `spike.md` — framed from Map's line, independent ones in one message, at most `K`, each in `<wt>` with its sessions acquired before and released after; its ANSWERED, UNVERIFIED and OPEN lines are classed as `spike.md` → Verify says. Its doc lands uncommitted in `<wt>/docs/`: before any lane opens, one command list commits the spikes' docs on `fsl/<run id>` (`git add` by path, `git commit -F` a message per `run.md` → Commit message), so every lane branches with them. Nothing unknown → the step is one journal row.
 
@@ -41,7 +41,7 @@ The run is one pass: the plan built unit by unit (steps 1–4), one Review of ev
 
    Units cover the goal as asked. An open-ended clause in the goal ("the rest by the bar") admits only what the bar rates critical or major; debt noticed along the way goes to **candidates**, never into a unit. Each unit gets its `units.md` row.
 
-   Done when the journal holds each surface's fixture when any unit has a UI part (`ui.md` → The shot server), with two or more UI units the briefs passed the design check (`ui.md` → Design check) — each new surface its shape (`ui.md` → A new surface) —, a lens `critics.json` turned off (`decompose.design`, `decompose.shape`) standing as its journal row instead (`run.md` → Critics), and `gate p<p>-decompose` is green: every brief whole, every `fix` finding of Map, the design check and the previous Assess under some brief's `## Closes`, and no two manifests sharing a path outside the key-merged catalogs (`merge.attributes`) unless a journal row refs both units.
+   Done when the journal holds each surface's fixture when any unit has a UI part (`ui.md` → The shot server), each new surface has its shape (`ui.md` → A new surface), with two or more UI units the briefs passed the design check (`ui.md` → Design check), and `gate p<p>-decompose` is green: every brief whole, every `fix` finding of Map, the design check and the previous Assess under some brief's `## Closes`, and no two manifests sharing a path outside the key-merged catalogs (`merge.attributes`) unless a journal row refs both units.
 
 4. **Units, in lanes.** At pass start, no lane open: `git fetch origin`; `git -C <wt> merge-base --is-ancestor origin/<default> fsl/<run id>` true → nothing to rebase; otherwise a command list for `git -C <wt> $MJ rebase origin/<default>` on the run branch — a conflict → Resolve.
    - **Implement.** `fsloop-implement` with `Repo: <lane>` and the brief's path — never the brief's text. Its report carries RED before GREEN for a backend part, and the path of its `notes.md` — the unit's decisions, passed on by path, never read into your context; a lane's copy goes into the start checkout's `units/<unit>/` at Land or Block, before the lane's Removal. Its `role:` lines are recorded as `ui.md` → A new surface records a role, its `debt:` lines are candidates; CREATED extends the manifest, and so does a CHANGED file outside it; each OPEN line, a debugger's too, is decided in the stage's findings file (Bar → Findings). A CREATED path, or a CHANGED one outside the manifest, that another open unit names or created is a journal row with both units in its refs; the second to land meets it in Resolve.
@@ -73,15 +73,15 @@ The run is one pass: the plan built unit by unit (steps 1–4), one Review of ev
 
 5. **Review.** Once, when every unit is committed or blocked and every lane is closed.
    - **Final capture** — first, when a unit has a UI part, the final capture (`ui.md` → Frames), done when `ls <run folder>/shots/p<p>-final-*.png` lists every surface it names, or the journal records why one has none.
-   - **Critics** — then `fsloop-critic`, one launch per lens group in one message, `Repo: <wt>`, after `critics.json` is read (`run.md` → Critics): a lens the operator turned off is not launched, its journal row in its place; the craft critic's prompt carries the `ASSESSMENTS:` line:
-     - `LENS: code` always — the review gate needs it, it is never off;
+   - **Critics** — then `fsloop-critic`, one launch per lens group in one message, `Repo: <wt>`, by `critics.json` (`run.md` → Critics):
+     - `LENS: code` always;
      - `LENS: runtime` when a unit has a backend part, with the spike docs and every implementer's RED/GREEN lines;
      - `LENS: craft` when a unit has a UI part, naming each surface a unit made or reshaped and each changed shared file's first consumer (`ui.md` → Frames), by its primary component file or route directory, with its final frame by path;
      - `LENS: parity`, one launch per part `fsl.mjs parity` prints, when a committed or blocked unit's `Slice:` is other than `—` (`source.md` → Review).
    - **Each carries** the goal in the user's words, every committed unit's brief path and `notes.md` path, the run's file list (`git -C <wt> diff --name-only origin/<default>...HEAD`), settled decisions, Verify's `COMMANDS` lines and, as `to judge`, every `to judge:` line of the pass's implementers by its id (`p1-units-u3-implement#judge-1`; `save` prints it, `run.json` → `judges` lists them all) and each decision you left to Review — each to the lens whose rules it touches.
    - **Judge** every finding against the bar (`bar.md`) in `findings/p<p>-review.md`: above it → `fix`, the fix list — a critical or major finding on a surface the run reshaped too, its file joining the fix manifest; taste, a minor in a file no unit touched, or a surface the run did not reshape → `candidate` — except a regression on a consumer of a shared file the run changed: above the bar, `fix`; the rest per `bar.md` → Findings.
 
-   Done when every lens due ran or, turned off in `critics.json`, has its journal row, `gate p<p>-review` is green — every implementer's question has a JUDGED line opening with its id, or a journal row recording it open with the id in `refs`; a question for a lens turned off goes to the report as open — and each decision you left to Review has a JUDGED line or a journal row; open ones go to the report as open and to no brief as settled.
+   Done when every lens due ran, `gate p<p>-review` is green — every implementer's question has a JUDGED line opening with its id, or a journal row recording it open with the id in `refs`, the only way for a question whose lens is turned off — and each decision you left to Review has a JUDGED line or a journal row; open ones go to the report as open and to no brief as settled.
 
 6. **Fix.** The fix list — the review's `fix` findings, or in a carry pass every finding handed to it (`assess.md` → Passes) —, once.
    - **Craft findings** follow the craft critic's `ORDER:` — one unit `f<k>` per surface, its brief listing the surface's lines in sequence, each with its command (`/impeccable <command> <surface>`) and the finding ids it closes, verbatim; a line whose findings all fell below the bar or were dropped is skipped, recorded; `polish` last; manifest the surface's files plus the files its findings name; a craft finding whose cause is `component` or `token` goes to its cause group below instead, and the surface's unit is `Blocked by:` that group.
@@ -97,7 +97,7 @@ The run is one pass: the plan built unit by unit (steps 1–4), one Review of ev
 
    The fix is done when `gate p<p>-fix` is green: every `fix` finding under an f-brief's `## Closes`, every f-unit committed or blocked.
 
-   **Verdicts** — stage `p<p>-verdict`, every pass, when every fix unit has landed, in one message — both locked: the gate scores every fixed finding, so `critics.json` never turns them off (`run.md` → Critics):
+   **Verdicts** — stage `p<p>-verdict`, every pass, when every fix unit has landed, in one message:
    - `LENS: craft verdict` for all fixed surfaces, with their finding ids, the diff of every fix unit that took one of them — a cause group's included — as a patch and each surface's final frame;
    - `LENS: code verdict` for every code, runtime and parity finding in the fix list, with its line verbatim, the diff of the fix unit that took it as a patch and that unit's Verify `COMMANDS` lines — a green Verify proves the tests, not that a finding no test covers is gone.
 

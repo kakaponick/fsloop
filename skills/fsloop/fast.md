@@ -15,7 +15,7 @@ On Resume the session decides: fast → `Fast:` names its family; standard → t
 
 | the rule | in a fast run |
 |---|---|
-| every `model` the skill names for a launch (`run.md` → Models) | every launch passes `model: <family>`; `cold-read` alone stays on its own |
+| every `model` the skill names for a launch (`run.md` → Models) | every launch passes `model: <family>`, except a role the operator set in `models.json` and an assessment set in `critics.json` (`run.md` → Models, Critics); `cold-read` stays on its own |
 | you read no code, no raw output, no `notes.md`, no frame | you read any of them, whole, where that makes a brief or a decision better — raw output in the log its command list leaves; every launch a step names still goes out |
 | one `Explore`, tables with no code (`loop.md` step 1) | one `Explore` per area of the goal and per source slice, one for the production shapes, one for the unknowns, all in one message, described `map <area>`, `map shapes`, `map unknowns`; their tables name the code by `file:line` range |
 | the hour and the 500k tokens (`run.md` → The continuation rule) | neither forbids a continuation; its message names the brief's path again |
@@ -24,6 +24,6 @@ On Resume the session decides: fast → `Fast:` names its family; standard → t
 
 ## Proof of speed
 
-A `not fast:` line from `save` with another model than `now:` showed → a launch, yours or a sub-agent's, went out without `model: <family>`; the next ones carry it. The same model → Claude Code fell back by itself: go on.
+A `not fast:` line from `save` with another model than `now:` showed → the operator's choice in `models.json` or `critics.json`: go on; no such choice → a launch, yours or a sub-agent's, went out without `model: <family>`; the next ones carry it. The same model → Claude Code fell back by itself: go on.
 
 The summary of `fast spike` and `fast init` ends with the output of `fsl.mjs speed`.
