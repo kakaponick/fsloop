@@ -12,10 +12,10 @@ import type { ServedRun } from "../../shared/model.ts";
 import { after, MODEL_WORDS, ROLES, SETUP_ROLES, SETUP_STAGE, type Choice, type ModelWord, type RoleKey, type RoleModels } from "../../shared/models.ts";
 import { useApi } from "@/api";
 import { CountSelect, Dash, type CountOption } from "../ui/index.ts";
-import { launchLine, lineId, Own, ownLabel, settingsCauses, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingValue, textLine, useHeldRows, useSettingsSave, type Line } from "./agent-settings.tsx";
+import { ChoiceText, launchLine, lineId, ownLabel, settingsCauses, SettingList, SettingRow, SettingsDialog, settingsHeight, SettingValue, textLine, useHeldRows, useSettingsSave, type Line } from "./agent-settings.tsx";
 import {
-  atDefault,
   BY_DEFAULT,
+  DEFAULT_PENDING,
   defaultDetail,
   defaultModel,
   inRoleRow,
@@ -46,41 +46,30 @@ const DEFAULT = "default";
 const LOADING_HEIGHT = settingsHeight({ rows: ROLES.length });
 const wordOf = (key: RoleKey): string => ROLES.find((r) => r.key === key)?.word ?? key;
 
-/** What a role's value reads: «sonnet» after the pencil square, or at its default the value alone, «opus» — one form
- * of a default with «Критики прогона» (craft-11); a role whose agent names no model, «—». `named`: the row's line
- * already names the default a chosen value replaced; off, the value's title does. */
-function ValueText({ choice, fallback, named }: { choice: Choice | null; fallback: ModelWord | null; named: boolean }) {
-  if (choice?.model) return <Own byDefault={named ? null : defaultModel(fallback)}>{choice.model}</Own>;
-  return fallback ?? <Dash />;
-}
-
 const parts = (...said: (string | null)[]): string => said.filter(Boolean).join(" · ");
 
 /** The row's second line: at rest what the role does (critics craft-2: one form across the family), then only what
  * the trigger does not say — launches on another model, launches running; after a change from which launch it acts and
- * the default it would return to (p3 craft-3); the mismatch, its ask kept whole (improve-14) and taking the default's
- * room, which then stands in the value's title. On a closed run each state says what became of the choice: nothing is
- * still to launch, run or be asked (p3 craft-1). A launch is named without the role word the row already reads. */
+ * the default it would return to (p3 craft-3), after a return to the default at rest again once a launch has followed
+ * (craft-19); the mismatch, its ask kept whole (improve-14) and taking the default's room, which then stands in the
+ * value's title. On a closed run each state says what became of the choice: nothing is still to launch, run or be asked
+ * (p3 craft-1). A launch is named without the role word the row already reads. */
 function roleLine(role: RoleModels, choice: Choice | null, local: boolean, run: ServedRun, now: number, gone: boolean, onLeave: () => void): Line {
   const names = (rs: readonly { name: string }[]) => rs.map((r) => inRoleRow(r.name, role.word));
   const running = run.closed ? [] : role.running;
   const rest = () => textLine("rest", parts(ROLE_DOES[role.key], otherLaunches(role, role.default), running.length ? runningOn(names(running), { already: false }) : null));
   // a setup role held past its stage launches no more; a closed run's rows say it all by the description
   const past = gone && !run.closed ? textLine("rest", SETUP_PASSED) : null;
-  if (!choice) return past ?? rest();
+  if (!choice || (!choice.model && !local && role.applied)) return past ?? rest();
   const named = (l: { id: string; name: string }) => ({ id: l.id, name: inRoleRow(l.name, role.word) });
-  const byDefault = choice.model ? defaultModel(role.default) : null;
+  const byDefault = defaultModel(role.default, choice.model);
   const then = (words: AroundLaunch): AroundLaunch => (byDefault ? { ...words, after: `${words.after} · ${byDefault}` } : words);
   // the amber dot marks the mismatch; its line keeps the changed ink — one step for a changed state (cand-2)
   if (!local && role.missed && choice.model) {
     const words = missedLaunch(role.missed.family);
     return launchLine("changed", run, named(role.missed), run.closed ? then(words) : words, onLeave, TELL_THE_RUN);
   }
-  const own = (text: string) => (choice.model ? text : atDefault(text, " "));
-  if (!local && role.applied) {
-    const words = sinceLaunch(role.applied.startedAt, now);
-    return launchLine("changed", run, named(role.applied), then({ ...words, before: own(words.before) }), onLeave);
-  }
+  if (!local && role.applied) return launchLine("changed", run, named(role.applied), then(sinceLaunch(role.applied.startedAt, now)), onLeave);
   if (run.closed) {
     // back at the default with no launch since: nothing differs from it
     if (!choice.model) return rest();
@@ -89,24 +78,25 @@ function roleLine(role: RoleModels, choice: Choice | null, local: boolean, run: 
   }
   if (past) return past;
   const before = names(running.filter((r) => !after(r, choice.at)));
-  return textLine("changed", parts(own(PENDING), byDefault, before.length ? runningOn(before) : null));
+  return textLine("changed", parts(choice.model ? PENDING : DEFAULT_PENDING, byDefault, before.length ? runningOn(before) : null));
 }
 
 function RoleRow({ role, choice, local, run, now, gone, writable, onChoose, onLeave }: { role: RoleModels; choice: Choice | null; local: boolean; run: ServedRun; now: number; /** The role launches no more. */ gone: boolean; writable: boolean; onChoose: (model: ModelWord | null) => void; onLeave: () => void }) {
   const wordId = useId();
   // the launches so far with their noun, a model the role never ran on alone (p3 craft-4)
-  const options: CountOption[] = [{ value: DEFAULT, label: BY_DEFAULT, detail: defaultDetail(role.default) }, ...MODEL_WORDS.map((w) => ({ value: w, label: w, detail: launchCount(role.byModel[w]) }))];
+  const options: CountOption[] = [{ value: DEFAULT, label: BY_DEFAULT, detail: defaultDetail(role.default, Boolean(run.models.fast)) }, ...MODEL_WORDS.map((w) => ({ value: w, label: w, detail: launchCount(role.byModel[w]) }))];
   const line = roleLine(role, choice, local, run, now, gone, onLeave);
   const missed = !local && Boolean(role.missed && choice?.model);
-  const value = <ValueText choice={choice} fallback={role.default} named={!line.ask} />;
+  // the chosen model, else the default alone, «—» where the agent names none (craft-11); the default a choice replaced
+  // stands in its title where the ask takes its room on the line
+  const own = Boolean(choice?.model);
+  const value = { own, byDefault: line.ask ? defaultModel(role.default, choice?.model ?? null) : null, children: choice?.model ?? role.default ?? <Dash /> };
   return (
     <SettingRow setting={role.key} word={role.word} wordId={wordId} alias={role.key} line={line.body} title={line.title} ink={line.ink} ask={line.ask} missed={missed}>
       {writable && !gone ? (
-        <CountSelect label={role.word} labelledBy={ownLabel(wordId, Boolean(choice?.model))} describedBy={lineId(wordId)} display={value} value={choice?.model ?? DEFAULT} options={options} onValueChange={(next) => onChoose(next === DEFAULT ? null : (next as ModelWord))} className={VALUE_BOX} />
+        <CountSelect label={role.word} labelledBy={ownLabel(wordId, own)} describedBy={lineId(wordId)} display={<ChoiceText {...value} />} value={choice?.model ?? DEFAULT} options={options} onValueChange={(next) => onChoose(next === DEFAULT ? null : (next as ModelWord))} className={VALUE_BOX} />
       ) : (
-        <SettingValue own={Boolean(choice?.model)} className={VALUE_BOX}>
-          {value}
-        </SettingValue>
+        <SettingValue {...value} className={VALUE_BOX} />
       )}
     </SettingRow>
   );

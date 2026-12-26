@@ -70,6 +70,14 @@ function fixture(over: Partial<RunSpec> = {}): string {
   return writeRun(dir, spec);
 }
 
+/** The fixture run with one more line in its common.md's head. */
+function withHead(line: string, over: Partial<RunSpec> = {}): string {
+  const dir = fixture(over);
+  const common = join(dir, "common.md");
+  writeFileSync(common, readFileSync(common, "utf8").replace(/^(Run: .*)$/m, `$1\n${line}`));
+  return dir;
+}
+
 const byLocal = (run: ReturnType<typeof readRun>, id: string) => {
   const f = run.findings.find((x) => x.id === id);
   if (!f) throw new Error(`no finding ${id}`);
@@ -393,6 +401,29 @@ describe("readRun — the agents' models (surfaces/models.md → CONTRACT)", () 
     expect(broken.models.roles.every((r) => r.choice === null)).toBe(true);
     expect(broken.errors.map((e) => e.file)).not.toContain("models.json");
   });
+
+  test("craft-5: a fast run — every role, and the reviews A and B, on the family common.md's `Fast:` line names (fast.md → The session); without the line, or with a word it may not hold, the agents' own", () => {
+    const defaults = (dir: string) => {
+      const { models, critics } = readRun(dir);
+      return { roles: models.roles.map((r) => r.default), fast: models.fast, reviews: critics.abDefault };
+    };
+    expect(defaults(withHead("Fast: fable"))).toEqual({ roles: Array(8).fill("fable"), fast: "fable", reviews: "fable" });
+    expect(defaults(withHead("Fast: opus"))).toEqual({ roles: Array(8).fill("opus"), fast: "opus", reviews: "opus" });
+    const own = { roles: ["opus", "opus", "opus", "sonnet", "opus", "sonnet", "opus", "sonnet"], fast: undefined, reviews: "sonnet" };
+    expect(defaults(fixture())).toEqual(own);
+    expect(defaults(withHead("Fast: turbo"))).toEqual(own);
+  });
+
+  test("craft-5: in a fast run the operator's own choice outranks the family (run.md → Models), and reviews on the family are no mismatch", () => {
+    const files = {
+      "models.json": JSON.stringify({ version: 1, roles: { "fsloop-implement": { model: "sonnet", at: "2026-11-16T07:30:00Z" } } }),
+      "critics.json": JSON.stringify({ version: 1, lenses: {}, assessments: { B: { mode: "off", model: null, at: "2026-11-16T06:30:00Z" } } }),
+    };
+    const craft = { id: "p1-map-craft-shell", stage: "p1-map", agent: "fsloop-critic", description: "craft shell", startedAt: "2026-11-16T07:00:00Z", children: { launches: 1, input: 10, output: 900, cacheWrite: 30_000, cacheRead: 400_000, models: ["claude-fable-5-2"] }, report: criticReport({ lens: "craft assess" }) };
+    const { models, critics } = readRun(withHead("Fast: fable", { launches: [...launches, craft], files }));
+    expect(models.roles[0]).toMatchObject({ default: "fable", choice: { model: "sonnet" }, applied: { id: "p1-units-u2-implement" }, missed: null });
+    expect(critics.assessments.map((a) => a.missed)).toEqual([null, null]);
+  });
 });
 
 describe("readRun — the critics (surfaces/critics.md → CONTRACT)", () => {
@@ -563,12 +594,6 @@ describe("readRun — the journal in its own order (verdict-2 cand-3)", () => {
 describe("readRun — the run's own bar (common.md → Bar:, code-48)", () => {
   // this run's own head line, verbatim (fsloop a64b4978 common.md)
   const BAR = "Bar: blind craft assess per surface (shell, Находки, Юниты, Отчёты, Соглашения, Журнал) on real-root dark frames at 1440×900 and 900×900 — critique ≥ 36/40, audit ≥ 18/20, no P0/P1 (j5)";
-  const withHead = (line: string) => {
-    const dir = fixture();
-    const common = join(dir, "common.md");
-    writeFileSync(common, readFileSync(common, "utf8").replace(/^(Run: .*)$/m, `$1\n${line}`));
-    return dir;
-  };
 
   test("a run that records its bar carries each scale's floor and its maximum", () => {
     expect(readRun(withHead(BAR)).bar).toEqual({ audit: { min: 18, max: 20 }, critique: { min: 36, max: 40 } });

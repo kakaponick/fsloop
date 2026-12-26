@@ -10,7 +10,7 @@ import { build, collect, HUMAN_VERDICTS, parseCommon, parseVerdict, summarize } 
 import { FINAL_REPORT, RUN_FOLDER, type BarScale, type RunBar, type Convention, type FileError, type Finding, type FindingSource, type JournalEntry, type Launch, type LaunchVerdict, type Run, type RunningLaunch, type Surface, type Unit, type UserVerdict, type VerdictResult } from "../shared/model.ts";
 import { agentKind, DECISION, FINDING_STATUS, launchName, launchNames, unitStateOf, type Decision, type FindingStatus, type Verdict } from "../shared/states.ts";
 import { addSpend, spendBy, type Spend } from "../shared/text.ts";
-import { roleModels } from "../shared/models.ts";
+import { fastFamily, roleModels } from "../shared/models.ts";
 import { runCritics } from "../shared/critics.ts";
 import { abDefault, readCritics } from "./critics.ts";
 import { firstSentence, framesOf, headOf, splitText } from "./finding-text.ts";
@@ -390,11 +390,14 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
   });
 
   const closed = recorded ? json.closed === true : null;
+  const common = parseCommon(readText(join(runDir, "common.md")) ?? "");
+  // a fast run launches every role, and the reviews A and B, on its family (fast.md → What is off)
+  const fast = fastFamily(common.fast);
   const chosen = readModels(runDir);
-  const models = roleModels({ defaults: agentDefaults(), choices: chosen.choices, launches, running, error: chosen.error });
+  const models = roleModels({ defaults: agentDefaults(), choices: chosen.choices, launches, running, error: chosen.error, fast });
   const finalReport = finalReportOf(runDir);
   const picked = readCritics(runDir);
-  const critics = runCritics({ choices: picked.choices, locks: json.critics, launches, running, stages: json.stages, abDefault: abDefault(), error: picked.error, now: json.now });
+  const critics = runCritics({ choices: picked.choices, locks: json.critics, launches, running, stages: json.stages, abDefault: fast ?? abDefault(), error: picked.error, now: json.now });
   return {
     id: json.id ?? runDir.split(/[\\/]/).at(-1) ?? "",
     dir: runDir,
@@ -426,7 +429,7 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
     commits: json.commits,
     findings,
     surfaces: surfacesOf(json, findings, shots),
-    bar: barOf(parseCommon(readText(join(runDir, "common.md")) ?? "").bar),
+    bar: barOf(common.bar),
     conventions: conventionsOf(runDir, rawLaunches),
     journal: journalOf(json, findings, units, launches),
     frames: shots,

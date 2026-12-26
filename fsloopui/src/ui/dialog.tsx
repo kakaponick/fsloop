@@ -62,14 +62,15 @@ export function AppDialog({ open, onOpenChange, trigger, title, description, chi
         {children && (
           // the stable gutter stands in the dialog's right padding, so the rows end where the footer and ✕ end
           // named as the dialog is: a body of plain rows is a tab stop of its own while it scrolls (critics craft-5)
-          <ScrollBox slot="dialog-body" label={title} cue={["bottom"]} frameClassName="-mx-4 flex min-h-0 flex-1 flex-col" className={cn("min-h-0 flex-1 overflow-y-auto pr-px pl-4 [scrollbar-gutter:stable]", scrollPad)}>
+          // `isolate`: a sticky heading's layer stays inside the scroller, so one at its foot never covers the cue (craft-2)
+          <ScrollBox slot="dialog-body" label={title} cue={["bottom"]} frameClassName="-mx-4 flex min-h-0 flex-1 flex-col" className={cn("isolate min-h-0 flex-1 overflow-y-auto pr-px pl-4 [scrollbar-gutter:stable]", scrollPad)}>
             {children}
           </ScrollBox>
         )}
         {footer && <div className="flex justify-end gap-2">{footer}</div>}
         {/* Last in the focus order: the first focus lands on the dialog's own content, not on ✕ and its tooltip. */}
         <Hint label={CLOSE} keys={["Escape"]}>
-          <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label={CLOSE} className="absolute top-2 right-2" />}>
+          <DialogClose render={<Button variant="ghost" size="icon-sm" aria-label={CLOSE} className="absolute top-3.5 right-2" />}>
             <XIcon aria-hidden="true" />
           </DialogClose>
         </Hint>

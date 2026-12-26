@@ -35,6 +35,10 @@ export function mapModel(runMd: string): ModelWord | null {
   return isModelWord(model) ? model : null;
 }
 
+/** The family of a fast run, by common.md's `Fast:` line: `fable` or `opus` (skills/fsloop/fast.md → The session). Null —
+ * no such line, or a word it may not hold: the agents' own defaults stand. */
+export const fastFamily = (line: string | null): ModelWord | null => (line === "fable" || line === "opus" ? line : null);
+
 export type Defaults = Partial<Record<RoleKey, ModelWord | null>>;
 
 /** Each role's default: its agent's frontmatter (`agents/<key>.md`, by key), `Explore`'s from run.md → Models. */
@@ -66,7 +70,8 @@ export interface RoleLaunch {
 export interface RoleModels {
   key: RoleKey;
   word: string;
-  /** The agent's default; null when its definition names none. */
+  /** The model the role launches on with no choice: a fast run's family, else the agent's own; null when its definition
+   * names none. */
   default: ModelWord | null;
   choice: Choice | null;
   /** The role's recorded launches in the run. */
@@ -87,6 +92,8 @@ export interface RunModels {
   roles: RoleModels[];
   /** models.json could not be read: the defaults stand and nothing is written over it. */
   error: string | null;
+  /** A fast run's family: every role's default, and the run picks no other model for a launch. Absent on any other run. */
+  fast?: ModelWord;
 }
 
 /** Whether a launch started after a choice made `at`: one with no start recorded did not. */
@@ -99,12 +106,15 @@ export function roleModels({
   launches,
   running,
   error,
+  fast = null,
 }: {
   defaults: Defaults;
   choices: Choices;
   launches: readonly (RoleLaunch & { agent: string | null })[];
   running: readonly { agent: string | null; name: string; startedAt: string | null }[];
   error: string | null;
+  /** A fast run's family (`fastFamily`), over the agents' defaults. */
+  fast?: ModelWord | null;
 }): RunModels {
   const roles = ROLES.map(({ key, word }): RoleModels => {
     const mine = launches.filter((l) => l.agent === key).sort((a, b) => Date.parse(a.startedAt ?? "") - Date.parse(b.startedAt ?? ""));
@@ -122,7 +132,7 @@ export function roleModels({
     return {
       key,
       word,
-      default: defaults[key] ?? null,
+      default: fast ?? defaults[key] ?? null,
       choice,
       launches: mine.length,
       byModel,
@@ -131,7 +141,7 @@ export function roleModels({
       missed: wrong ? { ...own(wrong), family: familyOf(wrong.model) as ModelWord } : null,
     };
   });
-  return { roles, error };
+  return { roles, error, ...(fast ? { fast } : {}) };
 }
 
 /** What the run page's header row says of the models (surfaces/models.md → LEADS): the roles chosen off their

@@ -183,7 +183,7 @@ export interface AssessmentRow {
 export interface RunCritics {
   lenses: LensRow[];
   assessments: AssessmentRow[];
-  /** The assessments' default model, as `agents/fsloop-critic.md` names it. */
+  /** The assessments' default model: a fast run's family, else the one `agents/fsloop-critic.md` names. */
   abDefault: ModelWord | null;
   /** The sub-agents the craft critic's lens-4 launches started in this run, and their tokens. */
   spend: { assessments: number; tokens: Spend };

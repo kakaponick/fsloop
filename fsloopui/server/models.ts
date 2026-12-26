@@ -64,8 +64,8 @@ export function writeModels(runDir: string, models: unknown, at: string, run: Se
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
-/** Each role's default model, from this repo's agent definitions and run.md → Models (never copied) — each file read
- * again once it changes, so an edit shows without a restart. */
+/** Each role's own default model, from this repo's agent definitions and run.md → Models (never copied) — each file read
+ * again once it changes, so an edit shows without a restart. A fast run's family stands over them (`roleModels`). */
 export function agentDefaults(repo = REPO): Record<RoleKey, ModelWord | null> {
   const text = (rel: string) => repoFile(join(repo, rel));
   return defaultsFrom(Object.fromEntries(ROLES.map(({ key }) => [key, text(`agents/${key}.md`)])), text("skills/fsloop/run.md"));

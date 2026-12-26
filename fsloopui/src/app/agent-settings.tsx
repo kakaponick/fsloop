@@ -10,20 +10,28 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { ServedRun } from "../../shared/model.ts";
 import { cn } from "@/lib/utils";
-import { AppDialog, ASK_LINE, AskAfter, Button, GROUP_HEADING, Hint, LINK_CLIP, Loading, MarginCell, notify, OwnMark, RETRY, ROW_RULE, useAnnounce } from "../ui/index.ts";
+import { AppDialog, ASK_LINE, AskAfter, Button, Dot, GROUP_HEADING, Hint, LINK_CLIP, Loading, MarginCell, notify, OwnMark, RETRY, ROW_RULE, useAnnounce } from "../ui/index.ts";
 import { useClock } from "./clock.tsx";
 import { LINK_CLASS, objectHref } from "./links.tsx";
 import { AskInSession } from "./run-session.tsx";
 import { OWN_CHOICE, OWN_LEGEND, OWN_MARK, RESET_ALL, resetArmed, type AroundLaunch, type SettingsWords, type Unread } from "./settings-words.ts";
 import { inRunSession } from "./words.ts";
 
-/** A chosen value after the pencil square, «ваш выбор» in its title (craft-1) — then `byDefault`, the default it
- * replaced, where the row's line has no room to name it; a screen reader hears the choice from the control's name
- * (`ownLabel`), or — read-only — from the value's own words (`SettingValue`'s `own`). */
-export const Own = ({ byDefault, children }: { byDefault?: string | null; children: ReactNode }) => (
-  <span title={byDefault ? `${OWN_CHOICE}, ${byDefault}` : OWN_CHOICE} className="inline-flex min-w-0 items-center gap-1.5">
-    <OwnMark />
-    <span className="truncate">{children}</span>
+export interface ChoiceTextProps {
+  /** The operator's own choice: the pencil square before it, «ваш выбор» in its title (craft-1). */
+  own?: boolean;
+  /** The default an own choice replaced, in its title where the row's line has no room to name it. */
+  byDefault?: string | null;
+  children: ReactNode;
+}
+
+/** A setting's value, on a trigger or as text: the pencil square before the operator's own, its slot empty before any
+ * other, so every value starts in one column and a choice moves no word (craft-22). A screen reader hears the choice
+ * from the control's name (`ownLabel`), or — read-only — from the value's own words (`SettingValue`). */
+export const ChoiceText = ({ own = false, byDefault, children }: ChoiceTextProps) => (
+  <span data-slot="setting-choice" title={own ? (byDefault ? `${OWN_CHOICE}, ${byDefault}` : OWN_CHOICE) : undefined} className="inline-flex min-w-0 items-center gap-1.5">
+    {own ? <OwnMark /> : <span data-slot="own-slot" aria-hidden="true" className="size-1.5 shrink-0" />}
+    <span className="min-w-0 truncate">{children}</span>
   </span>
 );
 
@@ -32,13 +40,16 @@ export const Own = ({ byDefault, children }: { byDefault?: string | null; childr
 export const ownLabel = (wordId: string, own: boolean): string => (own ? `${wordId} ${wordId}-own` : wordId);
 
 /** A value where nothing changes — a closed run, an unread file, a lock's text: the trigger's box, drawn as text. `own`:
- * the operator's choice, said «ваш выбор» to a screen reader as a select's name says it (p3 craft-3). A value longer
+ * the operator's choice, said «ваш выбор» to a screen reader as a select's name says it (p3 craft-3). `lock`: the word
+ * of a setting that is no choice, in ink-3, quieter than the values the operator can change (craft-28). A value longer
  * than its box is cut with an ellipsis (critics craft-4). */
-export function SettingValue({ own = false, children, className }: { own?: boolean; children: ReactNode; className?: string }) {
+export function SettingValue({ own = false, byDefault, lock = false, children, className }: ChoiceTextProps & { lock?: boolean; className?: string }) {
   return (
-    <span data-slot="setting-value" className={cn("inline-flex h-7 items-center border border-transparent px-2.5 text-sm text-foreground", className)}>
+    <span data-slot="setting-value" className={cn("inline-flex h-7 items-center border border-transparent px-2.5 text-sm", lock ? "text-muted-foreground" : "text-foreground", className)}>
       {own && <span className="sr-only">{`${OWN_CHOICE} `}</span>}
-      <span className="min-w-0 truncate">{children}</span>
+      <ChoiceText own={own} byDefault={byDefault}>
+        {children}
+      </ChoiceText>
     </span>
   );
 }
@@ -189,37 +200,45 @@ export const SettingList = ({ children, className }: { children: ReactNode; clas
   </ul>
 );
 
-/** The description: the pencil square's legend, then the dialog's own line — or, a settings file that cannot be read,
- * what failed and, on line 2, its cause giving way to the fix (models craft-3). Two lines reserved, so no state of it
- * moves a row. */
+/** The description, one sentence on each of its two reserved lines, so no state of it moves a row: the dialog's own
+ * line, then the pencil square's legend (craft-15) — or, a settings file that cannot be read, what failed after the
+ * amber dot of a failed part (craft-25) and its cause giving way to the fix (models craft-3). */
 function Description({ text }: { text: string | Unread }) {
   if (typeof text !== "string")
     return (
       <span data-slot="settings-description" title={`${text.lead}: ${text.cause} · ${text.ask}`} className="block min-h-10">
-        <span className="block truncate">{text.lead}</span>
+        <span className="flex items-center gap-1.5">
+          <Dot tone="warning" />
+          <span className="min-w-0 truncate">{text.lead}</span>
+        </span>
         <span className={ASK_LINE}>
           <AskAfter cause={text.cause} ask={text.ask} />
         </span>
       </span>
     );
   return (
-    <span data-slot="settings-description" title={`■ ${OWN_LEGEND} ${text}`} className="line-clamp-2 block min-h-10">
-      {/* a box of the line's own 20 px from its top, so the square stands on the line's centre (models craft-8) */}
-      <span className="inline-flex h-5 items-center align-top">
-        <OwnMark />
+    <span data-slot="settings-description" className="block min-h-10">
+      <span className="block">{text}</span>
+      <span className="block">
+        {/* a box of the line's own 20 px from its top, so the square stands on the line's centre (models craft-8) */}
+        <span className="inline-flex h-5 items-center align-top">
+          <OwnMark />
+        </span>
+        <span className="sr-only">{OWN_MARK}</span> {OWN_LEGEND}
       </span>
-      <span className="sr-only">{OWN_MARK}</span> {OWN_LEGEND} {text}
     </span>
   );
 }
 
-/** The description and the reset's reason, in one order of causes for both dialogs (code-5): a closed run, then a
- * settings file that cannot be read — a file that turns unreadable while the dialog is open is no closed run (models
- * craft-4) —, then a reset with nothing to change. `run` null: not read yet. */
+/** The description and the reset's reason, each in one order of causes for both dialogs (code-5). The description: a
+ * settings file that cannot be read first, closed run or not — its rows show the defaults, not what was chosen
+ * (craft-29) —, then a closed run. The reset's reason: a closed run, then the file (models craft-4), then nothing to
+ * change. `run` null: not read yet. */
 export function settingsCauses(run: { closed: boolean; error: string | null } | null, words: SettingsWords, changes: number): { description: string | Unread; resetReason: string | null } {
-  if (run?.closed) return { description: words.closed, resetReason: words.closed };
-  if (run?.error) return { description: words.unread(run.error), resetReason: words.unreadReset };
-  return { description: words.description, resetReason: changes ? null : words.blocked };
+  return {
+    description: run?.error ? words.unread(run.error, run.closed) : run?.closed ? words.closed : words.description,
+    resetReason: run?.closed ? words.closed : run?.error ? words.unreadReset : changes ? null : words.blocked,
+  };
 }
 
 export interface SettingsDialogProps {
@@ -228,7 +247,7 @@ export interface SettingsDialogProps {
   /** The control that opens the dialog, named by its title; it takes focus back on close. */
   trigger: ReactElement;
   title: string;
-  /** The dialog's line after the pencil square's legend, or the unread file's failure. */
+  /** The dialog's line over the pencil square's legend, or the unread file's failure. */
   description: string | Unread;
   /** Whether the operator can change the settings now; null — the run is not read yet. The reset appears once the run
    * first reads writable and stays for the rest of the visit; until the run is read its box is reserved, and a box

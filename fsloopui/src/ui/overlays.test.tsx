@@ -180,6 +180,18 @@ describe("dialog", () => {
     expect(px(frame.marginLeft) + px(s.paddingLeft)).toBe(0);
   });
 
+  test("craft-23: its ✕ stands on the centre of the title's line", async () => {
+    const user = userEvent.setup();
+    renderUi(<AppDialog title="Модели агентов" trigger={<Button>изменить</Button>} />);
+    await user.click(screen.getByRole("button", { name: "изменить" }));
+    const dialog = await screen.findByRole("dialog", { name: "Модели агентов" });
+    await applyStylesheet();
+    const px = (v: string) => Number.parseFloat(v);
+    const close = getComputedStyle(within(dialog).getByRole("button", { name: "Закрыть" }));
+    const title = getComputedStyle(within(dialog).getByText("Модели агентов"));
+    expect(px(close.top) + px(close.height) / 2).toBe(px(getComputedStyle(dialog).paddingTop) + (px(title.lineHeight) * (/rem$/.test(title.lineHeight) ? 16 : 1)) / 2);
+  });
+
   test("its ✕ is named in Russian", async () => {
     const user = userEvent.setup();
     renderUi(<AppDialog title="Кадр" trigger={<Button>Открыть</Button>} />);
