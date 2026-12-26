@@ -6,13 +6,13 @@
 // the connection is lost the rows stay as last read (the shell's clock stops at the data's time). At its foot, always,
 // the one row to the agent's environment.
 import { ChevronDownIcon } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { RunCard } from "../../shared/model.ts";
 import { NOUNS } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
 import { pushHistory, SearchBox } from "@/table";
 import { Link } from "react-router-dom";
-import { Button, Dot, EmptyState, FlatList, GlossaryTooltip, GROUP_HEADING, GroupHeading, HeldStrip, ListPopover, ListRow, Loading, markProps, PartFailed, readPref, revealIn, SCROLLER, usePref, writePref } from "../ui/index.ts";
+import { Button, Dot, EmptyState, FlatList, GlossaryTooltip, GROUP_HEADING, GroupHeading, HeldStrip, ListPopover, ListRow, Loading, markProps, PartFailed, readPref, revealIn, ScrollBox, SCROLLER, usePref, writePref } from "../ui/index.ts";
 import { GROUPS, groupOf, heldView, place, type Group, type PlacedCard, type Placement } from "./held.ts";
 import { useConnection, useLiveStore, useRuns } from "./live.tsx";
 import { LostConnection, useShellClock } from "./lost-connection.tsx";
@@ -35,10 +35,27 @@ const SEARCH = "runs:search";
  * heading's foot. */
 const LIST = cn(SCROLLER, "flex-1", GROUP_HEADING.scrollPad.plain);
 
-/** craft-1 · While runs wait, «Ждут вас» stays at the list's top at every scroll and the later headings stick under
- * it: what waits on the operator is never scrolled out of view by a reveal. Two headings stand at the top, so a step
- * and a reveal land a row under both. */
-const PINNED = { heading: "top-7", scrollPad: "scroll-pt-14", head: 2 * GROUP_HEADING.height } as const;
+/** craft-1 · While runs wait, «Ждут вас» stays at the list's top at every scroll — its rows with it while they take at
+ * most half of the list, its heading alone past that (p3-assess craft-2, design-13) — and the later headings stick
+ * under it, so a step and a reveal land a row under both. The height that stays follows the list's own
+ * (`stayingRows`), so the scroller carries it as `--waits-stay`. */
+const STAY = "--waits-stay";
+const PINNED = {
+  heading: "top-(--waits-stay)",
+  scrollPad: "scroll-pt-[calc(var(--waits-stay)+var(--spacing)*7)]",
+  block: { shell: "sticky top-0 z-10 flex flex-col bg-shell", raised: "sticky top-0 z-10 flex flex-col bg-popover" },
+} as const;
+
+/** A waiting run's row: `ListRow`'s three lines, whatever it holds — said, not measured, for the band's popover opens
+ * scaled and would measure short. */
+const WAITING_ROW = 60;
+
+/** The height of the waiting rows that stay with their heading: all of them while they take at most half of the list's
+ * height, else none. */
+function stayingRows(box: HTMLElement): number {
+  const height = box.querySelectorAll("[data-slot=waiting-runs] [data-flat-item]").length * WAITING_ROW;
+  return height * 2 <= box.getBoundingClientRect().height ? height : 0;
+}
 
 /** A heading's label: «Ждут вас» explains each wait, «Открытые» the liveness words and the edge mark. */
 const LABEL: Record<Group, ReactNode> = {
@@ -53,13 +70,14 @@ const pageTitle = () => document.querySelector<HTMLElement>("[data-slot=run-titl
 
 /** The sidebar's foot row (surfaces/env.md → ENTRY): one fixed 32 px row under the held strip, a rule above it, there
  * in every state. Its dot is the worst state's tone, drawn only while a row of the environment waits on the operator;
- * its fact says how many do; it wears the current mark while the page is open. */
+ * its fact says how many do; it wears the current mark while the page is open. It keeps the list's scrollbar gutter, as
+ * the head does, so its fact ends where the rows' do. */
 export function EnvLink({ current, onPick }: { current: boolean; onPick?: () => void }) {
   const env = useEnv();
   const snap = env?.view.status === "ready" ? env.view.snap : null;
   const { tone, text } = snap ? attention(snap.deps) : { tone: null, text: "" };
   return (
-    <div data-slot="env-link" className="shrink-0 border-t border-rule">
+    <div data-slot="env-link" className="shrink-0 overflow-hidden border-t border-rule [scrollbar-gutter:stable]">
       <ListRow
         name={ENV_TITLE}
         fact={text || undefined}
@@ -209,19 +227,21 @@ function Runs({ cards, openKey, band, envOpen, head, search, query, onReset }: R
 }
 
 /** craft-5 · after a reveal, the row the headings standing at the list's top would cut is scrolled past, so the list
- * starts on a row boundary under them. Where they stand is read from the rows, which never stick: «Ждут вас» at the top
- * while it pins, then the heading of any group whose first row has gone under it. */
-function snapToRow(box: HTMLElement, pinned: boolean) {
-  const top = box.getBoundingClientRect().top;
+ * starts on a row boundary under them. Where they stand is read from the rows that scroll: «Ждут вас» — with the rows
+ * that stay under it — takes the first `stay` px, then comes the heading of any group whose first row has gone under
+ * it. */
+function snapToRow(box: HTMLElement, stay: number) {
   const h = GROUP_HEADING.height;
-  const base = top + (pinned ? h : 0);
-  const headings = [...box.querySelectorAll<HTMLElement>("[data-slot=group-heading]")].slice(pinned ? 1 : 0);
+  const base = box.getBoundingClientRect().top + stay;
+  const headings = [...box.querySelectorAll<HTMLElement>("[data-slot=group-heading]")].slice(stay ? 1 : 0);
+  // the waiting rows scroll away only where their heading stays alone
+  const rows = [...box.querySelectorAll<HTMLElement>("[data-flat-item]")].filter((el) => stay <= h || !el.closest("[data-slot=waiting-runs]"));
   const stuck = headings.some((heading) => {
     const first = heading.nextElementSibling;
     return first instanceof HTMLElement && first.getBoundingClientRect().top - h < base;
   });
   const foot = base + (stuck ? h : 0);
-  const cut = [...box.querySelectorAll<HTMLElement>("[data-flat-item]")].map((el) => el.getBoundingClientRect()).find((r) => r.top < foot && r.bottom > foot);
+  const cut = rows.map((el) => el.getBoundingClientRect()).find((r) => r.top < foot && r.bottom > foot);
   if (cut) box.scrollTop += cut.bottom - foot;
 }
 
@@ -246,59 +266,97 @@ function RunList({ groups, arrived, now, lost, openKey, query, onReset, onPick, 
   const total = GROUPS.reduce((n, g) => n + groups[g].length, 0);
   const none = searching && GROUPS.every((g) => shown[g].length === 0);
   const fresh = new Set(arrived);
-  const pinned = shown.waiting.length > 0;
-  const head = pinned && !shown.waiting.some((p) => p.key === openKey) ? PINNED.head : GROUP_HEADING.height;
+  const waiting = shown.waiting.length;
+  const pinned = waiting > 0;
+  const [staying, setStaying] = useState(0);
 
-  // craft-1 · the open run's row comes into view in this scroller alone, at the foot of the headings that stand at
-  // its top when it is above the view — never `scrollIntoView`, which would scroll the page too; focus stays where it is.
+  // the waiting rows that stay with their heading, measured before the paint and again as the list's height changes
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!box || !waiting) return;
+    const measure = () => setStaying(stayingRows(box));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [waiting]);
+
+  // craft-1 · the open run's row comes into view in this scroller alone, at the foot of what stands at its top when it
+  // is above the view — never `scrollIntoView`, which would scroll the page too; focus stays where it is.
   useLayoutEffect(() => {
     const box = scroller.current;
     if (!box || !openKey) return;
     const row = [...box.querySelectorAll<HTMLElement>("[data-flat-item]")].find((el) => el.getAttribute("data-flat-item") === openKey);
-    // the headings' height is read off the list as drawn: the reveal follows the open run alone, never a live change
+    // what stands is read off the list as drawn: the reveal follows the open run alone, never a live change
     if (!row) return;
-    revealIn(box, row, { head: Number(box.dataset.head), focus: false });
-    snapToRow(box, box.dataset.pinned === "true");
+    const h = GROUP_HEADING.height;
+    const block = box.querySelector("[data-slot=waiting-runs]");
+    const stay = block ? h + stayingRows(box) : 0;
+    revealIn(box, row, { head: block?.contains(row) ? h : stay + h, focus: false });
+    snapToRow(box, stay);
   }, [openKey]);
 
-  // craft-6 · the pinned «Ждут вас» heading's count is the button to its runs (ui → Page chrome: a count is the button
-  // to its list): its first run comes under the heading, focused — the motion the operator's own press causes (Strict 1)
+  // craft-6 · where «Ждут вас» stays without its rows, its count is the button to them (ui → Page chrome: a count is the
+  // button to its list): the first comes under the heading, focused — the motion the operator's own press causes (Strict 1)
   const revealWaiting = () => {
     const box = scroller.current;
     const first = box?.querySelector<HTMLElement>("[data-flat-item]");
     if (box && first) revealIn(box, first, { head: GROUP_HEADING.height });
   };
 
+  const group = (g: Group) => (
+    <Fragment key={g}>
+      <GroupHeading
+        ground={ground}
+        level={2}
+        label={LABEL[g]}
+        count={groups[g].length}
+        shown={shown[g].length}
+        noun={NOUNS.run}
+        onCount={g === "waiting" && !staying ? revealWaiting : undefined}
+        // the block the waiting rows stand in ends on their own rule, as a row before a heading does
+        className={cn(pinned && g !== "waiting" && [PINNED.heading, "[[data-slot=waiting-runs]+&]:border-t-0"])}
+      />
+      {shown[g].map(({ key, card, gone }) => (
+        <RunRow
+          key={key}
+          card={card}
+          group={g}
+          now={now}
+          lost={lost}
+          gone={gone}
+          current={key === openKey}
+          fresh={key !== openKey && (fresh.has(key) || (seen[key] !== undefined && card.updatedAt !== null && card.updatedAt > seen[key]))}
+          onPick={onPick}
+        />
+      ))}
+    </Fragment>
+  );
+
   return (
-    <div ref={scroller} data-slot="sidebar-list" data-head={head} data-pinned={pinned} className={cn(LIST, pinned && PINNED.scrollPad)}>
+    <ScrollBox
+      ref={scroller}
+      slot="sidebar-list"
+      cue={["bottom"]}
+      frameClassName="flex min-h-0 flex-1 flex-col"
+      className={cn(LIST, pinned && PINNED.scrollPad)}
+      style={pinned ? ({ [STAY]: `${GROUP_HEADING.height + staying}px` } as CSSProperties) : undefined}
+    >
       {none ? (
         <EmptyState form="filtered" noun={NOUNS.run} filters={[`поиск «${query.trim()}»`]} onReset={onReset} onlySearch />
       ) : total === 0 ? (
         <p className="m-0 px-3 py-2 text-xs text-muted-foreground">{NO_RUNS}</p>
       ) : (
         <FlatList label={RUNS}>
-          {GROUPS.map((g) =>
-            shown[g].length ? (
-              <Fragment key={g}>
-                <GroupHeading ground={ground} level={2} label={LABEL[g]} count={groups[g].length} shown={shown[g].length} noun={NOUNS.run} onCount={g === "waiting" ? revealWaiting : undefined} className={cn(pinned && g !== "waiting" && PINNED.heading)} />
-                {shown[g].map(({ key, card, gone }) => (
-                  <RunRow
-                    key={key}
-                    card={card}
-                    group={g}
-                    now={now}
-                    lost={lost}
-                    gone={gone}
-                    current={key === openKey}
-                    fresh={key !== openKey && (fresh.has(key) || (seen[key] !== undefined && card.updatedAt !== null && card.updatedAt > seen[key]))}
-                    onPick={onPick}
-                  />
-                ))}
-              </Fragment>
-            ) : null,
+          {pinned && (
+            // one block while its rows stay; none — the heading sticks in the list itself — where it stays alone
+            <div data-slot="waiting-runs" className={staying ? PINNED.block[ground] : "contents"}>
+              {group("waiting")}
+            </div>
           )}
+          {GROUPS.filter((g) => g !== "waiting" && shown[g].length > 0).map(group)}
         </FlatList>
       )}
-    </div>
+    </ScrollBox>
   );
 }

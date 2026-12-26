@@ -68,7 +68,7 @@ describe("«в сессии прогона»", () => {
     const view = render(detailOf({ blocked }));
     expect(screen.getByRole("button", { name: NAME })).toHaveAttribute("title", `Скопировать id сессии прогона: ${LAST}`);
     view.rerender(detailOf({ blocked, sessions: [] }));
-    expect(view.container.querySelector("[data-slot=wait]")).toHaveTextContent(/^юнит u7 заблокирован: waits for the user · решите в сессии прогона$/);
+    expect(view.container.querySelector("[data-slot=wait]")).toHaveTextContent(/^waits for the user · решите в сессии прогона$/);
     expect(screen.queryByRole("button", { name: NAME })).toBeNull();
     for (const over of [{ since: "2026-11-15T18:41:00Z" }, { closed: true, blocked, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: "2026-11-14T16:41:00Z" }]) {
       view.rerender(detailOf(over));

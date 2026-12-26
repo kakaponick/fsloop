@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
 import { cn } from "@/lib/utils";
-import { Clamp, CONTROL_FOCUS, CountTabs, FactList, GUTTER, LinkButton, Loading, Message, NotRecorded, PartFailed, RunningText, useFold } from "../ui/index.ts";
+import { Clamp, CONTROL_FOCUS, CountTabs, CountTabsContent, FactList, GUTTER, LinkButton, Loading, Message, NotRecorded, PartFailed, RunningText, useFold } from "../ui/index.ts";
 import { VIEWS, type LoadedRun, type ViewId } from "../views/index.ts";
 import { CriticsDialog } from "./critics-dialog.tsx";
 import { runFacts } from "./facts.tsx";
@@ -59,30 +59,35 @@ export function RunPage({ runKey }: { runKey: string }) {
   return (
     <>
       {card ? <RunHeader card={card} run={run} now={now} lost={lost} /> : <Identity project={project} id={id} />}
-      <ViewTabs run={run} view={view} onView={openView} settings={card?.recorded ? <RunSettings run={run} now={now} /> : undefined} />
-      {/* The view takes what the header leaves (`1 1 0%`), or — where the shell scrolls the page as one — the page's
-          height under the tab strip (`--view-flex`, set by the shell on a short page below its breakpoint). */}
-      <section
-        ref={keepViewEdge}
-        aria-label={RUN_VIEW}
-        data-slot="view-body"
-        className="@container/view relative min-h-0 overflow-y-auto [flex:var(--view-flex,1_1_0%)] [scrollbar-gutter:var(--view-gutter,stable)]"
-      >
-        {/* improve-5 (3) · the outline: h1 the run, this h2 the view — read by a screen reader, drawn by the tab strip
-            above — then the view's own headings, so no level is skipped on any view. */}
-        <h2 className="sr-only">{viewLabel(view)}</h2>
-        {state.status === "error" ? (
-          <div className={GUTTER}>
-            <PartFailed what={runPart(id)} cause={state.cause} onRetry={() => store.retryRun(runKey)} />
-          </div>
-        ) : run ? (
-          <View view={view} run={run} />
-        ) : (
-          <div className={cn("size-full", GUTTER)}>
-            <Loading framed />
-          </div>
-        )}
-      </section>
+      <ViewTabs run={run} view={view} onView={openView} settings={card?.recorded ? <RunSettings run={run} now={now} /> : undefined}>
+        {/* The chosen tab's panel (p3-assess craft-6): one node for every view, so a screen reader is told which region
+            the tabs change. The view takes what the header leaves (`1 1 0%`), or — where the shell scrolls the page as
+            one — the page's height under the tab strip (`--view-flex`, set by the shell on a short page below its
+            breakpoint). */}
+        <CountTabsContent
+          value={view}
+          ref={keepViewEdge}
+          aria-label={RUN_VIEW}
+          // ui-sdk writes the panel's own slot and names it by its tab; the region keeps its own of both
+          render={(panel) => <div {...panel} data-slot="view-body" aria-labelledby={undefined} />}
+          className="@container/view relative min-h-0 overflow-y-auto [flex:var(--view-flex,1_1_0%)] [scrollbar-gutter:var(--view-gutter,stable)]"
+        >
+          {/* improve-5 (3) · the outline: h1 the run, this h2 the view — read by a screen reader, drawn by the tab strip
+              above — then the view's own headings, so no level is skipped on any view. */}
+          <h2 className="sr-only">{viewLabel(view)}</h2>
+          {state.status === "error" ? (
+            <div className={GUTTER}>
+              <PartFailed what={runPart(id)} cause={state.cause} onRetry={() => store.retryRun(runKey)} />
+            </div>
+          ) : run ? (
+            <View view={view} run={run} />
+          ) : (
+            <div className={cn("size-full", GUTTER)}>
+              <Loading framed />
+            </div>
+          )}
+        </CountTabsContent>
+      </ViewTabs>
     </>
   );
 }
@@ -105,7 +110,7 @@ const VIEW_EDGE = "pr-[calc(var(--spacing)*4+var(--view-scrollbar,0px))] @min-sh
 /** Reads the view's scrollbar width — the platform's, 0 where scrollbars overlay — once laid out and on every resize,
  * onto the page that holds the header and the strip; a ref callback, so it follows the view region in and out. */
 function keepViewEdge(view: HTMLElement | null) {
-  const page = view?.parentElement;
+  const page = view?.closest<HTMLElement>("[data-slot=page]");
   if (!view || !page) return;
   const read = () => page.style.setProperty(VIEW_SCROLLBAR, `${view.offsetWidth - view.clientWidth}px`);
   read();
@@ -170,7 +175,9 @@ function RunHeader({ card, run, now, lost }: { card: RunCard; run: LoadedRun | n
 
 /** A run that closes while its page is open trades «Активность» and «Ждёт вас» for «Итог»: the header keeps the
  * height it had while running, so the tab strip and the view stay where the operator reads (rules/ui → Strict 1;
- * cand-3). The operator's own «Подробнее» or a new width lets it go; a run opened closed holds nothing. */
+ * cand-3). The operator's own «Подробнее» or a new width lets it go; a run opened closed holds nothing. The height comes
+ * from an observer, which reports it after the browser's own layout, so a tick of the clock forces none (p3-assess
+ * craft-8). */
 function useHeldOnClose(closed: boolean, foldKey: string) {
   const ref = useRef<HTMLElement>(null);
   const running = useRef<number | null>(null);
@@ -178,31 +185,30 @@ function useHeldOnClose(closed: boolean, foldKey: string) {
   const foldSeen = useRef(fold);
 
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (fold !== foldSeen.current) {
-      foldSeen.current = fold;
-      running.current = null;
-    }
-    if (!closed) {
-      el.style.minHeight = "";
-      running.current = el.offsetHeight;
-    } else el.style.minHeight = running.current === null ? "" : `${running.current}px`;
-  });
+    if (fold === foldSeen.current) return;
+    foldSeen.current = fold;
+    running.current = null;
+    if (ref.current) ref.current.style.minHeight = "";
+  }, [fold]);
 
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    let width = el.clientWidth;
-    const observer = new ResizeObserver(() => {
-      if (el.clientWidth === width) return;
-      width = el.clientWidth;
-      running.current = null;
-      el.style.minHeight = "";
+    el.style.minHeight = closed && running.current !== null ? `${running.current}px` : "";
+    let width: number | null = null;
+    const observer = new ResizeObserver((entries) => {
+      const box = entries.at(-1)?.borderBoxSize[0];
+      if (!box) return;
+      if (!closed) running.current = box.blockSize;
+      else if (width !== null && width !== box.inlineSize) {
+        running.current = null;
+        el.style.minHeight = "";
+      }
+      width = box.inlineSize;
     });
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [closed]);
 
   return ref;
 }
@@ -234,11 +240,15 @@ function Goal({ goal, run }: { goal: string | null; run: LoadedRun | null }) {
   );
 }
 
-function ViewTabs({ run, view, onView, settings }: { run: LoadedRun | null; view: ViewId; onView: (view: string) => void; settings?: ReactNode }) {
+function ViewTabs({ run, view, onView, settings, children }: { run: LoadedRun | null; view: ViewId; onView: (view: string) => void; settings?: ReactNode; children: ReactNode }) {
   const tabs = VIEWS.map((v) => ({ value: v.id, label: v.label, count: run ? v.count(run) : null }));
   // Sticky: where the shell scrolls the page as one, the strip stays at the top once the header has scrolled away —
   // the tabs' own sticky form, 40 px high (the shell's page height under it counts on it).
-  return <CountTabs sticky value={view} onValueChange={onView} tabs={tabs} label={RUN_VIEWS} className={cn(GUTTER, VIEW_EDGE)} end={settings} />;
+  return (
+    <CountTabs sticky value={view} onValueChange={onView} tabs={tabs} label={RUN_VIEWS} className={cn(GUTTER, VIEW_EDGE)} end={settings}>
+      {children}
+    </CountTabs>
+  );
 }
 
 /** The run's own settings, the page's main actions (craft-3; `ui` → Page chrome; design-5): «Модели агентов» and

@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { glossaryLines } from "../ui/index.ts";
+import { UiProvider } from "../ui/provider.tsx";
 import { PASS_OUTCOME } from "../../shared/states.ts";
 import { readPref } from "../ui/storage.ts";
 import { pathEnds, runFacts } from "./facts.tsx";
@@ -38,7 +39,8 @@ describe("the run page's words, built once", () => {
       tone: "warning",
       line: [{ text: "решите в сессии прогона" }],
       causes: [
-        { kind: "gate", text: "p2-assess-critic-code#code-2 has no decision row" },
+        // craft-3, design-14 · on the closed line the leading id gives way and what failed stands as fsloop wrote it
+        { kind: "gate", text: "p2-assess-critic-code#code-2 has no decision row", line: "…#code-2 has no decision row", opens: true },
         { kind: "blocked", text: "юнит u23 заблокирован: waits for the user" },
       ],
     });
@@ -62,8 +64,8 @@ describe("the run page's words, built once", () => {
       label: "Ждёт вас",
       value: "проверка этапа не пройдена",
       causes: [
-        { kind: "gate", text: "p2-assess-critic-code#code-2 has no decision row" },
-        { kind: "setting", text: "Модели агентов: 1 роль не на выбранной модели" },
+        { kind: "gate", text: "p2-assess-critic-code#code-2 has no decision row", line: "…#code-2 has no decision row" },
+        { kind: "setting",text: "Модели агентов: 1 роль не на выбранной модели" },
         { kind: "setting", text: "Критики прогона: 1 настройка не сработала" },
       ],
     });
@@ -123,12 +125,11 @@ describe("the run page's words, built once", () => {
     expect(leadText(left)).toBe("осталось 14 находок major+ · закрыт 2 д назад · предел проходов");
     // before the run is read the count is not known: the why alone
     expect(runLead(capped, NOW).line.map((p) => p.text)).toEqual(["закрыт 2 д назад", "предел проходов"]);
-    // improve-8 · a goal not met with no pass recorded and nothing left open: the line ends on when it closed — no phrase
-    // that only says nothing is known
+    // craft-4 (pass 4) · a goal not met, no cause on record and nothing left open: the line says so, last
     expect(runLead({ ...closed, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: new Date(NOW - 3 * HOUR).toISOString() }, NOW, { left: 0 })).toMatchObject({
       value: "цель не достигнута",
       tone: "neutral",
-      line: [{ text: "не отправлены", title: "коммиты не отправлены" }, { text: "закрыт 3 ч назад", title: "закрыт 16.11.2026 16:41 МСК" }],
+      line: [{ text: "не отправлены", title: "коммиты не отправлены" }, { text: "закрыт 3 ч назад", title: "закрыт 16.11.2026 16:41 МСК" }, { text: "причина не записана" }],
     });
     // the real run with its own why — fsloop 00558d48: closed, goal not met, pushed, its why in run.json →
     // outcome.goal.line — with tgtrigger b5a3ba57's 14 major left: the why comes last, cut at the line's end and whole in
@@ -139,14 +140,59 @@ describe("the run page's words, built once", () => {
     const why14 = runLead({ ...capped, goalWhy: own }, NOW, { left: 14 }).line;
     expect(why14.map((p) => p.text)).toEqual(["осталось 14 находок major+", "закрыт 2 д назад", own]);
     expect(textWidth(why14.slice(0, 2).map((p) => p.text).join(" · ") + " · ")).toBeLessThanOrEqual(448);
-    expect(runLead({ ...largest, goalWhy: null }, NOW, { left: 0 }).line.map((p) => p.text)).toEqual(["закрыт 2 д назад"]);
+    expect(runLead({ ...largest, goalWhy: null }, NOW, { left: 0 }).line.map((p) => p.text)).toEqual(["закрыт 2 д назад", "причина не записана"]);
     expect(runLead({ ...closed, outcome: { pushed: true, goalMet: null, held: [] } }, NOW)).toMatchObject({ value: "коммиты отправлены", line: [at] });
     expect(runLead({ ...closed, outcome: null, updatedAt: null }, NOW)).toMatchObject({ value: "не записано", tone: "neutral", line: [] });
   });
 
+  test("improve-1, craft-4 · why a closed run's goal was not met, in order: its own line; the held findings the count of what is left does not hold; a production check that is not ok; the last pass; «причина не записана»", () => {
+    const at = "закрыт 2 д назад";
+    const card = makeCard({ closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: false, held: [] }, updatedAt: "2026-11-14T16:41:00Z" });
+    const outcome = (over: Partial<NonNullable<typeof card.outcome>>) => ({ ...card, outcome: { pushed: true, goalMet: false, held: [], ...over } });
+    const last = (over: typeof card, read: Parameters<typeof runLead>[2] = { left: 0, heldApart: [] }) => {
+      const { line } = runLead(over, NOW, read);
+      return line.map((p) => p.text).at(-1) === at ? null : line.at(-1);
+    };
+    const cap = [{ pass: 1, taken: 0, outcome: "cap", why: "13 above the bar" }];
+    // the real records: db.ren.net f3ccac69 (degraded) and tgtrigger f1e9b903 (failed, a pass at its cap beside it) —
+    // nobody saw that deploy fail, so the words speak of the check, the line as written in the title
+    const degraded = { verdict: "degraded", line: "its notification step failed with a FOREIGN KEY constraint error" };
+    const failed = { verdict: "failed", line: "no production access documented" };
+    expect(last({ ...outcome({ deploy: failed }), goalWhy: "under the bar", passes: cap })).toEqual({ text: "under the bar", title: "under the bar" });
+    expect(last(outcome({ deploy: degraded }))).toEqual({ text: "выкладка проверена не вся", tone: "warning", title: `выкладка проверена не вся: ${degraded.line}` });
+    expect(last({ ...outcome({ deploy: failed }), passes: cap })).toEqual({ text: "проверка выкладки не пройдена", tone: "warning", title: `проверка выкладки не пройдена: ${failed.line}` });
+    expect(last(outcome({ deploy: { verdict: "failed", line: null } }))).toEqual({ text: "проверка выкладки не пройдена", tone: "warning", title: "проверка выкладки не пройдена" });
+    expect(last({ ...outcome({ deploy: { verdict: "ok", line: "healthy" } }), passes: cap })).toMatchObject({ text: "предел проходов" });
+    expect(last(outcome({ deploy: { verdict: "ok", line: "healthy" } }))).toEqual({ text: "причина не записана" });
+    // design-4 · held findings among those left are the reason the line already counts: nothing is added, not even by a pass
+    const held = ["p1-review-critic-code#code-35"];
+    const among = runLead({ ...outcome({ pushed: false, held }), passes: cap }, NOW, { left: 22, heldApart: [] }).line.map((p) => p.text);
+    expect(among).toEqual(["осталось 22 находки major+", "не отправлены", at]);
+    // one outside that count is named in plain words, its id in the title
+    expect(last(outcome({ pushed: false, held }), { left: 0, heldApart: held })).toEqual({ text: "отправку коммитов остановила 1 находка", title: `отправку коммитов остановила 1 находка: ${held[0]}` });
+    expect(last(outcome({ pushed: false, held: ["a#1", "b#2"] }), { left: 3, heldApart: ["a#1", "b#2"] })).toEqual({ text: "отправку коммитов остановили 2 находки", title: "отправку коммитов остановили 2 находки: a#1, b#2" });
+    // what is left standing is a reason of its own: no «не записана» beside it
+    expect(last(outcome({}), { left: 3, heldApart: [] })).toBeNull();
+    // before the run is read neither count is known: nothing is claimed about them
+    expect(last(outcome({ held }), {})).toBeNull();
+    expect(last(outcome({}), {})).toBeNull();
+    for (const over of [outcome({ held }), outcome({ deploy: failed })]) expect(leadText(runLead(over, NOW, { left: 0, heldApart: held }))).not.toMatch(/удержан|выкладка не прошла/);
+  });
+
+  test("distill, `ux 2` · the wait's line never says again what the lead above it says: a lone blocked unit's line is its why, a check or a unit with no why on record reads «причина не записана»", () => {
+    const first = (over: Parameters<typeof makeCard>[0]) => runLead(makeCard(over), NOW).causes?.[0];
+    expect(first({ blocked: [{ id: "u7", why: "waits for the user" }] })).toEqual({ kind: "blocked", text: "юнит u7 заблокирован: waits for the user", line: "waits for the user" });
+    expect(first({ blocked: [{ id: "u7", why: null }] })).toEqual({ kind: "blocked", text: "юнит u7 заблокирован", line: "причина не записана" });
+    expect(first({ redGate: { at: GATE.at, problems: [] } })).toEqual({ kind: "gate", text: "проверка этапа не пройдена: причина не записана", line: "причина не записана" });
+    // two units: the lead counts them, the line names the first
+    expect(first({ blocked: [{ id: "u7", why: "waits" }, { id: "u9", why: null }] })).toEqual({ kind: "blocked", text: "юнит u7 заблокирован: waits" });
+    // a problem that opens on no finding's id stands as written (db.ren.net af8fa984)
+    expect(first({ redGate: { at: GATE.at, problems: ["no C:\\dev\\fsl\\af8fa984\\config.md"] } })).toEqual({ kind: "gate", text: "no C:\\dev\\fsl\\af8fa984\\config.md" });
+  });
+
   test("improve-7, craft-3 · «Подробнее» holds only rows with a fact: «Рабочая копия» and «Сессии» only when recorded; the models and the critics are the tab strip's controls", () => {
     const labels = (over: Parameters<typeof makeCard>[0]) => runFacts(makeCard(over), NOW).more.map((f) => f.label);
-    const rest = ["Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Зеркало .spike"];
+    const rest = ["Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты"];
     expect(labels({ mode: "inline", worktree: null, sessions: [] })).toEqual(["Настройки", ...rest, "Папка прогона"]);
     expect(labels({ worktree: "C:/dev/fsl/a64b4978", sessions: ["a2f12c17"] })).toEqual(["Настройки", ...rest, "Рабочая копия", "Сессии", "Папка прогона"]);
   });
@@ -185,15 +231,20 @@ describe("the run page's words, built once", () => {
     expect(product.split("\n").find((l) => l.startsWith("| оценка |"))).toContain("«с возражением» — every verdict but «согласен»");
   });
 
-  test("distill, ux 2 · the mirror once: its own row «Зеркало .spike» says it, explained on its label; «Настройки» no longer repeats it", () => {
-    const { more } = runFacts(makeCard({ mirror: true }), NOW);
-    const settings = more.find((f) => f.label === "Настройки");
-    render(<>{settings?.value}</>);
-    expect(document.querySelector("[data-slot=settings]")).toHaveTextContent(/^worktree · до 2 проходов · до 3 юнитов сразу$/);
-    expect(glossaryLines(settings?.glossary ?? [])).not.toContain(expect.stringMatching(/^зеркало/));
-    const mirror = more.find((f) => f.label === "Зеркало .spike");
-    expect(glossaryLines(mirror?.glossary ?? [])).toEqual(["зеркало .spike — общая папка исследований проекта видна в копии каждого юнита"]);
-    cleanup();
+  test("distill, ux 2 · the mirror once: a setting among «Настройки», explained on their label; no row of its own, and nothing said of a mirror that is off", () => {
+    const of = (mirror: boolean | null) => {
+      const { more } = runFacts(makeCard({ mirror }), NOW);
+      const settings = more.find((f) => f.label === "Настройки");
+      const view = render(<>{settings?.value}</>);
+      const text = view.container.textContent;
+      view.unmount();
+      return { text, glossary: glossaryLines(settings?.glossary ?? []), rows: more.map((f) => f.label) };
+    };
+    const on = of(true);
+    expect(on.text).toBe("worktree · до 2 проходов · до 3 юнитов сразу · зеркало .spike");
+    expect(on.glossary).toContain("зеркало .spike — общая папка исследований проекта видна в копии каждого юнита");
+    expect(on.rows).not.toContain("Зеркало .spike");
+    for (const off of [of(false), of(null)]) expect([off.text, off.rows]).toEqual(["worktree · до 2 проходов · до 3 юнитов сразу", on.rows]);
   });
 
   test("p1-decompose-u3-shape cand-2 · the run's tokens: agents and the orchestrator in one compact total, the split in the title", () => {
@@ -265,10 +316,11 @@ describe("the run page's frame", () => {
     // truncating span — and the ask keeps its width beside the trigger floated at the line's end, in the 28 rem facts
     // column; the whole in the title
     const first = detail.querySelector("[data-slot=wait]") as HTMLElement;
-    expect(first).toHaveTextContent(/^p2-assess-critic-code#code-2 has no decision row · решите в сессии прогона$/);
+    // craft-3, design-14 · the leading id gives way, «…#code-2», so what failed stands on the line
+    expect(first).toHaveTextContent(/^…#code-2 has no decision row · решите в сессии прогона$/);
     expect(first).toHaveAttribute("title", "p2-assess-critic-code#code-2 has no decision row · решите в сессии прогона");
     const [cause, ask, session] = [...first.children] as HTMLElement[];
-    expect(cause.textContent).toBe("p2-assess-critic-code#code-2 has no decision row");
+    expect(cause.textContent).toBe("…#code-2 has no decision row");
     expect(ask.textContent).toBe(" · решите");
     // improve-6 · the phrase that says where is the control that copies the session's id
     expect(session.textContent).toBe(" в сессии прогона");
@@ -296,7 +348,7 @@ describe("the run page's frame", () => {
     // shell cand-2 · run.json's own format version is gone: it tells the operator nothing about the run; craft-3 · the
     // agents' models and the run's critics are the tab strip's controls, no row here
     // improve-7 · the fixture's run records no worktree: no «Рабочая копия» row stands empty
-    expect(facts().slice(4).map(([label]) => label)).toEqual(["Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Зеркало .spike", "Сессии", "Папка прогона"]);
+    expect(facts().slice(4).map(([label]) => label)).toEqual(["Начат", "Длительность", "Запуски агентов", "Токены", "Проходы", "Коммиты", "Сессии", "Папка прогона"]);
     expect(readPref(foldOf(40), false)).toBe(true);
     await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
   });
@@ -374,6 +426,68 @@ describe("the run page's frame", () => {
     });
   });
 
+  test("improve-1, design-4 · the lead of a run read whole: a held finding among those left adds nothing to the line; one closed since is named, its id in the title; the lead's words stand on its label's baseline", async () => {
+    const run = fx.app.store.run(keyOf(0));
+    if (!run) throw new Error("no run");
+    const standing = run.findings.filter((f) => f.severity !== "minor" && ["open", "undecided", "queued"].includes(f.effectiveStatus)).map((f) => f.id);
+    const done = run.findings.find((f) => !standing.includes(f.id))?.id ?? "";
+    expect(standing).toHaveLength(3);
+    expect(done).not.toBe("");
+    const card = makeCard({ closed: true, updatedAt: "2026-11-14T16:41:00Z" });
+    const line = (held: string[]) => {
+      const { lead } = runFacts({ ...card, outcome: { pushed: false, goalMet: false, held } }, NOW, { run: run as unknown as NonNullable<Parameters<typeof runFacts>[2]>["run"] });
+      const view = render(<MemoryRouter>{lead.detail}</MemoryRouter>);
+      const text = view.container.textContent;
+      const title = view.container.querySelector("[title]")?.getAttribute("title");
+      view.unmount();
+      return { text, title };
+    };
+    expect(line([standing[0]]).text).toBe("осталось 3 находки major+ · не отправлены · закрыт 2 д назад");
+    const apart = line([standing[0], done]);
+    expect(apart.text).toBe("осталось 3 находки major+ · не отправлены · закрыт 2 д назад · отправку коммитов остановила 1 находка");
+    expect(apart.title).toMatch(new RegExp(`: ${done}$`));
+    // polish · the value's box takes its words' baseline, the dot centred beside them
+    const view = render(<>{runFacts({ ...card, outcome: { pushed: true, goalMet: true, held: [] } }, NOW).lead.value}</>);
+    await applyStylesheet();
+    const dot = view.container.querySelector("[data-slot=dot]") as HTMLElement;
+    expect(getComputedStyle(dot.parentElement as HTMLElement).alignItems).toBe("baseline");
+    expect(getComputedStyle(dot).alignSelf).toBe("center");
+  });
+
+  test("craft-3 · one cause whose id is cut keeps «показать», which opens it whole", async () => {
+    const user = userEvent.setup();
+    render(
+      <UiProvider>
+        <MemoryRouter>{runFacts(makeCard({ redGate: GATE }), NOW).lead.detail}</MemoryRouter>
+      </UiProvider>,
+    );
+    expect(document.querySelector("[data-slot=wait]")).toHaveTextContent(/^…#code-2 has no decision row · решите в сессии прогона$/);
+    await user.click(screen.getByRole("button", { name: "показать" }));
+    expect(document.querySelector("[data-slot=wait]")).toHaveTextContent(/^p2-assess-critic-code#code-2 has no decision row$/);
+  });
+
+  test("craft-6 · the tab and the view it changes are tied: the chosen tab controls the view's region, a tab panel with its own name and scroller, the same node on every view", async () => {
+    const user = userEvent.setup();
+    renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
+    const panel = () => screen.getByRole("tabpanel", { name: "Раздел прогона" });
+    const chosen = () => screen.getByRole("tab", { selected: true });
+    // tied before the run is read too
+    await screen.findAllByRole("tab");
+    expect(panel()).toHaveAttribute("data-slot", "view-body");
+    expect(chosen().getAttribute("aria-controls")).toBe(panel().id);
+    await loaded();
+    const body = panel();
+    await user.click(screen.getByRole("tab", { name: /Юниты/ }));
+    await waitFor(() => expect(chosen()).toHaveTextContent(/^Юниты/));
+    expect(chosen().getAttribute("aria-controls")).toBe(panel().id);
+    expect(panel()).toBe(body);
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+    // the page still lays the region out as its own flex child, under the strip
+    await applyStylesheet();
+    for (let el = body.parentElement; el && el.dataset.slot !== "page"; el = el.parentElement) expect(getComputedStyle(el).display).toBe("contents");
+    expect(body.closest("[data-slot=page]")).not.toBeNull();
+  });
+
   test("an open run that waits on nothing leads with «Этап», since when on its second line; then Активность and Юниты — verdict craft-2 · the settings that did not take fold into one amber fact after since when", async () => {
     renderShell(fx.transport, { path: `/r/${keyOf(24)}` });
     await loaded();
@@ -445,7 +559,7 @@ describe("the run page's frame", () => {
     fx.answer((path) => (path.startsWith("/api/run?") ? held.then(() => fx.app.handle(new Request(`http://127.0.0.1${path}`))) : null));
     renderShell(fx.transport, { path: `/r/${keyOf(40)}` });
     await waitFor(() => expect(header()).not.toBeNull());
-    expect(within(screen.getByRole("region", { name: "Раздел прогона" })).getByRole("status")).toHaveTextContent("Загрузка…");
+    expect(within(screen.getByRole("tabpanel", { name: "Раздел прогона" })).getByRole("status")).toHaveTextContent("Загрузка…");
     expect(lead().querySelector("dd")).toHaveTextContent("проверка этапа не пройдена");
     await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
     expect(facts().find(([label]) => label === "Проходы")).toEqual(["Проходы", "проход 1 — следующий проход"]);
@@ -551,7 +665,7 @@ describe("the run page's frame", () => {
     const tabs = await screen.findAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(["Находки", "Юниты", "Отчёты", "Соглашения", "Журнал"]);
     for (const t of tabs) expect(t.querySelector("[data-slot=tab-count]")).toHaveClass("min-w-count", "tabular-nums");
-    const body = screen.getByRole("region", { name: "Раздел прогона" });
+    const body = screen.getByRole("tabpanel", { name: "Раздел прогона" });
     expect(body).toHaveClass("[flex:var(--view-flex,1_1_0%)]", "min-h-0", "overflow-y-auto", "[scrollbar-gutter:var(--view-gutter,stable)]");
     expect(within(body).getByRole("status")).toHaveClass("size-full");
     await act(async () => release());
@@ -639,7 +753,7 @@ describe("craft-3 · «Модели агентов» and «Критики про
       const view = document.querySelector("[data-slot=view-body]") as HTMLElement;
       const row = end().closest("[data-slot=tabs-row]") as HTMLElement;
       expect(getComputedStyle(view).getPropertyValue("scrollbar-gutter")).toBe("stable");
-      expect((view.parentElement as HTMLElement).style.getPropertyValue("--view-scrollbar")).toBe("15px");
+      expect((view.closest("[data-slot=page]") as HTMLElement).style.getPropertyValue("--view-scrollbar")).toBe("15px");
       // the view's frame ends 16 px inside its 15 px gutter (jsdom reads no container query: the narrow gutter); the
       // header and the strip end 16 + 15 px from the page's edge
       for (const el of [header(), row]) {
@@ -674,7 +788,7 @@ describe("improve-5 (3) · the page's outline on every view: h1 the run, a visua
     await screen.findByRole("tab", { name: /Находки/ });
     await ready();
     const main = screen.getByRole("main");
-    const body = screen.getByRole("region", { name: "Раздел прогона" });
+    const body = screen.getByRole("tabpanel", { name: "Раздел прогона" });
     const own = within(body).getAllByRole("heading")[0];
     expect(own).toHaveTextContent(name);
     expect(level(own)).toBe(2);
@@ -699,18 +813,40 @@ describe("a run that closes while its page is open", () => {
 
   test("p1-verdict cand-3 · Strict 1: the lead turns from «Ждёт вас» to «Итог», and the header keeps the height it had while running; the operator's own «Подробнее» lets it go", async () => {
     const user = userEvent.setup();
+    // the header is 190 px tall: the browser reports it to an observer once on observe, and answers a read of it
+    let reads = 0;
     const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
     Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
       configurable: true,
       get(this: HTMLElement) {
-        return this.dataset.slot === "run-header" ? 190 : 0;
+        if (this.dataset.slot !== "run-header") return 0;
+        reads++;
+        return 190;
       },
     });
+    const RO = window.ResizeObserver;
+    window.ResizeObserver = class {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe(el: Element) {
+        const size = [{ inlineSize: 1072, blockSize: el.matches("[data-slot=run-header]") ? 190 : 0 }];
+        this.cb([{ target: el, borderBoxSize: size, contentBoxSize: size, contentRect: { width: 1072, height: 190 } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
     try {
-      renderShell(fx.transport, { path: `/r/${keyOf(40)}` });
+      const { setClock } = renderShell(fx.transport, { path: `/r/${keyOf(40)}` });
       await screen.findByRole("tab", { name: /Находки/ });
       expect(leadLabel()).toBe("Ждёт вас");
       expect(header().style.minHeight).toBe("");
+      // craft-8 (pass 4) · a tick of the shared clock redraws the header and forces no layout of it
+      reads = 0;
+      act(() => setClock(NOW + MIN));
+      act(() => setClock(NOW + 2 * MIN));
+      expect(reads, "forced layouts of the header over two ticks").toBe(0);
       const record = JSON.parse(readFileSync(join(fx.dirOf(40), "run.json"), "utf8")) as Record<string, unknown>;
       fx.write(40, "run.json", JSON.stringify({ ...record, closed: true, outcome: { pushed: true, goalMet: true, held: [] } }));
       await waitFor(() => expect(leadLabel()).toBe("Итог"));
@@ -719,6 +855,7 @@ describe("a run that closes while its page is open", () => {
       expect(header().style.minHeight).toBe("");
     } finally {
       if (offsetHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", offsetHeight);
+      window.ResizeObserver = RO;
     }
   });
 });

@@ -21,7 +21,7 @@ afterEach(() => {
 const sidebar = () => screen.getByRole("complementary", { name: "Прогоны" });
 const rowHrefs = () => [...sidebar().querySelectorAll("a[data-slot=list-row]")].map((r) => r.getAttribute("href"));
 const header = () => document.querySelector("[data-slot=run-header]") as HTMLElement;
-const body = () => screen.getByRole("region", { name: "Раздел прогона" });
+const body = () => screen.getByRole("tabpanel", { name: "Раздел прогона" });
 const fact = (label: string) => {
   const dt = [...header().querySelectorAll("dt")].find((el) => el.textContent === label);
   return dt?.nextElementSibling?.textContent ?? null;
@@ -154,7 +154,7 @@ describe("the shell's walk", () => {
     const app = open();
     app.answer((path) => (path.startsWith("/api/run?") ? Promise.resolve(json(500, { error: "нет доступа к run.json" })) : null));
     renderShell(app.transport, { path: `/r/${keyOf(24)}` });
-    expect(await within(await screen.findByRole("region", { name: "Раздел прогона" })).findByText("Прогон 077e72d5 не прочитан: нет доступа к run.json")).toBeInTheDocument();
+    expect(await within(await screen.findByRole("tabpanel", { name: "Раздел прогона" })).findByText("Прогон 077e72d5 не прочитан: нет доступа к run.json")).toBeInTheDocument();
     // The card comes with the list, which the server answers after its first walk (improve-17): the failed run's
     // answer, given at once here, may come first.
     await waitFor(() => expect(fact("Этап")).toBe("ревью · проход 1 из 2"));

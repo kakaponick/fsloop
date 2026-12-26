@@ -99,7 +99,7 @@ describe("the live store", () => {
     await loaded();
     const journal = screen.getByRole("tab", { name: /Журнал/ });
     await waitFor(() => expect(journal.querySelector("[data-slot=tab-count]")).toHaveTextContent("1"));
-    const view = screen.getByRole("region", { name: "Раздел прогона" });
+    const view = screen.getByRole("tabpanel", { name: "Раздел прогона" });
     const content = view.firstElementChild;
     const tab = screen.getByRole("tab", { name: /Находки/ });
     act(() => tab.focus());
@@ -112,7 +112,7 @@ describe("the live store", () => {
     await waitFor(() => expect(journal.querySelector("[data-slot=tab-count]")).toHaveTextContent("2"));
     watch.disconnect();
     expect(loadingSeen).toBe(false);
-    expect(screen.getByRole("region", { name: "Раздел прогона" })).toBe(view);
+    expect(screen.getByRole("tabpanel", { name: "Раздел прогона" })).toBe(view);
     expect(view.firstElementChild).toBe(content);
     expect(document.activeElement).toBe(tab);
   });

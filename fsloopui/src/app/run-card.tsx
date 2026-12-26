@@ -1,15 +1,16 @@
 // A run in the sidebar (surfaces/shell.md → BLOCKS; the user's words: «карточка содержит: 1. проект 2. выбранные
 // настройки текущего прогона 3. состояние текущего прогона»): one `ListRow`, one link as a whole with nothing focusable
 // inside (rules/ui → Conventions 8). An open run's row is three lines, 60 px — project · id with its liveness, what
-// waits in ink-1 or its stage, its settings; a closed run's two, 44 px — project · id with its age since close, its
-// goal and mode (the whole verdict and settings in the line's title). The margin's dot is the row's state. Its lines come from its group, never from a live change,
-// so a held row keeps its height (rules/ui → Strict 1); the open run wears the pencil bar, a changed one the edge mark.
+// waits in ink-1 or its stage, its pass and its units, its settings; a closed run's two, 44 px — project · id with its
+// age since close, its verdict and the start of its goal (the whole verdict and the settings in the line's title). The
+// margin's dot is the row's state. Its lines come from its group, never from a live change, so a held row keeps its
+// height (rules/ui → Strict 1); the open run wears the pencil bar, a changed one the edge mark.
 import { Link } from "react-router-dom";
 import type { RunCard } from "../../shared/model.ts";
-import { flatItem, ListRow, markProps } from "../ui/index.ts";
+import { flatItem, ListRow, markProps, type ListLine } from "../ui/index.ts";
 import type { Group } from "./held.ts";
 import { runPath } from "./routes.ts";
-import { NEW_MARK, runRow } from "./words.ts";
+import { NEW_MARK, runRow, type RowFace } from "./words.ts";
 
 export interface RunRowProps {
   card: RunCard;
@@ -27,6 +28,24 @@ export interface RunRowProps {
   gone: boolean;
   /** The operator chose it (the band's popover closes on it). */
   onPick?: () => void;
+}
+
+/** The row's second line: what waits in ink-1; a stage's word truncating before its pass and its units, which keep
+ * their width (p3-assess craft-1; rules/ui → Tables 5). */
+function secondLine({ second, loud }: RowFace): ListLine {
+  if (loud) return { text: <span className="text-foreground">{second.text}</span>, title: second.title };
+  if (!second.word) return second;
+  return {
+    text: (
+      <span className="flex min-w-0">
+        <span className="min-w-0 truncate">{second.word}</span>
+        <span data-slot="row-facts" className="shrink-0 whitespace-pre">
+          {second.text.slice(second.word.length)}
+        </span>
+      </span>
+    ),
+    title: second.title,
+  };
 }
 
 export function RunRow({ card, group, now, lost, current, fresh, gone, onPick }: RunRowProps) {
@@ -50,7 +69,7 @@ export function RunRow({ card, group, now, lost, current, fresh, gone, onPick }:
         title: `${card.project} · ${card.id}`,
       }}
       fact={face.fact && <span title={face.factTitle ?? undefined}>{face.fact}</span>}
-      second={face.loud ? { text: <span className="text-foreground">{face.second.text}</span>, title: face.second.title } : face.second}
+      second={secondLine(face)}
       third={face.third ?? undefined}
     />
   );

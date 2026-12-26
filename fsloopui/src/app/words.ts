@@ -121,11 +121,12 @@ export function unitsLine(units: RunCard["units"], total: number): string {
   return busy ? `${head} · ${num(busy)} в работе` : head;
 }
 
-/** An open row's state when nothing waits: «ревью · проход 1 из 3 · 12/25 юнитов» — committed of all. */
-function stageUnits(card: Pick<RunCard, "stage" | "N" | "units" | "unitsTotal">): string {
+/** An open row's state when nothing waits: «ревью · проход 1 из 3 · 12/25 юнитов» — committed of all —, and the stage's
+ * word alone, which gives way on the 20 rem line so the pass and the count stand whole (p3-assess craft-1). */
+function stageUnits(card: Pick<RunCard, "stage" | "N" | "units" | "unitsTotal">): { text: string; word: string } {
   const parts = stageHead(card);
   if (card.unitsTotal) parts.push(`${num(card.units.committed ?? 0)}/${num(card.unitsTotal)} ${genitive(card.unitsTotal, NOUNS.unit)}`);
-  return parts.join(" · ");
+  return { text: parts.join(" · "), word: parts[0] };
 }
 
 /** Why «Коммиты» reads «не записано» while units are committed: fsloopUI reads the run's record, never git (j40). */
@@ -182,8 +183,22 @@ export function waitsCompact(card: Pick<RunCard, "redGate" | "blocked">): string
  * unit with why, then each setting of the operator's that a launch contradicted. */
 export interface WaitCause {
   kind: "gate" | "blocked" | "setting";
+  /** The cause whole, as the opened list and the title say it. */
   text: string;
+  /** What the closed line says in its place: a finding's id cut to its end, so what failed stands on the line
+   * (p3-assess craft-3); or the why alone, where the lead above already names what it stopped (`ux 2`). */
+  line?: string;
+  /** The line cuts an id: «показать» opens the whole. */
+  opens?: true;
 }
+
+/** Why something ended or stopped, when the record holds no cause: the one phrase, last on its line (p4 design check —
+ * a cause that is not on record; rules/ui → Conventions 4). */
+export const NO_REASON = "причина не записана";
+
+/** A problem that opens on a finding's id: the launch gives way, the finding's own part stays — «…#code-2 has no
+ * decision row». */
+const LEADING_ID = /^[^\s#]+(?=#\S)/;
 
 /** The operator's settings a launch contradicted, on an open run, each named by the control that opens its dialog at
  * the tab strip's end (craft-3): «Модели агентов: 1 роль не на выбранной модели», «Критики прогона: 1 настройка не
@@ -207,10 +222,12 @@ function settingAlert(card: Pick<RunCard, "closed" | "agentModels" | "critics">)
 export function waitCauses(card: Pick<RunCard, "redGate" | "blocked">): WaitCause[] {
   const causes: WaitCause[] = [];
   if (card.redGate) {
-    if (card.redGate.problems.length) for (const p of card.redGate.problems) causes.push({ kind: "gate", text: p });
-    else causes.push({ kind: "gate", text: STAGE_CHECK_FAILED });
+    for (const p of card.redGate.problems) causes.push({ kind: "gate", text: p, ...(LEADING_ID.test(p) ? { line: p.replace(LEADING_ID, "…"), opens: true as const } : {}) });
+    if (!causes.length) causes.push({ kind: "gate", text: `${STAGE_CHECK_FAILED}: ${NO_REASON}`, line: NO_REASON });
   }
-  for (const b of card.blocked) causes.push({ kind: "blocked", text: b.why ? `${blockedUnit(b.id)}: ${b.why}` : blockedUnit(b.id) });
+  // a lone blocked unit is the lead's own value: its line is the why
+  const named = !card.redGate && card.blocked.length === 1;
+  for (const b of card.blocked) causes.push({ kind: "blocked", text: b.why ? `${blockedUnit(b.id)}: ${b.why}` : blockedUnit(b.id), ...(named ? { line: b.why ?? NO_REASON } : {}) });
   return causes;
 }
 
@@ -315,24 +332,48 @@ export const leadText = (lead: Pick<RunLead, "line">): string => lead.line.map((
  * (craft-verdict-3). */
 export const leftText = (n: number): string => `осталось ${count(n, NOUNS.finding)} major+`;
 
-/** Why a closed run's goal was not met, from its record: the run's own words (run.json → outcome.goal.line), else the
- * last pass's outcome (its why, as fsloop wrote it, in the title); null when the record says neither — the line then
- * ends on when the run closed (improve-8). */
-function whyNotMet(card: Pick<RunCard, "passes" | "goalWhy">): LeadPart | null {
-  const last = card.passes.at(-1);
-  if (card.goalWhy) return { text: card.goalWhy, title: card.goalWhy };
-  if (last) return { text: passWord(last.outcome), title: `Проход ${num(last.pass)} — ${passWord(last.outcome)}${last.why ? `. ${last.why}` : ""}` };
-  return null;
+/** The production check after the push, when it is not «ok» (design-15): the words speak of the check — a check nobody
+ * could make fails too —, its line as written in the title. */
+const DEPLOY_CHECK: Record<string, string> = { failed: "проверка выкладки не пройдена", degraded: "выкладка проверена не вся" };
+
+const heldText = (n: number): string => `отправку коммитов ${plural(n, ["остановила", "остановили", "остановили"])} ${count(n, NOUNS.finding)}`;
+
+/** What only the run once read tells the lead: how many critical and major findings it left standing, and which of the
+ * findings that held its push are not among them. Absent before it is read. */
+export interface LeadRead {
+  left?: number | null;
+  heldApart?: readonly string[] | null;
 }
 
-export function runLead(card: RunCard, now: number, { left = null }: { left?: number | null } = {}): RunLead {
+/** Why a closed run's goal was not met, from its record (improve-1), the first that stands: the run's own words
+ * (run.json → outcome.goal.line); the findings that held the push — those among what is left are the reason the line
+ * already counts, so only the others are named (design-4); a production check that is not ok; the last pass's outcome,
+ * its why in the title. No cause on record reads «причина не записана» (craft-4), unless the line counts what is left —
+ * or the run is not read yet, when that is not known. */
+function whyNotMet(card: Pick<RunCard, "passes" | "goalWhy" | "outcome">, { left = null, heldApart = null }: LeadRead): LeadPart | null {
+  if (card.goalWhy) return { text: card.goalWhy, title: card.goalWhy };
+  if (card.outcome?.held.length) {
+    if (!heldApart?.length) return null;
+    const text = heldText(heldApart.length);
+    return { text, title: `${text}: ${heldApart.join(", ")}` };
+  }
+  const deploy = card.outcome?.deploy;
+  const check = deploy && DEPLOY_CHECK[deploy.verdict];
+  if (check) return { text: check, tone: "warning", title: deploy.line ? `${check}: ${deploy.line}` : check };
+  const last = card.passes.at(-1);
+  if (last) return { text: passWord(last.outcome), title: `Проход ${num(last.pass)} — ${passWord(last.outcome)}${last.why ? `. ${last.why}` : ""}` };
+  return left === 0 ? { text: NO_REASON } : null;
+}
+
+export function runLead(card: RunCard, now: number, read: LeadRead = {}): RunLead {
+  const left = read.left ?? null;
   if (!card.recorded) return { label: "Этап", value: NOT_RECORDED, tone: "neutral", line: [{ text: NO_RECORD }], causes: null };
   if (card.closed) {
     const o = card.outcome;
     const at = card.updatedAt ?? card.lastWriteAt;
     const value = !o ? NOT_RECORDED : o.goalMet === null ? outcomeLine(o).text : o.goalMet ? "цель достигнута" : "цель не достигнута";
     const unmet = o?.goalMet === false;
-    const why = unmet ? whyNotMet(card) : null;
+    const why = unmet ? whyNotMet(card, read) : null;
     // craft-verdict-2/3 · the moment shares the line: its age, «закрыт 8 д назад», the МСК moment in its title
     const line: LeadPart[] = [
       ...(unmet && left ? [{ text: leftText(left), title: `осталось ${count(left, NOUNS.finding)} major и выше`, left: true as const }] : []),
@@ -351,10 +392,12 @@ export function runLead(card: RunCard, now: number, { left = null }: { left?: nu
   return { label: "Этап", value: stageHead(card).join(" · "), tone: null, line, causes: null };
 }
 
-/** A line of a row: what it shows, and its whole for the title. */
+/** A line of a row: what it shows, and its whole for the title. `word` — the start of `text` that gives way when the
+ * line is short, what follows it keeping its width. */
 export interface RowText {
   text: string;
   title: string;
+  word?: string;
 }
 
 /** A run's row in the sidebar (surfaces/shell.md → BLOCKS): the margin dot's tone; the fact at L1's right — the
@@ -408,8 +451,9 @@ export function runRow(card: RunCard, group: Group, now: number, { lost = false,
   const wait = waitsShort(card);
   // «12/25 юнитов» on the row, «12 из 25 юнитов закоммичено · 1 в работе» in its title
   const stage = stageUnits(card);
-  const whole = card.unitsTotal ? joined(stageHead(card).join(" · "), unitsLine(card.units, card.unitsTotal)) : stage;
-  return face(wait ? "warning" : live.tone, live.label, null, waitsCompact(card) ?? stage, wait !== null, wait ?? stage, wait ?? whole);
+  const whole = card.unitsTotal ? joined(stageHead(card).join(" · "), unitsLine(card.units, card.unitsTotal)) : stage.text;
+  const row = face(wait ? "warning" : live.tone, live.label, null, waitsCompact(card) ?? stage.text, wait !== null, wait ?? stage.text, wait ?? whole);
+  return tall && !wait ? { ...row, second: { ...row.second, word: stage.word } } : row;
 }
 
 /** The sidebar's search: the fields it looks in, named in its placeholder (table #12). */
@@ -422,9 +466,6 @@ export function runMatches(card: Pick<RunCard, "project" | "id" | "goal">, query
   const hay = [card.project, card.id, card.goal ?? ""].join("\n").toLowerCase();
   return words.every((w) => hay.includes(w));
 }
-
-/** The glossary on the run page's «Зеркало .spike» row, the one place that page names the mirror. */
-export const MIRROR_GLOSSARY: readonly GlossaryEntry[] = [{ value: "зеркало .spike", meaning: MIRROR_MEANING }];
 
 /** The glossary on «Настройки»: the mode, «проход» and the mirror — only what the row shows, in its order. */
 export function settingsGlossary(card: SettingsFacts): GlossaryEntry[] {

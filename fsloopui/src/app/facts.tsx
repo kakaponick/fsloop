@@ -28,7 +28,6 @@ import {
   leadText,
   LIVENESS_GLOSSARY,
   livenessShown,
-  MIRROR_GLOSSARY,
   NO_COMMITS,
   PASSES_GLOSSARY,
   passesLine,
@@ -42,6 +41,7 @@ import {
   WAITS_ASK,
   WAITS_LABEL,
   waitsMoreText,
+  type LeadRead,
   type RunLead,
   type WaitCause,
 } from "./words.ts";
@@ -110,14 +110,15 @@ function Liveness({ live, lastWriteAt, now }: { live: LivenessValue & { lost: bo
  * cause and never the ask (craft-1) — the whole in its title —, then «ещё N · показать» when more than one waits, so a cause that arrives live moves nothing (rules/ui
  * → Strict 1), or «показать» alone where the one cause is cut (p3 craft-1: Clamp notices the cut). The operator's
  * click or Enter opens every cause whole, as fsloop wrote it, its ids linked once the run is read, and the ask once
- * after them, in Clamp's capped region. */
+ * after them, in Clamp's capped region. The line says the first cause in its short form — a finding's id cut to its end,
+ * or the why alone under a lead that names what it stopped —, and a cut id keeps «показать» (p3-assess craft-3). */
 function Waits({ causes, asked, session, run }: { causes: WaitCause[]; asked: string; session: string | null; run: LoadedRun | null }) {
   // craft-1 · the first cause gives way and the ask keeps its width (`AskInSession`); every other cause is a line below
   // the clamp's one, until the operator opens it
   const resolve = run ? resolverFor(run) : undefined;
   const hidden = causes.length - 1;
   return (
-    <Clamp lines={1} what={`«${WAITS_LABEL}»`} trigger={hidden > 0 ? waitsMoreText(hidden) : SHOW} hides={hidden > 0}>
+    <Clamp lines={1} what={`«${WAITS_LABEL}»`} trigger={hidden > 0 ? waitsMoreText(hidden) : SHOW} hides={hidden > 0 || causes[0].opens}>
       {(open) => (
         <>
           <ul data-slot="waits" role="list" className={cn("m-0 list-none p-0", open && "flex flex-col gap-1")}>
@@ -129,7 +130,7 @@ function Waits({ causes, asked, session, run }: { causes: WaitCause[]; asked: st
                 title={open ? undefined : i === 0 ? `${cause.text} · ${asked}` : cause.text}
                 className={!open && i === 0 ? ASK_LINE : "break-words"}
               >
-                {open ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} /> : i === 0 ? <AskInSession cause={cause.text} ask={WAITS_ASK} session={session} /> : cause.text}
+                {open ? <RunningText text={cause.text} measure={false} resolve={resolve} renderLink={routerLink} /> : i === 0 ? <AskInSession cause={cause.line ?? cause.text} ask={WAITS_ASK} session={session} /> : cause.text}
               </li>
             ))}
           </ul>
@@ -147,6 +148,13 @@ function Waits({ causes, asked, session, run }: { causes: WaitCause[]; asked: st
 
 /** What a closed run left standing, as «Находки» filters it: major and above, still open or back again. */
 const LEFT: FindingFilter = { severity: [MAJOR_UP], state: [...FIX_STATES, "open", "undecided"] };
+
+/** What the run once read tells its lead: how many findings it left standing, and which that held its push are not
+ * among them — closed since, of a lower severity, or no finding of the run (improve-1, design-4). */
+function readForLead(run: LoadedRun, held: readonly string[]): LeadRead {
+  const standing = (id: string) => run.findings.some((f) => f.id === id && countFindings([f], LEFT) > 0);
+  return { left: countFindings(run.findings, LEFT), heldApart: held.filter((id) => !standing(id)) };
+}
 
 /** «осталось 14 находок major и выше»: opens «Находки» filtered to them, the count the view then shows (rules/ui →
  * Conventions 7). */
@@ -170,8 +178,9 @@ function LeadLine({ lead, runKey }: { lead: RunLead; runKey: string }) {
           {p.left ? (
             <LeftLink runKey={runKey} text={p.text} />
           ) : p.tone ? (
-            <span data-slot="lead-alert" className="inline-flex items-center gap-2 align-baseline">
-              <Dot tone={p.tone} />
+            // inline, never a box of its own: a line too short cuts its words, not the whole part
+            <span data-slot="lead-alert">
+              <Dot tone={p.tone} className="mr-2" />
               {p.text}
             </span>
           ) : (
@@ -183,9 +192,9 @@ function LeadLine({ lead, runKey }: { lead: RunLead; runKey: string }) {
   );
 }
 
-/** The settings the run page's «Настройки» row shows: the models the run's launches went on are the row «Модели
- * агентов»'s, the mirror the row «Зеркало .spike»'s (`ux 2`); the sidebar's row keeps both. */
-const settingsOf = (card: RunCard): RunCard => ({ ...card, models: [], mirror: null });
+/** The settings the run page's «Настройки» row shows: the models the run's launches went on are said by «Модели
+ * агентов» at the tab strip's end (`ux 2`); the sidebar row's title keeps them. */
+const settingsOf = (card: RunCard): RunCard => ({ ...card, models: [] });
 
 /** The settings in one muted row: «worktree · до 2 проходов · до 3 юнитов сразу». */
 function Settings({ card }: { card: RunCard }) {
@@ -218,12 +227,13 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
   const live = livenessShown(card, now, lost);
   const activity: Fact = { label: "Активность", outcome: true, glossary: LIVENESS_GLOSSARY, value: <Liveness live={live} lastWriteAt={card.lastWriteAt} now={now} /> };
   const folder: Fact = { label: "Папка прогона", value: <PathValue path={card.dir} /> };
-  const l = runLead(card, now, { left: run ? countFindings(run.findings, LEFT) : null });
+  const l = runLead(card, now, run && card.closed ? readForLead(run, card.outcome?.held ?? []) : {});
   const lead: LeadFact = {
     label: l.label,
+    // the value's words sit on its label's baseline, the dot centred beside them (`StatusDot`'s alignment)
     value: l.tone ? (
-      <span className="inline-flex items-center gap-2">
-        <Dot tone={l.tone} />
+      <span className="inline-flex items-baseline gap-2">
+        <Dot tone={l.tone} className="self-center" />
         {l.value}
       </span>
     ) : (
@@ -270,7 +280,6 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false 
         </One>
       ),
     },
-    { label: "Зеркало .spike", glossary: MIRROR_GLOSSARY, value: card.mirror === null ? notRecorded : text(card.mirror ? "да" : "нет") },
     // improve-7 · fixed when the run starts, so a row that comes only with its fact moves nothing live (Strict 1)
     ...(card.worktree ? [{ label: "Рабочая копия", value: text(card.worktree, true) }] : []),
     ...(card.sessions.length ? [{ label: "Сессии", value: text(card.sessions.join(", "), true) }] : []),
