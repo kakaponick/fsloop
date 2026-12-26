@@ -1,6 +1,7 @@
 // Why the disk did not give, take or hold a file, in plain words: node's own message carries the machine's path, its code
 // and an English phrase, so no route answers with it (p4-review-critic-runtime runtime-2). Only a code no word stands
 // for is named.
+import { GONE } from "../shared/env.ts";
 
 const codeOf = (e: unknown): string | undefined => {
   const code = (e as NodeJS.ErrnoException | null)?.code;
@@ -29,7 +30,7 @@ export function whyNot(e: unknown, what: "file" | "dir" = "file"): string {
   switch (codeOf(e)) {
     case "ENOENT":
     case "ENOTDIR":
-      return what === "file" ? "файла больше нет" : "папки больше нет";
+      return GONE[what];
     case "EBUSY":
       if (what === "dir") return "папка занята другой программой";
       break;
@@ -39,6 +40,10 @@ export function whyNot(e: unknown, what: "file" | "dir" = "file"): string {
   }
   return common(e) ?? unnamed("не открывается", e);
 }
+
+/** Why a run folder gave no run: a file of it the disk did not give, else a file the skill's reader could not take apart
+ * — its own error is no word for the page. */
+export const whyNotParsed = (e: unknown): string => (codeOf(e) ? whyNot(e) : "файлы прогона не разобраны");
 
 /** Why a file of a run folder was not saved. */
 export function whyNotSaved(e: unknown): string {

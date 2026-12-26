@@ -5,7 +5,7 @@
 import { count, type Forms } from "./text.ts";
 import type { StateEntry, Tone } from "./states.ts";
 
-export type EnvState = "broken" | "missing" | "scriptMissing" | "noHooks" | "outdated" | "optional" | "scriptless" | "installed";
+export type EnvState = "broken" | "missing" | "scriptMissing" | "noHooks" | "outdated" | "doubled" | "optional" | "scriptless" | "installed";
 
 /** Worst first: `rank` orders the states, and the worst over places is the lowest. The amber states share a rank: a row
  * holds one of them, never two. */
@@ -14,7 +14,9 @@ export const ENV_STATE: Record<EnvState, StateEntry> = {
   missing: { compact: "не установлен", full: "не установлен — fsloop без него не работает", tone: "danger", rank: 1, meaning: "Запуск fsloop его не находит, а он нужен." },
   scriptMissing: { compact: "сбой", full: "сбой — скрипта нет на месте, и на своих событиях хук завершается ошибкой", tone: "warning", rank: 2, meaning: "Файл настроек записывает хук, а его скрипта нет на месте: на своих событиях хук завершается ошибкой." },
   noHooks: { compact: "нет ни одного", full: "нет ни одного — сессии входа, которые сохранили прогоны, ничто не защищает", tone: "warning", rank: 2, meaning: "Ни в одном файле настроек нет хуков: сессии входа, которые сохранили прогоны, ничто не защищает." },
-  outdated: { compact: "устарел", full: "устарел — работает, но есть версия новее", tone: "warning", rank: 2, meaning: "Работает, но вышла версия новее или где-то лежит копия старше остальных." },
+  outdated: { compact: "устарел", full: "устарел — работает, но есть версия новее", tone: "warning", rank: 2, meaning: "Работает, но вышла версия новее или копия в проекте старше копии в папке аккаунта." },
+  // only that the copy is there is looked at: «устарел» is a comparison's word (f52)
+  doubled: { compact: "задвоен", full: "задвоен — в проекте лежит ещё одна копия", tone: "warning", rank: 2, meaning: "Работает, но в проекте лежит ещё одна копия, а она там не нужна." },
   optional: { compact: "не установлен", full: "не установлен — необязателен: fsloop обходится без него", tone: "neutral", rank: 3, meaning: "Не установлен; fsloop обходится без него." },
   scriptless: { compact: "не проверены", full: "не проверены — fsloopUI проверяет только хуки, в команде которых есть путь к файлу скрипта", tone: "neutral", rank: 3, meaning: "Хуки записаны, но ни в одной команде нет пути к файлу скрипта, и проверить их fsloopUI не может." },
   installed: { compact: "установлен", full: "установлен — запуск находит его в каждом месте", tone: "success", rank: 4, meaning: "Каждый запуск находит его, проверки проходят, новее версии нет." },

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
-import type { Run } from "../shared/model.ts";
+import type { Finding, Run } from "../shared/model.ts";
 import { livenessOf } from "../shared/liveness.ts";
 import { briefText, writeRecord, writeRun, writeRunningLaunch, writeTranscript, type RunSpec } from "../fixtures/make.ts";
 import { cardOf, goalLine, lastWriteOf, writtenOf } from "./card.ts";
@@ -98,6 +98,14 @@ describe("cardOf", () => {
     expect(c.sessions).toEqual(["5e550000-0000-4000-8000-00000000000a", "5e550000-0000-4000-8000-00000000000b"]);
   });
 
+  test("p4-fix-calibrate-shell#craft-16 · a goal the card cuts travels for the search as its words, each once, in lower case; a goal the card holds whole adds nothing", () => {
+    const read = readRun(dir);
+    const words = (goal: string | null) => cardOf({ key: "k", project: "app", run: { ...read, goal }, lastWriteAt: null }).goalWords;
+    expect(words(`${"Bring every page to the law. ".repeat(12)}\r\n\r\nThen the  Wallpaper stays.`)).toBe("bring every page to the law. then wallpaper stays.");
+    expect(words("Move the prototype to React")).toBeNull();
+    expect(words(null)).toBeNull();
+  });
+
   test("every launch counted once, the recorded and the running: the model's launchCount (code-verdict cand-1)", () => {
     const projects = join(temp, "config-count", "projects");
     const session = "5e550000-0000-4000-8000-0000000000c2";
@@ -161,6 +169,29 @@ describe("cardOf", () => {
     expect(card()).toMatchObject({ outcome: { goalMet: false }, goalWhy: line });
     writeFileSync(join(closed, "run.json"), JSON.stringify({ ...record, outcome: { ...record.outcome, goal: { met: false }, goalMet: false } }));
     expect(card().goalWhy ?? null).toBeNull();
+  });
+
+  test("p4-fix-calibrate-shell#craft-3 · a closed run's card says what it left standing — critical and major, not yet fixed nor set aside — and which findings that held its push are not among them, so its lead waits for nothing; an open run's says neither", () => {
+    const read = readRun(run());
+    const finding = (id: string, severity: string | null, effectiveStatus: string) => ({ id, severity, effectiveStatus, launch: null, source: "critic", units: [], verdict: null }) as unknown as Finding;
+    const findings = [
+      finding("a#1", "critical", "open"),
+      finding("a#2", "major", "undecided"),
+      finding("a#3", "major", "queued"),
+      finding("a#4", "major", "in-progress"),
+      finding("a#5", "critical", "blocked"),
+      finding("a#6", "major", "unresolved"),
+      finding("a#7", "major", "repeated"),
+      finding("b#1", "minor", "open"),
+      finding("b#2", null, "undecided"),
+      ...["fixed", "closed", "candidate", "duplicate", "declined", "dropped"].map((state, k) => finding(`c#${k + 1}`, "critical", state)),
+    ];
+    const outcome = { pushed: false, goalMet: false, held: ["a#6", "b#1", "c#1", "gone#1"] };
+    const card = (over: Partial<Run>) => cardOf({ key: "k", project: "app", run: { ...read, findings, ...over }, lastWriteAt: null });
+    expect(card({ closed: true, outcome })).toMatchObject({ left: 7, heldApart: ["b#1", "c#1", "gone#1"] });
+    expect(card({ closed: true, findings: [], outcome: { ...outcome, held: [] } })).toMatchObject({ left: 0, heldApart: [] });
+    expect(card({ closed: false })).toMatchObject({ left: null, heldApart: null });
+    expect(card({ closed: null, recorded: false })).toMatchObject({ left: null, heldApart: null });
   });
 
   test("code-2 · the why comes from the one parse of run.json the run was read with: the card reads no file of its own", () => {

@@ -10,6 +10,7 @@ import { FactList, glossaryLines } from "../ui/index.ts";
 import { UiProvider } from "../ui/provider.tsx";
 import { PASS_OUTCOME } from "../../shared/states.ts";
 import { readPref } from "../ui/storage.ts";
+import { cardOf } from "../../server/card.ts";
 import { pathEnds, runFacts } from "./facts.tsx";
 import { ObjectLink, objectHref, resolverFor } from "./links.tsx";
 import { commitsLine, dataAgeText, emptyRootText, GOAL_WHAT, IN_RUN_SESSION, inRunSession, leadText, lostText, outcomeLine, passesLine, PASSES_GLOSSARY, runLead, runNotFound, runPart, settingsGlossary, spendLine, tabTitle, WAITS_ASK, waitsMoreText } from "./words.ts";
@@ -111,7 +112,7 @@ describe("the run page's words, built once", () => {
     // craft-7 · the lead says whose push was not made: beside what is left, «не отправлены» reads as the findings'.
     // craft-verdict-3 · the widest closed line before its why — 14 major left, not pushed — stands whole in the 28 rem
     // facts column, and what a cut can reach is the age after it
-    const unpushed = runLead({ ...closed, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: new Date(NOW - 30 * 24 * HOUR).toISOString() }, NOW, { left: 14 });
+    const unpushed = runLead({ ...closed, left: 14, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: new Date(NOW - 30 * 24 * HOUR).toISOString() }, NOW);
     // cold-read · «major+» is said whole in the title, as the findings view's filter names it
     expect(unpushed.line).toEqual([
       { text: "осталось 14 находок major+", title: "осталось 14 находок major и выше", left: true },
@@ -122,7 +123,7 @@ describe("the run page's words, built once", () => {
     // the real shape: tgtrigger b5a3ba57 — two passes, the last at its cap, 14 major left open, pushed
     const why = "второй проход из двух: 14 major выше планки";
     const capped = { ...closed, outcome: { pushed: true, goalMet: false, held: [] }, passes: [{ pass: 1, taken: 30, outcome: "next", why: "" }, { pass: 2, taken: 0, outcome: "cap", why }] };
-    const left = runLead(capped, NOW, { left: 14 });
+    const left = runLead({ ...capped, left: 14 }, NOW);
     expect(left).toEqual({
       label: "Итог",
       value: "цель не достигнута",
@@ -131,10 +132,10 @@ describe("the run page's words, built once", () => {
       causes: null,
     });
     expect(leadText(left)).toBe("осталось 14 находок major+ · закрыт 2 д назад · предел проходов");
-    // before the run is read the count is not known: the why alone
+    // a card that does not say how many are left: the why alone
     expect(runLead(capped, NOW).line.map((p) => p.text)).toEqual(["закрыт 2 д назад", "предел проходов"]);
     // craft-4 (pass 4) · a goal not met, no cause on record and nothing left open: the line says so, last
-    expect(runLead({ ...closed, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: new Date(NOW - 3 * HOUR).toISOString() }, NOW, { left: 0 })).toMatchObject({
+    expect(runLead({ ...closed, left: 0, outcome: { pushed: false, goalMet: false, held: [] }, updatedAt: new Date(NOW - 3 * HOUR).toISOString() }, NOW)).toMatchObject({
       value: "цель не достигнута",
       tone: "neutral",
       line: [{ text: "коммиты не отправлены" }, { text: "закрыт 3 ч назад", title: "закрыт 16.11.2026 16:41 МСК" }, { text: "причина не записана" }],
@@ -144,11 +145,11 @@ describe("the run page's words, built once", () => {
     // its title; what is left and when it closed stand whole before it in the 28 rem facts column
     const own = "shell 34/40 and 19/20, «Находки» 32/40 and 18/20, under the bar of 38/40 and 19/20 on every surface (j19, j79, j80)";
     const largest = { ...closed, outcome: { pushed: true, goalMet: false, held: [] }, passes: [], goalWhy: own };
-    expect(runLead(largest, NOW, { left: 0 }).line).toEqual([at, { text: own, title: own }]);
-    const why14 = runLead({ ...capped, goalWhy: own }, NOW, { left: 14 }).line;
+    expect(runLead({ ...largest, left: 0 }, NOW).line).toEqual([at, { text: own, title: own }]);
+    const why14 = runLead({ ...capped, left: 14, goalWhy: own }, NOW).line;
     expect(why14.map((p) => p.text)).toEqual(["осталось 14 находок major+", "закрыт 2 д назад", own]);
     expect(textWidth(why14.slice(0, 2).map((p) => p.text).join(" · ") + " · ")).toBeLessThanOrEqual(448);
-    expect(runLead({ ...largest, goalWhy: null }, NOW, { left: 0 }).line.map((p) => p.text)).toEqual(["закрыт 2 д назад", "причина не записана"]);
+    expect(runLead({ ...largest, left: 0, goalWhy: null }, NOW).line.map((p) => p.text)).toEqual(["закрыт 2 д назад", "причина не записана"]);
     // calibrate craft-15 · a record that does not say whether the goal was met says so, the push on the second line
     expect(runLead({ ...closed, outcome: { pushed: true, goalMet: null, held: [] } }, NOW)).toMatchObject({ value: "не записано", tone: "neutral", line: [{ text: "коммиты отправлены" }, at] });
     expect(runLead({ ...closed, outcome: { pushed: false, goalMet: null, held: [] } }, NOW)).toMatchObject({ value: "не записано", line: [{ text: "коммиты не отправлены" }, at] });
@@ -159,9 +160,9 @@ describe("the run page's words, built once", () => {
     const at = "закрыт 2 д назад";
     const card = makeCard({ closed: true, stageLabel: "прогон закрыт", outcome: { pushed: true, goalMet: false, held: [] }, updatedAt: "2026-11-14T16:41:00Z" });
     const outcome = (over: Partial<NonNullable<typeof card.outcome>>) => ({ ...card, outcome: { pushed: true, goalMet: false, held: [], ...over } });
-    const last = (over: typeof card, read: Parameters<typeof runLead>[2] = { left: 0, heldApart: [] }) => {
+    const last = (over: typeof card, standing: Pick<typeof card, "left" | "heldApart"> = { left: 0, heldApart: [] }) => {
       // the why is the part that is neither what is left, nor the push, nor the age
-      return runLead(over, NOW, read).line.filter((p) => !p.left && p.text !== "коммиты не отправлены" && p.text !== at).at(-1) ?? null;
+      return runLead({ ...over, ...standing }, NOW).line.filter((p) => !p.left && p.text !== "коммиты не отправлены" && p.text !== at).at(-1) ?? null;
     };
     const cap = [{ pass: 1, taken: 0, outcome: "cap", why: "13 above the bar" }];
     // the real records: db.ren.net f3ccac69 (degraded) and tgtrigger f1e9b903 (failed, a pass at its cap beside it) —
@@ -176,21 +177,21 @@ describe("the run page's words, built once", () => {
     expect(last(outcome({ deploy: { verdict: "ok", line: "healthy" } }))).toEqual({ text: "причина не записана" });
     // design-4 · held findings among those left are the reason the line already counts: nothing is added, not even by a pass
     const held = ["p1-review-critic-code#code-35"];
-    const among = runLead({ ...outcome({ pushed: false, held }), passes: cap }, NOW, { left: 22, heldApart: [] }).line.map((p) => p.text);
+    const among = runLead({ ...outcome({ pushed: false, held }), passes: cap, left: 22, heldApart: [] }, NOW).line.map((p) => p.text);
     expect(among).toEqual(["осталось 22 находки major+", "коммиты не отправлены", at]);
     // craft-1 · the production check is a few fixed words: it stands before the age, so a cut takes the age, which the
     // title and the sidebar's row say too; the run's own words, of any length, stay last
-    expect(runLead(outcome({ deploy: degraded }), NOW, { left: 3 }).line.map((p) => p.text)).toEqual(["осталось 3 находки major+", "выкладка проверена не вся", at]);
-    expect(runLead({ ...outcome({ deploy: degraded }), goalWhy: "under the bar" }, NOW, { left: 3 }).line.map((p) => p.text)).toEqual(["осталось 3 находки major+", at, "under the bar"]);
+    expect(runLead({ ...outcome({ deploy: degraded }), left: 3 }, NOW).line.map((p) => p.text)).toEqual(["осталось 3 находки major+", "выкладка проверена не вся", at]);
+    expect(runLead({ ...outcome({ deploy: degraded }), goalWhy: "under the bar", left: 3 }, NOW).line.map((p) => p.text)).toEqual(["осталось 3 находки major+", at, "under the bar"]);
     // one outside that count is named in plain words, its id in the title
     expect(last(outcome({ pushed: false, held }), { left: 0, heldApart: held })).toEqual({ text: "отправку коммитов остановила 1 находка", title: `отправку коммитов остановила 1 находка: ${held[0]}` });
     expect(last(outcome({ pushed: false, held: ["a#1", "b#2"] }), { left: 3, heldApart: ["a#1", "b#2"] })).toEqual({ text: "отправку коммитов остановили 2 находки", title: "отправку коммитов остановили 2 находки: a#1, b#2" });
     // what is left standing is a reason of its own: no «не записана» beside it
     expect(last(outcome({}), { left: 3, heldApart: [] })).toBeNull();
-    // before the run is read neither count is known: nothing is claimed about them
+    // a card that says neither count: nothing is claimed about them
     expect(last(outcome({ held }), {})).toBeNull();
     expect(last(outcome({}), {})).toBeNull();
-    for (const over of [outcome({ held }), outcome({ deploy: failed })]) expect(leadText(runLead(over, NOW, { left: 0, heldApart: held }))).not.toMatch(/удержан|выкладка не прошла/);
+    for (const over of [outcome({ held }), outcome({ deploy: failed })]) expect(leadText(runLead({ ...over, left: 0, heldApart: held }, NOW))).not.toMatch(/удержан|выкладка не прошла/);
   });
 
   test("distill, `ux 2` · the wait's line never says again what the lead above it says: a lone blocked unit's line is its why, a check or a unit with no why on record reads «причина не записана»", () => {
@@ -443,7 +444,7 @@ describe("the run page's frame", () => {
     });
   });
 
-  test("improve-1, design-4 · the lead of a run read whole: a held finding among those left adds nothing to the line; one closed since is named, its id in the title; the lead's words stand on its label's baseline", async () => {
+  test("improve-1, design-4 · the lead of a run's card as the server builds it: a held finding among those left adds nothing to the line; one closed since is named, its id in the title; the lead's words stand on its label's baseline", async () => {
     const run = fx.app.store.run(keyOf(0));
     if (!run) throw new Error("no run");
     const standing = run.findings.filter((f) => f.severity !== "minor" && ["open", "undecided", "queued"].includes(f.effectiveStatus)).map((f) => f.id);
@@ -452,7 +453,8 @@ describe("the run page's frame", () => {
     expect(done).not.toBe("");
     const card = makeCard({ closed: true, updatedAt: "2026-11-14T16:41:00Z" });
     const line = (held: string[]) => {
-      const { lead } = runFacts({ ...card, outcome: { pushed: false, goalMet: false, held } }, NOW, { run: run as unknown as NonNullable<Parameters<typeof runFacts>[2]>["run"] });
+      const built = cardOf({ key: card.key, project: card.project, run: { ...run, closed: true, updatedAt: card.updatedAt, outcome: { pushed: false, goalMet: false, held } }, lastWriteAt: null });
+      const { lead } = runFacts(built, NOW);
       const view = render(<MemoryRouter>{lead.detail}</MemoryRouter>);
       const text = view.container.textContent;
       const title = view.container.querySelector("[title]")?.getAttribute("title");
@@ -472,14 +474,13 @@ describe("the run page's frame", () => {
   });
 
   test("craft-1, craft-6 · a closed lead's line keeps inside its 28 rem column — the same at 1440 and at 900 — with a deploy reason and with a goal's own why of 200 characters, the whole in its title; the ring of its link «осталось 3 находки major+» is drawn whole, the box that cuts the line standing 2 px past it on every side", async () => {
-    const run = fx.app.store.run(keyOf(0)) as unknown as NonNullable<Parameters<typeof runFacts>[2]>["run"];
     const why = "shell 34/40 and 19/20, «Находки» 32/40 and 18/20, under the bar on every surface ".repeat(3).slice(0, 200);
     expect(why).toHaveLength(200);
-    const closed = makeCard({ closed: true, stageLabel: "прогон закрыт", updatedAt: "2026-11-14T16:41:00Z", outcome: { pushed: true, goalMet: false, held: [], deploy: { verdict: "degraded", line: why } } });
+    const closed = makeCard({ closed: true, stageLabel: "прогон закрыт", updatedAt: "2026-11-14T16:41:00Z", left: 3, outcome: { pushed: true, goalMet: false, held: [], deploy: { verdict: "degraded", line: why } } });
     // both pages hold the 52 rem header, whose facts column is 28 rem
     for (const [page, gutter] of [[1440 - 320, 24], [900, 16]]) expect((page - 15 - 2 * gutter) / 16).toBeGreaterThanOrEqual(52);
     for (const card of [closed, { ...closed, goalWhy: why }]) {
-      const { lead, facts } = runFacts(card, NOW, { run });
+      const { lead, facts } = runFacts(card, NOW);
       const view = render(
         <MemoryRouter>
           <FactList lead={lead} facts={facts} />
@@ -647,6 +648,24 @@ describe("the run page's frame", () => {
     await act(async () => release());
     await loaded();
     await user.click(within(header()).getByRole("button", { name: "Подробнее" }));
+  });
+
+  test("p4-fix-calibrate-shell#craft-3 · a closed run's lead is whole from the card before the run is read — what is left first, its link working —, and the run's arrival moves nothing on its line (Strict 1)", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    fx.answer((path) => (path.startsWith("/api/run?") ? held.then(() => fx.app.handle(new Request(`http://127.0.0.1${path}`))) : null));
+    renderShell(fx.transport, { path: `/r/${keyOf(0)}` });
+    await waitFor(() => expect(header()).not.toBeNull());
+    expect(within(screen.getByRole("tabpanel", { name: "Раздел прогона" })).getByRole("status")).toHaveTextContent("Загрузка…");
+    const detail = () => lead().querySelector("[data-slot=fact-lead-detail]") as HTMLElement;
+    // fixtures/make.ts: the run left 3 major findings standing and its push was not made
+    expect(detail().textContent).toMatch(/^осталось 3 находки major\+ · коммиты не отправлены · закрыт \d+ (мин|ч|д) назад$/);
+    const link = within(detail()).getByRole("button", { name: "осталось 3 находки major+" });
+    const first = detail().innerHTML;
+    await act(async () => release());
+    await loaded();
+    expect(detail().innerHTML).toBe(first);
+    expect(within(detail()).getByRole("button", { name: "осталось 3 находки major+" })).toBe(link);
   });
 
   test("the goal: clamped to its lines from the card before the run loads — an open run's four from a 52 rem header, one below; «развернуть» only when the clamp hides text; expanded as running text", async () => {

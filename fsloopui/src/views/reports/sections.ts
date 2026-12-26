@@ -5,11 +5,12 @@
 // lists every part a report of its kind may hold, in one order — the comparison counts them —, and `shownParts` leaves
 // the empty ones out of the strip (p3-assess craft-5). Agent kinds, launch states and severity words come from
 // shared/states.ts, never from here.
+import { STANDING_STATES } from "../../../shared/left.ts";
 import type { Finding, Launch, RunBar } from "../../../shared/model.ts";
 import { agentKind, FINDING_STATUS, NOT_RECORDED, SEVERITY, STAGE_WORDS, type FindingStatus, type Severity } from "../../../shared/states.ts";
 import { count, num, plural, type Forms } from "../../../shared/text.ts";
 import { glossaryFrom, type GlossaryEntry } from "@/ui";
-import { DONE_STATES, FIX_STATES } from "@/finding/facets.ts";
+import { DONE_STATES } from "@/finding/facets.ts";
 
 /** A value the report left empty: «—», «-», «none» or nothing. */
 const NONE = /^(—|-|none)?$/i;
@@ -289,9 +290,9 @@ export function verdictCounts(l: Pick<Launch, "sections" | "verdicts">): Record<
 
 // ── what the run's decisions did with a report's findings (craft-1, craft-8) ────────────────────
 
-/** A finding still standing: no decision yet, left open for the operator, or taken to fix and not yet fixed — the
- * findings view's «В исправление» states. */
-export const STANDING: readonly FindingStatus[] = ["undecided", "open", ...FIX_STATES];
+/** A finding still standing: no decision yet, left open for the operator, or taken to fix and not yet fixed — the one
+ * rule the run page's lead and «Находки» read too. */
+export const STANDING: readonly FindingStatus[] = STANDING_STATES;
 export const isStanding = (f: Pick<Finding, "effectiveStatus">): boolean => STANDING.includes(f.effectiveStatus);
 export const isFixed = (f: Pick<Finding, "effectiveStatus">): boolean => DONE_STATES.includes(f.effectiveStatus);
 

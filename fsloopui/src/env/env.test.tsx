@@ -20,7 +20,7 @@ import { FOCUS_TREE_ROW } from "../ui/marks.tsx";
 import { writePref } from "../ui/storage.ts";
 import { observeResizes } from "../ui/resize-testing.ts";
 import { createEnv, nodeIo } from "../../server/env.ts";
-import { TEXT_MAX, type EnvDir, type EnvSnapshot, type EnvSource } from "../../shared/env.ts";
+import { TEXT_MAX, type EnvDep, type EnvDir, type EnvSnapshot, type EnvSource } from "../../shared/env.ts";
 import { addressOf, bytes, contentsText, displayPath, hiddenText, hookEvents, moreEntries, openPath, PROGRAM_GLOSSARY, resolveAt, rootKinds, sourceTitle, treeAnnouncement, truncatedText } from "./words.ts";
 import { glossaryLines } from "../ui/tooltip.tsx";
 
@@ -121,6 +121,27 @@ describe("the status rows", () => {
     expect(holding("4.10.0")).toEqual([]);
     // the reader's amber dots are its places': no other row repeats the status row's
     expect([...document.querySelectorAll("[data-slot=env-reader] [data-slot=fact] [data-slot=dot]")].map((d) => d.closest("[data-slot=fact]")?.querySelector("dt")?.textContent)).toEqual(["Где его находит запуск", "Где его находит запуск"]);
+  });
+
+  test("f52: fsloop with a copy of its own in a project — the status row says «задвоен» and where, the reader the step alone, the place its state in words", async () => {
+    const snap = await snapshotOf(fx);
+    const shop = snap.sources.find((s) => s.id === "project:shop") as EnvSource;
+    const dep = snap.deps.find((d) => d.id === "fsloop") as EnvDep;
+    const path = `${shop.path}/.claude/skills/fsloop`;
+    const doubled = change(snap, "fsloop", { state: "doubled", version: "коммит a606d6d", cause: "в 1 проекте лишняя копия", step: "уберите копии fsloop из проектов", places: [...dep.places, { who: "shop", path, chain: [], version: null, state: "doubled" }] });
+    fx.answer((p) => (p === "/api/env" ? Promise.resolve(json(200, doubled)) : null));
+    try {
+      await open(dep.at as string);
+      await waitFor(() => expect(fact("Что сделать")).toBeTruthy());
+      expect(depValue("fsloop")?.textContent).toBe("задвоен · коммит a606d6d · в 1 проекте лишняя копия");
+      expect(fact("Что сделать")?.textContent).toBe("уберите копии fsloop из проектов");
+      expect(fact("Состояние")).toBeNull();
+      const places = within(fact("Где его находит запуск") as HTMLElement).getAllByRole("listitem");
+      expect(places.at(-1)?.textContent).toBe(`shop — ${path} · задвоен`);
+      expect(places.at(-1)?.querySelector("[data-slot=dot]")?.getAttribute("data-tone")).toBe("warning");
+    } finally {
+      fx.answer(null);
+    }
   });
 
   test("p2-assess-craft-env#craft-3: the step's command reads in mono, one unbreakable run", async () => {

@@ -7,8 +7,9 @@
 import { closeSync, existsSync, lstatSync, openSync, readdirSync, readlinkSync, readSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { inflateSync } from "node:zlib";
-import { DEPS, DIR_MAX, GONE, TEXT_MAX, worstState, type DepId, type EnvCheck, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvPlace, type EnvSnapshot, type EnvSource, type EnvState, type SourceKind } from "../shared/env.ts";
+import { DEPS, DIR_MAX, TEXT_MAX, worstState, type DepId, type EnvCheck, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvPlace, type EnvSnapshot, type EnvSource, type EnvState, type SourceKind } from "../shared/env.ts";
 import { plural } from "../shared/text.ts";
+import { whyNot } from "./cause.ts";
 import { discover } from "./discover.ts";
 import { maskSecrets } from "./mask.ts";
 
@@ -110,16 +111,6 @@ export const CAUSE = {
   cycle: "ссылка ведёт в папку, которая её содержит",
   hops: `цепочка ссылок длиннее ${HOPS_MAX} шагов`,
 } as const;
-
-/** Why the disk did not give a file or a folder, in plain words: the error's own message carries the machine's path and
- * its code, so only a code no word stands for is named. */
-function whyNot(e: unknown, what: "file" | "dir"): string {
-  const code = (e as NodeJS.ErrnoException | null)?.code;
-  if (code === "EACCES" || code === "EPERM") return "нет доступа";
-  if (code === "ENOENT" || code === "ENOTDIR") return GONE[what];
-  if (code === "EBUSY") return what === "file" ? "файл занят другой программой" : "папка занята другой программой";
-  return `не открывается${code ? ` (${code})` : ""}`;
-}
 
 /** Why a file of this name is never read; null when it may be. A request's own segment never starts with «.», but a
  * link's target may be named so. */
@@ -709,7 +700,6 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
   /** One check over every config folder: ok when each passes; the cause names those that fail. */
   const overConfigs = (name: string, fails: string[], what: string): EnvCheck => check(name, fails.length === 0, `${fails.join(", ")}: ${what}`);
   const inProjects = (n: number) => `в ${n} ${plural(n, ["проекте", "проектах", "проектах"])}`;
-
   /** Places that find the same copy in the same state are one: their names joined. A place may carry `folded`, the path
    * its line shows when it joins others — «<проект>/.claude/skills/impeccable» for each project's own copy. */
   function grouped(places: (EnvPlace & { key: string; folded?: string })[]): EnvPlace[] {
@@ -773,7 +763,8 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       places.push({ key: c.root, who: c.label, path: real ? display(real) : null, chain: l?.chain ?? [], version: null, state });
     }
     const own = repo ? projectSources().filter((p) => p !== repo && (existsSync(join(p.root, ".claude", "skills", "fsloop")) || existsSync(join(p.root, ".claude", "agents", "fsloop")))) : [];
-    for (const p of own) places.push({ key: `own:${p.root}`, who: p.label, path: display(join(p.root, ".claude", "skills", "fsloop")), chain: [], version: null, state: "outdated" });
+    // any copy of its own is one too many: only that it is there is looked at, never its version or its files
+    for (const p of own) places.push({ key: `own:${p.root}`, who: p.label, path: display(join(p.root, ".claude", "skills", "fsloop")), chain: [], version: null, state: "doubled" });
     const state = worstState(places.map((p) => p.state));
     const head = repo ? gitHead(repo.root) : null;
     const at = repo ? `${repo.id}:repo-skills/fsloop` : sources.find((s) => s.kind === "user")?.folders.has("skills") && existsSync(join(home, ".claude", "skills", "fsloop")) ? "user:skills/fsloop" : null;
@@ -781,7 +772,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
       id: "fsloop",
       state,
       version: head ? [`коммит ${head.sha.slice(0, 7)}`, head.origin && head.origin !== "same" ? ORIGIN_WORD[head.origin] : null].filter(Boolean).join(" · ") : null,
-      cause: state === "installed" ? null : (cause?.text ?? (own.length ? `${inProjects(own.length)} своя копия` : null)),
+      cause: state === "installed" ? null : (cause?.text ?? (own.length ? `${inProjects(own.length)} лишняя копия` : null)),
       step: state === "installed" ? null : cause ? cause.step : own.length ? STEP.ownFsloop : null,
       recordedIn: head && repo ? display(join(repo.root, ".git")) : null,
       at,

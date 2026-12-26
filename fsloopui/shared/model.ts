@@ -369,8 +369,11 @@ export interface RunCard {
   project: string;
   id: string;
   recorded: boolean;
-  /** The goal's first lines, newlines collapsed; the whole goal is in the run model. */
+  /** The goal's first lines, at most 300 characters, its line breaks kept; the whole goal is in the run model. */
   goal: string | null;
+  /** The whole goal for the sidebar's search alone, where `goal` is cut: its words, each once, in lower case; null
+   * where `goal` holds it whole. */
+  goalWords?: string | null;
   mode: string | null;
   N: number | null;
   K: number | null;
@@ -387,6 +390,11 @@ export interface RunCard {
   /** A closed run whose goal was not met: why, in the run's own words (run.json → outcome.goal.line); absent or null
    * when the record does not say (shell craft-2). */
   goalWhy?: string | null;
+  /** A closed run: how many findings it left standing, critical and major, as «Находки» filters them
+   * (shared/left.ts) — so the run page's lead is whole before the run is read (craft-3); null for any other run. */
+  left?: number | null;
+  /** The findings that held a closed run's push and are not among those left; null for any other run. */
+  heldApart?: string[] | null;
   units: Partial<Record<UnitState, number>>;
   unitsTotal: number;
   blocked: { id: string; why: string | null }[];

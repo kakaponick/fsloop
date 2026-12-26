@@ -5,6 +5,8 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { glossaryLines } from "../ui/index.ts";
+import { cardOf } from "../../server/card.ts";
+import { readRun } from "../../server/run.ts";
 import { arrange, GROUPS } from "./held.ts";
 import {
   bandCount,
@@ -667,6 +669,21 @@ describe("the sidebar over the fixture root of 63", () => {
     } finally {
       restore();
     }
+  });
+
+  test("p4-fix-calibrate-shell#craft-16 · the search finds a run by a word past its goal's 300th character; the row's title and name say no more of the goal than its first 300", () => {
+    const run = readRun(fx.dirOf(0), { git: () => null });
+    const start = "Bring every page to the law, one view at a time. ".repeat(7);
+    const built = (goal: string) => cardOf({ key: keyOf(0), project: "tga", run: { ...run, goal }, lastWriteAt: null });
+    const long = built(`${start}${"Keep every fact. ".repeat(480)}Then the Wallpaper stays.`);
+    expect(runMatches(long, "wallpaper")).toBe(true);
+    expect(runMatches(long, "TGA law, wallpaper")).toBe(true);
+    expect(runMatches(long, "wallpapers")).toBe(false);
+    const row = runRow(long, "closed", NOW);
+    expect(row.second.title.split("\n")[1].length).toBeLessThanOrEqual(301);
+    expect([row.second.title, row.second.text, row.label].join("\n")).not.toMatch(/wallpaper/i);
+    // a goal the card holds whole is matched as it stands
+    expect(runMatches(built("Then the Wallpaper stays."), "wallpaper")).toBe(true);
   });
 
   test("the search narrows every group, the heading reads «1 из 53»; none — the filtered empty state with «Сбросить поиск»", async () => {

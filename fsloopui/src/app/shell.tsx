@@ -3,7 +3,7 @@
 // the rest. The shell's grid owns the only viewport breakpoint, 980 px. Above it each region scrolls on its own and
 // the run page's view takes what its header leaves. Below it the sidebar is a 40 px band above the page, its list in a
 // popover; the view still takes what the header leaves, so its pager and status bar stand in the first viewport (review
-// craft-3 cand-9) — only on a page under 40 rem tall does the run page scroll as one: its header scrolls away, its tab
+// craft-3 cand-9) — only on a page under 42 rem tall does the run page scroll as one: its header scrolls away, its tab
 // strip sticks, and its view keeps the page's whole height under the strip.
 import { useSyncExternalStore } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";

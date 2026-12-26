@@ -352,48 +352,41 @@ const DEPLOY_CHECK: Record<string, string> = { failed: "проверка вык�
 
 const heldText = (n: number): string => `отправку коммитов ${plural(n, ["остановила", "остановили", "остановили"])} ${count(n, NOUNS.finding)}`;
 
-/** What only the run once read tells the lead: how many critical and major findings it left standing, and which of the
- * findings that held its push are not among them. Absent before it is read. */
-export interface LeadRead {
-  left?: number | null;
-  heldApart?: readonly string[] | null;
-}
-
 /** Why a closed run's goal was not met, from its record (improve-1), the first that stands: the run's own words
  * (run.json → outcome.goal.line); the findings that held the push — those among what is left are the reason the line
  * already counts, so only the others are named (design-4); a production check that is not ok; the last pass's outcome,
  * its why in the title. No cause on record reads «причина не записана» (craft-4), unless the line counts what is left —
- * or the run is not read yet, when that is not known. */
-function whyNotMet(card: Pick<RunCard, "passes" | "goalWhy" | "outcome">, { left = null, heldApart = null }: LeadRead): LeadPart | null {
+ * or the card does not say how many are. */
+function whyNotMet(card: Pick<RunCard, "passes" | "goalWhy" | "outcome" | "left" | "heldApart">): LeadPart | null {
   if (card.goalWhy) return { text: card.goalWhy, title: card.goalWhy };
   if (card.outcome?.held.length) {
-    if (!heldApart?.length) return null;
-    const text = heldText(heldApart.length);
-    return { text, title: `${text}: ${heldApart.join(", ")}` };
+    if (!card.heldApart?.length) return null;
+    const text = heldText(card.heldApart.length);
+    return { text, title: `${text}: ${card.heldApart.join(", ")}` };
   }
   const deploy = card.outcome?.deploy;
   const check = deploy && DEPLOY_CHECK[deploy.verdict];
   if (check) return { text: check, tone: "warning", title: deploy.line ? `${check}: ${deploy.line}` : check };
   const last = card.passes.at(-1);
   if (last) return { text: passWord(last.outcome), title: `Проход ${num(last.pass)} — ${passWord(last.outcome)}${last.why ? `. ${last.why}` : ""}` };
-  return left === 0 ? { text: NO_REASON } : null;
+  return card.left === 0 ? { text: NO_REASON } : null;
 }
 
-export function runLead(card: RunCard, now: number, read: LeadRead = {}): RunLead {
-  const left = read.left ?? null;
+/** The lead, from the card alone: it stands whole before the run is read (p4-fix-calibrate-shell craft-3). */
+export function runLead(card: RunCard, now: number): RunLead {
   if (!card.recorded) return { label: "Этап", value: NOT_RECORDED, tone: "neutral", line: [{ text: NO_RECORD }], causes: null };
   if (card.closed) {
     const o = card.outcome;
     const at = card.updatedAt ?? card.lastWriteAt;
     const value = !o || o.goalMet === null ? NOT_RECORDED : goalWord(o);
     const unmet = o?.goalMet === false;
-    const why = unmet ? whyNotMet(card, read) : null;
+    const why = unmet ? whyNotMet(card) : null;
     // craft-1 · the production check, the one why with a tone, is a few fixed words and asks for a look: it stands before
     // the age, so a cut takes the age, which the title and the sidebar's row say too; every other why comes last
     const check = why?.tone ? why : null;
     // craft-verdict-2/3 · the moment shares the line: its age, «закрыт 8 д назад», the МСК moment in its title
     const line: LeadPart[] = [
-      ...(unmet && left ? [{ text: leftText(left), title: `осталось ${count(left, NOUNS.finding)} major и выше`, left: true as const }] : []),
+      ...(unmet && card.left ? [{ text: leftText(card.left), title: `осталось ${count(card.left, NOUNS.finding)} major и выше`, left: true as const }] : []),
       ...(o && (o.goalMet === null || !o.pushed) ? [{ text: pushWord(o) }] : []),
       ...(check ? [check] : []),
       ...(at ? [{ text: `закрыт ${ago(at, now)}`, title: `закрыт ${mskDateTime(at)}` }] : []),
@@ -491,11 +484,11 @@ export function runRow(card: RunCard, group: Group, now: number, { lost = false,
 /** The sidebar's search: the fields it looks in, named in its placeholder (table #12). */
 export const SEARCH_PLACEHOLDER = "Проект, id, цель";
 
-/** Whether a run answers the sidebar's search: every word of it in the project, the id or the goal, case aside. */
-export function runMatches(card: Pick<RunCard, "project" | "id" | "goal">, query: string): boolean {
+/** Whether a run answers the sidebar's search: every word of it in the project, the id or the whole goal, case aside. */
+export function runMatches(card: Pick<RunCard, "project" | "id" | "goal" | "goalWords">, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = [card.project, card.id, card.goal ?? ""].join("\n").toLowerCase();
+  const hay = [card.project, card.id, card.goalWords ?? card.goal ?? ""].join("\n").toLowerCase();
   return words.every((w) => hay.includes(w));
 }
 

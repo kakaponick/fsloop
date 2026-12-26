@@ -12,6 +12,7 @@ import { agentKind, DECISION, FINDING_STATUS, launchName, launchNames, unitState
 import { addSpend, spendBy, type Spend } from "../shared/text.ts";
 import { fastFamily, roleModels } from "../shared/models.ts";
 import { runCritics } from "../shared/critics.ts";
+import { whyNot, whyNotJson, whyNotParsed } from "./cause.ts";
 import { abDefault, readCritics } from "./critics.ts";
 import { firstSentence, framesOf, headOf, splitText } from "./finding-text.ts";
 import { agentDefaults, readModels } from "./models.ts";
@@ -24,7 +25,6 @@ export interface ReadOptions {
   git?: Git;
 }
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const NONE = /^(—|-|none)?$/i;
 
 function readText(path: string): string | null {
@@ -65,11 +65,20 @@ const documentOf = (raw: unknown): Document | null => {
 function readRecord(runDir: string, errors: FileError[]): Document | null {
   const path = join(runDir, "run.json");
   if (!existsSync(path)) return null;
-  try {
-    return documentOf(JSON.parse(readFileSync(path, "utf8")));
-  } catch (e) {
-    errors.push({ file: "run.json", cause: message(e) });
+  const failed = (cause: string) => {
+    errors.push({ file: "run.json", cause });
     return null;
+  };
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (e) {
+    return failed(whyNot(e));
+  }
+  try {
+    return documentOf(JSON.parse(text));
+  } catch (e) {
+    return failed(whyNotJson(e));
   }
 }
 
@@ -334,7 +343,8 @@ export function readRun(runDir: string, opts: ReadOptions = {}): Run {
     try {
       doc = documentOf(liveRaw(runDir, record?.json ?? null, opts.git));
     } catch (e) {
-      errors.push({ file: RUN_FOLDER, cause: message(e) });
+      console.error(`fsloopUI: the run folder ${runDir} was not read`, e);
+      errors.push({ file: RUN_FOLDER, cause: whyNotParsed(e) });
       if (record) {
         doc = record;
         source = "record";

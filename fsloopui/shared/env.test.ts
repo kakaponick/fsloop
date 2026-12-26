@@ -38,6 +38,15 @@ describe("ENV_STATE", () => {
     expect(ENV_STATE.noHooks).toMatchObject({ compact: "нет ни одного", tone: "warning", rank: 2, full: "нет ни одного — сессии входа, которые сохранили прогоны, ничто не защищает" });
     expect(waits("noHooks")).toBe(true);
   });
+  test("f52: a part whose projects keep a copy of their own is amber «задвоен» — never «устарел», which says a comparison found something newer", () => {
+    expect(ENV_STATE.doubled).toMatchObject({ compact: "задвоен", tone: "warning", rank: 2, full: "задвоен — в проекте лежит ещё одна копия" });
+    expect(ENV_STATE.doubled.meaning).toBe("Работает, но в проекте лежит ещё одна копия, а она там не нужна.");
+    expect(waits("doubled")).toBe(true);
+    expect(worstState(["installed", "doubled"])).toBe("doubled");
+    expect(worstState(["doubled", "broken"])).toBe("broken");
+    // «устарел» keeps what is compared: the release's version, and a project's copy against the account's
+    expect(ENV_STATE.outdated.meaning).toBe("Работает, но вышла версия новее или копия в проекте старше копии в папке аккаунта.");
+  });
   test("p4-review-critic-runtime#runtime-1: hooks whose script no command names are «не проверены» — neutral: nothing is asked, and nothing says they are in place", () => {
     expect(ENV_STATE.scriptless).toMatchObject({ compact: "не проверены", tone: "neutral", full: "не проверены — fsloopUI проверяет только хуки, в команде которых есть путь к файлу скрипта" });
     expect(waits("scriptless")).toBe(false);

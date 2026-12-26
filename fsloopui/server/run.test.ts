@@ -214,7 +214,28 @@ describe("readRun — the record and its fallbacks", () => {
     // The one name the server and the reading views share for the folder's own failure (verdict-7).
     expect(RUN_FOLDER).toBe("папка прогона");
     expect(run.errors[0].file).toBe(RUN_FOLDER);
-    expect(run.errors[0].cause).toMatch(/EISDIR/);
+    expect(run.errors[0].cause).toBe("на месте файла — папка");
+  });
+
+  test("runtime-2 · a run.json that cannot be read or parsed says why in plain words: no message of node's, no path of the machine", () => {
+    // broken by hand, the place counted by eye
+    const broken = fixture({ record: true });
+    writeFileSync(join(broken, "run.json"), '{\n  "id": "a5b5ec85",\n  hand\n}');
+    expect(readRun(broken).errors).toEqual([{ file: "run.json", cause: "это не JSON: ошибка в строке 3, позиция 3" }]);
+    const folder = fixture({ record: true });
+    rmSync(join(folder, "run.json"));
+    mkdirSync(join(folder, "run.json"));
+    expect(readRun(folder).errors).toEqual([{ file: "run.json", cause: "на месте файла — папка" }]);
+  });
+
+  test("runtime-2 · a run folder the reader fails on with no error of the disk quotes nothing of it", () => {
+    const dir = fixture({ record: true, start: "C:/made-up/start" });
+    const run = readRun(dir, {
+      git: () => {
+        throw new Error("spawnSync git ENOBUFS at C:\\made-up\\place");
+      },
+    });
+    expect(run.errors).toEqual([{ file: RUN_FOLDER, cause: "файлы прогона не разобраны" }]);
   });
 
   test("run.json is read field by field: a field of the wrong type is absent, never passed on (code cand-1)", () => {

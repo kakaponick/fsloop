@@ -579,6 +579,15 @@ describe("snapshot — the other states", () => {
     expect(dep("fsloop")).toMatchObject({ state: "broken", cause: "~/.claude: нет SKILL.md в skills/fsloop", step: "запустите `node install.mjs` в репозитории fsloop" });
   });
 
+  test("craft-2#craft-24 · projects that keep a copy of fsloop of their own: the row says what is wrong — a copy that should not be there —, never an age nobody compared", () => {
+    const dep = variant(({ projects }) => {
+      for (const p of ["shop", "bots"]) mkdirSync(join(projects, p, ".claude", "skills", "fsloop"), { recursive: true });
+    });
+    expect(dep("fsloop")).toMatchObject({ state: "doubled", cause: "в 2 проектах лишняя копия", step: "уберите копии fsloop из проектов" });
+    // the accounts' places stay as they are; each project's copy has the state of its own
+    expect(dep("fsloop")?.places.map((p) => [p.who, p.state])).toEqual([["~/.claude", "installed"], ["~/.claude_work", "installed"], ["bots", "doubled"], ["shop", "doubled"]]);
+  });
+
   test("mattpocock-skills disabled in the settings: «не установлен», red", () => {
     const dep = variant(({ claude }) => {
       const path = join(claude, "settings.json");

@@ -10,7 +10,7 @@
 import { Fragment, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import type { LivenessValue } from "../../shared/liveness.ts";
-import { countFindings, FIX_STATES, MAJOR_UP, type FindingFilter } from "../finding/facets.ts";
+import { LEFT } from "../finding/facets.ts";
 import { openFindings } from "../finding/open.ts";
 import type { RunCard } from "../../shared/model.ts";
 import { NOT_RECORDED } from "../../shared/states.ts";
@@ -42,7 +42,6 @@ import {
   WAITS_ASK,
   WAITS_LABEL,
   waitsMoreText,
-  type LeadRead,
   type RunLead,
   type SettingsKind,
   type WaitCause,
@@ -149,16 +148,6 @@ function Waits({ causes, asked, session, run }: { causes: WaitCause[]; asked: st
   );
 }
 
-/** What a closed run left standing, as «Находки» filters it: major and above, still open or back again. */
-const LEFT: FindingFilter = { severity: [MAJOR_UP], state: [...FIX_STATES, "open", "undecided"] };
-
-/** What the run once read tells its lead: how many findings it left standing, and which that held its push are not
- * among them — closed since, of a lower severity, or no finding of the run (improve-1, design-4). */
-function readForLead(run: LoadedRun, held: readonly string[]): LeadRead {
-  const standing = (id: string) => run.findings.some((f) => f.id === id && countFindings([f], LEFT) > 0);
-  return { left: countFindings(run.findings, LEFT), heldApart: held.filter((id) => !standing(id)) };
-}
-
 /** «осталось 14 находок major и выше»: opens «Находки» filtered to them, the count the view then shows (rules/ui →
  * Conventions 7). */
 function LeftLink({ runKey, text }: { runKey: string; text: string }) {
@@ -242,7 +231,7 @@ export function runFacts(card: RunCard, now: number, { run = null, lost = false,
   const live = livenessShown(card, now, lost);
   const activity: Fact = { label: "Активность", outcome: true, glossary: LIVENESS_GLOSSARY, value: <Liveness live={live} lastWriteAt={card.lastWriteAt} now={now} /> };
   const folder: Fact = { label: "Папка прогона", value: <PathValue path={card.dir} /> };
-  const l = runLead(card, now, run && card.closed ? readForLead(run, card.outcome?.held ?? []) : {});
+  const l = runLead(card, now);
   const lead: LeadFact = {
     label: l.label,
     // the value's words sit on its label's baseline, the dot centred beside them (`StatusDot`'s alignment)

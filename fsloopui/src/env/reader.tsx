@@ -1,6 +1,6 @@
 // The environment's reader (surfaces/env.md → BLOCKS → Reader): what the open address is, outcome first (`ux 9`). Its
 // title in lg, then one fact list — for a dependency's copy what its state means with the step that clears it (the
-// state word is the status row's; of a part that works but is «устарел», the step alone), where a launch finds it, each
+// state word is the status row's; of a part that works but is «устарел» or «задвоен», the step alone), where a launch finds it, each
 // place a link to its copy, the open copy's path its own copy control, and the checks that failed; then the path where
 // no place says it, each link hop, the version where its status row no longer says it, what was masked; behind
 // «Подробнее» impeccable's program, where the version is recorded, what the folder holds, when it changed, what was
@@ -212,7 +212,7 @@ const stepCode = (body: string) => {
 /** «Состояние»: the state's dot, what the state means and the step that clears it — its word is the status row's
  * above, or «Установлены»'s (p2-assess-craft-env#craft-5) —, as running text, so a command the step names reads in
  * mono (craft-3; common.md → «An error names what failed and its way out»). Of a part that works, the step alone: the
- * status row has said there is a newer version (p4-review-critic-craft-2#craft-20). */
+ * status row has said what is wrong with it (p4-review-critic-craft-2#craft-20). */
 function StateValue({ dep, stepAlone }: { dep: EnvDep; stepAlone: boolean }) {
   const text = stepAlone ? dep.step : [stateMeaning(dep.state), dep.step].filter(Boolean).join(" · ");
   const said = <RunningText text={text ?? ""} measure={false} className="text-sm" renderCode={stepCode} />;
@@ -287,9 +287,11 @@ function outcomeRows(dep: EnvDep, context: PlaceContext): ReaderRow[] {
   const failed = dep.checks.filter((c) => !c.ok && !c.shownIn);
   // a failed check leads with the dot of what it holds up; on a copy still «установлен», the amber of «устарел»
   const tone = waits(dep.state) ? ENV_STATE[dep.state].tone : ENV_STATE.outdated.tone;
-  const stepAlone = dep.state === "outdated" && dep.step !== null;
+  // a part that works, though «устарел» or «задвоен»: its status row has said what is wrong
+  const works = dep.state === "outdated" || dep.state === "doubled";
+  const stepAlone = works && dep.step !== null;
   return [
-    { key: "state", holds: stepAlone || (dep.state !== "installed" && dep.state !== "outdated"), label: stepAlone ? FACT.step : FACT.state, outcome: true, value: <StateValue dep={dep} stepAlone={stepAlone} /> },
+    { key: "state", holds: stepAlone || (dep.state !== "installed" && !works), label: stepAlone ? FACT.step : FACT.state, outcome: true, value: <StateValue dep={dep} stepAlone={stepAlone} /> },
     {
       key: "places",
       holds: true,
