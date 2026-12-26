@@ -125,6 +125,17 @@ describe("tokens of a launch", () => {
     expect(tokens({ input: 2, output: 1, cacheWrite: 0, cacheRead: 0 }).compact).toBe("3 токена");
   });
 
+  test("p4-review-critic-craft-3#craft-37: a total of a billion and more steps up to «млрд», to two decimals", () => {
+    // tga a098a7d4's implementers: 1 164,4 million tokens over the run
+    const t = tokens({ input: 0, output: 0, cacheWrite: 0, cacheRead: 1_164_400_000 });
+    expect([t.compact, t.number]).toEqual(["1,16 млрд токенов", "1,16 млрд"]);
+    expect(words(t.compact)).toBe(3);
+    expect(tokens({ input: 0, output: 0, cacheWrite: 0, cacheRead: 2_000_000_000 }).number).toBe("2 млрд");
+    // a total that rounds to a thousand million is a billion, never «1000 млн»
+    expect(tokens({ input: 0, output: 0, cacheWrite: 0, cacheRead: 999_970_000 }).number).toBe("1 млрд");
+    expect(tokens({ input: 0, output: 0, cacheWrite: 0, cacheRead: 999_900_000 }).number).toBe("999,9 млн");
+  });
+
   test("p2-assess-critic-improve#improve-8 (5): a column under «Токены» reads the compact number alone — the noun is the header's", () => {
     const t = tokens({ input: 1200, output: 34_567, cacheWrite: 250_000, cacheRead: 1_000_000 });
     expect(t.number).toBe("1,3 млн");

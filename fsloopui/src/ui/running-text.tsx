@@ -2,7 +2,8 @@
 // journal entry and a goal keep their form — paragraphs, line breaks, bullet and numbered lists, headings, inline
 // code and bold — at the base step (15/24) with code in mono at the sm step (13/20), within the 75ch measure, so no
 // call site sets its size. A markdown table or a code block scrolls sideways in its own
-// bounded container. Ids become links only through the resolver the caller gives. The text is parsed into React
+// bounded container, its cut edge marked; a whole document (`measure="prose"`) holds its prose to the measure and
+// gives its tables the reader's width. Ids become links only through the resolver the caller gives. The text is parsed into React
 // elements, never into HTML: a tag in the text is shown as text. A view that searches the text passes the search's
 // hit painter (`highlight`), so its hits wear the table's one mark; punctuation right after inline code keeps to it.
 // A caller that draws a code span its own way — a convention's place as its copy button — does it through
@@ -20,8 +21,9 @@ export interface RunningTextProps {
   resolve?: Resolve;
   /** Renders a resolved link; a plain anchor by default (the app passes its router's link). */
   renderLink?: (href: string, children: ReactNode, token: string) => ReactNode;
-  /** Off where the container already caps the measure. */
-  measure?: boolean;
+  /** Off where the container already caps the measure; `prose` for a document read whole — each block of prose stops at
+   * the measure, a table is as wide as its content up to the container and wraps its cells before it scrolls. */
+  measure?: boolean | "prose";
   /** Paints the search's hits in a run of the text: the table's `Highlight`, the one hit painter (table #12). */
   highlight?: Paint;
   /** A code span the caller renders itself — a place as a copy button — given its text and the code element as
@@ -40,7 +42,8 @@ type Inline = string;
 type ListItem = { depth: number; lines: Inline[] };
 type Block =
   | { kind: "p"; lines: Inline[] }
-  | { kind: "h"; level: 3 | 4; text: Inline }
+  /** `level` — the element it is drawn as; `depth` — the `#`s it was written with. */
+  | { kind: "h"; level: 3 | 4; depth: number; text: Inline }
   | { kind: "ul" | "ol"; start: number; items: ListItem[] }
   | { kind: "table"; head: Inline[]; rows: Inline[][] }
   | { kind: "code"; text: string };
@@ -88,7 +91,7 @@ export function parseBlocks(text: string): Block[] {
     }
     const heading = HEADING.exec(line);
     if (heading) {
-      blocks.push({ kind: "h", level: heading[1].length <= 2 ? 3 : 4, text: heading[2].trim() });
+      blocks.push({ kind: "h", level: heading[1].length <= 2 ? 3 : 4, depth: heading[1].length, text: heading[2].trim() });
       i++;
       continue;
     }
@@ -200,22 +203,44 @@ function Lines({ lines, ...rest }: { lines: string[] } & InlineOpts) {
 
 const INDENT = ["", "ml-5", "ml-10", "ml-15"];
 
+/** Each table's name for a screen reader, by its block: the heading it stands under («Таблица «Расход»»), numbered from
+ * the second under the same words, so no two regions of a text are alike (craft-43). */
+function tableNames(blocks: readonly Block[]): ReadonlyMap<Block, string> {
+  const names = new Map<Block, string>();
+  const seen = new Map<string, number>();
+  let above = "";
+  for (const block of blocks) {
+    if (block.kind === "h") above = block.text.replace(/`|\*\*/g, "");
+    if (block.kind !== "table") continue;
+    const n = (seen.get(above) ?? 0) + 1;
+    seen.set(above, n);
+    names.set(block, ["Таблица", n > 1 && n, above && `«${above}»`].filter(Boolean).join(" "));
+  }
+  return names;
+}
+
+/** A cell longer than this is a sentence: its column of a fitted table keeps a readable least width (192 px). */
+const SENTENCE = 32;
+
 /** A markdown table in its own bordered box that scrolls sideways; while the table runs past the box's right edge, the
- * shared cue marks that edge (craft-14) — so a cut column reads as more to scroll, not as the table's end. */
-function TableBlock({ head, rows, inline }: Omit<Extract<Block, { kind: "table" }>, "kind"> & { inline: InlineOpts }) {
+ * shared cue marks that edge (craft-14) — so a cut column reads as more to scroll, not as the table's end. `fitted` — in
+ * a document the box is as wide as the table's content up to the reader's width, and the cells wrap to fit it: the
+ * table scrolls only once its columns are at their least (craft-25). */
+function TableBlock({ name, head, rows, inline, fitted }: Omit<Extract<Block, { kind: "table" }>, "kind"> & { name: string; inline: InlineOpts; fitted: boolean }) {
+  const sentences = (k: number) => fitted && rows.some((row) => (row[k]?.length ?? 0) > SENTENCE);
   return (
     <ScrollBox
-      label="Таблица"
+      label={name}
       cue={["end"]}
       cueClassName="rounded-md"
-      frameClassName="max-w-full"
+      frameClassName={cn("max-w-full", fitted && "w-fit")}
       className="max-w-full overflow-x-auto rounded-md border [scrollbar-gutter:stable]"
-      inner={<table className="w-max min-w-full border-collapse text-sm" />}
+      inner={<table className={cn("border-collapse text-sm", fitted ? "w-full" : "w-max min-w-full")} />}
     >
           <thead>
             <tr>
               {head.map((cell, k) => (
-                <th key={k} scope="col" className="border-b px-2 py-1.5 text-left align-bottom text-xs font-normal text-muted-foreground">
+                <th key={k} scope="col" className={cn("border-b px-2 py-1.5 text-left align-bottom text-xs font-normal text-muted-foreground", sentences(k) && "min-w-48")}>
                   <Inline text={cell} {...inline} />
                 </th>
               ))}
@@ -239,23 +264,26 @@ function TableBlock({ head, rows, inline }: Omit<Extract<Block, { kind: "table" 
 export function RunningText({ text, resolve, renderLink = defaultLink, measure = true, highlight = plainText, renderCode, className }: RunningTextProps) {
   const blocks = parseBlocks(text ?? "");
   const inline: InlineOpts = { resolve, renderLink, paint: highlight, renderCode };
+  const names = tableNames(blocks);
+  const fitted = measure === "prose";
+  const prose = fitted && "max-w-measure";
   return (
-    <div data-slot="running-text" className={cn("flex min-w-0 flex-col gap-2 text-base break-words", measure && "max-w-measure", className)}>
+    <div data-slot="running-text" className={cn("flex min-w-0 flex-col gap-2 text-base break-words", measure === true && "max-w-measure", className)}>
       {blocks.map((block, n) => {
         switch (block.kind) {
           case "p":
             return (
-              <p key={n} className="m-0">
+              <p key={n} className={cn("m-0", prose)}>
                 <Lines lines={block.lines} {...inline} />
               </p>
             );
           case "h":
             return block.level === 3 ? (
-              <h3 key={n} className="m-0 mt-2 text-base font-semibold first:mt-0">
+              <h3 key={n} className={cn("m-0 mt-2 text-base font-semibold first:mt-0", prose)}>
                 <Inline text={block.text} {...inline} />
               </h3>
             ) : (
-              <h4 key={n} className="m-0 mt-1 text-base font-semibold text-ink-2 first:mt-0">
+              <h4 key={n} className={cn("m-0 mt-1 text-base font-semibold text-ink-2 first:mt-0", prose)}>
                 <Inline text={block.text} {...inline} />
               </h4>
             );
@@ -263,7 +291,7 @@ export function RunningText({ text, resolve, renderLink = defaultLink, measure =
           case "ol": {
             const List = block.kind;
             return (
-              <List key={n} start={block.kind === "ol" && block.start !== 1 ? block.start : undefined} className={cn("m-0 flex flex-col gap-1 pl-5", block.kind === "ul" ? "list-disc" : "list-decimal")}>
+              <List key={n} start={block.kind === "ol" && block.start !== 1 ? block.start : undefined} className={cn("m-0 flex flex-col gap-1 pl-5", block.kind === "ul" ? "list-disc" : "list-decimal", prose)}>
                 {block.items.map((item, k) => (
                   <li key={k} className={cn("pl-0.5 marker:text-muted-foreground", INDENT[Math.min(item.depth, 3)])}>
                     <Lines lines={item.lines} {...inline} />
@@ -273,10 +301,10 @@ export function RunningText({ text, resolve, renderLink = defaultLink, measure =
             );
           }
           case "table":
-            return <TableBlock key={n} head={block.head} rows={block.rows} inline={inline} />;
+            return <TableBlock key={n} name={names.get(block) ?? ""} head={block.head} rows={block.rows} inline={inline} fitted={fitted} />;
           case "code":
             return (
-              <ScrollBox key={n} tag="pre" slot="code-block" frameClassName="max-w-full" className="m-0 max-w-full overflow-x-auto rounded-md bg-code px-3 py-2 font-mono text-sm [scrollbar-gutter:stable]" inner={<code className="block w-max min-w-full" />}>
+              <ScrollBox key={n} tag="pre" slot="code-block" cue={["end"]} cueClassName="rounded-md" frameClassName={cn("max-w-full", prose)} className="m-0 max-w-full overflow-x-auto rounded-md bg-code px-3 py-2 font-mono text-sm [scrollbar-gutter:stable]" inner={<code className="block w-max min-w-full" />}>
                 {block.text}
               </ScrollBox>
             );

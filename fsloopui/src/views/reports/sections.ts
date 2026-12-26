@@ -6,7 +6,7 @@
 // the empty ones out of the strip (p3-assess craft-5). Agent kinds, launch states and severity words come from
 // shared/states.ts, never from here.
 import type { Finding, Launch, RunBar } from "../../../shared/model.ts";
-import { FINDING_STATUS, SEVERITY, type FindingStatus, type Severity } from "../../../shared/states.ts";
+import { agentKind, FINDING_STATUS, NOT_RECORDED, SEVERITY, STAGE_WORDS, type FindingStatus, type Severity } from "../../../shared/states.ts";
 import { count, num, plural, type Forms } from "../../../shared/text.ts";
 import { glossaryFrom, type GlossaryEntry } from "@/ui";
 import { DONE_STATES, FIX_STATES } from "@/finding/facets.ts";
@@ -332,6 +332,8 @@ export interface Outcome {
   fixed: number;
   /** The other decisions, each with its count, only those present. */
   other: OtherCount[];
+  /** The critical and major among those other decisions, critical first. */
+  unfixedSevere: SeverityCount[];
 }
 
 /** Every finding in exactly one of the three: standing, fixed, or decided otherwise. */
@@ -340,6 +342,7 @@ export function outcomeOf(findings: readonly Pick<Finding, "severity" | "effecti
     standing: severityCounts(findings.filter(isStanding)),
     fixed: findings.filter(isFixed).length,
     other: OTHER.map((status) => ({ status, n: findings.filter((f) => f.effectiveStatus === status).length })).filter((c) => c.n > 0),
+    unfixedSevere: severityCounts(findings.filter((f) => OTHER.some((status) => status === f.effectiveStatus))).filter((c) => c.severity === "critical" || c.severity === "major"),
   };
 }
 
@@ -347,10 +350,12 @@ export function outcomeOf(findings: readonly Pick<Finding, "severity" | "effecti
 export const otherText = (other: readonly OtherCount[]): string => other.map((c) => count(c.n, OTHER_FORMS[c.status])).join(" · ");
 
 /** What the run decided not to fix: «не исправляются 9 кандидатов, 1 дубликат» — the decisions under the one verb,
- * joined by commas. */
-export function unfixedText(other: readonly OtherCount[]): string {
+ * joined by commas —, then how many of them are critical or major, where any is: «…, из них 5 critical» (craft-29);
+ * the severity alone of a single one. */
+export function unfixedText({ other, unfixedSevere }: Pick<Outcome, "other" | "unfixedSevere">): string {
   const n = other.reduce((sum, c) => sum + c.n, 0);
-  return `${plural(n, UNFIXED)} ${other.map((c) => count(c.n, OTHER_FORMS[c.status])).join(", ")}`;
+  const severe = n === 1 ? unfixedSevere.map((c) => SEVERITY[c.severity].compact).join("") : unfixedSevere.map((c) => severityText([c])).join(" и ");
+  return [`${plural(n, UNFIXED)} ${other.map((c) => count(c.n, OTHER_FORMS[c.status])).join(", ")}`, ...(severe ? [n === 1 ? severe : `из них ${severe}`] : [])].join(", ");
 }
 
 /** A report's outcome in one line (the rail, the narrow view's picker): «осталось 1 critical · 2 major · исправлено 15
@@ -401,7 +406,7 @@ export function scoresGlossary(bar: RunBar | null): GlossaryEntry[] {
     { value: SCORE_WORDS.audit, meaning: "техническая проверка интерфейса инструментом impeccable, из 20" },
     { value: SCORE_WORDS.critique, meaning: "удобство интерфейса по 10 эвристикам impeccable, из 40" },
     { value: BAR_WORD, meaning: `${whose}: ${SCORE_WORDS.audit} от ${f.audit}, ${SCORE_WORDS.critique} от ${f.critique}` },
-    { value: "8 → 9", meaning: "баллы раздела на каждом этапе прогона, в порядке этапов" },
+    { value: "8 → 9", meaning: "как баллы раздела менялись за прогон, по порядку этапов" },
     ...lensGlossary("craft"),
   ];
 }
@@ -411,7 +416,20 @@ export function scoresGlossary(bar: RunBar | null): GlossaryEntry[] {
 export const SPEND_TITLE = "Расход токенов";
 export const SPEND_NONE = "в записях запусков прогона нет токенов";
 export const SURFACE_NOUN: Forms = ["раздел", "раздела", "разделов"];
-export const OVERVIEW_EMPTY = "Критики дизайна не ставили баллов разделам интерфейса в этом прогоне — выберите отчёт в списке отчётов.";
+/** The overview with no surface scored, one sentence: why — on an open run the scores are still to come (craft-44) —, then
+ * the way on, the run's final report first where it has one (craft-28): its words before the link to it, the link's
+ * own, the words after. */
+export function overviewEmpty({ closed, final }: { closed: boolean; final: boolean }): readonly [before: string, link: string, after: string] {
+  const why = closed ? "Критики дизайна не ставили баллов разделам интерфейса в этом прогоне" : "Баллов разделам интерфейса пока нет";
+  const pick = "выберите отчёт в списке отчётов.";
+  return final ? [`${why} — откройте `, "итоговый отчёт прогона", ` или ${pick}`] : [`${why} — ${pick}`, "", ""];
+}
+/** An agent whose kind word is a stage's word too: «карта» is the stage's sum, «агент карты» the agent's (craft-31). */
+const SPEND_AGENT: Readonly<Record<string, string>> = { [STAGE_WORDS.map]: "агент карты", [STAGE_WORDS.spike]: "агент разведки" };
+/** The kinds the shared map names; any other is an agent's own name, as written. */
+const NAMED_KINDS: ReadonlySet<string> = new Set([NOT_RECORDED, ...["fsloop-critic", "fsloop-implement", "spike-researcher", "fsloop-map"].map((agent) => agentKind({ agent, description: null }))]);
+/** A «По агентам» row's label; `written` — the agent's own name, which reads in mono (craft-36). */
+export const spendAgent = (kind: string): { label: string; written: boolean } => ({ label: SPEND_AGENT[kind] ?? kind, written: !NAMED_KINDS.has(kind) });
 export const OVERVIEW_LIST = "Разделы интерфейса";
 
 /** The lead's parts: the glossary term, the bar by its one word, «планка», whoever set it — the glossary on «Баллы» says
@@ -424,8 +442,7 @@ export function overviewLead(bar: RunBar | null): readonly [string, string, stri
 }
 
 /** The two groups' headings: what leads, and the rest — each its set and nothing more. The order inside a group
- * (`rankSurfaces`: critical and major still standing, then the combined gap to the bar) is not a column, so the
- * heading promises none (p3 craft-3). `below` — the leading group of a closed run with nothing standing, whose list has
+ * (`rankSurfaces`) is the columns' own, so the heading says none (p3 craft-3, craft-33). `below` — the leading group of a closed run with nothing standing, whose list has
  * no «Осталось» column: the heading says once what every row's «0» did (p3-assess craft-4). */
 export const GROUP_WORDS = {
   attention: "Ниже планки или остались critical и major",
@@ -438,8 +455,11 @@ export const GROUP_WORDS = {
  * report's, one click away, and the rail's line beside it (craft-2). */
 export const COLUMN_WORDS = { surface: "Раздел", open: `${labelOf(OUTCOME_WORDS.standing)} critical и major`, audit: "Аудит из 20", critique: "Критика из 40" } as const;
 
-/** «1 resolved · 1 partial · 0 unresolved». */
-export const verdictText = (c: Record<VerdictWord, number>): string => VERDICT_WORDS.map((w) => `${num(c[w])} ${w}`).join(" · ");
+/** «35 resolved · 5 partial» — a zero is left out (craft-32); «без вердиктов» where the report holds none. */
+export const verdictText = (c: Record<VerdictWord, number>): string =>
+  VERDICT_WORDS.filter((w) => c[w] > 0)
+    .map((w) => `${num(c[w])} ${w}`)
+    .join(" · ") || "без вердиктов";
 
 /** An implementer's RESULT as written: «done», «partial», «blocked». */
 export const resultOf = (l: Pick<Launch, "sections">): string | null => (filled(l.sections.RESULT?.value) ? l.sections.RESULT.value.trim() : null);

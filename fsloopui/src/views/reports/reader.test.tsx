@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReportsView } from "./index.tsx";
 import { reportPath, SEVERITY_PREF } from "./reader.tsx";
-import { bySeverity, DECIDED_GLOSSARY, scoresGlossary, lensGlossary, reportFindings, reportTabs, severityCounts, shownParts, uncounted, unfixedText, unparsedText, verdictCounts } from "./sections.ts";
+import { bySeverity, DECIDED_GLOSSARY, outcomeOf, scoresGlossary, lensGlossary, reportFindings, reportTabs, severityCounts, shownParts, uncounted, unfixedText, unparsedText, verdictCounts, verdictText } from "./sections.ts";
 import { fixtureApp, handlerReport, keyOf, loadedRun, renderOver, type FetchReport } from "./testing.tsx";
 
 const N = 40;
@@ -119,9 +119,14 @@ describe("a critic's report", () => {
     const user = userEvent.setup({ delay: null });
     // the fixture's «critic craft» of pass 1: 30 findings, every third kept as an idea (5 of them critical), the rest fixed
     open("p1-review-critic-craft");
-    expect(factRows()).toEqual([["Исправлено", "20 из 30 находок · не исправляются 10 кандидатов"]]);
-    expect(unfixedText([{ status: "candidate", n: 9 }, { status: "duplicate", n: 1 }])).toBe("не исправляются 9 кандидатов, 1 дубликат");
-    expect(unfixedText([{ status: "declined", n: 1 }])).toBe("не исправляется 1 отклонена");
+    // p4-review-critic-craft-3#craft-29: critical and major among the unfixed are said, minor is not
+    expect(factRows()).toEqual([["Исправлено", "20 из 30 находок · не исправляются 10 кандидатов, из них 5 critical"]]);
+    const unfixed = (rows: [Finding["severity"], Finding["effectiveStatus"]][]) => unfixedText(outcomeOf(rows.map(([severity, effectiveStatus]) => ({ severity, effectiveStatus }))));
+    const many = (n: number, severity: Finding["severity"], status: Finding["effectiveStatus"]) => Array.from({ length: n }, () => [severity, status] as [Finding["severity"], Finding["effectiveStatus"]]);
+    expect(unfixed([...many(9, "minor", "candidate"), ...many(1, "minor", "duplicate")])).toBe("не исправляются 9 кандидатов, 1 дубликат");
+    expect(unfixed([...many(7, "minor", "candidate"), ...many(2, "critical", "candidate"), ...many(3, "major", "declined"), ...many(4, "critical", "fixed")])).toBe("не исправляются 9 кандидатов, 3 отклонены, из них 2 critical и 3 major");
+    expect(unfixed(many(1, "minor", "declined"))).toBe("не исправляется 1 отклонена");
+    expect(unfixed(many(1, "major", "candidate"))).toBe("не исправляется 1 кандидат, major");
     await user.hover(within(reader()).getByRole("button", { name: "Исправлено" }));
     await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("кандидат — Находка остаётся в отчёте как идея: прогон её не исправляет."));
     // every word the value can hold, the map's own, within the glossary's bounds
@@ -522,7 +527,7 @@ describe("a critic's report", () => {
       "аудит — техническая проверка интерфейса инструментом impeccable, из 20",
       "критика — удобство интерфейса по 10 эвристикам impeccable, из 40",
       "планка — нижняя граница «отлично» у impeccable: аудит от 18, критика от 36",
-      "8 → 9 — баллы раздела на каждом этапе прогона, в порядке этапов",
+      "8 → 9 — как баллы раздела менялись за прогон, по порядку этапов",
       "craft — интерфейс раздела: критика и аудит по кадру и коду",
     ]);
     // code-48: a run that records its own bar is read against it, and the glossary says whose it is
@@ -591,7 +596,12 @@ describe("a critic's report", () => {
 
   test("a verdict critic: resolved / partial / unresolved as its outcome; ids in its text are links", () => {
     open("p1-verdict-critic-code-verdict", { tab: "verdict" });
-    expect(factRows()[0]).toEqual(["Вердикты", "1 resolved · 1 partial · 0 unresolved"]);
+    expect(factRows()[0]).toEqual(["Вердикты", "1 resolved · 1 partial"]);
+    // p4-review-critic-craft-3#craft-32: tga a098a7d4's «verdict craft integrate» — the zeros are left out
+    expect(verdictText({ resolved: 12, partial: 0, unresolved: 0 })).toBe("12 resolved");
+    expect(verdictText({ resolved: 35, partial: 5, unresolved: 2 })).toBe("35 resolved · 5 partial · 2 unresolved");
+    // a verdict launch whose lines none was read as a verdict says so, never an empty value
+    expect(verdictText({ resolved: 0, partial: 0, unresolved: 0 })).toBe("без вердиктов");
     const panel = within(reader()).getByRole("tabpanel");
     expect(panel.querySelector("[data-slot=section-lead]")).toHaveTextContent(/^Исправлена ли каждая находка прошлого прохода: resolved — да, partial — отчасти, unresolved — нет\.$/);
     expect(within(panel).getByRole("link", { name: "p1-review-critic-code#code-1" })).toHaveAttribute("href", runPath(KEY, { view: "findings", finding: "p1-review-critic-code#code-1" }));
@@ -770,10 +780,15 @@ describe("other kinds", () => {
     expect(tabNames()).toEqual([]);
     const file = await loadedFile();
     expect(within(file).getByRole("heading", { name: "1. Functions" })).toBeInTheDocument();
-    const tables = within(file).getAllByRole("region", { name: "Таблица" });
+    const tables = within(file).getAllByRole("region", { name: /^Таблица/ });
     expect(tables).toHaveLength(8);
+    // p4-review-critic-craft-3#craft-43: each by its heading, no two alike
+    expect(new Set(tables.map((t) => t.getAttribute("aria-label"))).size).toBe(8);
+    expect(tables[0]).toHaveAccessibleName(/^Таблица «.+»$/);
     for (const t of tables) expect(t).toHaveClass("overflow-x-auto", "max-w-full", "border", "[scrollbar-gutter:stable]");
-    expect(file.querySelector("[data-slot=running-text]")).toHaveClass("max-w-measure");
+    // p4-review-critic-craft-3#craft-25: the prose keeps the measure, the tables have the reader's width
+    expect(file.querySelector("[data-slot=running-text]")).not.toHaveClass("max-w-measure");
+    expect(within(file).getByRole("heading", { name: "1. Functions" })).toHaveClass("max-w-measure");
     // its unread lines, if any, are in the text below, not on a tab that is not there
     expect(unparsedText(3, { inline: true })).toBe("3 строки не разобраны — они в тексте отчёта ниже");
   });
@@ -807,14 +822,37 @@ describe("cand-6 (p1 review): moving between reports, the file's outline, a retr
     expect(at(view.probe)).toBe("p1-map-map");
   });
 
-  test("cand-6, p2-verdict-critic-craft-verdict-3#craft-1: a long «Файл отчёта» opens with its outline — each heading a button that brings it into view in the reader's own scroller, under the sticky strip, nothing above it moving", async () => {
+  test("p4-review-critic-craft-3#craft-38, craft-39: under the parts strip the file's outline scrolls away and a jump clears the strip's 40 px; the file's own title is no item of it", async () => {
+    const user = userEvent.setup({ delay: null });
+    const text = ["# craft accounts", "", "## Находки", "", "one", "", "## Идеи", "", "two", "", "## План правок", "", "three"].join("\n");
+    const box = () => document.querySelector("[data-slot=report-reader-scroll]") as HTMLElement;
+    const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const top = this.dataset.slot === "report-reader-scroll" ? 100 : this.textContent === "План правок" && this.tagName === "H3" ? 1300 - box().scrollTop : 0;
+      return { top, bottom: top + 20, left: 0, right: 0, width: 0, height: 20, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      renderOver(fx, run, runPath(KEY, { view: "reports", report: "p1-map-craft-accounts", tab: "file" }), ReportsView, { fetchReport: async () => new Response(text) });
+      await loadedFile();
+      const outline = within(reader()).getByRole("navigation", { name: "Содержание отчёта" });
+      expect(within(outline).getAllByRole("button").map((b) => b.textContent)).toEqual(["Находки", "Идеи", "План правок"]);
+      expect(outline).not.toHaveClass("sticky");
+      await user.click(within(outline).getByRole("button", { name: "План правок" }));
+      expect(box().scrollTop).toBe(1300 - 100 - 48);
+    } finally {
+      rects.mockRestore();
+    }
+  });
+
+  test("cand-6, p2-verdict-critic-craft-verdict-3#craft-1, p4-review-critic-craft-3#craft-39, craft-40: a file read with no parts strip pins its outline to the reader's top — each heading a button that brings it right under the outline in the reader's own scroller, nothing above it moving, and takes the focus with it", async () => {
     const user = userEvent.setup({ delay: null });
     const into = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
     const box = () => document.querySelector("[data-slot=report-reader-scroll]") as HTMLElement;
-    // jsdom lays nothing out: the reader's box stands 100 px down; «3. Parser gaps» 1 300 px into its text
+    // jsdom lays nothing out: the reader's box stands 100 px down, the outline 64 px high; «3. Parser gaps» 1 300 px
+    // into its text
     const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       const top = this.dataset.slot === "report-reader-scroll" ? 100 : this.textContent === "3. Parser gaps" && /^H[34]$/.test(this.tagName) ? 1300 - box().scrollTop : 0;
-      return { top, bottom: top + 20, left: 0, right: 0, width: 0, height: 20, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+      const height = this.dataset.slot === "report-outline" ? 64 : 20;
+      return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
     });
     try {
       open("p1-map-map");
@@ -823,10 +861,18 @@ describe("cand-6 (p1 review): moving between reports, the file's outline, a retr
       const items = within(outline).getAllByRole("button");
       expect(items.map((b) => b.textContent)).toEqual(["1. Functions", "2. Server", "3. Parser gaps", "4. fsl.mjs computes", "5. Production shape", "6. Building blocks", "7. Tokens", "8. Components"]);
       await user.click(items[2]);
-      // 48 px under the reader's top — the 40 px sticky strip and 8 px: 1 300 − 100 − 48
-      expect(box().scrollTop).toBe(1152);
+      // under the pinned outline's own 64 px, 8 px clear — no strip is drawn, so no room is kept for one: 1 300 − 100 − 72
+      expect(box().scrollTop).toBe(1128);
       expect((document.querySelector("[data-slot=view-body]") as HTMLElement).scrollTop).toBe(0);
       expect(into).not.toHaveBeenCalled();
+      // the next Tab goes on from the heading, not back to the outline (WCAG 2.4.3)
+      const heading = within(reader()).getByRole("heading", { name: "3. Parser gaps" });
+      expect(heading).toHaveFocus();
+      expect(heading).toHaveAttribute("tabindex", "-1");
+      await applyStylesheet();
+      expect([getComputedStyle(outline).position, getComputedStyle(outline).top]).toEqual(["sticky", "0px"]);
+      // 20 px lines on a 24 px pitch (WCAG 2.5.8)
+      expect(getComputedStyle(outline.querySelector("ol") as HTMLElement).rowGap).toBe("4px");
     } finally {
       rects.mockRestore();
       into.mockRestore();
@@ -889,7 +935,7 @@ describe("«Файл отчёта»", () => {
     expect(new TextEncoder().encode(text).length).toBeGreaterThan(59_000);
     renderOver(fx, run, runPath(KEY, { view: "reports", report: "p1-map-map" }), ReportsView, { fetchReport: async () => new Response(text) });
     const file = await loadedFile();
-    expect(within(file).getByRole("region", { name: "Таблица" }).querySelectorAll("tbody tr")).toHaveLength(520);
+    expect(within(file).getByRole("region", { name: "Таблица «Map»" }).querySelectorAll("tbody tr")).toHaveLength(520);
     expect(file).toHaveTextContent("The last line of the map.");
     // one heading is no outline
     expect(within(reader()).queryByRole("navigation", { name: "Содержание отчёта" })).toBeNull();

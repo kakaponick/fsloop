@@ -8,7 +8,7 @@ import { agentKind, launchState, launchTook, stageOf, type Severity, type Tone }
 import { ago, count, mskDateTime, NOUNS, num } from "../../../shared/text.ts";
 import type { FilterDef, SearchDef } from "@/table";
 import { ofTotal } from "@/table/status-bar.tsx";
-import { FINAL_REPORT_TITLE, isStanding, lensOf, outcomeOf, outcomeText, reportFindings, reportKind, resultOf, scoreBar, underBar, verdictCounts, verdictText, writtenText, type OtherCount, type ScoreScale } from "./sections.ts";
+import { FINAL_REPORT_TITLE, isStanding, lensOf, outcomeOf, outcomeText, reportFindings, reportKind, resultOf, underBar, verdictCounts, verdictText, writtenText, type OtherCount, type ScoreScale } from "./sections.ts";
 
 export { isFixed, isStanding, STANDING } from "./sections.ts";
 
@@ -151,16 +151,22 @@ export function sharedResultText(shared: { result: string; n: number } | null, t
 
 /** The narrow view's «Отчёт» option for an item: what the rail shows of it — the description, its stage heading and
  * its state line (cand-4: the picker stands in for the rail, so it recalls nothing the rail shows). */
-export function pickerLabel(item: RailItem, state: ItemState): string {
-  const title = groupTitle(item.stage);
+export function pickerLabel(item: RailItem, state: ItemState, onePass = false): string {
+  const title = groupTitle(item.stage, onePass);
   return `${item.description} · ${title.word}${title.pass ? `, ${title.pass}` : ""} · ${state.text}`;
 }
 
-/** A group's heading: the stage word, «проход k» — «ревью», «проход 2»; a launch with no stage — «этап не записан». */
-export function groupTitle(stage: string | null): { word: string; pass: string | null } {
+/** A closed run that made one pass: «проход 1» on every stage tells nothing (craft-26), as «Проход» in «Юниты». */
+export function madeOnePass(run: Pick<Run, "closed" | "launches">): boolean {
+  return run.closed === true && new Set(run.launches.map((l) => stageOf(l.stage).pass).filter((p) => p !== null)).size <= 1;
+}
+
+/** A group's heading: the stage word, «проход k» — «ревью», «проход 2» —, the word alone on a closed run of one pass; a
+ * launch with no stage — «этап не записан». */
+export function groupTitle(stage: string | null, onePass = false): { word: string; pass: string | null } {
   if (!stage) return { word: "этап не записан", pass: null };
   const s = stageOf(stage);
-  return { word: s.compact, pass: s.pass === null ? null : `проход ${s.pass}` };
+  return { word: s.compact, pass: s.pass === null || onePass ? null : `проход ${s.pass}` };
 }
 
 // ── an item's state line ─────────────────────────────────────────────────────────────────────
@@ -278,16 +284,22 @@ export interface SurfaceLine {
   below: boolean;
 }
 
-/** How a surface stood at its latest judged stage: the mean of its audit and critique as shares of their scales;
- * null when no stage scored it. */
-function standing(scores: readonly SurfaceScore[]): number | null {
+/** A surface's latest score of one scale as a share of it, so a critique of 32 ranks among critiques of 40; a surface no
+ * stage scored comes after every scored one. */
+function latestShare(scores: readonly SurfaceScore[], which: ScoreScale): number {
   const last = scores.at(-1);
-  if (!last) return null;
-  const shares = [
-    last.audit !== null && last.auditMax ? last.audit / last.auditMax : null,
-    last.critique !== null && last.critiqueMax ? last.critique / last.critiqueMax : null,
-  ].filter((x): x is number => x !== null);
-  return shares.length ? shares.reduce((a, b) => a + b, 0) / shares.length : null;
+  const [value, max] = which === "audit" ? [last?.audit, last?.auditMax] : [last?.critique, last?.critiqueMax];
+  return value !== null && value !== undefined && max ? value / max : Number.POSITIVE_INFINITY;
+}
+
+/** The score a scale stood at when the run first judged the surface, where the latest differs from it — «23» of
+ * «23 → 28» (craft-34); null where it did not move, or the two were scored on different scales. */
+export function movedFrom(scores: readonly SurfaceScore[], which: ScoreScale): number | null {
+  const of = (s: SurfaceScore) => (which === "audit" ? { value: s.audit, max: s.auditMax } : { value: s.critique, max: s.critiqueMax });
+  const last = scores.length ? of(scores[scores.length - 1]) : null;
+  const first = scores.map(of).find((s) => s.value !== null);
+  if (!last || last.value === null || !first || first.max !== last.max || first.value === last.value) return null;
+  return first.value;
 }
 
 function belowBar(scores: readonly SurfaceScore[], bar: RunBar | null): boolean {
@@ -295,23 +307,12 @@ function belowBar(scores: readonly SurfaceScore[], bar: RunBar | null): boolean 
   return Boolean(last && (underBar("audit", last.audit, last.auditMax, bar) || underBar("critique", last.critique, last.critiqueMax, bar)));
 }
 
-/** How far a surface's latest scores stand under the bar: each scale's shortfall as a share of that scale, summed; 0 at
- * or over the bar; null when no stage scored it (cand-3: with every surface under the bar, the gap still ranks them). */
-function gapToBar(scores: readonly SurfaceScore[], bar: RunBar | null): number | null {
-  const last = scores.at(-1);
-  if (!last) return null;
-  const short = (which: ScoreScale, value: number | null, max: number | null) => (value === null || !max ? null : Math.max(0, scoreBar(bar, which, max) - value) / max);
-  const parts = [short("audit", last.audit, last.auditMax), short("critique", last.critique, last.critiqueMax)].filter((x): x is number => x !== null);
-  // rounded, so two equal gaps compare equal whatever order the floating point summed them in
-  return parts.length ? Math.round(parts.reduce((a, b) => a + b, 0) * 1e6) / 1e6 : null;
-}
-
-/** The surfaces ranked by the critical + major findings still standing, most first; equal ones by how far their latest
- * scores stand under the bar, the widest gap first (cand-3), then by their latest score, the lower first; a surface no
- * stage scored after them; then by key. `bar` — the run's own (code-48). */
+/** The surfaces ranked as the list's columns read (craft-33): by the critical + major findings still standing, most
+ * first; equal ones by their latest critique, the lower first, then by their latest audit; a surface no stage scored
+ * after them; then by key. `bar` — the run's own (code-48). */
 export function rankSurfaces(surfaces: readonly Surface[], findings: readonly Pick<Finding, "surface" | "severity" | "effectiveStatus">[], bar: RunBar | null): SurfaceLine[] {
-  const gap = (s: SurfaceLine) => gapToBar(s.scores, bar) ?? Number.NEGATIVE_INFINITY;
-  const rank = (s: SurfaceLine) => standing(s.scores) ?? Number.POSITIVE_INFINITY;
+  // two surfaces with no score are equal: Infinity less Infinity is no order
+  const by = (which: ScoreScale) => (a: SurfaceLine, b: SurfaceLine) => latestShare(a.scores, which) - latestShare(b.scores, which) || 0;
   return surfaces
     .map((s) => {
       const own = findings.filter((f) => f.surface === s.key && (f.severity === "critical" || f.severity === "major"));
@@ -328,7 +329,7 @@ export function rankSurfaces(surfaces: readonly Surface[], findings: readonly Pi
         below: belowBar(s.scores, bar),
       };
     })
-    .sort((a, b) => b.critical + b.major - (a.critical + a.major) || b.critical - a.critical || gap(b) - gap(a) || rank(a) - rank(b) || a.key.localeCompare(b.key));
+    .sort((a, b) => b.critical + b.major - (a.critical + a.major) || b.critical - a.critical || by("critique")(a, b) || by("audit")(a, b) || a.key.localeCompare(b.key));
 }
 
 export interface OverviewGroup {

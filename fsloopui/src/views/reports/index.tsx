@@ -12,14 +12,14 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { FINAL_REPORT } from "../../../shared/model.ts";
 import { NOUNS } from "../../../shared/text.ts";
 import { cn } from "@/lib/utils";
-import { CountCombobox, EmptyState, emptyWhen, focusListStop, GROUP_HEADING, HeldStrip, MissingLine, ScrollBox, SCROLLER, VIEW_FRAME, type HeldNoun } from "@/ui";
+import { CountCombobox, EmptyState, emptyWhen, focusListStop, GROUP_HEADING, HeldStrip, MissingLine, SCROLLER, VIEW_FRAME, type HeldNoun } from "@/ui";
 import { AdaptiveToolbar, FilterControl, filterSummary, pushHistory, runQuery, SearchBox, StatusBar, useRunView, useTableView, type FilterDef, type ToolbarItem } from "@/table";
 import { useNow } from "../../app/clock.tsx";
 import { useUpdatedAt } from "../../app/live.tsx";
 import { isoOf } from "../../app/time.ts";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
-import { filtersFor, groupsOf, heldItems, itemState, pickerLabel, placeItems, railItems, REPORTS_VIEW, resolveItem, SEARCH, type RailItem } from "./model.ts";
+import { filtersFor, groupsOf, heldItems, itemState, madeOnePass, pickerLabel, placeItems, railItems, REPORTS_VIEW, resolveItem, SEARCH, type RailItem } from "./model.ts";
 import { Overview } from "./overview.tsx";
 import { Rail, RAIL_LABEL } from "./rail.tsx";
 import { Reader, reportPath } from "./reader.tsx";
@@ -54,6 +54,8 @@ function Reports({ run }: { run: LoadedRun }) {
   const items = useMemo(() => railItems(run), [run]);
   const [held, setHeld] = useState(() => placeItems(items));
   const { shown, fresh, moved } = heldItems(held, items);
+  // taken once, as the view opens: a run that closes under the reader rewrites no heading (Strict 1)
+  const [onePass] = useState(() => madeOnePass(run));
 
   // ── the filters, over the placed rail ──────────────────────────────────────────────────────────
   const filters = useMemo(() => filtersFor(items), [items]);
@@ -109,6 +111,15 @@ function Reports({ run }: { run: LoadedRun }) {
   const reader = useRef<HTMLDivElement>(null);
   const place = `${run.key}|${address ?? ""}|${tab ?? ""}`;
   const lastReport = useRef(address);
+  /** A place Back returns to (`to`) that the box cannot reach while the report's file is still read, and the offset the
+   * browser stopped at instead (`at`): once the file is drawn the place is taken again (craft-27). Any other offset is
+   * the operator's own scroll, which ends it. */
+  const returning = useRef<{ to: number; at: number } | null>(null);
+  const keepPlace = (top: number) => {
+    if (returning.current?.at === top) return;
+    returning.current = null;
+    scrolls.set(place, top);
+  };
   useLayoutEffect(() => {
     const el = reader.current;
     if (!el) return;
@@ -116,8 +127,24 @@ function Reports({ run }: { run: LoadedRun }) {
     const sameReport = lastReport.current === address;
     lastReport.current = address;
     if (saved !== undefined || !sameReport) {
-      el.scrollTop = saved ?? 0;
-      return;
+      const to = saved ?? 0;
+      el.scrollTop = to;
+      const reading = () => el.querySelector("[data-slot=report-file-loading]") !== null;
+      // a pixel's slack: the browser may keep a fraction of the offset
+      if (el.scrollTop > to - 1 || !el.firstElementChild || !reading()) return;
+      returning.current = { to, at: el.scrollTop };
+      const observer = new ResizeObserver(() => {
+        if (reading()) return;
+        const back = returning.current;
+        returning.current = null;
+        observer.disconnect();
+        if (back && el.scrollTop === back.at) el.scrollTop = back.to;
+      });
+      observer.observe(el.firstElementChild);
+      return () => {
+        returning.current = null;
+        observer.disconnect();
+      };
     }
     // a section opened for the first time while the strip is pinned: the strip stays where it is and the new
     // section starts right under it, instead of the reader jumping back to the facts
@@ -176,7 +203,7 @@ function Reports({ run }: { run: LoadedRun }) {
           value={item ? [item.id] : []}
           onValueChange={(v) => navigate(v[0] ? hrefOf(v[0]) : runPath(run.key, { view: "reports" }))}
           // the closed trigger names the report alone; its stage and state are the reader's, right under it (craft-4)
-          options={groupsOf(railShown.map((s) => s.item)).flatMap((g) => g.items.map((i) => ({ value: i.id, label: pickerLabel(i, itemState(i, run.findings, now, { ended: ended.has(i.id) })), short: i.description })))}
+          options={groupsOf(railShown.map((s) => s.item)).flatMap((g) => g.items.map((i) => ({ value: i.id, label: pickerLabel(i, itemState(i, run.findings, now, { ended: ended.has(i.id) }), onePass), short: i.description })))}
           placeholder="Найти отчёт"
           anyLabel={PICKER_OVERVIEW}
           className={WIDE.picker}
@@ -196,34 +223,27 @@ function Reports({ run }: { run: LoadedRun }) {
           the 24 px between rail and reader already part them (craft-9; DESIGN.md → Elevation & Depth) */}
       <div className="flex min-h-0 flex-1">
         <nav ref={rail} aria-label={RAIL_LABEL} data-slot="report-rail" className={cn("mr-6 hidden w-66 shrink-0 flex-col", WIDE.rail)}>
-          {/* each scroller is the containing block of everything in it (`SCROLLER`): a finding row's sr-only never
-              hangs below the view to give the page's body an overflow (craft-1) */}
-          {/* scroll padding: the sticky stage heading's 28 px, so a focus ↑/↓ moves to is never under it; no top padding,
-              which would hold the sticky heading that far down with a row showing over it (craft-9). The scroll
-              snaps to a report's top, at its head's foot — 28 px, 48 under a result line, the report's own 20 px
-              margin added — so no resting stop slices a report under a head (p3-verdict craft-2). The cue marks reports
-              past its foot (the design check of pass 4) */}
-          <ScrollBox slot="rail-scroll" cue={["bottom"]} frameClassName="flex min-h-0 flex-1 flex-col" className={cn(SCROLLER, "flex-1 snap-y snap-mandatory pb-1", GROUP_HEADING.scrollPad.plain)}>
-            <Rail
-              items={railShown}
-              outside={q.outside}
-              findings={run.findings}
-              current={item?.id ?? null}
-              arrived={arrived}
-              hrefOf={hrefOf}
-              overviewHref={runPath(run.key, { view: "reports" })}
-              pathOf={pathOf}
-              now={now}
-              empty={filteredOut ? <EmptyState form="filtered" noun={NOUNS.report} filters={filterSummary(defs, prefs.filters, prefs.search)} onReset={() => setPrefs({ filters: {}, search: "" })} /> : undefined}
-            />
-          </ScrollBox>
+          <Rail
+            items={railShown}
+            all={shown}
+            onePass={onePass}
+            outside={q.outside}
+            findings={run.findings}
+            current={item?.id ?? null}
+            arrived={arrived}
+            hrefOf={hrefOf}
+            overviewHref={runPath(run.key, { view: "reports" })}
+            pathOf={pathOf}
+            now={now}
+            empty={filteredOut ? <EmptyState form="filtered" noun={NOUNS.report} filters={filterSummary(defs, prefs.filters, prefs.search)} onReset={() => setPrefs({ filters: {}, search: "" })} /> : undefined}
+          />
           <HeldStrip counts={{ fresh, moved, left: 0 }} noun={NOUN} onApply={() => setHeld(placeItems(items, held))} />
         </nav>
         <div className="flex min-w-0 flex-1 flex-col">
           <div
             ref={reader}
             data-slot="report-reader-scroll"
-            onScroll={(e) => scrolls.set(place, e.currentTarget.scrollTop)}
+            onScroll={(e) => keepPlace(e.currentTarget.scrollTop)}
             /* no top padding: a sticky strip or heading pins at the scroller's very top, with nothing showing over it;
                what the reader shows opens with its own 16 px. The scroll padding is the overview's sticky head — its
                20 px column words and a 28 px group heading — so an ↑/↓ step never lands a row under it (verdict-code-2
@@ -243,7 +263,7 @@ function Reports({ run }: { run: LoadedRun }) {
               <div className="flex flex-col gap-6 pt-4">
                 {/* the one not-found line of every list, with the tab's report count (craft-11) */}
                 {reportId && <MissingLine kind="report" id={reportId} count={run.launchCount} slot="report-missing" onClose={closeMissing} />}
-                <Overview closed={run.closed === true} surfaces={run.surfaces} findings={run.findings} bar={run.bar} tokens={run.tokens} hrefOf={(launch) => (run.launches.some((l) => l.id === launch) ? hrefOf(launch) : null)} />
+                <Overview closed={run.closed === true} onePass={onePass} finalHref={run.finalReport ? hrefOf(FINAL_REPORT) : null} surfaces={run.surfaces} findings={run.findings} bar={run.bar} tokens={run.tokens} hrefOf={(launch) => (run.launches.some((l) => l.id === launch) ? hrefOf(launch) : null)} />
               </div>
             )}
           </div>

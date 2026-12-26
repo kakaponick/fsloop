@@ -3,7 +3,7 @@ import "./test-setup.ts";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, test, vi } from "vitest";
-import { applyStylesheet } from "../app/layout-testing.ts";
+import { applyStylesheet, SCROLLBAR, textWidth } from "../app/layout-testing.ts";
 import { observeResizes } from "./resize-testing.ts";
 import { parseBlocks, RunningText } from "./running-text.tsx";
 import { longText } from "./test-utils.tsx";
@@ -26,6 +26,77 @@ const SAMPLE = [
   "",
   "See p1-review-critic-craft#craft-4 and u3.",
 ].join("\n");
+
+describe("p4-review-critic-craft-3#craft-25: a document's prose keeps the measure, its tables take the reader's width", () => {
+  // «Доказательства» of a real final report (tga a098a7d4), its widest rows as written
+  const PROOFS = [
+    "## Доказательства",
+    "",
+    "Каждая строка — команда и её итог.",
+    "",
+    "- на коммите a20d2821",
+    "",
+    "| критерий | команда | итог |",
+    "|---|---|---|",
+    "| Типы | `bun run type-check` на a20d2821 | зелёный |",
+    "| Весь набор тестов | `bun test` на d0e1d1ae (f19) | 7 613 pass · 0 fail · 663 файла · 627 с |",
+    "| Тесты последних двух коммитов | `bun test src/lib/utils/plural.test.ts src/web/seo src/web/accounts/upload-dialog.test.tsx` на a20d2821 | 175 pass · 0 fail |",
+    "| Кадры поверхностей | `logs/capture.sh` p1-baseline · p1-final · p1-verdict · p1-integrate, только тёмная тема (j28), 1440 и 1280 | 178 · 93 · 93 · 40 кадров; без кадра — пять окон, чья кнопка в фикстуре законно заблокирована (j36), они судились по коду |",
+  ].join("\n");
+  /** The reader beside the rail at 1440 (views/reports/view.test.tsx): the sidebar, two scrollbars, the gutters, the
+   * rail and its gap taken off. */
+  const READER = 1440 - 320 - SCROLLBAR - 48 - 264 - 24 - SCROLLBAR;
+
+  test("at 1440 the proofs' last column shows whole: the table is fitted to its box, its columns' least widths inside the reader's; a column of sentences keeps a readable least width", async () => {
+    const { container } = render(<RunningText text={PROOFS} measure="prose" />);
+    await applyStylesheet();
+    const root = container.querySelector("[data-slot=running-text]") as HTMLElement;
+    const table = container.querySelector("table") as HTMLElement;
+    // nothing between the reader and the table holds it to the measure, and it wraps before it scrolls
+    for (let el: HTMLElement | null = table.parentElement; el && el !== root.parentElement; el = el.parentElement) expect(getComputedStyle(el).maxWidth, el.dataset.slot).toMatch(/^(none|100%)?$/);
+    expect(getComputedStyle(table).width).toBe("100%");
+    /** What a column cannot be squeezed under: its least width, or its longest unbroken word, with the cell's 16 px. */
+    const least = [0, 1, 2].map((k) =>
+      Math.max(
+        ...[...table.querySelectorAll("tr")].map((tr) => {
+          const cell = tr.children[k] as HTMLElement;
+          const mono = new Set([...cell.querySelectorAll("code")].flatMap((c) => (c.textContent ?? "").split(/\s+/)));
+          const word = Math.max(...(cell.textContent ?? "").split(/\s+/).map((w) => textWidth(w, { size: 13, mono: mono.has(w) })));
+          return Math.max(word + 16, Number.parseFloat(getComputedStyle(cell).minWidth) || 0);
+        }),
+      ),
+    );
+    expect(least.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(READER);
+    // «итог» holds sentences: never one word to a line
+    expect(least[2]).toBeGreaterThanOrEqual(192);
+  });
+
+  test("its paragraphs, headings and lists stop at the measure; without the prop the whole text does, its table as before", async () => {
+    const { container, rerender } = render(<RunningText text={PROOFS} measure="prose" />);
+    const root = () => container.querySelector("[data-slot=running-text]") as HTMLElement;
+    expect(root()).not.toHaveClass("max-w-measure");
+    for (const tag of ["h3", "p", "ul"]) expect(container.querySelector(tag), tag).toHaveClass("max-w-measure");
+    rerender(<RunningText text={PROOFS} />);
+    expect(root()).toHaveClass("max-w-measure");
+    for (const tag of ["h3", "p", "ul"]) expect(container.querySelector(tag), tag).not.toHaveClass("max-w-measure");
+    expect(container.querySelector("table")).toHaveClass("w-max", "min-w-full");
+  });
+});
+
+describe("the boxes of running text that scroll sideways", () => {
+  test("p4-review-critic-craft-3#craft-43: each table is a region named by the heading above it, no two alike; one under no heading is «Таблица»", () => {
+    const table = "| a | b |\n|---|---|\n| 1 | 2 |";
+    render(<RunningText text={[table, "## Расход **токенов**", table, "text", table, "### `fsl.mjs` cost", table].join("\n\n")} />);
+    expect(screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"))).toEqual(["Таблица", "Таблица «Расход токенов»", "Таблица 2 «Расход токенов»", "Таблица «fsl.mjs cost»"]);
+  });
+
+  test("p4-review-critic-craft-2#craft-29: a code block marks the edge its lines run past, as a table does", () => {
+    const { container } = render(<RunningText text={"```\nnpm test\n```"} />);
+    const cue = container.querySelector("[data-slot=overflow-cue]") as HTMLElement;
+    expect(cue).toHaveAttribute("data-cue-edge", "end");
+    expect(cue.previousElementSibling).toBe(container.querySelector("pre"));
+  });
+});
 
 describe("running text: inline code and the search's hits", () => {
   test("cand-15: punctuation right after inline code keeps to it — no gap, no line break between them", () => {

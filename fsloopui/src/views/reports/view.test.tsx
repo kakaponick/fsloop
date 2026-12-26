@@ -12,10 +12,11 @@ import { isSelectFilter, type FilterDef } from "@/table";
 import { applyStylesheet, flexRow, innerWidth, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { renderShell } from "../../app/testing.tsx";
 import { runPath } from "../../app/routes.ts";
+import { observeResizes } from "../../ui/resize-testing.ts";
 import { ReportsView } from "./index.tsx";
 import { commonKind, filtersFor, groupsOf, itemState, overviewGroups, pickerLabel, railItems, rankSurfaces, SEARCH, sharedResultText, worstStanding, type RailItem } from "./model.ts";
 import { OVERVIEW_ITEM } from "./rail.tsx";
-import { OVERVIEW_EMPTY, outcomeText, overviewLead, scoreBar, scoresGlossary, underBar } from "./sections.ts";
+import { outcomeText, overviewEmpty, overviewLead, scoreBar, scoresGlossary, underBar } from "./sections.ts";
 import { fixtureApp, keyOf, loadedRun, MIN, NOW, renderOver, renderView } from "./testing.tsx";
 
 const N = 40; // the production maximum: 97 launches, one more running
@@ -75,16 +76,17 @@ describe("the rail's model at the production shape", () => {
     expect(ranked.map((s) => s.key)).toEqual(["d", "c", "a", "b"]);
   });
 
-  test("cand-3: under the bar a surface ranks by how far below it stands — its gap to the run's own bar, not its mean score", () => {
+  test("cand-3, p4-review-critic-craft-3#craft-33: nothing standing, the surfaces follow the columns the operator reads — the latest critique ascending, then the audit", () => {
     const bar = { audit: { min: 15, max: 20 }, critique: { min: 36, max: 40 } };
     const surface = (key: string, audit: number, critique: number) => ({ key, label: key, frames: [], findings: 0, scores: [{ stage: "p1-map", launch: `p1-map-craft-${key}`, audit, auditMax: 20, critique, critiqueMax: 40 }] });
-    // x: one under on each scale, a gap of 1/20 + 1/40; y: at the audit bar and 6 under on critique, a gap of 6/40 —
-    // y's mean share is the higher (0.825 against 0.7875), its gap the wider, so y leads
     const ranked = rankSurfaces([surface("x", 14, 35), surface("y", 18, 30), surface("z", 20, 40)], [], bar);
     expect(overviewGroups(ranked).map((g) => [g.id, g.lines.map((l) => l.key)])).toEqual([
       ["attention", ["y", "x"]],
       ["settled", ["z"]],
     ]);
+    // the head of tga a098a7d4's list as p4-final-reports.png shows it, its critiques then reading 22, 25, 23, 24, 22, 25
+    const real = [surface("chats-launcher", 14, 22), surface("bots-cards", 13, 25), surface("chats-farm", 14, 23), surface("bot-starter", 14, 24), surface("notifications", 15, 22), surface("campaigns", 14, 25)];
+    expect(rankSurfaces(real, [], null).map((s) => s.key)).toEqual(["chats-launcher", "notifications", "chats-farm", "bot-starter", "bots-cards", "campaigns"]);
   });
 
   test("the overview ranks surfaces by the critical + major still standing, then by key", () => {
@@ -274,7 +276,8 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(within(railLinks().find((a) => a.dataset.flatItem === "p1-map-map") as HTMLElement).getByText("за 9 мин")).toBeInTheDocument();
     expect(document.querySelector("[data-slot=report-rail]")).not.toHaveTextContent("завершён за");
     const verdict = railLinks().find((a) => a.dataset.flatItem === "p1-verdict-critic-code-verdict") as HTMLElement;
-    expect(within(verdict).getByText("1 resolved · 1 partial · 0 unresolved")).toBeInTheDocument();
+    // p4-review-critic-craft-3#craft-32: a zero is left out
+    expect(within(verdict).getByText("1 resolved · 1 partial")).toBeInTheDocument();
 
     // ↑/↓ move the one stop; Enter opens the report and pushes its address
     railLinks()[0].focus();
@@ -452,19 +455,21 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
 
   // the rail's box as the frames show it: 547 px at 1440 under the waiting run's header (p3-verdict-reports-fixture.png),
   // 631 px at 900 under the closed run's (p3-verdict-reports-narrow.png); the held strip's line stands under it
-  for (const [viewport, height] of [
+  for (const [viewport, above] of [
     [1440, 547],
     [900, 631],
   ] as const)
     test(`p3-assess-craft-reports#craft-3: at ${viewport}, over 97 launches, the open report — the first, a middle, the last — lies whole in the rail's box, both its lines, in a browser that snaps every scroll to a stop`, () => {
       const rail = () => document.querySelector("[data-slot=rail-scroll]") as HTMLElement;
-      /** The rail laid out: the overview's 32 px, then each group's head — 28 px, 48 with a result line — and its 44 px rows. */
+      /** The rail's scroller laid out, the overview's 32 px row above it: each group's head — 28 px, 48 with a result
+       * line — and its 44 px rows. */
+      const height = above - 32;
       let laid: { of: Element; top: Map<HTMLElement, number>; stops: number[]; max: number } | null = null;
       const layout = () => {
         if (laid?.of === rail()) return laid;
         const top = new Map<HTMLElement, number>();
         const stops = [0];
-        let y = 32;
+        let y = 0;
         for (const section of rail().querySelectorAll("section")) {
           const head = section.querySelector("[data-slot=group-heading] h3 + p") ? 48 : 28;
           y += head;
@@ -595,9 +600,8 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(rows).toHaveLength(20);
     expect(rows.filter((r) => r.tabIndex === 0)).toHaveLength(1);
     // every surface was judged once at the map, under the bar, and the run fixed its 3 critical and 6 major: nothing
-    // stands, so the gap to the bar orders them, the widest first (accounts 8/20 · 18/40, bots 9 · 19 …), equal gaps
-    // — «dialogs» 12 · 22 and «seo» 8 · 30, 0.65 each, however the floating point sums them — by key (craft-27, cand-3)
-    expect(rows.map((l) => l.dataset.surface)).toEqual(["accounts", "bots", "campaigns", "chats", "dialogs", "seo", "journal", "settings", "leads", "shell", "notifications", "sign-in", "traffic", "overview", "proxies", "users", "roles", "warmup", "schedules", "workers"]);
+    // stands, so the critique orders them, the lowest first (craft-33: accounts 18 of 40, bots 19 … workers 37)
+    expect(rows.map((l) => l.dataset.surface)).toEqual(["accounts", "bots", "campaigns", "chats", "dialogs", "journal", "leads", "notifications", "overview", "proxies", "roles", "schedules", "seo", "settings", "shell", "sign-in", "traffic", "users", "warmup", "workers"]);
     const accounts = rows[0];
     // craft-11: the column names what it counts — critical and major, never minor
     expect(accounts.querySelector("[data-slot=surface-open]")).toHaveTextContent(/^Осталось critical и major 0$/);
@@ -774,6 +778,125 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
     expect(jump()).toHaveClass("@min-[56rem]/overview:hidden");
   });
 
+  /** The fixture's run as a closed run of one pass: tga a098a7d4's shape. */
+  const p1 = (stage: string | null) => Boolean(stage?.startsWith("p1-"));
+  const spend = (input: number) => ({ input, output: 0, cacheWrite: 0, cacheRead: 0 });
+  const TOKENS = {
+    stage: [
+      { key: "p1-map", launches: 29, spend: spend(243_100_000) },
+      { key: "p1-units", launches: 20, spend: spend(1_164_400_000) },
+      { key: "finish", launches: 1, spend: spend(152_000) },
+    ],
+    kind: [
+      { key: "карта", launches: 1, spend: spend(9_700_000) },
+      { key: "критик", launches: 53, spend: spend(394_800_000) },
+      { key: "general-purpose", launches: 28, spend: spend(9_800_000) },
+    ],
+  };
+  const onePass = { ...run, closed: true, running: [], launches: run.launches.filter((l) => p1(l.stage)), tokens: TOKENS };
+
+  test("p4-review-critic-craft-3#craft-26, craft-31: a closed run of one pass says «проход 1» nowhere — no stage heading, no option of the picker, no spend row; the agent of the map is not the stage «карта»", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderOver(fx, onePass, reportsPath(), ReportsView);
+    const headings = [...document.querySelectorAll<HTMLElement>("[data-slot=report-rail] [data-slot=group-heading] h3 > span:first-child")];
+    expect(headings.map((h) => h.textContent)).toEqual(["карта", "разведка", "декомпозиция", "юниты в работе", "ревью", "исправление", "проверка исправлений", "приёмка"]);
+    const rows = (name: string) => [...screen.getByRole("region", { name }).querySelectorAll<HTMLElement>("[data-slot=fact]")].map((r) => [r.querySelector("dt")?.textContent, r.querySelector("dd")?.textContent]);
+    // distill (ux 2): the heading «Расход токенов» says of what, each row the number alone
+    expect(rows("По этапам")).toEqual([
+      ["карта", "243,1 млн"],
+      ["юниты в работе", "1,16 млрд"],
+      ["завершение", "152 тыс."],
+    ]);
+    expect(rows("По агентам")).toEqual([
+      ["агент карты", "9,7 млн"],
+      ["критик", "394,8 млн"],
+      ["general-purpose", "9,8 млн"],
+    ]);
+    await user.click(within(document.querySelector("[data-toolbar-item=report-picker]") as HTMLElement).getByRole("combobox"));
+    for (const o of await screen.findAllByRole("option")) expect(o).not.toHaveTextContent("проход");
+    expect(document.querySelector("[data-slot=reports-view]")).not.toHaveTextContent("проход 1");
+    view.unmount();
+    // the run still open: a second pass may come, so the pass stands — and stays when the run closes under the reader
+    const open = renderOver(fx, { ...onePass, closed: false }, reportsPath(), ReportsView);
+    expect(screen.getByRole("region", { name: "карта, проход 1" })).toBeInTheDocument();
+    open.again({ ...onePass, version: 2 });
+    expect(screen.getByRole("region", { name: "карта, проход 1" })).toBeInTheDocument();
+    expect(document.querySelector("[data-slot=reports-spend]")).toHaveTextContent("проход 1 · карта");
+  });
+
+  test("p4-review-critic-craft-3#craft-26: on a run of two passes the longest stage's heading keeps its pass whole — the stage's word gives way, whole in the title", async () => {
+    renderOver(fx, run, reportsPath(), ReportsView);
+    const heading = screen.getByRole("region", { name: "проверка исправлений, проход 1" }).querySelector("h3") as HTMLElement;
+    await applyStylesheet();
+    const label = heading.querySelector("[data-slot=stage-label]") as HTMLElement;
+    expect(label).toHaveAttribute("title", "проверка исправлений · проход 1");
+    const [word, pass] = [...label.children];
+    // the rail's 264 px less its scrollbar, the margin, the paddings, the count and the gap before it
+    const room = 264 - SCROLLBAR - 24 - 8 - 12 - 20 - 8;
+    const widths = flexRow(label, room);
+    expect(pass).toHaveTextContent(/^· проход 1$/);
+    expect(getComputedStyle(pass).flexShrink).toBe("0");
+    expect(widths.get(pass)).toBeGreaterThanOrEqual(textWidth("· проход 1", { size: 12 }));
+    expect((widths.get(word) ?? 0) + (widths.get(pass) ?? 0)).toBeLessThanOrEqual(room);
+    expect(getComputedStyle(word).textOverflow).toBe("ellipsis");
+  });
+
+  test("p4-review-critic-craft-3#craft-35, craft-36: the spend's two lists share one label column and right-align their values; an agent the map does not name reads in mono", async () => {
+    renderOver(fx, onePass, reportsPath(), ReportsView);
+    await applyStylesheet();
+    const lists = ["По этапам", "По агентам"].map((name) => within(screen.getByRole("region", { name })).getByRole("group", { name }));
+    const grid = lists[0].closest("section")?.parentElement as HTMLElement;
+    expect(getComputedStyle(grid).display).toBe("grid");
+    // each list, and the section it stands in, takes its two columns from the one grid above them
+    for (const list of lists) for (const el of [list, list.closest("section") as HTMLElement]) expect(getComputedStyle(el).gridTemplateColumns).toBe("subgrid");
+    for (const dd of grid.querySelectorAll("dd")) expect(getComputedStyle(dd.firstElementChild as HTMLElement).textAlign).toBe("right");
+    const face = (label: string) => getComputedStyle([...grid.querySelectorAll("dt")].find((dt) => dt.textContent === label) as HTMLElement).fontFamily;
+    expect(face("general-purpose")).toMatch(/mono/i);
+    for (const label of ["карта", "агент карты", "критик"]) expect(face(label)).not.toMatch(/mono/i);
+  });
+
+  test("p4-review-critic-craft-3#craft-30: narrowed by the search a stage's heading counts «kept из whole» — never a bare number that reads as the stage's size", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderOver(fx, run, reportsPath(), ReportsView);
+    const count = () => screen.getByRole("region", { name: "карта, проход 1" }).querySelector("[data-slot=group-count]") as HTMLElement;
+    expect(count()).toHaveTextContent(/^21$/);
+    await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
+    await user.paste("p1-map-craft-accounts");
+    await waitFor(() => expect(railLinks()).toHaveLength(1));
+    expect(count()).toHaveTextContent(/^1 из 21$/);
+    expect(count()).toHaveAttribute("title", "1 из 21 отчёта");
+  });
+
+  test("p4-review-critic-craft-3#craft-41: «Обзор» stands above the rail's scroller, in the same list — in reach however far the rail is scrolled", async () => {
+    const user = userEvent.setup({ delay: null });
+    renderOver(fx, run, reportsPath({ report: run.launches.at(-1)?.id as string }), ReportsView);
+    const overview = document.querySelector("[data-rail=overview]") as HTMLElement;
+    const scroller = document.querySelector("[data-slot=rail-scroll]") as HTMLElement;
+    expect(scroller).not.toContainElement(overview);
+    expect(overview.compareDocumentPosition(scroller) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const list = screen.getByRole("group", { name: "Отчёты прогона" });
+    expect(list).toContainElement(overview);
+    expect(list).toContainElement(scroller);
+    // still the one Tab stop of the one list: Home reaches it from the last report
+    railLinks().at(-1)?.focus();
+    await user.keyboard("{Home}");
+    expect(overview).toHaveFocus();
+  });
+
+  test("p4-review-critic-craft-3#craft-34: a score that moved over the run shows both ends in its cell, «23 → 28»; one that did not, the score alone", () => {
+    const scored = (audits: number[], critiques: number[], max = 40) => audits.map((audit, k) => ({ stage: `p${k + 1}-assess`, launch: `p${k + 1}-assess-craft`, audit, auditMax: 20, critique: critiques[k], critiqueMax: k === 0 ? max : 40 }));
+    const surface = (key: string, scores: Surface["scores"]): Surface => ({ key, label: key, frames: [], findings: 0, scores });
+    renderOver(fx, { ...run, surfaces: [surface("moved", scored([14, 14, 14], [23, 25, 28])), surface("rescaled", scored([15, 16], [20, 30], 32))] }, reportsPath(), ReportsView);
+    const cell = (key: string, which: string) => document.querySelector(`[data-surface=${key}] [data-slot=surface-${which}]`) as HTMLElement;
+    const shown = (key: string, which: string) => cell(key, which).querySelector("[data-slot=score-shown]")?.textContent;
+    expect(shown("moved", "critique")).toBe("23 → 28");
+    expect(cell("moved", "critique")).toHaveTextContent(/^критика 23 → 28 из 40, ниже планки 36$/);
+    expect(shown("moved", "audit")).toBe("14");
+    expect(shown("rescaled", "audit")).toBe("15 → 16");
+    // scores on two scales do not compare: the latest alone
+    expect(shown("rescaled", "critique")).toBe("30");
+  });
+
   test("the rows past the rail's foot are marked by the shared cue, and the rail stays one scroller", () => {
     renderOver(fx, run, reportsPath(), ReportsView);
     const rail = document.querySelector("[data-slot=report-rail]") as HTMLElement;
@@ -807,9 +930,10 @@ describe("the task walk (surfaces/reading.md → WALK «Отчёты»)", () => 
   });
 
   test("craft-27: the overview's lead and its empty line name no side — the list is on the left only in the wide view", () => {
-    expect(OVERVIEW_EMPTY).toBe("Критики дизайна не ставили баллов разделам интерфейса в этом прогоне — выберите отчёт в списке отчётов.");
-    expect(OVERVIEW_EMPTY.split(/\s+/)).toHaveLength(16);
-    for (const s of [overviewLead(null).join(""), overviewLead({ audit: { min: 18, max: 20 }, critique: { min: 36, max: 40 } }).join(""), OVERVIEW_EMPTY, missingText({ kind: "report", count: 98 }, "p9-review-critic-none")]) expect(s).not.toMatch(/слева|справа/);
+    const empty = overviewEmpty({ closed: true, final: false }).join("");
+    expect(empty).toBe("Критики дизайна не ставили баллов разделам интерфейса в этом прогоне — выберите отчёт в списке отчётов.");
+    expect(empty.split(/\s+/)).toHaveLength(16);
+    for (const s of [overviewLead(null).join(""), overviewLead({ audit: { min: 18, max: 20 }, critique: { min: 36, max: 40 } }).join(""), empty, overviewEmpty({ closed: true, final: true }).join(""),missingText({ kind: "report", count: 98 }, "p9-review-critic-none")]) expect(s).not.toMatch(/слева|справа/);
   });
 
   test("p3-assess-craft-reports#craft-1, improve-12 (2, 3), design-13, Strict 1: the lead is one line from first paint — «Баллы» its glossary term, the scores' one constant", async () => {
@@ -1011,10 +1135,96 @@ describe("p3-assess-critic-improve#improve-3: the run's own final report among t
     expect(within(reader).getByRole("heading", { level: 2 })).toHaveTextContent(TITLE);
     expect(reader.querySelector("[data-slot=report-meta]")).toHaveTextContent(/^записан \d\d\.\d\d \d\d:\d\d МСК$/);
     await waitFor(() => expect(reader.querySelector("[data-slot=report-file]")).toHaveTextContent("весь набор тестов"));
-    expect(within(within(reader).getByRole("navigation", { name: "Содержание отчёта" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["Прогон a5b5ec85 — admin", "Доказательства", "Выкладка", "Расход"]);
+    expect(within(within(reader).getByRole("navigation", { name: "Содержание отчёта" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["Доказательства", "Выкладка", "Расход"]);
     // no parts, no launch's facts: the file is all there is
     expect(within(reader).queryByRole("tablist")).toBeNull();
     expect(reader.querySelector("[data-slot=fact-list]")).toBeNull();
+  });
+
+  test("p4-review-critic-craft-3#craft-28: the overview's one line ends on the link to it — kept whole beside the bar's words; with no scores the empty line's one sentence holds it", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderOver(fx, written, reportsPath(), ReportsView, { fetchReport });
+    const lead = document.querySelector("[data-slot=overview-lead]") as HTMLElement;
+    expect(lead).toHaveTextContent(/^Баллы против планки: аудит от 18, критика от 36 · Расход токенов · Итоговый отчёт прогона$/);
+    const link = within(lead).getByRole("link", { name: TITLE });
+    expect(link).toHaveAttribute("href", reportsPath({ report: "report.md" }));
+    // one line still: where the reader is too narrow for all of it, the bar's words give way, whole in their title
+    await applyStylesheet();
+    expect(usedBlockSize(lead)).toBe(20);
+    const [words] = [...lead.children];
+    expect([getComputedStyle(words).minWidth, getComputedStyle(words).textOverflow]).toEqual([expect.stringMatching(/^0(px)?$/), "ellipsis"]);
+    expect(words).toHaveAttribute("title", "Баллы против планки: аудит от 18, критика от 36");
+    for (const el of [...lead.children].slice(1)) expect(getComputedStyle(el).flexShrink).toBe("0");
+    document.head.querySelector("style[data-product-stylesheet]")?.remove();
+    await user.click(link);
+    await waitFor(() => expect(new URLSearchParams(view.probe.location?.search).get("report")).toBe("report.md"));
+    view.unmount();
+    // a run without one: the line as it was
+    const none = renderOver(fx, run, reportsPath(), ReportsView);
+    expect(within(document.querySelector("[data-slot=overview-lead]") as HTMLElement).queryByRole("link")).toBeNull();
+    none.unmount();
+    renderOver(fx, { ...written, surfaces: [], closed: true }, reportsPath(), ReportsView, { fetchReport });
+    const empty = document.querySelector("[data-slot=overview-empty]") as HTMLElement;
+    expect(empty).toHaveTextContent(/^Критики дизайна не ставили баллов разделам интерфейса в этом прогоне — откройте итоговый отчёт прогона или выберите отчёт в списке отчётов\.$/);
+    expect(within(empty).getByRole("link", { name: "итоговый отчёт прогона" })).toHaveAttribute("href", reportsPath({ report: "report.md" }));
+  });
+
+  test("p4-review-critic-craft-3#craft-44: on an open run the empty overview says the scores are still to come", () => {
+    renderOver(fx, { ...run, surfaces: [], closed: false }, reportsPath(), ReportsView);
+    expect(document.querySelector("[data-slot=overview-empty]")).toHaveTextContent(/^Баллов разделам интерфейса пока нет — выберите отчёт в списке отчётов\.$/);
+  });
+
+  test("p4-review-critic-craft-3#craft-27: Back into a file longer than the box lands where the operator left it, once the file is drawn — not if he has scrolled since", async () => {
+    const { report } = observeResizes();
+    const box = () => document.querySelector("[data-slot=report-reader-scroll]") as HTMLElement;
+    // the browser's clamp: 100 px to scroll while «Загрузка…» holds the file's place, 4 400 once it is drawn
+    let top = 0;
+    Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.dataset.slot === "report-reader-scroll" ? top : 0;
+      },
+      set(this: HTMLElement, to: number) {
+        if (this.dataset.slot === "report-reader-scroll") top = Math.min(Math.max(0, to), document.querySelector("[data-slot=report-file]") ? 4400 : 100);
+      },
+    });
+    const scrollTo = (to: number) =>
+      act(() => {
+        box().scrollTop = to;
+        fireEvent.scroll(box());
+      });
+    const drawn = () => waitFor(() => expect(document.querySelector("[data-slot=report-file]")).toHaveTextContent("весь набор тестов"));
+    try {
+      const view = renderOver(fx, written, reportsPath({ report: "report.md" }), ReportsView, { fetchReport });
+      await drawn();
+      /** Away to the overview and Back, up to «Загрузка…», the browser reporting the clamped offset. */
+      const back = () => {
+        act(() => void view.probe.navigate?.(reportsPath()));
+        act(() => void view.probe.navigate?.(-1));
+        expect(document.querySelector("[data-slot=report-file-loading]")).not.toBeNull();
+        expect(top).toBe(100);
+        act(() => void fireEvent.scroll(box()));
+        report();
+      };
+      scrollTo(3000);
+      back();
+      await drawn();
+      report();
+      expect(top).toBe(3000);
+      // reached once: what the reader's box does later moves nothing
+      scrollTo(1200);
+      report();
+      expect(top).toBe(1200);
+      // he scrolls while the file is still read: his place stands
+      back();
+      scrollTo(40);
+      await drawn();
+      report();
+      expect(top).toBe(40);
+    } finally {
+      delete (HTMLElement.prototype as { scrollTop?: number }).scrollTop;
+      vi.unstubAllGlobals();
+    }
   });
 
   test("reached by J and K and by the search; the last of the list", async () => {
@@ -1155,7 +1365,7 @@ describe("cand-4: the narrow view's «Отчёт» picker", () => {
     expect(options).toHaveLength(98);
     expect(options).toContain("craft accounts · карта, проход 1 · исправлено 9 · 9 кандидатов");
     expect(options).toContain("u1 implement · юниты в работе, проход 1 · итог: done · 1 находка");
-    expect(options).toContain("critic code verdict · проверка исправлений, проход 1 · 1 resolved · 1 partial · 0 unresolved");
+    expect(options).toContain("critic code verdict · проверка исправлений, проход 1 · 1 resolved · 1 partial");
     expect(options.at(-1)).toBe("u30 implement · приёмка, проход 2 · работает · 12 мин");
   });
 
@@ -1202,12 +1412,12 @@ describe("u6-shape cand-1: tokens by stage and by agent kind in the overview", (
     const rows = (name: string) => [...within(section).getByRole("region", { name }).querySelectorAll<HTMLElement>("[data-slot=fact]")].map((r) => [r.querySelector("dt")?.textContent, r.querySelector("dd")?.textContent]);
     // distill (ux 2): the launches of a stage are its heading's count in the rail — the row says the spend, its title both
     expect(rows("По этапам")).toEqual([
-      ["проход 1 · карта", "3,4 млн токенов"],
-      ["проход 1 · ревью", "1,7 млн токенов"],
+      ["проход 1 · карта", "3,4 млн"],
+      ["проход 1 · ревью", "1,7 млн"],
     ]);
     expect(rows("По агентам")).toEqual([
-      ["карта", "3,4 млн токенов"],
-      ["критик", "1,7 млн токенов"],
+      ["агент карты", "3,4 млн"],
+      ["критик", "1,7 млн"],
     ]);
     const first = section.querySelector("[data-slot=fact] dd span") as HTMLElement;
     expect(first).toHaveAttribute("title", "21 запуск агента · вход 900 · выход 40 000 · запись в кэш 250 000 · чтение кэша 3 100 000");

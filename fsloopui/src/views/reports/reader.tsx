@@ -5,8 +5,9 @@
 // stands, only while anything does, and what was fixed; the RESULT, or the verdicts; for a craft report, the scores
 // across stages) with every other fact behind «Подробнее». Then the report's parts as tabs with counts — the ones that
 // hold something as it opens —, «Кадры» and «Файл отчёта» last; the strip stays in view while the report scrolls, and
-// what does not fit its width folds into «Ещё N». The run's own final report is its file alone. Bodies are running text at the reading measure, each critic's part led by what it holds; ids in them are
-// links; the findings are compact rows that expand in place (craft-13: the product first, in the first viewport).
+// what does not fit its width folds into «Ещё N». The run's own final report is its file alone, its outline pinned in the
+// strip's place. Bodies are running text at the reading measure — a file's tables take the reader's width (craft-25) —,
+// each critic's part led by what it holds; ids in them are links; the findings are compact rows that expand in place (craft-13: the product first, in the first viewport).
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -14,6 +15,7 @@ import { FINAL_REPORT, type Finding, type Launch } from "../../../shared/model.t
 import { launchState, launchTook, NOT_RECORDED, SEVERITY, stageOf } from "../../../shared/states.ts";
 import { ago, count, genitive, mskDateTime, mskTime, NOUNS, num, tokens } from "../../../shared/text.ts";
 import { frameSrc } from "@/api";
+import { cn } from "@/lib/utils";
 import {
   Button,
   ChoiceToggles,
@@ -29,8 +31,10 @@ import {
   NotRecorded,
   parseBlocks,
   PartFailed,
+  REVEAL_GAP,
   revealIn,
   RunningText,
+  ScrollBox,
   StatusDot,
   usePref,
   useShortcut,
@@ -135,7 +139,7 @@ export function Reader({ run, item, tab, onTab, prev, next, hrefOf, now }: Reade
       {item.final ? (
         // the run's own final report (improve-3): no launch wrote it, so it has no facts and no parts — the file as written
         <section data-slot="report-sections" aria-label={SECTION_LABELS.FILE} className="flex min-w-0 flex-col">
-          <ReportFile run={run} file={FINAL_REPORT} />
+          <ReportFile run={run} file={FINAL_REPORT} pinned />
         </section>
       ) : l ? (
         <Finished run={run} launch={l} item={item} tab={tab} onTab={onTab} now={now} withState={withState} />
@@ -276,17 +280,17 @@ function StandingLine({ findings }: { findings: readonly Finding[] }) {
 }
 
 /** «Исправлено»: «20 из 30 находок · не исправляются 10 кандидатов» — what was fixed of all the report found, then what
- * the run decided not to fix, each decision named (craft-8): with «Осталось» the rows add up to the report, and no
+ * the run decided not to fix, each decision named (craft-8), and how many of those are critical or major (craft-29): with «Осталось» the rows add up to the report, and no
  * «30 из 30» reads as all fixed (p3-assess craft-2). The total links to «Находки» filtered to this report, only when
  * that list shows the same number (Conventions 7: a critic's ideas are findings there too). */
 function FixedLine({ run, launch, findings, linkable }: { run: LoadedRun; launch: Launch; findings: readonly Finding[]; linkable: boolean }) {
   const navigate = useNavigate();
-  const { fixed, other } = outcomeOf(findings);
+  const { fixed, other, unfixedSevere } = outcomeOf(findings);
   return (
     <span data-slot="report-fixed" className="tabular-nums">
       {num(fixed)} из{" "}
       <CountLink count={findings.length} suffix={genitive(findings.length, NOUNS.finding)} linkable={linkable} href={runPath(run.key, { view: "findings" })} onOpen={() => openFindings(run.key, { report: [launch.id] }, navigate)} />
-      {other.length > 0 && ` · ${unfixedText(other)}`}
+      {other.length > 0 && ` · ${unfixedText({ other, unfixedSevere })}`}
     </span>
   );
 }
@@ -420,7 +424,7 @@ function Sections({ run, launch: l, parts, findings, earlier, frames, framesTitl
   const [held] = useState(() => new Set(shownParts(l, parts).map((t) => t.id)));
   const tabs = parts.filter((t) => held.has(t.id));
   const active = tabs.find((t) => t.id === tab) ?? tabs[0];
-  const body = (t: ReportTab) => <Body run={run} launch={l} tab={t} findings={findings} earlier={earlier} frames={frames} framesTitle={framesTitle} now={now} />;
+  const body = (t: ReportTab) => <Body run={run} launch={l} tab={t} alone={tabs.length === 1} findings={findings} earlier={earlier} frames={frames} framesTitle={framesTitle} now={now} />;
   const unparsed = l.unparsed.length > 0 && (
     <p data-slot="report-unparsed" className="m-0 flex items-center gap-1.5 text-muted-foreground">
       <Dot tone="neutral" />
@@ -468,12 +472,14 @@ interface BodyProps {
   frames: Frame[];
   framesTitle: string;
   now: number;
+  /** The report's one part, drawn with no strip over it. */
+  alone: boolean;
 }
 
-function Body({ run, launch: l, tab, findings, earlier, frames, framesTitle, now }: BodyProps) {
+function Body({ run, launch: l, tab, alone, findings, earlier, frames, framesTitle, now }: BodyProps) {
   const body: TabBody = tab.body;
   const resolve = resolverFor(run);
-  if (body.kind === "file") return <FileBody run={run} launch={l} />;
+  if (body.kind === "file") return <FileBody run={run} launch={l} alone={alone} />;
   if (body.kind === "frames")
     return (
       <section aria-labelledby="report-frames" className="flex flex-col gap-1.5">
@@ -610,28 +616,38 @@ function CompareBody({ run, launch: l, earlier, findings, now }: { run: LoadedRu
 /** «Файл отчёта»: the report as written, read when the tab opens, through the running-text renderer — a markdown
  * table in its own box that scrolls sideways. While it is read, «Загрузка…» holds a region of a fixed height at the
  * panel's end, so the text lands below everything already shown (Strict 1, 2). */
-function FileBody({ run, launch: l }: { run: LoadedRun; launch: Launch }) {
+function FileBody({ run, launch: l, alone }: { run: LoadedRun; launch: Launch; alone: boolean }) {
   if (!l.report) return <NotRecorded cause="запись запуска не называет файл отчёта" />;
-  return <ReportFile run={run} file={basename(l.report)} />;
+  return <ReportFile run={run} file={basename(l.report)} pinned={alone} />;
 }
 
-/** The headings a long file opens with as its outline: the top level it uses, when it has three or more. */
+/** The headings a long file opens with as its outline: the top level it uses, when it has three or more. The file's own
+ * title — the one `#` it opens on — is no part of it: the reader's title stands right above (craft-38). */
 function outlineOf(text: string): { text: string; index: number }[] {
-  const heads = parseBlocks(text).flatMap((b) => (b.kind === "h" ? [b] : []));
-  const top = Math.min(...heads.map((h) => h.level));
-  const outline = heads.flatMap((h, index) => (h.level === top ? [{ text: h.text.replace(/`/g, ""), index }] : []));
+  const blocks = parseBlocks(text);
+  const heads = blocks.flatMap((b) => (b.kind === "h" ? [b] : []));
+  const titled = blocks[0] === heads[0] && heads[0]?.depth === 1 && heads.filter((h) => h.depth === 1).length === 1;
+  const parts = heads.map((h, index) => ({ ...h, index })).slice(titled ? 1 : 0);
+  const top = Math.min(...parts.map((h) => h.level));
+  const outline = parts.filter((h) => h.level === top).map((h) => ({ text: h.text.replace(/`/g, ""), index: h.index }));
   return outline.length >= 3 ? outline : [];
 }
 
 /** Where a heading the outline brings into view stands: under the 40 px sticky strip of the report's parts, 8 px clear. */
 const UNDER_STRIP = 48;
 
-function ReportFile({ run, file }: { run: LoadedRun; file: string }) {
+/** A report's file, its outline first. `pinned` — a file read with no parts strip over it (the run's final report, a
+ * report that is its file alone): the outline sticks to the reader's top in the strip's place, so another part is one
+ * click away at any depth (craft-39); past four lines it scrolls inside. */
+function ReportFile({ run, file, pinned }: { run: LoadedRun; file: string; pinned: boolean }) {
   const r = useReportText(run.key, file, run.version);
   const box = useRef<HTMLDivElement>(null);
+  const nav = useRef<HTMLElement>(null);
   const text = r.status === "ready" ? r.text : null;
-  // drawn once per text and run, never on a tick of the clock: a run's final report reaches 487 kB and 10 000 cells
-  const written = useMemo(() => text !== null && <RunningText text={text} resolve={resolverFor(run)} renderLink={routerLink} />, [text, run]);
+  // drawn and outlined once per text and run, never on a tick of the clock: a run's final report reaches 487 kB and
+  // 10 000 cells (craft-42)
+  const outline = useMemo(() => (text === null ? [] : outlineOf(text)), [text]);
+  const written = useMemo(() => text !== null && <RunningText text={text} resolve={resolverFor(run)} renderLink={routerLink} measure="prose" />, [text, run]);
   if (r.status === "loading")
     return (
       <div data-slot="report-file-loading" className="h-48">
@@ -640,31 +656,43 @@ function ReportFile({ run, file }: { run: LoadedRun; file: string }) {
     );
   // a read that failed may pass on the next try (a file being written): «Повторить» reads it again (p1-review cand-6)
   if (r.status === "error") return <PartFailed what={`Отчёт ${file}`} cause={r.cause} onRetry={r.retry} />;
-  const outline = outlineOf(r.text);
-  // the heading comes to the top of the reader's own scroller, under its 40 px sticky strip — nothing above the reader
-  // moves (`@/ui` → revealIn; Strict 1, craft-1)
+  // the heading comes to the top of the reader's own scroller, right under what is pinned there — the outline's own
+  // height, or the parts strip's 40 px —; nothing above the reader moves (`@/ui` → revealIn; Strict 1, craft-1). It
+  // takes the focus, so the next Tab goes on from it (WCAG 2.4.3, craft-40)
   const go = (index: number) => {
     const heading = box.current?.querySelectorAll<HTMLElement>("h3, h4")[index];
     const scroller = box.current?.closest<HTMLElement>("[data-slot=report-reader-scroll]");
-    if (heading && scroller) revealIn(scroller, heading, { gap: UNDER_STRIP, focus: false });
+    if (!heading || !scroller) return;
+    heading.setAttribute("tabindex", "-1");
+    revealIn(scroller, heading, { gap: pinned && nav.current ? nav.current.getBoundingClientRect().height + REVEAL_GAP : UNDER_STRIP });
   };
+  // no heading over it: its links are the headings right below, and a screen reader hears the region's name (distill)
+  const list = (
+    <ol role="list" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
+      {outline.map((h) => (
+        <li key={h.index}>
+          <LinkButton className="text-sm" onClick={() => go(h.index)}>
+            {h.text}
+          </LinkButton>
+        </li>
+      ))}
+    </ol>
+  );
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {outline.length > 0 && (
-        <nav aria-label={OUTLINE_LABEL} data-slot="report-outline" className="flex max-w-measure flex-col gap-1">
-          <h3 className="m-0 text-xs font-normal text-muted-foreground">{OUTLINE_LABEL}</h3>
-          <ol role="list" className="m-0 flex list-none flex-wrap gap-x-4 gap-y-0.5 p-0">
-            {outline.map((h) => (
-              <li key={h.index}>
-                <LinkButton className="text-sm" onClick={() => go(h.index)}>
-                  {h.text}
-                </LinkButton>
-              </li>
-            ))}
-          </ol>
+        <nav ref={nav} aria-label={OUTLINE_LABEL} data-slot="report-outline" className={cn(pinned && "sticky top-0 z-10 border-b border-rule bg-background")}>
+          {pinned ? (
+            <ScrollBox cue={["bottom"]} className="max-h-28 overflow-y-auto py-2">
+              {list}
+            </ScrollBox>
+          ) : (
+            list
+          )}
         </nav>
       )}
-      <div ref={box} data-slot="report-file" className="min-w-0">
+      {/* a link Tab brings back into view clears the pinned outline, 64 px over the scroller's own padding */}
+      <div ref={box} data-slot="report-file" className={cn("min-w-0", pinned && "[&_a]:scroll-mt-16")}>
         {written}
       </div>
     </div>

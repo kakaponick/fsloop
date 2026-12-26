@@ -141,6 +141,8 @@ export function spendBy<T>(items: readonly T[], keyOf: (x: T) => string, spendOf
 }
 
 function compactNumber(n: number): { text: string; scaled: boolean } {
+  // from the first total that would round to «1000 млн»
+  if (n >= 999_950_000) return { text: `${(Math.round(n / 10_000_000) / 100).toString().replace(".", ",")} млрд`, scaled: true };
   if (n >= 1_000_000) return { text: `${(Math.round(n / 100_000) / 10).toString().replace(".", ",")} млн`, scaled: true };
   if (n >= 1_000) return { text: `${Math.round(n / 1_000)} тыс.`, scaled: true };
   return { text: String(n), scaled: false };
