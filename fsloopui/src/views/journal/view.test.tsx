@@ -9,13 +9,18 @@ import "../../ui/test-setup.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { settle } from "@ui-sdk/core/testing";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { MemoryRouter, useSearchParams } from "react-router-dom";
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import type { JournalEntry } from "../../../shared/model.ts";
-import { FOUND_INSIDE, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
+import { EDGE_MS, FOUND_INSIDE, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, UiProvider, writePref } from "@/ui";
+import { ClockProvider } from "../../app/clock.tsx";
+import { createLiveStore, LiveProvider } from "../../app/live.tsx";
 import { runPath } from "../../app/routes.ts";
-import { fixtureApp, keyOf, loadedRun, renderOver, renderView } from "../reports/testing.tsx";
+import type { LoadedRun, ViewProps } from "../index.ts";
+import { fixtureApp, keyOf, loadedRun, NOW, renderOver, renderView } from "../reports/testing.tsx";
 import { applyStylesheet, innerWidth, leftEdge, SCROLLBAR, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { drawnWidth, lineRoom } from "../../ui/line-testing.ts";
 import { observeResizes } from "../../ui/resize-testing.ts";
@@ -41,6 +46,8 @@ const lines = (r: HTMLElement) => [...r.querySelectorAll<HTMLElement>("[data-slo
 const panel = (n: number) => row(n).closest("[data-slot=collapsible]")?.querySelector<HTMLElement>("[data-slot=collapsible-panel]") ?? null;
 /** The open row's block under a label: the `dd` after its `dt`; undefined — the row draws no such block. */
 const block = (n: number, label: string) => [...(panel(n)?.querySelectorAll("dt") ?? [])].find((dt) => dt.textContent === label)?.nextElementSibling as HTMLElement | undefined;
+/** The open row's lead: the decision whole. */
+const decided = (n: number) => panel(n)?.querySelector<HTMLElement>("[data-slot=entry-decision]") ?? null;
 const labels = (n: number) => [...(panel(n)?.querySelectorAll("dt") ?? [])].map((dt) => dt.textContent);
 const headings = (root: Element) => [...root.querySelectorAll<HTMLElement>("[data-slot=group-heading]")];
 type User = ReturnType<typeof userEvent.setup>;
@@ -118,16 +125,24 @@ describe("the journal as an index of decisions", () => {
     expect(refs(5).querySelector("ul")).toHaveAttribute("role", "list");
   });
 
-  test("a launch and a judge open their report, named by its kind and launch; a pass is plain text", async () => {
+  test("p4-review-critic-craft-2#craft-1: a launch, a question to judge and a report's line open the launch's report, named by its kind and launch, the id as the run wrote it; a pass is plain text", async () => {
     const user = userEvent.setup({ delay: null });
+    // the ids as fsl.mjs writes them: `<launch>#judge-<n>` (kind «judge») and `<launch>#line-<n>` (kind «line»); a run
+    // names its unit's question short, `u15#judge-1` (db.ren.net/49097aa1), or in markdown, (`…#judge-2 (hangar/484ba622)
     expect(refObject({ id: "p1-map-map", kind: "launch" })).toEqual({ kind: "report", id: "p1-map-map" });
-    expect(refObject({ id: "p1-verdict-critic-code-verdict", kind: "judge" })).toEqual({ kind: "report", id: "p1-verdict-critic-code-verdict" });
+    expect(refObject({ id: "p1-verdict-critic-code-verdict#judge-1", kind: "judge" })).toEqual({ kind: "report", id: "p1-verdict-critic-code-verdict" });
+    expect(refObject({ id: "p1-verdict-critic-code-verdict#line-12", kind: "line" })).toEqual({ kind: "report", id: "p1-verdict-critic-code-verdict" });
+    expect(refObject({ id: "u15#judge-1", kind: "judge" })).toEqual({ kind: "unit", id: "u15" });
+    expect(refObject({ id: "(`p1-units-u1-implement#judge-2", kind: "judge" })).toEqual({ kind: "report", id: "p1-units-u1-implement" });
+    expect(refObject({ id: "p1-review-critic-code#code-6", kind: "finding" })).toEqual({ kind: "finding", id: "p1-review-critic-code#code-6" });
     expect(refObject({ id: "j12", kind: "journal" })).toEqual({ kind: "entry", id: "12" });
     expect(refObject({ id: "p2", kind: "pass" })).toBeNull();
     const journal: JournalEntry[] = [
       { n: "1", stage: "p1-map", question: "Which report?", decision: "the map's", why: "it is the first", refs: [
         { id: "p1-map-map", kind: "launch", found: true },
-        { id: "p1-verdict-critic-code-verdict", kind: "judge", found: true },
+        // the server finds neither id: no finding, unit or launch is named so whole
+        { id: "p1-verdict-critic-code-verdict#judge-1", kind: "judge", found: false },
+        { id: "p1-verdict-critic-code-verdict#line-12", kind: "line", found: false },
         { id: "p2", kind: "pass", found: true },
         { id: "p9-gone", kind: "launch", found: false },
       ] },
@@ -137,19 +152,26 @@ describe("the journal as an index of decisions", () => {
     const refs = block(1, LABELS.refs) as HTMLElement;
     expect(within(refs).getByRole("link", { name: "p1-map-map" })).toHaveAttribute("href", runPath(KEY, { view: "reports", report: "p1-map-map" }));
     expect(within(refs).getByRole("link", { name: "p1-map-map" }).closest("li")).toHaveTextContent("p1-map-mapотчёт запуска · карта");
-    expect(within(refs).getByRole("link", { name: "p1-verdict-critic-code-verdict" }).closest("li")).toHaveTextContent(/отчёт критика · code · verdict/);
+    for (const name of ["p1-verdict-critic-code-verdict#judge-1", "p1-verdict-critic-code-verdict#line-12"]) {
+      const link = within(refs).getByRole("link", { name });
+      expect(link).toHaveAttribute("href", runPath(KEY, { view: "reports", report: "p1-verdict-critic-code-verdict" }));
+      expect(link.closest("li")).toHaveTextContent(/отчёт критика · code · verdict/);
+    }
     expect(within(refs).getByText("p2").tagName).toBe("SPAN");
+    // the one id the run holds nothing of
     expect(refs).toHaveTextContent("отчёт p9-gone не найден");
+    expect(refs.querySelectorAll("[data-slot=not-found]")).toHaveLength(1);
   });
 
   test("craft-9: text the run wrote in English is marked `lang=\"en\"` — the question, the decision, the why, a ref's fact; Russian text is not", async () => {
     const user = userEvent.setup({ delay: null });
     const ru: JournalEntry = { n: "144", stage: "p2-review", question: "Какой мир выбрать?", decision: "«Поля»", why: "он из механизма продукта", refs: [] };
     renderOver(fx, { ...run, journal: [...run.journal, ru] }, path(), JournalView);
-    await open(user, 5);
     const [l1, l2] = lines(row(5));
     expect(l1.firstElementChild?.querySelector('[lang="en"]')).toHaveTextContent("Question 5: which way?");
     expect(l2.querySelector('[lang="en"]')).toHaveTextContent("way 5");
+    await open(user, 5);
+    expect(decided(5)).toHaveAttribute("lang", "en");
     expect(block(5, LABELS.why)).toHaveAttribute("lang", "en");
     expect(block(5, LABELS.refs)?.querySelector('[data-slot=ref-fact] [lang="en"]')).toHaveTextContent(/^the reader is written twice/);
     expect(row(144).querySelector("[lang]")).toBeNull();
@@ -164,6 +186,23 @@ describe("the journal as an index of decisions", () => {
     const text = block(1, LABELS.why)?.querySelector("[data-slot=running-text]");
     expect(text?.textContent).toBe(why);
     expect(text).toHaveClass("max-w-measure");
+  });
+
+  test("p4-review-critic-craft-2#craft-4: open, the decision leads the detail as running text — its list kept, at the reading measure, no label over it — and leaves the row's second line; closed, the line is back", async () => {
+    const user = userEvent.setup({ delay: null });
+    const decision = "two lanes at a time:\n- `u13` after `u9`, one file between them\n- `u14` after `u13`";
+    renderOver(fx, { ...run, journal: run.journal.map((e) => (e.n === "6" ? { ...e, decision } : e)) }, path(), JournalView);
+    expect(lines(row(6))).toHaveLength(2);
+    await open(user, 6);
+    expect(lines(row(6))).toHaveLength(1);
+    const lead = decided(6) as HTMLElement;
+    expect(lead.querySelector("[data-slot=running-text]")).toHaveClass("text-base", "max-w-measure");
+    expect([...lead.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["u13 after u9, one file between them", "u14 after u13"]);
+    // it opens the detail, before «Почему», the first label
+    expect(lead.compareDocumentPosition(block(6, LABELS.why) as HTMLElement) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(labels(6)).toEqual([LABELS.why]);
+    await open(user, 6);
+    expect(lines(row(6))).toHaveLength(2);
   });
 });
 
@@ -777,6 +816,206 @@ describe("u28: a set read in one go, and a list that says it goes on", () => {
     scroller().scrollTop = 28 * 4 + 143 * 44 - 540;
     fireEvent.scroll(scroller());
     await waitFor(() => expect(getComputedStyle(cue).visibility).toBe("hidden"));
+  });
+});
+
+describe("p4-review: the open row's address, the live list's first rows, a closed run's search", () => {
+  const at = (view: { probe: { location: { search: string } | null } }) => new URLSearchParams(view.probe.location?.search).get("entry");
+  const opened = () => rows().filter((r) => r.getAttribute("aria-expanded") === "true").map((r) => r.dataset.entry);
+  /** The view as the run page mounts it: only while the address names it. */
+  function Routed({ run: of }: ViewProps) {
+    const [params] = useSearchParams();
+    return params.get("view") === "journal" ? <JournalView run={of} /> : null;
+  }
+  const back = async (view: { probe: { navigate: ((delta: number) => void | Promise<void>) | null } }) => {
+    await act(async () => void view.probe.navigate?.(-1));
+    await act(settle);
+  };
+
+  test("p4-review-critic-craft-2#craft-3: opening a row writes its address in place of the last, closing it drops the key; the row clicked stays where it is, unmarked; Back from a link it followed gives the row open and in focus", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderOver(fx, { ...run, journal: run.journal.slice(0, 15) }, path(), Routed);
+    await open(user, 5);
+    expect(at(view)).toBe("5");
+    // the operator's own click is no link: no mark, no scroll, and the search still decides whether the row shows
+    expect(row(5)).not.toHaveAttribute("data-target");
+    await open(user, 11);
+    expect(at(view)).toBe("11");
+    // a row the address does not name closes without touching it
+    await open(user, 5);
+    expect(at(view)).toBe("11");
+    await open(user, 11);
+    expect(at(view)).toBeNull();
+    expect(new URLSearchParams(view.probe.location?.search).get("view")).toBe("journal");
+    // #11 rests on #10: the link opens it here, and Back returns to #11
+    await open(user, 11);
+    await user.click(within(block(11, LABELS.refs) as HTMLElement).getByRole("link", { name: "#10" }));
+    await act(settle);
+    expect(at(view)).toBe("10");
+    expect(row(10)).toHaveAttribute("data-target");
+    expect(row(10)).toHaveFocus();
+    await back(view);
+    expect(at(view)).toBe("11");
+    expect(row(11)).toHaveFocus();
+    // the same link again brings #10 back into view, closed since
+    await open(user, 10);
+    await open(user, 12);
+    await user.click(within(block(11, LABELS.refs) as HTMLElement).getByRole("link", { name: "#10" }));
+    await act(settle);
+    expect(row(10)).toHaveAttribute("aria-expanded", "true");
+    expect(row(10)).toHaveFocus();
+    // out of the view and back: the list opens on the row the link stood in
+    await open(user, 14);
+    await user.click(within(block(14, LABELS.refs) as HTMLElement).getByRole("link", { name: "u15" }));
+    await act(settle);
+    expect(document.querySelector("[data-slot=journal-view]")).toBeNull();
+    await back(view);
+    expect(opened()).toEqual(["14"]);
+    expect(row(14)).toHaveFocus();
+  });
+
+  test("p4-review-critic-craft-2#craft-3: «Развернуть все решения» writes no address; «Свернуть все решения» drops the one it closes; an unknown address stays named until it is closed", async () => {
+    const user = userEvent.setup({ delay: null });
+    const some = { ...run, journal: run.journal.slice(0, 12) };
+    const view = renderOver(fx, some, path(), JournalView);
+    await user.click(screen.getByRole("button", { name: "Развернуть все решения" }));
+    await act(settle);
+    expect(opened()).toHaveLength(12);
+    expect(at(view)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Свернуть все решения" }));
+    await act(settle);
+    await open(user, 3);
+    await user.click(screen.getByRole("button", { name: "Свернуть все решения" }));
+    await act(settle);
+    expect(at(view)).toBeNull();
+    view.unmount();
+    const missing = renderOver(fx, some, path({ entry: "999" }), JournalView);
+    await user.click(screen.getByRole("button", { name: "Развернуть все решения" }));
+    await act(settle);
+    expect(at(missing)).toBe("999");
+    expect(document.querySelector("[data-slot=entry-missing]")).toHaveTextContent("Решение #999 не найдено");
+  });
+
+  test("p4-review-critic-craft-2#craft-6: over an open run whose journal is empty the first decisions are placed as they come — no strip, no «Нет решений, подходящих под поиск»; the next ones wait", () => {
+    const empty = { ...run, closed: false, journal: [] };
+    const view = renderOver(fx, empty, path(), JournalView);
+    expect(rows()).toHaveLength(0);
+    view.again({ ...empty, version: 2, journal: run.journal.slice(0, 2) });
+    expect(rows().map((r) => r.dataset.entry)).toEqual(["1", "2"]);
+    expect(document.querySelector("[data-slot=empty-state]")).toBeNull();
+    const strip = document.querySelector("[data-slot=held-strip]") as HTMLElement;
+    expect(strip).toHaveTextContent("");
+    view.again({ ...empty, version: 3, journal: run.journal.slice(0, 3) });
+    expect(rows()).toHaveLength(2);
+    expect(strip).toHaveTextContent("1 новое решение · показать");
+  });
+
+  test("p4-review-critic-craft-2#craft-8: a closed run's one-stage journal, whose status bar draws nothing, counts in its heading while a search runs — «3 из 12 решений» — and nothing without one", () => {
+    const one = { ...run, closed: true, journal: tga57().slice(0, 12).map((e, k) => (k < 3 ? { ...e, why: "the frames show it" } : e)) };
+    const quiet = renderOver(fx, one, path(), JournalView);
+    expect(bar()).toBeNull();
+    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта"]);
+    quiet.unmount();
+    writePref(`table:journal:run:${KEY}`, { filters: {}, search: "frames" });
+    renderOver(fx, one, path(), JournalView);
+    expect(rows()).toHaveLength(3);
+    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта3 из 12 решений"]);
+  });
+
+  test("p4-review-critic-craft-2#craft-15: «показать» under a search lands on the first placed row the search keeps; with none kept, on the list's own stop; with no row at all, on the search field", async () => {
+    const user = userEvent.setup({ delay: null });
+    const come = (why: string[]): JournalEntry[] => why.map((w, k) => ({ n: String(144 + k), stage: "p2-assess", question: `Question ${144 + k}?`, decision: "a way", why: w, refs: [] }));
+    const live = { ...run, closed: false, journal: run.journal.slice(0, 15) };
+    const press = async (search: string, why: string[]) => {
+      writePref(`table:journal:run:${KEY}`, { filters: {}, search });
+      const view = renderOver(fx, live, path(), JournalView);
+      view.again({ ...live, version: 2, journal: [...live.journal, ...come(why)] });
+      await user.click(within(document.querySelector("[data-slot=held-strip]") as HTMLElement).getByRole("button"));
+      return view;
+    };
+    // the fixture's decisions all say «keeps the law»
+    const kept = await press("keeps", ["another word", "it keeps the word"]);
+    expect(row(144)).toBeNull();
+    expect(row(145)).toHaveFocus();
+    kept.unmount();
+    const none = await press("keeps", ["another word"]);
+    expect(row(1)).toHaveFocus();
+    none.unmount();
+    await press("ни-одного-такого", ["another word"]);
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveFocus();
+  });
+
+  test("p4-review-critic-craft-2#craft-31: «Сбросить поиск» goes with the empty state, and focus goes to the search field", async () => {
+    const user = userEvent.setup({ delay: null });
+    writePref(`table:journal:run:${KEY}`, { filters: {}, search: "ни-одного-такого" });
+    renderOver(fx, run, path(), JournalView);
+    await user.click(within(document.querySelector("[data-slot=empty-state]") as HTMLElement).getByRole("button", { name: "Сбросить поиск" }));
+    expect(rows()).toHaveLength(143);
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveFocus();
+  });
+
+  test("p4-review-critic-craft-2#craft-17: the toolbar keeps the list's scrollbar gutter, so its control ends where the rows do", async () => {
+    renderOver(fx, run, path(), JournalView);
+    await applyStylesheet();
+    const toolbar = getComputedStyle(document.querySelector("[data-slot=adaptive-toolbar]") as HTMLElement);
+    expect(toolbar.getPropertyValue("scrollbar-gutter")).toBe(getComputedStyle(scroller()).getPropertyValue("scrollbar-gutter"));
+    expect(toolbar.getPropertyValue("scrollbar-gutter")).toBe("stable");
+    // a gutter stands only on a scroll box
+    expect(toolbar.overflow).toBe("hidden");
+  });
+
+  /** The view over a clock the test moves: a tick alone re-renders only what reads the clock. */
+  function clocked(first: LoadedRun) {
+    const store = createLiveStore(fx.transport, { now: () => NOW });
+    const tree = (now: number, view: ReactNode) => (
+      <UiProvider>
+        <ClockProvider now={now}>
+          <LiveProvider store={store}>
+            <MemoryRouter initialEntries={[path()]}>{view}</MemoryRouter>
+          </LiveProvider>
+        </ClockProvider>
+      </UiProvider>
+    );
+    let view = <JournalView run={first} />;
+    const { rerender } = render(tree(NOW, view));
+    return {
+      tick: (now: number) => rerender(tree(now, view)),
+      again: (next: LoadedRun) => {
+        view = <JournalView run={next} />;
+        rerender(tree(NOW, view));
+      },
+    };
+  }
+
+  test("p4-review-critic-craft-2#craft-30: a tick of the shared clock groups and searches nothing again — the age alone reads it", () => {
+    let reads = 0;
+    const counting = Object.defineProperty({ ...run, closed: false }, "journal", {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return run.journal;
+      },
+    });
+    const { tick } = clocked(counting);
+    expect(rows()).toHaveLength(143);
+    const before = reads;
+    expect(before).toBeGreaterThan(0);
+    tick(NOW + 15_000);
+    tick(NOW + 30_000);
+    expect(reads).toBe(before);
+  });
+
+  test("p4-review-critic-craft-2#craft-32: a decision «показать» placed wears the edge mark for «the last minutes» — the span every edge mark has —, not until the tab is left", async () => {
+    const user = userEvent.setup({ delay: null });
+    const live = { ...run, closed: false, journal: run.journal.slice(0, 15) };
+    const { tick, again } = clocked(live);
+    again({ ...live, version: 2, journal: [...live.journal, { n: "144", stage: "p2-assess", question: "Question 144?", decision: "a way", why: "because", refs: [] }] });
+    await user.click(within(document.querySelector("[data-slot=held-strip]") as HTMLElement).getByRole("button"));
+    expect(row(144)).toHaveAttribute("data-edge");
+    tick(NOW + EDGE_MS - 1);
+    expect(row(144)).toHaveAttribute("data-edge");
+    tick(NOW + EDGE_MS);
+    expect(row(144)).not.toHaveAttribute("data-edge");
   });
 });
 

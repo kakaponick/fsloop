@@ -30,7 +30,7 @@ import { Button } from "./button.tsx";
 import { FLAT_ASIDE, OneGroup } from "./flat-list.tsx";
 import { LINK_CLIP, LinkButton } from "./link-button.tsx";
 import { hitRanges } from "./hits.ts";
-import { FOCUS_ROW, markProps, OPEN_FRAME, type MarkState } from "./marks.tsx";
+import { FOCUS_ROW, markProps, OPEN_FRAME, OutOfFilter, type MarkState } from "./marks.tsx";
 import { RunningText } from "./running-text.tsx";
 import { Dot } from "./status-dot.tsx";
 import { Hint } from "./tooltip.tsx";
@@ -410,6 +410,8 @@ interface ExpandRowBase {
 export interface ExpandRowOfLines extends ExpandRowBase, Omit<ListRowProps, "render" | "whole" | "onClick" | "secondId" | "tone" | "mark" | "onSecondCut"> {
   /** The list's search: a row kept only for a hit in its closed detail says so at its fact. */
   search?: RowSearch;
+  /** The search hides the row and a link keeps it: it says «вне фильтра» at its fact, and that alone. */
+  outside?: boolean;
 }
 
 /** A row of its own cells (a finding's severity, id, sentence and state): the chevron in its margin is the trigger. */
@@ -471,7 +473,7 @@ type Marked = ReturnType<typeof markProps>;
 type Area = Record<string, unknown>;
 
 /** ExpandRow's own props: what is left goes to the element that triggers it. */
-const EXPAND_KEYS = ["detail", "open", "defaultOpen", "onOpenChange", "marks", "menu", "line", "search", "toggle", "ground", "detailSlot"] as const;
+const EXPAND_KEYS = ["detail", "open", "defaultOpen", "onOpenChange", "marks", "menu", "line", "search", "outside", "toggle", "ground", "detailSlot"] as const;
 
 function triggerProps<P extends object>(props: P): Omit<P, (typeof EXPAND_KEYS)[number]> {
   const rest = { ...props } as Record<string, unknown>;
@@ -482,16 +484,19 @@ function triggerProps<P extends object>(props: P): Omit<P, (typeof EXPAND_KEYS)[
 function LinesTrigger({ row: props, isOpen, ink, marked, secondId, ...area }: { row: ExpandRowOfLines; isOpen: boolean; ink: string; marked: Marked; secondId: string } & Area) {
   const { fact, className, ...row } = triggerProps(props);
   const [cut, setCut] = useState<string | null>(null);
-  const inside = !isOpen && foundInside(props.search, props.second, cut);
+  // what the row says of the search, before its fact: one note, and in the row's description too — its label replaces
+  // its content for a screen reader (craft-12); the fact itself is the label's to say
+  const note = props.outside ? <OutOfFilter /> : !isOpen && foundInside(props.search, props.second, cut) ? <span data-slot="found-inside">{FOUND_INSIDE}</span> : null;
+  const noteId = `${secondId}-note`;
   return (
     <CollapsibleTrigger
       render={(trigger) => (
         <ListRow
           {...(mergeProps(row, area, trigger) as typeof row)}
           fact={
-            inside ? (
+            note ? (
               <span className="inline-flex gap-2">
-                <span data-slot="found-inside">{FOUND_INSIDE}</span>
+                <span id={noteId}>{note}</span>
                 {fact}
               </span>
             ) : (
@@ -499,7 +504,7 @@ function LinesTrigger({ row: props, isOpen, ink, marked, secondId, ...area }: { 
             )
           }
           secondId={secondId}
-          aria-describedby={row.second !== undefined ? secondId : undefined}
+          aria-describedby={[row.second !== undefined && secondId, note && noteId].filter(Boolean).join(" ") || undefined}
           mark={<ExpandChevron open={isOpen} />}
           onSecondCut={props.search?.tokens.length ? setCut : undefined}
           whole={isOpen}

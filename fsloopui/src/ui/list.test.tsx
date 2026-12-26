@@ -813,10 +813,11 @@ describe("f2: the list idiom composed once", () => {
     expect(result.current.opened.has("5")).toBe(true);
     rerender({ target: "12" });
     expect(result.current.opened.has("12")).toBe(true);
-    // the views take it from here, never a state of their own
+    // the views take it with the open row's address (`useAddressedRows`), never a state of their own
+    expect(source("app/addressed-rows.ts")).toMatch(/\buseOpenRows\(/);
     for (const site of ["views/journal/index.tsx", "views/conventions/index.tsx"]) {
       const text = source(site);
-      expect(text, site).toMatch(/\buseOpenRows\(/);
+      expect(text, site).toMatch(/\buseAddressedRows\(/);
       expect(text, site).not.toMatch(/setOpened|setRevealed/);
     }
   });
@@ -827,6 +828,28 @@ describe("f2: the list idiom composed once", () => {
     expect(row).toHaveAccessibleDescription("«Поля»: тёмный лист и линия поля");
     render(<ExpandRow name="Подсказка" detail="Одна строка." />);
     expect(screen.getByRole("button", { name: /^Подсказка/ })).not.toHaveAttribute("aria-describedby");
+  });
+
+  test("p4-review-critic-craft-2#craft-12: what the row says of the search — «вне фильтра», «найдено поиском под строкой» — is in its description after the second line; its number, already in its name, is not; a row the filters hide says that alone", async () => {
+    const user = userEvent.setup();
+    const search = { tokens: ["механизм"], shown: ["какой мир выбрать?", "#40"] };
+    const row = () => screen.getByRole("button", { name: "Решение #40: какой мир выбрать?" });
+    const props = { "aria-label": "Решение #40: какой мир выбрать?", name: "какой мир выбрать?", second: "«Поля»", fact: "#40", detail: "Он из механизма продукта.", search };
+    const { rerender } = render(<ExpandRow {...props} />);
+    expect(row()).toHaveAccessibleDescription("«Поля» найдено поиском под строкой");
+    rerender(<ExpandRow {...props} outside />);
+    expect(row()).toHaveAccessibleDescription("«Поля» вне фильтра");
+    expect(within(row()).getByText("вне фильтра")).toHaveAttribute("data-slot", "out-of-filter");
+    // before the number, on the first line: no line is added
+    expect(lines(row())).toHaveLength(2);
+    expect(lines(row())[0]).toHaveTextContent(/вне фильтра\s*#40$/);
+    // open with no second line, the row still says it is past the filter
+    rerender(<ExpandRow {...props} second={undefined} outside />);
+    await user.click(row());
+    await act(settle);
+    expect(row()).toHaveAccessibleDescription("вне фильтра");
+    rerender(<ExpandRow {...props} search={undefined} />);
+    expect(row()).toHaveAccessibleDescription("«Поля»");
   });
 
   test("p1-review-critic-craft#craft-10: a row the search keeps only for a hit in its closed detail says so at its fact; a hit on the row, an open row or no search says nothing", async () => {

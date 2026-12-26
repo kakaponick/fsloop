@@ -21,7 +21,7 @@ export const NONE_WRITTEN = "Эта проверка дизайна соглаш
 
 /** The never form's noun: the run had no design check, so it has no conventions. */
 export const DESIGN_CHECK_NOUN: Forms = ["проверка дизайна", "проверки дизайна", "проверки дизайна"];
-export const NEVER_DESCRIPTION = `Проверку дизайна прогон запускает на этапе «${STAGE_WORDS.decompose}», когда интерфейс в этом проходе делают два юнита или больше.`;
+export const NEVER_DESCRIPTION = `Проверку дизайна прогон запускает на этапе «${STAGE_WORDS.decompose}», когда интерфейс в одном проходе делают два юнита или больше.`;
 
 /** The open row's labelled blocks, after the solution: the places the design check names, and the rule it serves. */
 export const LABELS = { example: "Место в коде", rule: "Правило" } as const;

@@ -1,6 +1,6 @@
 // A journal entry's ref (surfaces/reading.md → BLOCKS «Журнал»; the design check: the ref link is the app's
 // `ObjectLink` — this file only maps the journal's ref kinds onto it). A finding opens in «Находки», a unit in
-// «Юниты», a launch or a judge in «Отчёты», another entry here; a pass or a free text is plain; an id the run
+// «Юниты», a launch, its question to judge or its report's line in «Отчёты», another entry here; a pass or a free text is plain; an id the run
 // does not hold reads «не найден»; «—» is no ref at all. Beside each link, the one-line fact it resolves to, so the
 // basis of a decision reads without a click (craft-30): a finding's severity and sentence, a unit's state and title,
 // a report's kind and launch, an entry's question — on up to two lines of the column (cand-17), whole in its title
@@ -16,8 +16,16 @@ type RunLike = Pick<Run, "findings" | "units" | "launches" | "journal"> & { key:
 
 const NONE = /^(—|-|none)?$/i;
 
-/** The app's object a ref kind opens; null — the ref is plain text. */
+/** A question to judge or a line of a report, as fsl.mjs names them — `<launch>#judge-<n>`, `<launch>#line-<n>` —, and
+ * the launch it stands in; markdown a run left round the id is no part of it. */
+const PART_OF = /^[`(]*([^`(#]+)#(?:judge|line)-\d+[`).,]*$/;
+const UNIT_ID = /^[uf]\d+$/;
+
+/** The app's object a ref kind opens; null — the ref is plain text. A question or a line opens the report that holds
+ * it (craft-1), or the unit a run named it by, `u3#judge-1`. */
 export function refObject(ref: Pick<JournalRef, "id" | "kind">): { kind: ObjectKind; id: string } | null {
+  const holder = PART_OF.exec(ref.id)?.[1];
+  if (holder !== undefined) return { kind: UNIT_ID.test(holder) ? "unit" : "report", id: holder };
   switch (ref.kind) {
     case "finding":
       return { kind: "finding", id: ref.id };
@@ -68,7 +76,7 @@ export function refFact(run: RunLike, ref: Pick<JournalRef, "id" | "kind">): Ref
 }
 
 /** The «не найден» word for an id-shaped text the run does not hold: a unit «u7», a finding «…#…», else a launch. */
-const guessKind = (id: string) => (/^[uf]\d+$/.test(id) ? "unit" : id.includes("#") ? "finding" : "launch");
+const guessKind = (id: string) => (UNIT_ID.test(id) ? "unit" : id.includes("#") ? "finding" : "launch");
 
 /** The fact's one line of words: «critical · <sentence>», «закоммичен · <title>», or the text alone. */
 export const refFactText = (fact: RefFact): string => (fact.state ? [stateWord(fact.state), fact.text].filter(Boolean).join(" · ") : fact.text);
@@ -85,7 +93,7 @@ export function RefLink({ run, refItem, highlight = plain }: { run: RunLike; ref
       <span data-slot="ref" className="flex min-w-0 items-baseline gap-2">
         <ObjectLink run={run} kind={target.kind} id={target.id} className="shrink-0">
           {/* a decision by its number, «#12», as its own row and address write it; any other id as the run wrote it */}
-          <span className="font-mono text-xs">{highlight(numberText(target.kind, target.id))}</span>
+          <span className="font-mono text-xs">{highlight(target.kind === "entry" ? numberText("entry", target.id) : refItem.id)}</span>
         </ObjectLink>
         {fact && (
           <span data-slot="ref-fact" title={text ?? undefined} className="line-clamp-2 min-w-0 text-muted-foreground">

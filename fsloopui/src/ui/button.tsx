@@ -8,8 +8,9 @@ import { Button as Base } from "@ui-sdk/react/button";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-/** Focus on every control: the ring in --ring, drawn only for the keyboard. */
-export const CONTROL_FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-ring";
+/** Focus on every control: the ring in --ring, drawn only for the keyboard. The outline is hidden, never removed: forced
+ * colours paint no shadow, and there it is the focus — on focus alone, or every control would wear one (craft-30). */
+export const CONTROL_FOCUS = "focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring";
 
 const VARIANT = {
   ghost: "text-ink-2 hover:bg-muted hover:text-foreground",

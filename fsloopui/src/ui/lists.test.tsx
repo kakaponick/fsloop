@@ -13,6 +13,7 @@ import { FactList, Fold, useFold } from "./fact-list.tsx";
 import { flatItem, FlatList } from "./flat-list.tsx";
 import { HeldStrip, heldStripText } from "./held-strip.tsx";
 import { ExpandRow, GroupHeading, ListRow } from "./list.tsx";
+import { ScrollBox } from "./overflow-cue.tsx";
 import { resetPrefsMemory } from "./storage.ts";
 import { renderUi } from "./test-utils.tsx";
 
@@ -193,6 +194,27 @@ describe("p3-decompose-design-check#design-5: the fold behind «Подробне
     expect(line.nextElementSibling).toHaveTextContent("запуски");
     expect(usedBlockSize(line)).toBe(28);
     expect(fold).toHaveAttribute("aria-label", "Запуски и проверки");
+  });
+});
+
+describe("the cue of rows past a list's edge", () => {
+  test("p4-review-critic-craft-2#craft-16: it is drawn over the group's sticky heading, so a heading at the box's foot leaves the edge whole", async () => {
+    const { container } = render(
+      <ScrollBox cue={["bottom"]}>
+        <GroupHeading label="проход 1 · разведка" />
+      </ScrollBox>,
+    );
+    await applyStylesheet();
+    const layer = (slot: string) => {
+      const s = getComputedStyle(container.querySelector(`[data-slot=${slot}]`) as HTMLElement);
+      return [s.position, Number(s.zIndex)] as const;
+    };
+    const [cue, heading] = [layer("overflow-cue"), layer("group-heading")];
+    expect(cue[0]).toBe("absolute");
+    expect(heading).toEqual(["sticky", 10]);
+    expect(cue[1]).toBeGreaterThan(heading[1]);
+    // still under every overlay
+    expect(cue[1]).toBeLessThan(50);
   });
 });
 

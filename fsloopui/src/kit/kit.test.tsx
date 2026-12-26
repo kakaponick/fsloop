@@ -53,13 +53,13 @@ describe("the kit page on ui-sdk (design-22)", () => {
     expect(row).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("code-7: the kit renders the product's own parts — the conventions' place button and the search in its field look —, never a copy of them", async () => {
+  test("code-7: the kit renders the product's own parts — the value that copies itself and the search in its field look —, never a copy of them", async () => {
     const kit = readFileSync(join(kitDir, "Kit.tsx"), "utf8");
     expect(kit).not.toMatch(/InputGroup|copyText\(body/);
-    expect(kit).toMatch(/\bPlaceButton\b/);
+    expect(kit).toMatch(/<CopyText\b/);
     expect(kit).toMatch(/\bSearchBox\b/);
     const user = userEvent.setup();
-    // the place button: the conventions' own, with its tooltip naming the copy
+    // a place as «Соглашения» draws it, the shared `CopyText`, with its tooltip naming the copy
     const text = section("text");
     const place = within(text).getByRole("button", { name: `${copyLabel(PLACE_WHAT)} src/web/shared/part-2.tsx:4` });
     await user.tab();

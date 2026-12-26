@@ -2,20 +2,21 @@
 // interface — an index, not a wall. The conventions are grouped by design check under the shared sticky headings, each
 // heading's name of the check the link to its report, counting only what neither the tab nor its own line says; each
 // convention is one 44 px row of the list idiom: its pattern leads, the solution's first sentence under it after the
-// check's own dash, cut to the row's own room. The row opens in place into the solution whole, then «Место в коде» — running text as written, each place a copy
-// button in place — and «Правило», each law code named beside it, «не записано» where the check wrote none; a line the
-// parser could not split leads with its first clause and reads on from after it. The search narrows the list, the hits
-// marked; one control beside it opens every row it keeps, or closes them all (`ExpandAll`). A report or a run folder that cannot be read fails in its own place (rules/ui → Conventions 14). Read-only.
+// check's own dash, cut to the row's own room. The row opens in place into the solution whole, then «Место в коде» —
+// running text as written, each place a copy button in place — and «Правило», each law code named beside it, «не
+// записано» where the check wrote none; a line the parser could not split leads with its first clause and reads on from
+// after it. The search narrows the list, the hits marked; one control beside it opens every row it keeps, or closes them
+// all (`ExpandAll`). A report or a run folder that cannot be read fails in its own place, whatever is searched
+// (rules/ui → Conventions 14). Read-only.
 //
 // A convention's address is `?view=conventions&convention=<n>` (DESIGN.md → Object Address): its number is the row's
 // name for a screen reader, its menu's header and its URL, never a bare figure on the row (f24 craft-7). The view opens
 // it, brings it under its group's heading in the list's own scroller — nothing above the list moves —, marks it and
 // moves focus to it; hidden by the search it shows anyway, «вне фильтра»; an address the run lacks reads the shared
-// «не найдено» line. Enter and a click open a row; its menu — a right click, the ContextMenu key, Shift+F10 — copies
-// the address.
-import { CopyIcon } from "lucide-react";
-import { memo, useMemo, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+// «не найдено» line. Enter and a click open a row and write its address, so Back returns to it (`useAddressedRows`); its
+// menu — a right click, the ContextMenu key, Shift+F10 — copies the address.
+import { memo, useMemo, useRef, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 import type { Convention, Launch } from "../../../shared/model.ts";
 import { stageOf } from "../../../shared/states.ts";
 import { NOUNS } from "../../../shared/text.ts";
@@ -23,9 +24,8 @@ import { cn } from "@/lib/utils";
 import {
   AddressMenu,
   baseName,
-  Button,
-  copyLabel,
-  copyText,
+  codeLine,
+  CopyText,
   EmptyState,
   emptyWhen,
   ExpandRow,
@@ -33,38 +33,32 @@ import {
   flatItem,
   FlatList,
   focusListStop,
+  focusSearch,
   folderFailure,
   GlossaryTooltip,
   GROUP_HEADING,
   GroupHeading,
-  Hint,
   itemName,
   LIST_MARK,
   ListCaption,
   MarginCell,
   MissingLine,
   NotRecorded,
-  OutOfFilter,
   PartFailed,
   PLACE_WHAT,
-  REVEAL_GAP,
   RunningText,
   ScrollBox,
   SCROLLER,
   TOAST_MAX_TITLE,
-  useOpenRows,
-  rowLine,
   runLine,
-  useReveal,
   VIEW_FRAME,
   type Resolve,
 } from "@/ui";
-import { AdaptiveToolbar, filterSummary, Highlight, pushHistory, runQuery, SearchBox, StatusBar, tokens, useRunView, useTableView, type SearchDef, type ToolbarItem } from "@/table";
+import { AdaptiveToolbar, filterSummary, Highlight, pushHistory, runQuery, SearchBox, tokens, useRunView, useTableView, type SearchDef, type ToolbarItem } from "@/table";
 import { ExpandAll } from "@/table/expand-all.tsx";
-import { useNow } from "../../app/clock.tsx";
+import { useAddressedRows } from "../../app/addressed-rows.ts";
 import { LINK_CLASS, resolverFor, routerLink } from "../../app/links.tsx";
-import { useUpdatedAt } from "../../app/live.tsx";
-import { isoOf } from "../../app/time.ts";
+import { ListStatus } from "../../app/list-status.tsx";
 import { runPath } from "../../app/routes.ts";
 import type { LoadedRun, ViewProps } from "../index.ts";
 import { ALL_ROWS, checkName, CONVENTION_GLOSSARY, CONVENTIONS_PART, COPIED_LEAD, DESIGN_CHECK_NOUN, GROUP_LEAD, LABELS, lawName, NEVER_DESCRIPTION, NONE_WRITTEN, reportPart, SEARCH_PLACEHOLDER, TOOLBAR_LABEL } from "./words.ts";
@@ -72,10 +66,11 @@ import { ALL_ROWS, checkName, CONVENTION_GLOSSARY, CONVENTIONS_PART, COPIED_LEAD
 /** The view's id for its persisted search (view state, never the URL: rules/ui → Conventions 12). */
 export const CONVENTIONS_VIEW = "conventions";
 
-/** The search looks in every part of a convention; the places and the launch match as identifiers (table #12). The
- * placeholder names what it looks in by the words the view shows: the row's text, «Место в коде» and «Правило». */
+/** The search looks in every part of a convention the view shows, and in no other (craft-7); the places match as
+ * identifiers (table #12). The placeholder names what it looks in by the words the view shows: the row's text, «Место в
+ * коде» and «Правило». */
 export const SEARCH: SearchDef<Convention> = {
-  identifiers: (c) => [...placesOf(c.example), c.launch],
+  identifiers: (c) => placesOf(c.example),
   text: (c) => (c.pattern ? [c.pattern, c.solution, c.example, c.rule] : [c.text]),
   placeholder: SEARCH_PLACEHOLDER,
 };
@@ -110,11 +105,12 @@ const LEAD_END = /\s(?:—|--)\s|:?[ \t]*\r?\n|:;\s*/;
 /** A colon that ends the text introduces a list the record does not hold. */
 const DANGLING = /\s*:\s*$/;
 
-/** A line with no split: its first clause leads the row, no «:» after it; the text after it, its list kept, is the
- * row's second line and the open row's detail, so no clause reads twice (ux 2); null — nothing follows the lead. */
+/** A line with no split: its first clause, its code marks kept, leads the row, no «:» after it; the text after it, its
+ * list kept, is the row's second line and the open row's detail, so no clause reads twice (ux 2); null — nothing follows
+ * the lead. */
 function unsplitOf(text: string): { lead: string; rest: string | null } {
   const end = LEAD_END.exec(text);
-  const lead = rowLine(end ? text.slice(0, end.index) : text).replace(DANGLING, "");
+  const lead = (end ? text.slice(0, end.index) : text).replace(DANGLING, "");
   const rest = end
     ? text
         .slice(end.index + end[0].length)
@@ -204,22 +200,12 @@ function reportFailure(run: LoadedRun, launch: string): { file: string; cause: s
 /** A convention's row in the list's scroller, by its number. */
 const findConvention = (list: HTMLElement, n: string) => list.querySelector<HTMLElement>(`[data-convention="${n}"]`);
 
-/** A reveal lands a convention under its group's sticky heading, the usual gap below it. */
-const REVEAL = { gap: GROUP_HEADING.height + REVEAL_GAP };
-
 export function ConventionsView({ run }: ViewProps) {
   return <Conventions key={run.key} run={run} />;
 }
 
-/** The status bar, the one part the shared clock ticks: the age alone re-renders, never the list (map craft-9). */
-function Status({ shown, total, closed }: { shown: number; total: number; closed: boolean }) {
-  const now = useNow();
-  const updated = useUpdatedAt();
-  return <StatusBar counted shown={shown} total={total} noun={NOUNS.convention} updatedAt={isoOf(updated)} now={now} closed={closed} />;
-}
-
 function Conventions({ run }: { run: LoadedRun }) {
-  const [params, setParams] = useSearchParams();
+  const root = useRef<HTMLDivElement>(null);
   const groups = useMemo(() => groupsOf(run), [run]);
   const resolve = useMemo(() => resolverFor(run), [run]);
   const total = run.conventions.length;
@@ -227,29 +213,17 @@ function Conventions({ run }: { run: LoadedRun }) {
 
   const [prefs, setPrefs] = useRunView(CONVENTIONS_VIEW, run.key);
   const [table, setTable] = useTableView(CONVENTIONS_VIEW);
-  const wanted = params.get("convention");
-  const target = wanted !== null && run.conventions.some((c) => String(c.n) === wanted) ? wanted : null;
-  // A link opens the convention it names, once per address (Conventions 12); the operator closes it as any other.
-  const { opened, toggle, openOnly } = useOpenRows(target);
+  const { scroller, target, missing, opened, toggle, openOnly, dismiss } = useAddressedRows({ param: "convention", holds: (n) => run.conventions.some((c) => String(c.n) === n), find: findConvention });
   const q = useMemo(
-    () => runQuery({ rows: run.conventions, rowId: (c) => String(c.n), columns: [], filters: [], search: SEARCH, state: { sort: null, filters: prefs.filters, search: prefs.search }, include: target ? new Set([target]) : undefined }),
-    [run.conventions, prefs.filters, prefs.search, target],
+    () => runQuery({ rows: run.conventions, rowId: (c) => String(c.n), columns: [], filters: [], search: SEARCH, state: { sort: null, filters: {}, search: prefs.search }, include: target ? new Set([target]) : undefined }),
+    [run.conventions, prefs.search, target],
   );
   const kept = useMemo(() => new Set(q.rows.map((c) => c.n)), [q]);
   const toks = useMemo(() => tokens(prefs.search), [prefs.search]);
-  const searching = toks.length > 0;
-  const shownGroups = searching ? groups.filter((g) => g.conventions.some((c) => kept.has(c.n))) : groups;
-
-  const { scroller } = useReveal(target, findConvention, REVEAL);
-  const dropAddress = () =>
-    setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete("convention");
-        return next;
-      },
-      { replace: true },
-    );
+  // a run that holds none has no search field: what a browser kept from it narrows nothing
+  const searching = toks.length > 0 && total > 0;
+  // a report that could not be read stays while a search runs: whether it holds a hit nobody can say (craft-11)
+  const shownGroups = groups.map((g) => ({ ...g, failure: reportFailure(run, g.launch) })).filter((g) => !searching || g.failure !== null || g.conventions.some((c) => kept.has(c.n)));
 
   const toolbar: ToolbarItem[] = [
     { id: "search", kind: "pinned", flex: true, node: <SearchBox value={prefs.search} onChange={(v) => setPrefs({ search: v })} placeholder={SEARCH.placeholder} history={table.history} onCommit={(term) => setTable({ history: pushHistory(table.history, term) })} /> },
@@ -257,8 +231,9 @@ function Conventions({ run }: { run: LoadedRun }) {
   ];
 
   return (
-    <div data-slot="conventions-view" className={VIEW_FRAME}>
-      {total > 0 && !failed && <AdaptiveToolbar items={toolbar} label={TOOLBAR_LABEL} />}
+    <div ref={root} data-slot="conventions-view" className={VIEW_FRAME}>
+      {/* it keeps the list's scrollbar gutter, so its control ends where the rows do (craft-17) */}
+      {total > 0 && !failed && <AdaptiveToolbar items={toolbar} label={TOOLBAR_LABEL} className="[scrollbar-gutter:stable]" />}
       <ScrollBox ref={scroller} slot="conventions-scroll" cue={["bottom"]} frameClassName="flex min-h-0 flex-1 flex-col" className={cn(SCROLLER, "flex-1", GROUP_HEADING.scrollPad.plain)}>
         {failed ? (
           <PartFailed what={CONVENTIONS_PART} cause={failed.cause} className="mt-4" />
@@ -270,32 +245,31 @@ function Conventions({ run }: { run: LoadedRun }) {
           )
         ) : (
           <>
-            {wanted !== null && !target && (
+            {missing !== null && (
               <MissingLine
                 kind="convention"
-                id={wanted}
+                id={missing}
                 count={total}
                 slot="convention-missing"
                 margin
                 onClose={() => {
-                  dropAddress();
+                  dismiss();
                   // the button goes with the line: focus lands on the list's Tab stop
                   focusListStop(scroller.current);
                 }}
               />
             )}
-            {searching && q.rows.length === 0 ? (
-              <EmptyState form="filtered" noun={NOUNS.convention} filters={filterSummary([], prefs.filters, prefs.search)} onlySearch onReset={() => setPrefs({ filters: {}, search: "" })} />
-            ) : (
+            {shownGroups.length > 0 && (
               <FlatList label={CONVENTIONS_PART}>
-                {shownGroups.map((g, at) => {
+                {shownGroups.map(({ failure, ...g }, at) => {
                   const href = run.launches.some((l) => l.id === g.launch) ? runPath(run.key, { view: "reports", report: g.launch }) : null;
                   const pass = stageOf(g.stage).pass;
-                  const failure = reportFailure(run, g.launch);
                   const rows = g.conventions.filter((c) => kept.has(c.n));
                   // a group counts only what nothing else says (ux 2): one holding the run's every convention repeats
-                  // the tab, or the status bar under a search (f24 craft-5); one holding none, its own line
-                  const counts = !failure && g.conventions.length > 0 && g.conventions.length < total;
+                  // the tab, or the status bar under a search (f24 craft-5) — which a closed run does not draw, so there
+                  // the heading counts what the search keeps (craft-8); one holding none, its own line
+                  const alone = g.conventions.length === total && !(searching && run.closed === true);
+                  const counts = !failure && g.conventions.length > 0 && !alone;
                   return (
                     <div key={g.launch} data-slot="convention-group" data-launch={g.launch} className="flex flex-col">
                       <GroupHeading
@@ -340,10 +314,23 @@ function Conventions({ run }: { run: LoadedRun }) {
                 })}
               </FlatList>
             )}
+            {searching && q.rows.length === 0 && (
+              <EmptyState
+                form="filtered"
+                noun={NOUNS.convention}
+                filters={filterSummary([], {}, prefs.search)}
+                onlySearch
+                onReset={() => {
+                  setPrefs({ filters: {}, search: "" });
+                  // the button goes with the empty state: focus lands on the field it cleared (craft-31)
+                  focusSearch(root.current);
+                }}
+              />
+            )}
           </>
         )}
       </ScrollBox>
-      <Status shown={q.matched} total={total} closed={run.closed === true} />
+      <ListStatus shown={q.matched} total={total} noun={NOUNS.convention} closed={run.closed === true} />
     </div>
   );
 }
@@ -367,7 +354,8 @@ const Row = memo(function Row({ convention: c, runKey, resolve, toks, open, targ
   const hl = (text: string) => <Highlight text={text} tokens={toks} />;
   const id = String(c.n);
   const whole = parts ? null : unsplitOf(c.text);
-  const lead = parts ? rowLine(parts.pattern) : (whole?.lead ?? "");
+  // a code name in it reads in mono, as in the solution under it (craft-9); its plain text names the row
+  const name = codeLine(parts ? parts.pattern : (whole?.lead ?? ""), hl);
   const after = parts ? parts.solution : (whole?.rest ?? null);
   // the solution's first sentence, cut to the row's own room (craft-1), after the check's own dash, muted; whole in its
   // title. Open, the detail shows the solution whole and the line goes (ux 2)
@@ -377,17 +365,17 @@ const Row = memo(function Row({ convention: c, runKey, resolve, toks, open, targ
     <ExpandRow
       {...flatItem(id)}
       data-convention={id}
-      aria-label={itemName("convention", id, lead)}
-      name={{ text: hl(lead), title: lead }}
+      aria-label={itemName("convention", id, name.title)}
+      name={name}
       second={second ?? undefined}
-      fact={outside ? <OutOfFilter /> : undefined}
+      outside={outside}
       // a convention kept only for a hit in its place, its rule or past its line's cut says so on its row (craft-10)
-      search={outside ? undefined : { tokens: toks, shown: [lead] }}
+      search={{ tokens: toks, shown: [name.title] }}
       open={open}
       onOpenChange={(next) => onOpenChange(id, next)}
       marks={{ target }}
       menu={(row) => (
-        <AddressMenu kind="convention" href={href} header={{ text: `${id} · ${lead}`, title: lead }}>
+        <AddressMenu kind="convention" href={href} header={{ text: `${id} · ${name.title}`, title: name.title }}>
           {row}
         </AddressMenu>
       )}
@@ -426,29 +414,14 @@ function Detail({ parts, rest, resolve, highlight }: { parts: ConventionParts | 
 function Example({ text, resolve, highlight }: { text: string; resolve: Resolve; highlight: (text: string) => ReactNode }) {
   const places = new Set(placesOf(text));
   const source = /`/.test(text) || places.size === 0 ? text : `\`${text}\``;
-  const renderCode = (body: string, code: ReactNode) => (places.has(body.trim()) ? <PlaceButton place={body.trim()}>{code}</PlaceButton> : null);
+  const renderCode = (body: string, code: ReactNode) => {
+    const place = body.trim();
+    if (!places.has(place)) return null;
+    return (
+      <CopyText value={place} what={PLACE_WHAT} copied={copiedWhat(place)}>
+        {code}
+      </CopyText>
+    );
+  };
   return <RunningText text={source} resolve={resolve} renderLink={routerLink} renderCode={renderCode} highlight={highlight} />;
-}
-
-/** One place of an example: the inline code itself is the button; a click copies it, «Скопировано: <место>». The
- * conventions' own part, the kit's too. */
-export function PlaceButton({ place, children }: { place: string; children: ReactNode }) {
-  return (
-    <Hint label={copyLabel(PLACE_WHAT)}>
-      {/* sized by its text, never a control's box: the place wraps inside it, its icon after its last character */}
-      <Button
-        variant="ghost"
-        size="none"
-        aria-label={`${copyLabel(PLACE_WHAT)} ${place}`}
-        // no padding of its own: the punctuation the check wrote after the place, or a bracket before it, stands as
-        // close as it does to plain code; the copy glyph is the smallest icon, so a column of places reads as places
-        // (map craft-6)
-        className="inline max-w-full rounded-sm px-0 text-left align-baseline whitespace-normal [overflow-wrap:anywhere] [&_svg]:ml-0.5 [&_svg]:inline [&_svg]:size-3 [&_svg]:align-[-0.0625em]"
-        onClick={() => void copyText(place, copiedWhat(place))}
-      >
-        {children}
-        <CopyIcon aria-hidden="true" className="text-muted-foreground" />
-      </Button>
-    </Hint>
-  );
 }

@@ -136,12 +136,7 @@ function heldText(holds: Holds): string {
 
 /** The one line for an address its list does not hold: «Решение #99 не найдено: в этом прогоне решения #1–#43.»,
  * «Находка … не найдена: в этом прогоне 723 находки.», «Юнит u99 не найден: в этом прогоне юниты u1–u32, f1–f10.» */
-export function missingText(kind: "entry", id: string, range: readonly [string, string] | null): string;
-export function missingText(holds: Holds, id: string): string;
-export function missingText(of: "entry" | Holds, id: string, range: readonly [string, string] | null = null): string {
-  const holds: Holds = typeof of === "string" ? { kind: of, range } : of;
-  return `${notFoundText(holds.kind, id, { start: true })}${heldText(holds)}.`;
-}
+export const missingText = (holds: Holds, id: string): string => `${notFoundText(holds.kind, id, { start: true })}${heldText(holds)}.`;
 
 /** The word of the way out of a «не найдено» line. */
 export const CLOSE = "Закрыть";

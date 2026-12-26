@@ -1384,7 +1384,7 @@ describe("cand-8: the rail's focus", () => {
     renderView(fx, KEY, reportsPath({ report: "p1-map-craft-accounts" }), ReportsView);
     await loaded();
     for (const a of [document.querySelector("[data-rail=overview]") as HTMLElement, ...railLinks()]) {
-      expect(a).toHaveClass("outline-none", "focus-visible:shadow-focus-row");
+      expect(a).toHaveClass("focus-visible:outline-hidden", "focus-visible:shadow-focus-row");
       expect(a.className).not.toMatch(/ring-ring\/50/);
     }
     expect(railLinks().find((a) => a.dataset.flatItem === "p1-map-craft-accounts")).toHaveClass("bg-muted", "shadow-current");

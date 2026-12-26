@@ -74,6 +74,12 @@ export function focusListStop(within: Element | null): void {
   listStop(within)?.focus({ preventScroll: true });
 }
 
+/** Puts focus on the search field of the view `within`: where it lands when «Сбросить поиск» goes with the empty state
+ * that held it, and when a search leaves the list no row to stand on. */
+export function focusSearch(within: Element | null): void {
+  within?.querySelector<HTMLElement>("[data-slot=table-search] input")?.focus({ preventScroll: true });
+}
+
 const isCurrent = (el: HTMLElement) => {
   const current = el.getAttribute("aria-current");
   return current !== null && current !== "false";

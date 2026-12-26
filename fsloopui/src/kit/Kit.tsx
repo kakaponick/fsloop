@@ -14,6 +14,7 @@ import {
   Clamp,
   copyItem,
   copyLabel,
+  CopyText,
   CountCombobox,
   CountLink,
   CountSelect,
@@ -60,7 +61,6 @@ import {
 import { Highlight, pushHistory, SearchBox } from "@/table";
 import { ExpandAll } from "@/table/expand-all.tsx";
 import { LIVENESS_GLOSSARY } from "../app/words.ts";
-import { PlaceButton } from "../views/conventions/index.tsx";
 import { FINDING_TEXT, frames, GOAL, REPORT_TEXT, RUNS, type KitRun } from "./fixtures.ts";
 import { TableSection } from "./table.tsx";
 
@@ -278,7 +278,7 @@ function TextSection() {
         <RunningText text={"Правило: `ux 1`, impeccable critique; см. `.claude/rules/ui.md`. Решение u3 принято через 40 минут."} resolve={resolve} highlight={(t) => <Highlight text={t} tokens={["40", "rules"]} />} />
       </Case>
       <Case label="Код в тексте, который рисует сам вид (renderCode): место в примере соглашения — кнопка «Скопировать место»">
-        <RunningText text={"Пример: `src/web/shared/part-2.tsx:4` и `ux 1`."} renderCode={(body, code) => (body.startsWith("src/") ? <PlaceButton place={body}>{code}</PlaceButton> : null)} />
+        <RunningText text={"Пример: `src/web/shared/part-2.tsx:4` и `ux 1`."} renderCode={(body, code) => (body.startsWith("src/") ? <CopyText value={body} what={PLACE_WHAT} copied={body}>{code}</CopyText> : null)} />
       </Case>
       <Case label="Файл отчёта с таблицей">
         <RunningText text={REPORT_TEXT} resolve={resolve} />

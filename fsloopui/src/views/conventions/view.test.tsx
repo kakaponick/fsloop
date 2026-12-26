@@ -12,8 +12,10 @@ import { join } from "node:path";
 import { settle } from "@ui-sdk/core/testing";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useSearchParams } from "react-router-dom";
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
 import type { Convention } from "../../../shared/model.ts";
+import type { ViewProps } from "../index.ts";
 import { FOUND_INSIDE, glossaryLines, GROUP_HEADING, OPEN_FRAME, TARGET_MARK, writePref } from "@/ui";
 import { applyStylesheet, leftEdge, SCROLLBAR, usedBlockSize } from "../../app/layout-testing.ts";
 import { runPath } from "../../app/routes.ts";
@@ -498,7 +500,8 @@ describe("the address, the search and the states", () => {
     expect(row(3)).not.toHaveAttribute("data-target");
     await open(user, 12);
     expect(row(12)).toHaveClass(...TARGET_MARK.split(" "));
-    expect(new URLSearchParams(view.probe.location?.search).get("convention")).toBe("12");
+    // p4-review-critic-craft-2#craft-3: a closed row leaves no address
+    expect(new URLSearchParams(view.probe.location?.search).get("convention")).toBeNull();
     expect(conventionPath(KEY, 12)).toBe(runPath(KEY, { view: "conventions", convention: "12" }));
   });
 
@@ -605,7 +608,7 @@ describe("the address, the search and the states", () => {
     expect(screen.getByText("В папке прогона нет проверки дизайна")).toBeInTheDocument();
     expect(screen.queryByText(/не было/)).toBeNull();
     expect(screen.getByText(NEVER_DESCRIPTION)).toBeInTheDocument();
-    expect(NEVER_DESCRIPTION).toBe("Проверку дизайна прогон запускает на этапе «декомпозиция», когда интерфейс в этом проходе делают два юнита или больше.");
+    expect(NEVER_DESCRIPTION).toBe("Проверку дизайна прогон запускает на этапе «декомпозиция», когда интерфейс в одном проходе делают два юнита или больше.");
   });
 
   test("craft-15: a design check whose report cannot be read fails in its group — no count, never «0» or «не записала»", () => {
@@ -632,6 +635,118 @@ describe("the address, the search and the states", () => {
     renderOver(fx, { ...small, source: "live", launches: [], conventions: [], errors }, runPath(keyOf(SMALL), { view: "conventions" }), ConventionsView);
     expect(screen.getByRole("alert")).toHaveTextContent("Список соглашений не прочитан: EISDIR: illegal operation on a directory, read");
     expect(screen.queryByText("В этом прогоне не было проверки дизайна")).toBeNull();
+  });
+});
+
+describe("p4-review: the open row's address, what a search says, a pattern's code", () => {
+  const search = (text: string) => writePref(`table:conventions:run:${KEY}`, { filters: {}, search: text });
+  const oneCheck = { ...run, launches: run.launches.filter((l) => l.id !== "p2-decompose-design-check") };
+  /** The view as the run page mounts it: only while the address names it. */
+  function Routed({ run: of }: ViewProps) {
+    const [params] = useSearchParams();
+    return params.get("view") === "conventions" ? <ConventionsView run={of} /> : null;
+  }
+
+  test("p4-review-critic-craft-2#craft-3: opening a row writes its address in place of the last, closing it drops the key, «Развернуть все соглашения» writes none; Back from the check's report gives the row open and in focus", async () => {
+    const user = userEvent.setup({ delay: null });
+    const view = renderOver(fx, run, PATH, Routed);
+    const address = () => new URLSearchParams(view.probe.location?.search).get("convention");
+    await user.click(screen.getByRole("button", { name: "Развернуть все соглашения" }));
+    await act(settle);
+    expect(address()).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Свернуть все соглашения" }));
+    await act(settle);
+    await open(user, 5);
+    await open(user, 12);
+    expect(address()).toBe("12");
+    expect(row(12)).not.toHaveAttribute("data-target");
+    await open(user, 12);
+    expect(address()).toBeNull();
+    await open(user, 12);
+    await user.click(within(heading("p1-decompose-design-check")).getByRole("link"));
+    await act(settle);
+    expect(document.querySelector("[data-slot=conventions-view]")).toBeNull();
+    await act(async () => void view.probe.navigate?.(-1));
+    await act(settle);
+    expect(address()).toBe("12");
+    expect(rows().filter((r) => r.getAttribute("aria-expanded") === "true")).toEqual([row(12)]);
+    expect(row(12)).toHaveFocus();
+  });
+
+  test("p4-review-critic-craft-2#craft-7: the search looks only in what the view shows — a word the check's id alone holds keeps nothing", () => {
+    expect(run.conventions.every((c) => c.launch.includes("design-check"))).toBe(true);
+    search("design-check");
+    renderOver(fx, run, PATH, ConventionsView);
+    expect(rows()).toHaveLength(0);
+    expect(screen.getByText("Нет соглашений, подходящих под поиск")).toBeInTheDocument();
+  });
+
+  test("p4-review-critic-craft-2#craft-8: a closed run with one check, whose status bar draws nothing, counts in its heading while a search runs — «1 из 26» — and nothing without one", () => {
+    const count = () => heading("p1-decompose-design-check").querySelector("[data-slot=group-count]");
+    const quiet = renderOver(fx, { ...oneCheck, closed: true }, PATH, ConventionsView);
+    expect(bar()).toBeNull();
+    expect(count()).toHaveTextContent(/^$/);
+    quiet.unmount();
+    search("part-12");
+    renderOver(fx, { ...oneCheck, closed: true }, PATH, ConventionsView);
+    expect(bar()).toBeNull();
+    expect(count()).toHaveTextContent(/^1 из 26$/);
+    expect(count()).toHaveAttribute("title", "1 из 26 соглашений");
+  });
+
+  test("p4-review-critic-craft-2#craft-9: a code name in a pattern reads in mono on its row, split or not; the row's title and name are its plain text", () => {
+    const split: Convention = { ...base, n: 1, pattern: "`TARGET_MARK` на текущей строке" };
+    const unsplit: Convention = { n: 2, text: "Подтверждение `confirmMode` — решает общая карта", pattern: null, solution: null, example: null, rule: null, launch: base.launch, stage: base.stage };
+    renderOver(fx, { ...run, conventions: [split, unsplit] }, PATH, ConventionsView);
+    for (const [n, code, plain] of [
+      [1, "TARGET_MARK", "TARGET_MARK на текущей строке"],
+      [2, "confirmMode", "Подтверждение confirmMode"],
+    ] as const) {
+      const name = lines(row(n))[0].firstElementChild as HTMLElement;
+      expect([...name.querySelectorAll("code")].map((c) => c.textContent)).toEqual([code]);
+      expect(name.querySelector("code")).toHaveClass("font-mono");
+      expect(name).toHaveTextContent(plain);
+      expect(name).toHaveAttribute("title", plain);
+      expect(row(n)).toHaveAccessibleName(`Соглашение ${n}: ${plain}`);
+    }
+  });
+
+  test("p4-review-critic-craft-2#craft-11: a check whose report could not be read stays, its failure said, whatever is searched; a run it left with no conventions is not said to hold none that match", () => {
+    const id = "p2-decompose-design-check";
+    const launches = run.launches.map((l) => (l.id === id ? { ...l, report: `reports/${id}.md`, reportMissing: true, sections: {} } : l));
+    const broken = { ...run, launches, errors: [...run.errors, { file: `reports/${id}.md`, cause: "файла нет" }] };
+    const failure = "Отчёт p2-decompose-design-check.md не прочитан: файла нет";
+    search("part-12");
+    const some = renderOver(fx, broken, PATH, ConventionsView);
+    expect(rows().map((r) => r.dataset.convention)).toEqual(["12"]);
+    expect(screen.getByRole("alert")).toHaveTextContent(failure);
+    some.unmount();
+    search("nothing-like-it");
+    const none = renderOver(fx, broken, PATH, ConventionsView);
+    expect(screen.getByRole("alert")).toHaveTextContent(failure);
+    expect(screen.getByText("Нет соглашений, подходящих под поиск")).toBeInTheDocument();
+    none.unmount();
+    renderOver(fx, { ...broken, launches: launches.filter((l) => l.id !== base.launch), conventions: [] }, PATH, ConventionsView);
+    expect(screen.getByRole("alert")).toHaveTextContent(failure);
+    expect(document.querySelector("[data-slot=empty-state]")).toBeNull();
+  });
+
+  test("p4-review-critic-craft-2#craft-31: «Сбросить поиск» goes with the empty state, and focus goes to the search field", async () => {
+    const user = userEvent.setup({ delay: null });
+    search("nothing-like-it");
+    renderOver(fx, run, PATH, ConventionsView);
+    await user.click(within(document.querySelector("[data-slot=empty-state]") as HTMLElement).getByRole("button", { name: "Сбросить поиск" }));
+    expect(rows()).toHaveLength(26);
+    expect(screen.getByRole("combobox", { name: /^Поиск/ })).toHaveFocus();
+  });
+
+  test("p4-review-critic-craft-2#craft-17: the toolbar keeps the list's scrollbar gutter, so its control ends where the rows do", async () => {
+    renderOver(fx, run, PATH, ConventionsView);
+    await applyStylesheet();
+    const toolbar = getComputedStyle(document.querySelector("[data-slot=adaptive-toolbar]") as HTMLElement);
+    expect(toolbar.getPropertyValue("scrollbar-gutter")).toBe("stable");
+    expect(getComputedStyle(scroller()).getPropertyValue("scrollbar-gutter")).toBe("stable");
+    expect(toolbar.overflow).toBe("hidden");
   });
 });
 

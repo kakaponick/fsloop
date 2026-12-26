@@ -21,14 +21,15 @@ const AWAY: Record<CueEdge, string> = {
   end: "group-[:not([data-at-x-end])]/scroll:visible",
 };
 
-/** The cue itself, over its scroll box, shown while the box's content runs past `edge`. Unread, inert. */
+/** The cue itself, over its scroll box and the sticky headings in it (`z-10`), shown while the box's content runs past
+ * `edge`. Unread, inert. */
 function OverflowCue({ edge, className }: { edge: CueEdge; className?: string }) {
   return (
     <span
       aria-hidden="true"
       data-slot="overflow-cue"
       data-cue-edge={edge}
-      className={cn("pointer-events-none invisible absolute inset-0", edge === "bottom" ? "shadow-overflow" : "shadow-overflow-end", AWAY[edge], className)}
+      className={cn("pointer-events-none invisible absolute inset-0 z-20", edge === "bottom" ? "shadow-overflow" : "shadow-overflow-end", AWAY[edge], className)}
     />
   );
 }

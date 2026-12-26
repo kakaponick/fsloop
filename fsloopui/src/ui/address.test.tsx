@@ -292,13 +292,13 @@ describe("p2-verdict-critic-craft-verdict-2#craft-6: an entry's id is written on
 
 describe("p2-verdict-critic-craft-verdict-3#craft-5: one «не найдено» line for both views — what is missing, what the run holds, and a way out", () => {
   test("the line's words: the range the run holds, agreed; no range when the list is empty", () => {
-    expect(missingText("entry", "999", ["1", "143"])).toBe("Решение #999 не найдено: в этом прогоне решения #1–#143.");
-    expect(words(missingText("entry", "999", ["1", "143"]))).toBe(9);
+    expect(missingText({ kind: "entry", range: ["1", "143"] }, "999")).toBe("Решение #999 не найдено: в этом прогоне решения #1–#143.");
+    expect(words(missingText({ kind: "entry", range: ["1", "143"] }, "999"))).toBe(9);
     // p3-assess-craft-conventions#craft-3: no row prints a convention's number, so the run's are counted, never ranged
     expect(missingText({ kind: "convention", count: 26 }, "99")).toBe("Соглашение 99 не найдено: в этом прогоне 26 соглашений.");
     expect(words(missingText({ kind: "convention", count: 26 }, "99"))).toBe(9);
     expect(missingText({ kind: "convention", count: 1 }, "9")).toBe("Соглашение 9 не найдено: в этом прогоне 1 соглашение.");
-    expect(missingText("entry", "7", ["1", "1"])).toBe("Решение #7 не найдено: в этом прогоне решение #1.");
+    expect(missingText({ kind: "entry", range: ["1", "1"] }, "7")).toBe("Решение #7 не найдено: в этом прогоне решение #1.");
     expect(missingText({ kind: "convention", count: 0 }, "9")).toBe("Соглашение 9 не найдено.");
   });
 

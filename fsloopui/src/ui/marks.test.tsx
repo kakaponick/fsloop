@@ -7,6 +7,7 @@ import { describe, expect, test } from "vitest";
 import { THRESHOLDS } from "../../shared/liveness.ts";
 import { applyStylesheet } from "../app/layout-testing.ts";
 import { EDGE_MS, FOCUS_ROW, FOCUS_TREE_ROW, markProps, OPEN_FRAME, OwnMark, useEdgeMarks } from "./marks.tsx";
+import { forceColours } from "./forced-colours-testing.ts";
 import { drawnShadows, LIGHT } from "./test-marks.ts";
 
 interface Row {
@@ -100,6 +101,26 @@ describe("p1-review-critic-code-2#code-24: a focused row — one constant, one b
     const style = document.head.querySelector("style[data-product-stylesheet]") as HTMLStyleElement;
     style.textContent = (style.textContent ?? "").replaceAll(":focus-visible", ":not(*)");
     expect(drawnShadows(row)).toEqual([]);
+  });
+
+  test("p4-review-critic-craft#craft-30: in forced colours, where no shadow is painted, a focused row and a focused tree item keep an outline the system colours; a row not in focus draws none", async () => {
+    const { container } = render(
+      <>
+        <div tabIndex={0} className={FOCUS_ROW} />
+        <div tabIndex={0} className={FOCUS_TREE_ROW} />
+      </>,
+    );
+    const [row, item] = [...container.children] as HTMLElement[];
+    await applyStylesheet();
+    forceColours();
+    for (const [on, off] of [
+      [row, item],
+      [item, row],
+    ]) {
+      act(() => on.focus());
+      expect(getComputedStyle(on).outlineStyle).toBe("solid");
+      expect(getComputedStyle(off).outlineStyle).not.toBe("solid");
+    }
   });
 
   test("no source but marks.tsx writes a row's focus frame: every table and list row reads FOCUS_ROW", () => {
