@@ -59,7 +59,7 @@ One word per concept on every surface (`rules/ui` → Copy 2). State words come 
 | сессия прогона | The Claude Code session the run works in; the run takes the operator's decisions there — fsloopUI writes none of them («решите в сессии прогона»). Where the interface sends the operator there, the phrase copies the id of the run's last recorded session, for resuming it |
 | разбор | One of the design critic's two parts of its critique: разбор A — heuristics and scores, разбор B — detector and frames; never «оценка», which is the operator's |
 | навык | An fsloop skill, a folder `skills/<name>` («навык impeccable») |
-| программа | impeccable's own `impeccable` command, which its scripts run, versioned by `scripts/VERSION` — a scale apart from the skill's version («навык 4.7.0 · программа 0.1.16») |
+| программа | impeccable's own `impeccable` command, which its scripts run, versioned by `scripts/VERSION` — a scale apart from the skill's version; it stands behind «Подробнее» in the reader of «Окружение агента» («Программа») |
 | балл, баллы | impeccable's audit and critique scores of a surface («аудит 17 из 20»); never «оценка», which is the operator's |
 | планка | The bar a surface's scores are held to in «Отчёты»: the one the run recorded, else impeccable's floor of «отлично» (audit from 18 of 20, critique from 36 of 40) — one word in the lead, the headings and the «Баллы» glossary, which says whose bar it is |
 | critical | A finding that breaks work or data: read first |
@@ -73,7 +73,7 @@ State words:
 - **Запуск агента** — работает · завершён · нет отчёта.
 - **Проход** — следующий проход (the findings it took to fix go to the next pass) · нечего исправлять (it took no finding to fix: the run makes no more passes) · предел проходов (the run's last pass: the findings left stay open) · без продвижения (the critical and major findings did not fall since the pass before: the run makes no more passes).
 - **Активность прогона** — работает (a write in the last 5 minutes) · тихо (5–30 minutes) · молчит (over 30 minutes; amber up to a day, past a day neutral — nothing left to check) · закрыт · не записано.
-- **Окружение агента** (`shared/env.ts`) — установлен (a launch finds it in every place) · устарел (works, but a newer version is out) · сбой (a hook a settings file registers whose script is missing: it fails on its events) · нет ни одного (no settings file registers a hook: the login sessions runs saved are unprotected) · не установлен (fsloop does not work without it; neutral where it is optional) · сломан (a launch finds it but cannot use it).
+- **Окружение агента** (`shared/env.ts`) — установлен (a launch finds it in every place) · устарел (works, but a newer version is out, or a project's copy is older than the account's) · задвоен (works, but a project keeps a copy of its own, which it does not need: only that the copy is there is checked) · сбой (a hook a settings file registers whose script is missing: it fails on its events) · нет ни одного (no settings file registers a hook: the login sessions runs saved are unprotected) · не проверены (hooks are registered, but no command holds a path to a script file, so fsloopUI cannot check them; neutral) · не установлен (fsloop does not work without it; neutral where it is optional) · сломан (a launch finds it but cannot use it).
 - **Absent values** — «—» (no value exists), «не найден» (an id the folder does not hold), «не записано» (a field the folder lacks).
 
 ## Surfaces
@@ -87,7 +87,7 @@ State words:
 | Отчёты | What each agent launch of this run wrote, and the run's own final report, and what follows from it: findings, scores, result |
 | Соглашения | Which shared design solutions this run agreed for its interface |
 | Журнал | What the run decided without me, why, and on what basis |
-| Модели агентов (диалог) | Which model does each fsloop agent role of this run use now, which of those did I choose instead of the default, and from which launch does my choice apply |
+| Модели агентов (диалог) | Which model does each fsloop agent role of this run use now, which of those did I choose instead of the default — the agent's own model, or in a fast run the run's family (common.md → `Fast:`) —, and from which launch does my choice apply |
 | Критики прогона (диалог) | Which critics does this run still launch at each stage, what each checks, which of them did I turn off, which can't be turned off and why, and how does the design critic run its reviews A and B (разборы) |
 | Окружение агента | Всё ли, что нужно fsloop, установлено на этой машине и откуда берётся; что лежит в папках skills, agents и hooks |
 | Набор компонентов (`/kit`, dev) | How each shared part of fsloopUI looks and behaves in its states, at production's sizes |
