@@ -437,7 +437,6 @@ The roles of `law/ui.md` → Roles, as fsloopUI fills them:
 | adaptive toolbar | `AdaptiveToolbar` (`src/table/toolbar.tsx`, packing `src/ui/pack.ts`) |
 | status bar | `StatusBar` (`src/table/status-bar.tsx`), on every view, with a table or without |
 | data table | `DataTable` (`src/table/data-table.tsx`): query `query.ts`, columns `columns.ts` and `columns-menu.tsx`, row menu `row-menu.tsx`, search `search.tsx` (`SearchBox` on ui-sdk's Autocomplete), filters `filters.tsx`, view state `view-state.ts` |
-| what's-new registry | — (none kept) |
 
 ## Do's and Don'ts
 

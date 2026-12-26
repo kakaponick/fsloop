@@ -31,7 +31,6 @@ The rules below name the parts of an interface by **role**, not by component: th
 | adaptive toolbar | a one-line toolbar whose items collapse into a `…` overflow (`table #14`) |
 | status bar | the page's bottom strip: pagination or counts, data age (`table #8`) |
 | data table | the table machinery of `law/table.md`: server source, view state, columns menu, sortable header, row context menu, selection, pagination, search with history, column widths, pinned action |
-| what's-new registry | where a new page or control announces itself, when the product keeps one |
 
 ## Layout Paradigm — content-out, never space-in
 
@@ -57,8 +56,6 @@ Light and dark are equal first-class surfaces when the product has both. *Defaul
   - Built from the glossary role alone — a hand-rolled tooltip is a defect.
 
 - **Tooltip** — holds one of three: a glossary (above), a blocked action's reason (one sentence of at most 100 characters: why it cannot run now, then what would let it), or an icon-only control's name (at most three words — a verb and its object, or the noun of what it opens; its shortcut as `Kbd`). Plain text only: a link, a button, a bulleted list or anything that scrolls makes it a popover or the step it leads to. A preview of an object lives in its row or the step it opens; hover opens nothing else.
-
-- **A new page or control announces itself** — when the product keeps a what's-new registry: a change that adds a page the menu opens, or a control on an existing page its user would not find unprompted, adds its entry with a title that names it and a body of two sentences — what the page or control does, with the system or the user as its subject, then when to open it (`ux 1`). An entry past its window goes whenever the registry is touched.
 
 - **Status color is a dot, never a badge** — the status dot: a dot in the signal tone and the label in regular text. A badge, pill, border, fill or text in a status color to show a state is a defect. A badge stays only for neutral tags (role, kind). Tones come from one shared map, never the raw palette.
 
