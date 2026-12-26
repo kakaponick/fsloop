@@ -24,7 +24,7 @@ import type { LoadedRun, ViewProps } from "../index.ts";
 import { columnsFor } from "./columns.tsx";
 import { UnitDetail } from "./detail.tsx";
 import { useUnitMarks } from "./marks.ts";
-import { checksOf, DEFAULT_SORT, emptyFor, filtersFor, holdsOneState, PRESETS, SEARCH, statesOf, stripStates, unitRows, unitsFailure, UNITS_TABLE, unitStrip, type UnitRow } from "./query.ts";
+import { allCommitted, checksOf, DEFAULT_SORT, emptyFor, filtersFor, PRESETS, SEARCH, statesOf, stripStates, unitRows, unitsFailure, UNITS_TABLE, unitStrip, type UnitRow } from "./query.ts";
 import { OPEN_FINDINGS, tableLabel, UNITS_PART } from "./words.ts";
 
 const NOUN: HeldNoun = { forms: NOUNS.unit, gender: "m" };
@@ -36,12 +36,12 @@ export function UnitsView({ run }: ViewProps) {
   return <Units key={run.key} run={run} />;
 }
 
-/** The status bar's order on this view (rules/ui → Strict 1): «N юнитов» first and the counts strip after it, so a
- * state a live change brings appends at the strip's end and moves nothing; the selection's reserved place and the
- * data's age stay packed at the right end, apart from the strip's width. */
-export const BAR_ORDER: BarOrder = { start: ["shown", "paging"], end: ["selected", "age"] };
+/** The status bar's order on this view (rules/ui → Strict 1): the counts strip alone at the start, so a state a live
+ * change brings appends at its end; packed at the right end, «3 из 42 юнитов», which a search or a filter brings, then
+ * the selection's reserved place and the data's age — it comes and goes into the slack and moves none of them. */
+export const BAR_ORDER: BarOrder = { start: ["paging"], end: ["shown", "selected", "age"] };
 
-/** No «Вид»: a closed run whose units hold one state (a module-level constant, as the table asks). */
+/** No «Вид»: a closed run whose units are all committed (a module-level constant, as the table asks). */
 const NO_PRESETS: readonly Preset[] = [];
 
 function Units({ run }: { run: LoadedRun }) {
@@ -58,10 +58,10 @@ function Units({ run }: { run: LoadedRun }) {
   // the titles the rows' cells cut, measured on the cells as a unit opens (craft-4)
   const [cuts] = useState(createCellCuts);
   const withPass = columns.some((c) => c.id === "pass");
-  // a closed run whose units all hold one state draws neither «Состояние» nor «Вид» (distill: ux 2, ux 0 rung 2) — held
+  // a closed run whose units are all committed draws neither «Состояние» nor «Вид» (distill: ux 2, ux 0 rung 2) — held
   // from the opening, so a run that closes under the operator takes neither away (Strict 1; design-11). With no «Вид» a
   // state a browser kept filters nothing (`normalizeFilters`).
-  const [presets] = useState(() => (holdsOneState(run) ? NO_PRESETS : PRESETS));
+  const [presets] = useState(() => (allCommitted(run) ? NO_PRESETS : PRESETS));
   const filters = useMemo(() => filtersFor(run, withPass), [run, withPass]);
   const empty = useMemo(() => emptyFor(run), [run]);
   // the strip's entries: the states of the first read in the map's order, then each new one at the end (Strict 1)
@@ -115,7 +115,7 @@ function Units({ run }: { run: LoadedRun }) {
       copyAction<UnitRow>("copy-id", "id", (u) => u.id, "both", 2),
       { ...copyAction<UnitRow>("copy-sha", "коммит", (u) => u.sha, "both", 2), hidden: (rs) => rs.every((u) => !u.sha) },
       { ...copyAction<UnitRow>("copy-brief", "путь брифа", (u) => u.brief, "both", 2), hidden: (rs) => rs.every((u) => !u.brief) },
-      { ...copyAction<UnitRow>("copy-tree", "рабочую копию", (u) => u.tree, "both", 2), hidden: (rs) => rs.every((u) => !u.tree) },
+      { ...copyAction<UnitRow>("copy-tree", "путь рабочей копии", (u) => u.tree, "both", 2), hidden: (rs) => rs.every((u) => !u.tree) },
     ],
     [run, navigate],
   );

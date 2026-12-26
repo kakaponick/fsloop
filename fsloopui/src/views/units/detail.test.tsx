@@ -13,7 +13,7 @@ import { afterAll, describe, expect, test } from "vitest";
 import type { Unit, UnitCheck } from "../../../shared/model.ts";
 import { glossaryLines, UiProvider } from "@/ui";
 import { runId, writeRunningLaunch } from "../../../fixtures/make.ts";
-import { applyStylesheet, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
+import { applyStylesheet, flowHeight, textWidth, usedBlockSize } from "../../app/layout-testing.ts";
 import { ClockProvider } from "../../app/clock.tsx";
 import { createLiveStore, LiveProvider, useRun } from "../../app/live.tsx";
 import { runPath } from "../../app/routes.ts";
@@ -90,8 +90,8 @@ describe("a unit's detail at the production limits", () => {
     expect(head.textContent).toBe(TITLE);
     expect(head).toHaveClass("title-lg");
     expect(head.className).not.toMatch(/(^|\s)(text-(xs|sm|base|lg|xl)|font-display)(\s|$)/);
-    expect(dts().map((d) => d.textContent)).toEqual(["Ждёт юнитов", "Вид работы", "Бриф юнита"]);
-    expect(value("Вид работы")).toHaveTextContent("не записано");
+    expect(dts().map((d) => d.textContent)).toEqual(["Ждёт юнитов", "Тип работы", "Бриф юнита"]);
+    expect(value("Тип работы")).toHaveTextContent("не записано");
     expect(within(value("Ждёт юнитов")).getByRole("link", { name: "u23" })).toHaveAttribute("href", runPath(KEY, { view: "units", unit: "u23" }));
     expect(value("Ждёт юнитов")).toHaveTextContent("u23заблокирован");
     expect(value("Ждёт юнитов")).toHaveTextContent("юнит u77 не найден");
@@ -111,8 +111,8 @@ describe("a unit's detail at the production limits", () => {
 
   test("p2-assess-craft-units#craft-1: where the row does not show «Коммит» — yielded at 900, or hidden — the opened unit names its commit, whole; where the row shows it, the fact stays out (ux 2)", () => {
     const done: Unit = { ...unit, state: "committed", title: "part 22", kind: "backend", sha: "c0ffee16aa", commits: ["c0ffee16aa"], tree: null, blockedBy: [], blockedWhy: null };
-    expect(unitFacts(run, done, undefined, true).map((f) => f.label)).toEqual(["Вид работы", "Бриф юнита"]);
-    expect(unitFacts(run, done, undefined, false).map((f) => f.label)).toEqual(["Вид работы", "Коммит", "Бриф юнита"]);
+    expect(unitFacts(run, done, undefined, true).map((f) => f.label)).toEqual(["Тип работы", "Бриф юнита"]);
+    expect(unitFacts(run, done, undefined, false).map((f) => f.label)).toEqual(["Тип работы", "Коммит", "Бриф юнита"]);
     render(
       <UiProvider>
         <MemoryRouter>
@@ -125,19 +125,19 @@ describe("a unit's detail at the production limits", () => {
     // commits past the row's one stay «Коммиты» either way; a unit with no commit has no such fact
     const two: Unit = { ...done, commits: ["c0ffee16aa", "c0ffee17bb"] };
     expect(unitFacts(run, two, undefined, false).map((f) => f.label)).toContain("Коммиты");
-    expect(unitFacts(run, { ...done, sha: null, commits: [] }, undefined, false).map((f) => f.label)).toEqual(["Вид работы", "Бриф юнита"]);
+    expect(unitFacts(run, { ...done, sha: null, commits: [] }, undefined, false).map((f) => f.label)).toEqual(["Тип работы", "Бриф юнита"]);
   });
 
   test("craft-12: only facts the row does not show and that hold for the unit's state", () => {
     // committed, a short title, one commit, no tree: the row says it all but the kind and the brief
     const done: Unit = { ...unit, state: "committed", title: "part 22", kind: "backend", sha: "c0ffee16", commits: ["c0ffee16"], tree: null, blockedBy: ["u23"], blockedWhy: "stale" };
-    expect(unitFacts(run, done).map((f) => f.label)).toEqual(["Вид работы", "Бриф юнита"]);
+    expect(unitFacts(run, done).map((f) => f.label)).toEqual(["Тип работы", "Бриф юнита"]);
     // blocked, with its cause, its own working copy and commits past the row's one: each is a fact
     const stuck: Unit = { ...unit, state: "blocked", title: "part 7", blockedBy: [], blockedWhy: "tests stay red", tree: "C:/dev/wt/u24", sha: "c0ffee01", commits: ["c0ffee01", "c0ffee02"] };
-    expect(unitFacts(run, stuck).map((f) => f.label)).toEqual(["Причина блокировки", "Вид работы", "Рабочая копия", "Коммиты", "Бриф юнита"]);
+    expect(unitFacts(run, stuck).map((f) => f.label)).toEqual(["Причина блокировки", "Тип работы", "Рабочая копия", "Коммиты", "Бриф юнита"]);
     // waiting on committed units only: it waits for no one
     const free: Unit = { ...unit, state: "ready", title: "part 3", blockedBy: run.units.filter((u) => u.state === "committed").slice(0, 2).map((u) => u.id) };
-    expect(unitFacts(run, free).map((f) => f.label)).toEqual(["Вид работы", "Бриф юнита"]);
+    expect(unitFacts(run, free).map((f) => f.label)).toEqual(["Тип работы", "Бриф юнита"]);
     // craft-10: the title is the head's, whatever its length — never a fact resting on a character estimate
     for (const title of ["x".repeat(25), "x".repeat(24), TITLE]) expect(unitFacts(run, { ...free, title }).map((f) => f.label)).not.toContain("Что делает");
   });
@@ -369,7 +369,7 @@ describe("a unit's detail at the production limits", () => {
     const u23 = base.units.find((u) => u.id === "u23") as Unit;
     expect(u23.state).toBe("blocked");
     mount(u23, null, base);
-    expect(dts().map((d) => d.textContent)).toEqual(["Причина блокировки", "Вид работы", "Бриф юнита"]);
+    expect(dts().map((d) => d.textContent)).toEqual(["Причина блокировки", "Тип работы", "Бриф юнита"]);
     // a unit that waits and is blocked: both outcome rows open the list, in that order
     const both: Unit = { ...u23, blockedBy: ["u24"], title: "part 23" };
     expect(unitFacts(base, both).map((f) => f.label).slice(0, 2)).toEqual(["Ждёт юнитов", "Причина блокировки"]);
@@ -521,18 +521,58 @@ describe("an open detail under a live run (rules/ui → Strict 1: a live update 
 
   test("craft-5: a blocked unit committed while its detail is open keeps the fact rows it opened with — an emptied value reads «—» in place; the next open derives the set again", () => {
     const stuck: Unit = { ...unit, state: "blocked", title: "part 24", blockedBy: ["u23"], blockedWhy: "tests stay red", tree: "C:/dev/wt/u24", sha: "c0ffee01", commits: ["c0ffee01", "c0ffee02"] };
-    const opened = ["Ждёт юнитов", "Причина блокировки", "Вид работы", "Рабочая копия", "Коммиты", "Бриф юнита"];
+    const opened = ["Ждёт юнитов", "Причина блокировки", "Тип работы", "Рабочая копия", "Коммиты", "Бриф юнита"];
     const view = render(tree(stuck, checks, run));
     expect(labels()).toEqual(opened);
     const committed: Unit = { ...stuck, state: "committed", blockedWhy: null, tree: null, sha: "c0ffee03", commits: ["c0ffee03"] };
     view.rerender(tree(committed, checks, run));
     expect(labels()).toEqual(opened);
-    for (const l of ["Ждёт юнитов", "Причина блокировки", "Рабочая копия"]) expect(value(l).querySelector("[data-slot=dash]"), l).toHaveTextContent(/^—нет значения$/);
+    // the unit it waited for keeps its line with the state it is in (p4 craft-18): a list of several would shrink to one «—»
+    expect(within(value("Ждёт юнитов")).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["u23заблокирован"]);
+    for (const l of ["Причина блокировки", "Рабочая копия"]) expect(value(l).querySelector("[data-slot=dash]"), l).toHaveTextContent(/^—нет значения$/);
     // a value that holds still reads itself: the one commit the row now shows
     expect(value("Коммиты")).toHaveTextContent("c0ffee03");
     view.unmount();
     render(tree(committed, checks, run));
-    expect(labels()).toEqual(["Вид работы", "Бриф юнита"]);
+    expect(labels()).toEqual(["Тип работы", "Бриф юнита"]);
+  });
+
+  test("p4-review-critic-craft-3#craft-18 (Strict 1): with two units awaited, one committing leaves both lines, its state changed in place, and the detail's height; the next open lists what is still awaited", async () => {
+    const waiting: Unit = { ...unit, state: "ready", blockedBy: ["u23", "u30"] };
+    const commit = (...ids: string[]) => ({ ...run, units: run.units.map((u) => (ids.includes(u.id) ? { ...u, state: "committed" as const, blockedWhy: null } : u)) });
+    const lines = () => within(value("Ждёт юнитов")).getAllByRole("listitem").map((li) => li.textContent);
+    const height = () => flowHeight(document.querySelector("[data-slot=unit-head]") as HTMLElement);
+    const view = render(tree(waiting, checks, run));
+    expect(lines()).toEqual(["u23заблокирован", "u30пишется"]);
+    await applyStylesheet();
+    const opened = height();
+    view.rerender(tree(waiting, checks, commit("u30")));
+    await applyStylesheet();
+    expect(lines()).toEqual(["u23заблокирован", "u30закоммичен"]);
+    expect(height()).toBe(opened);
+    // the last one commits, then the unit itself: the lines it opened with stay
+    view.rerender(tree(waiting, checks, commit("u23", "u30")));
+    view.rerender(tree({ ...waiting, state: "committed" }, checks, commit("u23", "u30")));
+    expect(lines()).toEqual(["u23закоммичен", "u30закоммичен"]);
+    view.unmount();
+    render(tree(waiting, checks, commit("u30")));
+    expect(lines()).toEqual(["u23заблокирован"]);
+  });
+
+  test("p4-review-critic-craft-3#craft-20: a blocked unit whose reason the run did not record says so — «Причина блокировки: не записано» — and a reason recorded later fills the same row", () => {
+    const stuck: Unit = { ...unit, state: "blocked", blockedBy: [], blockedWhy: null };
+    const view = render(tree(stuck, checks, run));
+    const opened = labels();
+    expect(opened[0]).toBe("Причина блокировки");
+    expect(value("Причина блокировки")).toHaveTextContent(/^не записано$/);
+    expect(value("Причина блокировки").querySelector("[data-tone]")).toHaveAttribute("data-tone", "neutral");
+    view.rerender(tree({ ...stuck, blockedWhy: "tests stay red" }, checks, run));
+    expect(labels()).toEqual(opened);
+    expect(value("Причина блокировки")).toHaveTextContent(/^tests stay red$/);
+    view.unmount();
+    // a unit no one blocked has no reason to record
+    render(tree({ ...stuck, state: "ready" }, checks, run));
+    expect(labels()).not.toContain("Причина блокировки");
   });
 
   test("verdict cand-4: a launch, a check and a finding that arrive live wait in their section's heading line — «1 новый запуск агента · показать» — and are placed on click", async () => {

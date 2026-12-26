@@ -27,9 +27,9 @@ export const PROVENANCE_FOLD = "unit-provenance";
 export const LAUNCH_HEAD = ["Агент и задача", "Модель", "Начало", "Состояние", "Токены"] as const;
 export const CHECK_HEAD = ["Проверка", "Итог", "Попытки", "Конец", "Строка лога"] as const;
 
-/** The fact list's labels (cold-read: each names its object). */
+/** The fact list's labels (cold-read: each names its object). «Вид» is the toolbar's preset alone (ux 1; p4 craft-23). */
 export const FACT = {
-  kind: "Вид работы",
+  kind: "Тип работы",
   waits: "Ждёт юнитов",
   why: "Причина блокировки",
   tree: "Рабочая копия",

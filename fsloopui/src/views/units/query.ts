@@ -148,9 +148,10 @@ export function filtersFor(run: Pick<Run, "units">, withPass = passesOf(run.unit
 /** The states the run's units are in, by the map's rank — the counts strip's entries (table #8). */
 export const statesOf = (units: readonly Pick<Unit, "state">[]): UnitState[] => STATES.filter((s) => units.some((u) => u.state === s)).sort((a, b) => UNIT_STATE[a].rank - UNIT_STATE[b].rank);
 
-/** A closed run whose units all hold one state (tga/a098a7d4: 39 committed): the state tells no unit from another, every
- * «Вид» slice is the whole list or none of it, and no live change can bring a second state. */
-export const holdsOneState = (run: Pick<Run, "units" | "closed">): boolean => run.closed === true && statesOf(run.units).length <= 1;
+/** A closed run whose units are all committed (tga/a098a7d4: 39): what a closed run is expected to end on, so the state
+ * tells the operator nothing, every «Вид» slice is the whole list or none of it, and no live change can bring a second
+ * state. Units that all share another state — every one blocked — are news, and the rows say it (p4 craft-19). */
+export const allCommitted = (run: Pick<Run, "units" | "closed">): boolean => run.closed === true && run.units.every((u) => u.state === "committed");
 
 /** The strip's entries over a live run (rules/ui → Strict 1): every state once seen keeps its slot — a muted 0 when
  * no unit is in it any more — and a state a live change brings is appended at the end, so no entry moves. */

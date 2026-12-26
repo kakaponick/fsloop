@@ -10,7 +10,7 @@
 // then names (design-9). The state, the unit and the title never yield.
 //
 // A column that says one thing on every row is out of the set a view opens with (ux 2): «Проход» of a one-pass run,
-// «Состояние» of a closed run whose units all hold one state. It is out, never `hidden`: visibility is stored for every
+// «Состояние» of a closed run whose units are all committed. It is out, never `hidden`: visibility is stored for every
 // run's table (design-11).
 //
 // What a unit closes is a plain count under its header (cand-2): a click on one is the row's own and opens the
@@ -22,7 +22,7 @@ import { CountLink, Dash, glossaryFrom, StatusDot } from "@/ui";
 import { CutCell, type TableColumn } from "@/table";
 import { useNow } from "../../app/clock.tsx";
 import type { Run } from "../../../shared/model.ts";
-import { holdsOneState, passesOf, stateDetail, stateText, waitRank, type UnitRow } from "./query.ts";
+import { allCommitted, passesOf, stateDetail, stateText, waitRank, type UnitRow } from "./query.ts";
 import { AGE_ENTRY, LAUNCHES_ENTRY, MAJOR_ENTRY, PASS_ENTRY } from "./words.ts";
 
 /** The state words a new reader cannot read alone, in the map's order, and what the age after them counts. */
@@ -97,9 +97,9 @@ export const COLUMNS: readonly TableColumn<UnitRow>[] = [stateColumn(STATE_WIDTH
 const CLOSED: readonly TableColumn<UnitRow>[] = [stateColumn(STATE_WIDTH.closed), ...AFTER_STATE];
 
 /** The columns a view of the run opens with and holds (index.tsx; Strict 1, code-15): «Состояние» at its ordinary value
- * for a closed or an open run, and only where the run can tell units apart by it; «Проход» only where the run has more
+ * for a closed or an open run, unless the run closed with every unit committed; «Проход» only where the run has more
  * than one, as its filter (query.ts → `filtersFor`). */
 export function columnsFor(run: Pick<Run, "units" | "closed">): readonly TableColumn<UnitRow>[] {
-  const same = [...(holdsOneState(run) ? ["state"] : []), ...(passesOf(run.units).length > 1 ? [] : ["pass"])];
+  const same = [...(allCommitted(run) ? ["state"] : []), ...(passesOf(run.units).length > 1 ? [] : ["pass"])];
   return (run.closed === true ? CLOSED : COLUMNS).filter((c) => !same.includes(c.id));
 }

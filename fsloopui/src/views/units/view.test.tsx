@@ -85,6 +85,14 @@ describe("u17: what the row does not say, the detail says; a closed run whose un
     expect(document.querySelector("[data-slot=status-bar]")).toBeNull();
   });
 
+  test("p4-review-critic-craft-3#craft-19 (ux 0): a closed run whose units all share another state says it on every row, with «Вид» — only «закоммичен» goes without saying", async () => {
+    renderRun(fx, { ...run, closed: true, units: run.units.map((u) => ({ ...u, state: "blocked" as const })) }, runPath(KEY, { view: "units" }));
+    await loaded();
+    expect(screen.getByRole("columnheader", { name: /Состояние/ })).toBeInTheDocument();
+    for (const id of ids()) expect(cell(id, "state"), id).toHaveTextContent(/^заблокирован/);
+    expect(screen.getByRole("combobox", { name: "Вид" })).toBeInTheDocument();
+  });
+
   test("distill: a closed run with units in more than one state keeps «Вид» and the column «Состояние»", async () => {
     renderRun(fx, { ...run, closed: true }, runPath(KEY, { view: "units" }));
     await loaded();
@@ -742,6 +750,18 @@ describe("the task walk over u1's handler (surfaces/units.md → WALK)", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("u17\nu18"));
   });
 
+  test("p4-review-critic-craft-3#craft-24 (ux 1): the menu copies the path of the unit's working copy and says so — «Скопировано: путь рабочей копии»", async () => {
+    const user = userEvent.setup({ delay: null });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    renderRun(fx, { ...run, units: run.units.map((u) => (u.id === "u23" ? { ...u, tree: "C:/dev/wt/u23" } : u)) }, runPath(KEY, { view: "units" }));
+    await loaded();
+    fireEvent.contextMenu(row("u23"));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "Скопировать путь рабочей копии" }));
+    expect(writeText).toHaveBeenCalledWith("C:/dev/wt/u23");
+    expect(await screen.findByText("Скопировано: путь рабочей копии")).toBeInTheDocument();
+  });
+
   test("5: a link to a unit opens and marks it; an id the run does not hold is named", async () => {
     renderUnits(fx, KEY, runPath(KEY, { view: "units", unit: "f3" }));
     await loaded();
@@ -803,9 +823,9 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
     const view = renderRun(fx, run, runPath(KEY, { view: "units" }));
     const bar = () => document.querySelector("[data-slot=status-bar]") as HTMLElement;
     const strip = () => [...bar().querySelectorAll("[data-slot=state-count]")].map((s) => s.textContent);
-    // the order is the view's, passed to the status bar as its prop (craft-3): the total, the strip, then the selection
-    // and the age packed at the right end, so the strip's width moves neither
-    expect(BAR_ORDER).toEqual({ start: ["shown", "paging"], end: ["selected", "age"] });
+    // the order is the view's, passed to the status bar as its prop (craft-3): the strip, then what the filters keep, the
+    // selection and the age packed at the right end, so the strip's width moves none of them (p4 craft-17)
+    expect(BAR_ORDER).toEqual({ start: ["paging"], end: ["shown", "selected", "age"] });
     // nothing filtered: the total is the tab's count, so the strip leads (ux 2)
     expect([...bar().children].map((c) => (c as HTMLElement).dataset.slot)).toEqual(["counts-strip", "selected"]);
     expect(bar().querySelector("[data-slot=selected]")).toHaveClass("ml-auto");
@@ -967,6 +987,78 @@ describe("the empty states and the production shape (done-criteria 4, 6)", () =>
       const at = bar(1600);
       expect(at.texts).toEqual(["заблокирован1", "проверяется1", "пишется1", "готовы к работе5", "черновики4", "закоммичены30"]);
     });
+
+    // the table's box at each frame (BOX above): the page less its scrollbar gutter and the sheet's gutters
+    for (const [frame, width] of [
+      ["1440", 1440 - 320 - 15 - 2 * 24],
+      ["900", 900 - 15 - 2 * 16],
+    ] as const)
+      test(`p4-review-critic-craft-3#craft-17 (Strict 1): at ${frame} a search and a filter leave the counts strip where it stood — «N из 42 юнитов» stands after it`, async () => {
+        const callbacks: (() => void)[] = [];
+        vi.stubGlobal(
+          "ResizeObserver",
+          class {
+            constructor(cb: () => void) {
+              callbacks.push(cb);
+            }
+            observe() {}
+            disconnect() {}
+          },
+        );
+        const slotWidth = (el: HTMLElement): number => {
+          const d = el.dataset;
+          if (d.slot === "status-bar") return width;
+          if (d.slot === "shown") return word(el.textContent ?? "");
+          if (d.slot === "selected") return SELECTED;
+          if (d.slot === "age") return AGE;
+          if (d.stripSizer === "more") return word(d.label ?? "");
+          // an entry's room is its widest form's
+          if (d.stripSizer) return Math.max(...[...el.querySelectorAll<HTMLElement>(".inline-grid > [data-text]")].map((s) => entry(s.dataset.text ?? "")));
+          return 0;
+        };
+        vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+          return rect(slotWidth(this));
+        });
+        const user = userEvent.setup({ delay: null });
+        renderUnits(fx, KEY, runPath(KEY, { view: "units" }));
+        await loaded();
+        const bar = () => document.querySelector("[data-slot=status-bar]") as HTMLElement;
+        const strip = () => {
+          act(() => callbacks.forEach((cb) => cb()));
+          const slots = [...bar().children] as HTMLElement[];
+          const at = slots.findIndex((s) => s.dataset.slot === "counts-strip");
+          return {
+            x: slots.slice(0, at).reduce((x, s) => x + slotWidth(s) + 16, 0),
+            // each entry by the forms its box is sized by: its word alone changes with its count
+            boxes: [...slots[at].querySelectorAll<HTMLElement>(":scope > [data-slot=state-count]")].map((e) => [...e.querySelectorAll<HTMLElement>("[data-slot=strip-form]")].map((s) => s.dataset.text).join("|")),
+          };
+        };
+        const rest = strip();
+        expect(rest.x).toBe(0);
+        const stands = (shown: string) => {
+          const now = strip();
+          expect(bar()).toHaveTextContent(shown);
+          expect(now.x).toBe(0);
+          // every entry left on the line keeps its box, so its place; at 1440 they all are, at 900 the count's room folds
+          // the last ones into «ещё N юнитов» (`stripFit`)
+          expect(now.boxes).toEqual(rest.boxes.slice(0, frame === "1440" ? rest.boxes.length : now.boxes.length));
+          expect(now.boxes.length).toBeGreaterThan(0);
+          expect([...bar().children].map((c) => (c as HTMLElement).dataset.slot)).toEqual(["counts-strip", "shown", "selected", "age"]);
+          expect(bar().querySelector("[data-slot=shown]")).toHaveClass("ml-auto");
+        };
+        await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
+        await user.paste("c0ffee05");
+        await waitFor(() => expect(ids()).toEqual(["u5"]));
+        stands("1 из 42 юнитов");
+        await user.clear(screen.getByRole("combobox", { name: /^Поиск/ }));
+        await loaded();
+        act(() => screen.getByRole("combobox", { name: "Вид" }).focus());
+        await user.keyboard("{Enter}");
+        await screen.findAllByRole("option");
+        await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
+        await waitFor(() => expect(ids()).toEqual(["u23"]));
+        stands("1 из 42 юнитов");
+      });
   });
 
   test("the held strip's line is reserved before anything waits in it (Strict 1)", () => {
