@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { hitRanges } from "@/ui/hits.ts";
-import { activeFilterCount, ALL_ROWS, nextSort, normalizeFilters, pageOf, pageOfIndex, presetDetail, presetOf, runQuery, sameFilters, tokens,type FilterDef, type Preset, type QueryState, type SearchDef, type SortColumn } from "./query.ts";
+import { activeFilterCount, ALL_ROWS, nextSort, normalizeFilters, pageOf, pageOfIndex, presetDetail, presetOf, runQuery, sameFilters, searchPasses, tokens, type FilterDef, type Preset, type QueryState, type SearchDef, type SortColumn } from "./query.ts";
 
 interface Row {
   id: string;
@@ -217,6 +217,54 @@ describe("search (table #12)", () => {
     // «u5» is an identifier of ux-2 and audit-1; «contrast» is text of audit-1 only — the row passes by either
     expect(ids(run({ search: "u5 contrast" }).rows)).toEqual(["ux-2", "audit-1"]);
     expect(ids(run({ search: "query.ts" }).rows)).toEqual(["craft-2"]);
+  });
+
+  describe("p3-assess-craft-journal#craft-1, p4-decompose-design-check#design-19: a row's own number is matched exactly", () => {
+    interface Decision {
+      n: string;
+      question: string;
+      stage: string;
+      refs: string[];
+    }
+    // a journal of 143 decisions: #60 on are pass 2's; u12 and a finding #…-12 are named by a few as their basis, and
+    // one writes numbers of its own in its text
+    const DECISIONS: Decision[] = Array.from({ length: 143 }, (_, k) => ({
+      n: String(k + 1),
+      question: k + 1 === 130 ? "Is the row 12 px or 5 px high?" : "Which way?",
+      stage: k + 1 < 60 ? "проход 1 · карта" : "проход 2 · ревью",
+      refs: k + 1 === 8 || k + 1 === 90 ? ["u12"] : k + 1 === 9 ? ["p1-review-critic-code#code-12"] : k + 1 === 77 ? ["j5"] : [],
+    }));
+    const NUMBERED: SearchDef<Decision> = {
+      number: (d) => d.n,
+      identifiers: (d) => [`#${d.n}`, `j${d.n}`, ...d.refs],
+      text: (d) => [d.question, d.stage],
+      placeholder: "",
+    };
+    const found = (term: string, def: SearchDef<Decision> = NUMBERED) => DECISIONS.filter((d) => searchPasses(d, tokens(term), def)).map((d) => d.n);
+    const PASS_2 = Array.from({ length: 84 }, (_, k) => String(k + 60));
+
+    test("«#5», «5» and «j5» keep decision 5 alone, «12» keeps 12 alone; a pasted column of numbers keeps each", () => {
+      for (const term of ["#5", "5", "j5", "J5"]) expect(found(term), term).toEqual(["5"]);
+      for (const term of ["#12", "12", "j12"]) expect(found(term), term).toEqual(["12"]);
+      expect(found("#5\n12, j143")).toEqual(["5", "12", "143"]);
+      expect(found("999")).toEqual([]);
+    });
+
+    test("an id that holds a number is an id: «u12» keeps every decision whose basis names it, beside a marked number too", () => {
+      expect(found("u12")).toEqual(["8", "90"]);
+      expect(found("code-12")).toEqual(["9"]);
+      expect(found("#5 u12")).toEqual(["5", "8", "90"]);
+    });
+
+    test("a number beside a word is text: «проход 2» keeps pass 2's decisions, «12 px» the one that writes it", () => {
+      expect(found("проход 2")).toEqual(PASS_2);
+      expect(found("12 px")).toEqual(["130"]);
+      expect(found("which way")).toHaveLength(142);
+    });
+
+    test("a search whose rows have no number of their own reads a number as any token", () => {
+      expect(found("#14", { ...NUMBERED, number: undefined })).toEqual(["14", "140", "141", "142", "143"]);
+    });
   });
 
   test("hits are found for highlighting, merged and in order", () => {

@@ -277,10 +277,10 @@ describe("craft-3: grouped by pass · stage under the sticky headings", () => {
   });
 
   test("a search narrows a group: its heading reads «shown из total»", async () => {
-    writePref(`table:journal:run:${KEY}`, { filters: {}, search: "#12" });
+    writePref(`table:journal:run:${KEY}`, { filters: {}, search: "#12 #120 #121" });
     renderView(fx, KEY, path(), JournalView);
-    await loaded(11);
-    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта1 из 59 решений", "проход 2 · ревью10 из 44 решений"]);
+    await loaded(3);
+    expect(headings(scroller()).map((h) => h.textContent)).toEqual(["проход 1 · карта1 из 59 решений", "проход 2 · ревью2 из 44 решений"]);
   });
 });
 
@@ -298,8 +298,10 @@ describe("search, «Этап», and a link to an entry", () => {
     expect(SEARCH.placeholder.length).toBeLessThanOrEqual(34);
     await user.click(search);
     await user.paste("#12");
-    await loaded(11);
-    expect(bar()).toHaveTextContent("11 из 143 решений");
+    // p3-assess-craft-journal#craft-1: a decision's number lands on that decision alone, not on #112–#129
+    await loaded(1);
+    expect(row(12)).toHaveAccessibleName("Решение #12: Question 12: which way?");
+    expect(bar()).toHaveTextContent("1 из 143 решений");
     await user.tripleClick(search);
     await user.paste("ни-одного-такого");
     expect(await screen.findByText("Нет решений, подходящих под поиск")).toBeInTheDocument();
@@ -314,7 +316,7 @@ describe("search, «Этап», and a link to an entry", () => {
     await loaded();
     await user.click(screen.getByRole("combobox", { name: /^Поиск/ }));
     await user.paste("40");
-    await loaded(2); // #40 and #140
+    await loaded(1);
     await open(user, 40);
     const marks = [...row(40).querySelectorAll("mark[data-slot=hit]"), ...(panel(40)?.querySelectorAll("mark[data-slot=hit]") ?? [])];
     expect(marks.map((m) => m.textContent)).toEqual(["40", "40", "40", "40"]);
@@ -346,10 +348,9 @@ describe("search, «Этап», and a link to an entry", () => {
   });
 
   test("`entry=` opens the entry, scrolls to it, marks it and focuses it (craft-32); hidden by the search it shows anyway, «вне фильтра»; unknown is named", async () => {
-    // «#13» keeps #13 and #130–#139
     writePref(`table:journal:run:${KEY}`, { filters: {}, search: "#13" });
     const view = renderView(fx, KEY, path({ entry: "120" }), JournalView);
-    await loaded(12);
+    await loaded(2); // #13, and #120 the address names
     await act(settle);
     expect(row(120)).toHaveAttribute("data-target");
     expect(row(120)).toHaveAttribute("aria-expanded", "true");
@@ -364,7 +365,7 @@ describe("search, «Этап», and a link to an entry", () => {
     expect(row(120)).toHaveClass(...TARGET_MARK.split(" "));
     view.unmount();
     renderView(fx, KEY, path({ entry: "999" }), JournalView);
-    await loaded(11);
+    await loaded(1);
     expect(document.querySelector("[data-slot=entry-missing]")).toHaveTextContent("Решение #999 не найдено: в этом прогоне решения #1–#143.");
   });
 

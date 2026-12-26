@@ -6,7 +6,8 @@
 // `--clamp-lines`, so a caller may set them by its container — the run's goal: one line, two from a 60 rem header.
 // It is ui-sdk's collapsible: «развернуть» and «свернуть» are its triggers, the open region its panel, a scroll box
 // with a height cap. Its one-line form with the caller's trigger words holds «Ждёт вас»'s causes: the first on the
-// line, then «ещё N · показать» — or «показать» alone where the one cause is cut at its end (craft-1).
+// line, then «ещё N · показать» — or «показать» alone where the one cause is cut at its end (craft-1). That form floats
+// nothing: the text comes before its trigger in the page as on the line, so Tab meets the line's own controls first.
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger, createCollapsibleController } from "@ui-sdk/react/collapsible";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -21,6 +22,9 @@ const CLAMPS = { 1: "line-clamp-1", 2: "line-clamp-2", 3: "line-clamp-3", 4: "li
  * line by a spacer one line shorter than the box. */
 const BOX = "max-h-[calc(var(--clamp-lines)*1lh)]";
 const SPACER = "h-[calc((var(--clamp-lines)-1)*1lh)]";
+/** The one-line form's box: its clip stands 2 px past the line on every side, the width of the focus ring of a control
+ * inside it, and takes none of the layout's room. */
+const ONE_LINE = "-m-0.5 max-h-[calc(1lh+--spacing(1))] min-w-0 flex-1 overflow-hidden p-0.5";
 
 export interface ClampProps {
   /** The text, or — when its open form differs (links once the run is read) — a function of the clamp's state. */
@@ -81,6 +85,14 @@ export function Clamp({ children: content, lines = 2, expandable = true, what, t
       </div>
     );
 
+  /** What ends the cut line: «… развернуть», or « · » and the caller's trigger, set apart from the line (craft-5). */
+  const end = (place: string) => (
+    <span data-slot="clamp-end" className={cn("flex h-[1lh] items-baseline pl-1", place)}>
+      <span aria-hidden="true">{trigger === undefined ? "…" : "·"}&nbsp;</span>
+      <CollapsibleTrigger render={<LinkButton className={IN_TEXT} aria-label={trigger === undefined ? `Развернуть ${what}` : undefined} />}>{trigger ?? EXPAND}</CollapsibleTrigger>
+    </span>
+  );
+
   // The float technique: while the clamp hides text the box is exactly its lines tall, so a zero-width float one line
   // shorter pushes the trigger, cleared below it, onto the last visible line.
   return (
@@ -94,21 +106,26 @@ export function Clamp({ children: content, lines = 2, expandable = true, what, t
       // its state is ui-sdk's `data-open` / `data-closed` on the root, which a caller's text reads (app/run-page.tsx)
       render={(root) => <div {...root} data-slot="clamp" className={cn(open && "flex flex-col items-start gap-1", LINES[lines], className)} />}
     >
-      {!open && (
-        <div ref={box} className={cn("overflow-hidden", BOX)}>
-          {hides && (
-            <>
-              <span aria-hidden="true" data-slot="clamp-spacer" className={cn("float-right", SPACER)} />
-              <span data-slot="clamp-end" className="float-right clear-both flex h-[1lh] items-baseline pl-1">
-                {/* the caller's trigger stands apart from the line it ends by the « · » its parts take (craft-5) */}
-                <span aria-hidden="true">{trigger === undefined ? "…" : "·"}&nbsp;</span>
-                <CollapsibleTrigger render={<LinkButton className={IN_TEXT} aria-label={trigger === undefined ? `Развернуть ${what}` : undefined} />}>{trigger ?? EXPAND}</CollapsibleTrigger>
-              </span>
-            </>
-          )}
-          {children}
-        </div>
-      )}
+      {!open &&
+        (lines === 1 ? (
+          // one line: the text, then its trigger, in the order the eye and Tab read them
+          <div className="flex">
+            <div ref={box} className={ONE_LINE}>
+              {children}
+            </div>
+            {hides && end("shrink-0")}
+          </div>
+        ) : (
+          <div ref={box} className={cn("overflow-hidden", BOX)}>
+            {hides && (
+              <>
+                <span aria-hidden="true" data-slot="clamp-spacer" className={cn("float-right", SPACER)} />
+                {end("float-right clear-both")}
+              </>
+            )}
+            {children}
+          </div>
+        ))}
       <CollapsiblePanel className="contents">
         <ScrollBox label={what} frameClassName="w-full" className="max-h-text-cap w-full overflow-y-auto rounded-sm outline-none [scrollbar-gutter:stable] focus-visible:ring-2 focus-visible:ring-ring">
           {children}

@@ -6,7 +6,8 @@
 // - Filters combine (AND across filters, OR across one filter's chosen values); an empty choice means «все».
 // - Counts: every option of a filter is counted over the set that passes the search and every other filter.
 // - Search (table #12): the term splits into tokens; identifier fields match if any token is in any of them, free
-//   text if every token is in some free-text field; a row passes if it passes either test.
+//   text if every token is in some free-text field; a row passes if it passes either test. A row with a number of its
+//   own («#12») is found by it exactly, never by a part of another's (p3-assess-craft-journal#craft-1).
 // - Paging never drops or repeats a row.
 
 /** A sort: the column and its direction. */
@@ -48,6 +49,9 @@ export interface FilterDef<R> {
 export type FilterKey = Pick<FilterDef<never>, "id" | "byPreset">;
 
 export interface SearchDef<R> {
+  /** The row's own number, digits alone («12»), where its rows are numbered: «#12», «j12» and a bare «12» keep the row
+   * with that number and no other. A bare number beside a word is text («проход 2»). */
+  number?: (row: R) => string;
   /** Identifier fields — ids, file paths, names: any token in any of them passes the row. */
   identifiers: (row: R) => readonly (string | null | undefined)[];
   /** Free-text fields — a rule, an observation: every token must be in one of them. */
@@ -119,11 +123,22 @@ const lower = (fields: readonly (string | null | undefined)[]): string[] => {
   return out;
 };
 
+/** A token shaped as a row's own number: marked as the run writes it («#12», «j12»), or its digits alone. */
+const NUMBER = /^[#j]?(\d+)$/;
+
 /** Whether a row passes the search's tokens (no tokens: every row). */
 export function searchPasses<R>(row: R, toks: readonly string[], def: SearchDef<R> | null): boolean {
   if (!toks.length || !def) return true;
+  let idToks = toks;
+  if (def.number) {
+    const own = def.number(row);
+    idToks = toks.filter((t) => !NUMBER.test(t));
+    // a marked number is always an id; a bare one only where no word stands beside it
+    if (toks.some((t) => NUMBER.exec(t)?.[1] === own && (idToks.length === 0 || t !== own))) return true;
+    if (idToks.length === 0) return false;
+  }
   const ids = lower(def.identifiers(row));
-  if (toks.some((t) => ids.some((f) => f.includes(t)))) return true;
+  if (idToks.some((t) => ids.some((f) => f.includes(t)))) return true;
   const text = lower(def.text(row));
   return text.length > 0 && toks.every((t) => text.some((f) => f.includes(t)));
 }

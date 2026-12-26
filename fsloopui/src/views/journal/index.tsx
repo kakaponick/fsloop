@@ -70,9 +70,10 @@ const DECISION_NOUN = NOUNS.decision;
 const NOUN: HeldNoun = { forms: DECISION_NOUN, gender: "n" };
 export const JOURNAL_VIEW = "journal";
 
-/** The search looks in the question, the decision, the why and the stage; a decision's number («#12», «j12») and its
- * refs' ids match as identifiers. */
+/** The search looks in the question, the decision, the why and the stage; a decision's number («#12», «j12», «12») is
+ * matched exactly, so it lands on that decision alone (p3-assess craft-1); its refs' ids match as identifiers. */
 export const SEARCH: SearchDef<JournalEntry> = {
+  number: (e) => e.n,
   identifiers: (e) => [`#${e.n}`, `j${e.n}`, ...e.refs.map((r) => r.id)],
   text: (e) => [e.question, e.decision, e.why, stageOf(e.stage).full],
   placeholder: SEARCH_PLACEHOLDER,

@@ -50,15 +50,18 @@ One word per concept on every surface (`rules/ui` → Copy 2). State words come 
 | отчёт запуска | What any other agent launch wrote: the map, an implementer's result, research |
 | запуск агента | One agent the run started: a critic, an implementer, the map, research |
 | кадр | A screenshot of a surface the run took for its critics (`shots/*.png`) |
-| соглашение прогона | A design decision the run's design check fixed once for every unit |
+| соглашение прогона | A design decision the run's design check fixed once for every unit; on screen «решение по дизайну, принятое один раз для всех юнитов прогона» |
+| проверка дизайна | The critic launch that writes the conventions; on screen «до начала работы агент сверяет задания юнитов друг с другом» |
+| итоговый отчёт прогона | What the run wrote about itself as it finished (`report.md`): its proofs, the deploy, the spend, the decisions — against «отчёт критика» and «отчёт запуска», which one launch wrote; it is no launch and is in no count of them |
 | журнал решений | The run's own decisions taken without the operator, with why (`journal.md`); each entry is one «решение», by its number («решение #12») |
 | оценка | The operator's verdict on a finding: согласен, не согласен, не та серьёзность, ложная находка; «с возражением» — every verdict but «согласен», the operator disputes the finding |
 | решение прогона | What the run decided about a finding: в исправление, кандидат, открыта, дубликат, отклонена, отброшена, без решения |
-| сессия прогона | The Claude Code session the run works in; the run takes the operator's decisions there — fsloopUI writes none of them («решите в сессии прогона») |
+| сессия прогона | The Claude Code session the run works in; the run takes the operator's decisions there — fsloopUI writes none of them («решите в сессии прогона»). Where the interface sends the operator there, the phrase copies the id of the run's last recorded session, for resuming it |
 | разбор | One of the design critic's two parts of its critique: разбор A — heuristics and scores, разбор B — detector and frames; never «оценка», which is the operator's |
 | навык | An fsloop skill, a folder `skills/<name>` («навык impeccable») |
 | программа | impeccable's own `impeccable` command, which its scripts run, versioned by `scripts/VERSION` — a scale apart from the skill's version («навык 4.7.0 · программа 0.1.16») |
-| планка | The bar a surface's scores are held to in «Отчёты»: the one the run recorded, else impeccable's floor of «отлично» (audit from 18 of 20, critique from 36 of 40) — one word in the lead, the headings and the «Оценки» glossary, which says whose bar it is |
+| балл, баллы | impeccable's audit and critique scores of a surface («аудит 17 из 20»); never «оценка», which is the operator's |
+| планка | The bar a surface's scores are held to in «Отчёты»: the one the run recorded, else impeccable's floor of «отлично» (audit from 18 of 20, critique from 36 of 40) — one word in the lead, the headings and the «Баллы» glossary, which says whose bar it is |
 | critical | A finding that breaks work or data: read first |
 | major | A finding that breaks a rule so that the user will notice |
 | minor | A small breach of a rule, fixed when convenient |
@@ -70,7 +73,7 @@ State words:
 - **Запуск агента** — работает · завершён · нет отчёта.
 - **Проход** — следующий проход (the findings it took to fix go to the next pass) · нечего исправлять (it took no finding to fix: the run makes no more passes) · предел проходов (the run's last pass: the findings left stay open) · без продвижения (the critical and major findings did not fall since the pass before: the run makes no more passes).
 - **Активность прогона** — работает (a write in the last 5 minutes) · тихо (5–30 minutes) · молчит (over 30 minutes; amber up to a day, past a day neutral — nothing left to check) · закрыт · не записано.
-- **Окружение агента** (`shared/env.ts`) — установлен (a launch finds it in every place) · устарел (works, but a newer version is out) · сбой (a hook a settings file registers whose script is missing: it fails on its events) · не установлен (fsloop does not work without it; neutral where it is optional) · сломан (a launch finds it but cannot use it).
+- **Окружение агента** (`shared/env.ts`) — установлен (a launch finds it in every place) · устарел (works, but a newer version is out) · сбой (a hook a settings file registers whose script is missing: it fails on its events) · нет ни одного (no settings file registers a hook: the login sessions runs saved are unprotected) · не установлен (fsloop does not work without it; neutral where it is optional) · сломан (a launch finds it but cannot use it).
 - **Absent values** — «—» (no value exists), «не найден» (an id the folder does not hold), «не записано» (a field the folder lacks).
 
 ## Surfaces
@@ -81,7 +84,7 @@ State words:
 | Прогон (страница) | What this run is, where it stands now and what it produced |
 | Находки | What this run's critics found, what the run decided on each finding, and which ones I disagree with |
 | Юниты | Which units are committed and with what commit, which are in work and for how long, which wait and for whom, which are blocked and why, and which findings each one closes |
-| Отчёты | What each agent launch of this run wrote, and what follows from it: findings, scores, result |
+| Отчёты | What each agent launch of this run wrote, and the run's own final report, and what follows from it: findings, scores, result |
 | Соглашения | Which shared design solutions this run agreed for its interface |
 | Журнал | What the run decided without me, why, and on what basis |
 | Модели агентов (диалог) | Which model does each fsloop agent role of this run use now, which of those did I choose instead of the default, and from which launch does my choice apply |

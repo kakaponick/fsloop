@@ -3,6 +3,7 @@ import "./test-setup.ts";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { applyStylesheet } from "../app/layout-testing.ts";
 import { Clamp } from "./clamp.tsx";
 import { longText } from "./test-utils.tsx";
 
@@ -159,6 +160,29 @@ describe("clamp", () => {
     await user.keyboard("{Enter}");
     await act(async () => {});
     expect(screen.getByRole("button", { name: "ещё 1 · показать" })).toHaveFocus();
+  });
+
+  test("u31 · the one-line form reads left to right for the keyboard: a control in the line takes Tab before the trigger that ends it, and its focus ring is drawn whole — the box that cuts the line stands the ring's 2 px past it on every side", async () => {
+    const user = userEvent.setup();
+    render(
+      <Clamp lines={1} what="«Ждёт вас»" trigger="ещё 1 · показать" hides>
+        <p>
+          первая причина · решите <button type="button">в сессии прогона</button>
+        </p>
+      </Clamp>,
+    );
+    const ask = screen.getByRole("button", { name: "в сессии прогона" });
+    await user.tab();
+    expect(ask).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "ещё 1 · показать" })).toHaveFocus();
+    // the trigger stands outside the box that cuts the line, at its end
+    const cut = ask.closest(".overflow-hidden") as HTMLElement;
+    expect(cut).not.toContainElement(screen.getByRole("button", { name: "ещё 1 · показать" }));
+    await applyStylesheet();
+    const s = getComputedStyle(cut);
+    expect([s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft]).toEqual(["2px", "2px", "2px", "2px"]);
+    expect([s.marginTop, s.marginRight, s.marginBottom, s.marginLeft]).toEqual(["-2px", "-2px", "-2px", "-2px"]);
   });
 
   test("craft-1 · a one-line clamp notices a cut inside its line — a part cut at its end, the caller knowing of no more: its trigger stands, and the keyboard opens the part whole", async () => {

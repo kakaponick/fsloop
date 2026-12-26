@@ -523,6 +523,16 @@ describe("p3-decompose-design-check: the list's shared parts of pass 3 (u19)", (
     expect(codeLine("- a `b`\n- c ` d").title).toBe("a b c d");
   });
 
+  test("u31: a row's line of running text ends where a finding's summary ends (shared/first-sentence.ts): a line wrapped in its paragraph runs on, a list's lead-in takes its first item, a stop inside a quote ends nothing", () => {
+    expect(runLine("The page reads only `data` from the query\nand never its error. The retry is dead.").title).toBe("The page reads only data from the query and never its error.");
+    expect(runLine("The background strip has four problems:\n- It is role-blind. The cap is never read.\n- It says «не запущен».").title).toBe("The background strip has four problems: It is role-blind.");
+    expect(runLine("The status bar reads «0 крит. 0 вним. 0 в норме», which looks like an all-clear. Say so.").title).toBe("The status bar reads «0 крит. 0 вним. 0 в норме», which looks like an all-clear.");
+    // 00558d48's convention 14, as an older block parser joined its list: the colon stands without the «;» after it
+    expect(runLine("u2 owns both, for every list (table row, rail item, journal entry, card):; the edge mark (a changed row) is neutral.").title).toBe(
+      "u2 owns both, for every list (table row, rail item, journal entry, card): the edge mark (a changed row) is neutral.",
+    );
+  });
+
   test("p3-review-critic-craft#craft-1, #craft-2: running text on a row's line is cut to the line's own room — its first sentence whole where it fits, else a clause or a whole word that leaves nothing hanging; open, whole", async () => {
     const user = userEvent.setup({ delay: null });
     // tga/a098a7d4 reports/p1-decompose-design-check.md, «Ширины столбцов по умолчанию на 1280», its solution as written

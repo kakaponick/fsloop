@@ -308,7 +308,8 @@ function RunList({ groups, arrived, now, lost, openKey, query, onReset, onPick, 
     <Fragment key={g}>
       <GroupHeading
         ground={ground}
-        level={2}
+        // text, no heading: the sidebar stands before the page's h1 (craft-5, design-16)
+        level="text"
         label={LABEL[g]}
         count={groups[g].length}
         shown={shown[g].length}

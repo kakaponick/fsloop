@@ -140,7 +140,7 @@ describe("«Соглашения» as an index of conventions", () => {
     const room = { 1440: 1440 - 320 - SCROLLBAR - 2 * 24 - ROW_EDGE, 900: 900 - SCROLLBAR - 2 * 16 - ROW_EDGE };
     // the rows whose first sentence the line holds whole at each width (p3-final-conventions.png: at 1440 six rows were
     // cut with ~300 px of the row still empty); the others are cut
-    const WHOLE = { 1440: [1, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14], 900: [1, 3, 4, 5, 6, 8, 10, 13, 14] };
+    const WHOLE = { 1440: [1, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14], 900: [1, 3, 4, 8, 10, 13, 14] }; // u31: 5 and 6 say more than 900 holds
     const cuts: Record<number, Record<number, string>> = {};
     for (const width of [1440, 900] as const) {
       const restore = lineRoom(room[width]);
@@ -172,6 +172,10 @@ describe("«Соглашения» as an index of conventions", () => {
     expect(cuts).toEqual({
       900: {
         2: "— фиксированный столбец берёт ширину по самому широкому обычному значению из карты *_ORDINARY_VALUES…",
+        // u31: a list's lead-in takes its first item (shared/first-sentence.ts), which 900 cuts and 1440 holds whole
+        5: "— решает confirmMode: Разрушающее действие (удаляет, снимает, останавливает, чистит очередь, стирает) вне модального…",
+        // … and a first sentence under 40 characters, which names too little, runs on to the next
+        6: "— не «читается…» навсегда и не пустота. Факт шапки в тоне danger…",
         7: "— любое число пишется через formatCount и согласованное существительное через countText(n, FORMS)…",
         9: "— Закреплены только: поиск (pinned flexible), главное действие страницы с текстом…",
         11: "— «Ещё нет»: заголовок говорит, чего нет; одно-два предложения о настоящей причине…",
@@ -396,8 +400,9 @@ describe("the open row: «Пример» as written, each place copied in place;
     expect(read(5)).toEqual(["Подтверждение", "решает confirmMode"]);
     expect(read(9)).toEqual(["Тулбар"]);
     expect(read(11)).toEqual(["Пустое состояние таблицы"]);
-    // f24 cand-1: the second line ends on the first clause, the colon before its list dropped
-    expect(read(1)).toEqual(["Подтверждение", "решает confirmMode"]);
+    // u31: with its list on record the second line takes the list's first item (shared/first-sentence.ts); with none it
+    // drops the colon, as line 5 above (f24 cand-1)
+    expect(read(1)).toEqual(["Подтверждение", "решает confirmMode: Разрушающее действие вне модального окна → ConfirmDialog."]);
     expect(row(9)).toHaveAccessibleName("Соглашение 9: Тулбар");
   });
 

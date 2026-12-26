@@ -22,6 +22,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { firstSentence as sentenceOf, LIST_MARK } from "../../shared/first-sentence.ts";
 import type { Tone } from "../../shared/states.ts";
 import { count as countText, num, ofCount, type Forms } from "../../shared/text.ts";
 import { cn } from "@/lib/utils";
@@ -102,21 +103,13 @@ export function lineNodes(text: string, paint: (text: string) => ReactNode = (t)
  * mono through the caller's `paint`, the plain text whole in its title — «Журнал»'s question. */
 export const codeLine = (text: string, paint?: (text: string) => ReactNode): { text: ReactNode; title: string } => ({ text: lineNodes(oneLine(text), paint), title: rowLine(text) });
 
-/** A list mark that opens a line of running text («- », «1. »). */
-export const LIST_MARK = /^\s*(?:[-*•]|\d+[.)])\s+/;
-/** Where running text's first sentence ends: a stop before a capital, a quote or code, a line break (a list follows)
- * or the colon of a joined list. */
-const SENTENCE_END = /[.!?…](?=\s+[«"(`\p{Lu}\d]|\s*$)|:?[ \t]*\r?\n|:;\s/u;
-/** A colon that ends the sentence introduces a list the line does not hold. */
-const OPENS_LIST = /\s*:\s*$/;
+export { LIST_MARK };
+/** The colon of a list an older run's record joined on one line: «…, card):; the edge mark…». */
+const JOINED_LIST = /:;(?=\s)/g;
 
-/** The first sentence of running text on one line, its code marks kept. */
-export function firstSentence(text: string): string {
-  const body = text.replace(LIST_MARK, "");
-  const end = SENTENCE_END.exec(body);
-  const sentence = end ? body.slice(0, end.index + (/^[.!?…]/.test(end[0]) ? 1 : 0)) : body;
-  return sentence.replace(OPENS_LIST, "").replace(/\s+/g, " ").trim();
-}
+/** The first sentence of running text on one line, its code marks kept, by the one rule a finding's summary is cut by
+ * (`shared/first-sentence.ts`). */
+export const firstSentence = (text: string): string => sentenceOf(text.replace(JOINED_LIST, ":"));
 
 /** The width a text draws at on the line, in px: its plain words, or its code in mono. */
 export type MeasureText = (text: string, mono: boolean) => number;

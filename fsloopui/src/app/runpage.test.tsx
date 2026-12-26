@@ -782,7 +782,7 @@ describe("improve-5 (3) · the page's outline on every view: h1 the run, a visua
     ["Журнал", "journal", "", () => screen.findAllByRole("heading", { level: 3 })],
   ];
 
-  // The sidebar is its own landmark: its group headings (h2) outline the runs; the page's outline starts at its h1.
+  // The sidebar is its own landmark and holds no heading: the document's outline starts at the page's h1.
   test.each(cases)("%s ?view=%s%s: no heading level skipped in the page", async (name, view, extra, ready) => {
     renderShell(fx.transport, { path: `/r/${keyOf(40)}?view=${view}${extra}` });
     await screen.findByRole("tab", { name: /Находки/ });
@@ -797,7 +797,10 @@ describe("improve-5 (3) · the page's outline on every view: h1 the run, a visua
     expect(levels[0]).toBe(1);
     for (let i = 1; i < levels.length; i++) expect(levels[i], `heading ${i + 1} of ${levels.join(" ")}`).toBeLessThanOrEqual(levels[i - 1] + 1);
     const sidebar = screen.getByRole("complementary", { name: "Прогоны" });
-    for (const h of within(sidebar).getAllByRole("heading")) expect(level(h)).toBe(2);
+    // its groups are still named: «Прогоны» stands before the page's h1, so a group's label is text (craft-5, design-16)
+    expect(sidebar.querySelector("[data-slot=group-heading]")).toHaveTextContent(/^(Ждут вас|Открытые)/);
+    expect(within(sidebar).queryAllByRole("heading")).toEqual([]);
+    expect(screen.getAllByRole("heading")[0]).toBe(within(main).getByRole("heading", { level: 1 }));
   });
 });
 
