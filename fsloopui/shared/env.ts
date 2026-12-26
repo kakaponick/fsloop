@@ -5,14 +5,15 @@
 import { count, type Forms } from "./text.ts";
 import type { StateEntry, Tone } from "./states.ts";
 
-export type EnvState = "broken" | "missing" | "scriptMissing" | "outdated" | "optional" | "installed";
+export type EnvState = "broken" | "missing" | "scriptMissing" | "noHooks" | "outdated" | "optional" | "installed";
 
-/** Worst first: `rank` orders the states, and the worst over places is the lowest. The two amber states share a rank:
- * a row holds one or the other, never both. */
+/** Worst first: `rank` orders the states, and the worst over places is the lowest. The amber states share a rank: a row
+ * holds one of them, never two. */
 export const ENV_STATE: Record<EnvState, StateEntry> = {
   broken: { compact: "сломан", full: "сломан — запуск находит его, но не может использовать", tone: "danger", rank: 0, meaning: "Найден, но запуск не может его использовать: ссылка никуда не ведёт, нет SKILL.md или нужного файла." },
   missing: { compact: "не установлен", full: "не установлен — fsloop без него не работает", tone: "danger", rank: 1, meaning: "Запуск fsloop его не находит, а он нужен." },
   scriptMissing: { compact: "сбой", full: "сбой — скрипта нет на месте, и на своих событиях хук завершается ошибкой", tone: "warning", rank: 2, meaning: "Файл настроек записывает хук, а его скрипта нет на месте: на своих событиях хук завершается ошибкой." },
+  noHooks: { compact: "нет ни одного", full: "нет ни одного — сессии входа, которые сохранили прогоны, ничто не защищает", tone: "warning", rank: 2, meaning: "Ни в одном файле настроек нет хуков: сессии входа, которые сохранили прогоны, ничто не защищает." },
   outdated: { compact: "устарел", full: "устарел — работает, но есть версия новее", tone: "warning", rank: 2, meaning: "Работает, но вышла версия новее или где-то лежит копия старше остальных." },
   optional: { compact: "не установлен", full: "не установлен — необязателен: fsloop обходится без него", tone: "neutral", rank: 3, meaning: "Не установлен; fsloop обходится без него." },
   installed: { compact: "установлен", full: "установлен — запуск находит его в каждом месте", tone: "success", rank: 4, meaning: "Каждый запуск находит его, проверки проходят, новее версии нет." },

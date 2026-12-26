@@ -361,6 +361,33 @@ describe("file — a file's text, masked, capped, never a refused one", () => {
   });
 });
 
+describe("u29: why a read failed, in plain words — no code where the words say it, no path of the machine", () => {
+  /** What the disk answers with, as node words it. */
+  const refusal = (code: string) => Object.assign(new Error(`${code}: made-up refusal, open 'C:\\made-up\\place'`), { code });
+  const failing = (code: string) => {
+    const no = () => {
+      throw refusal(code);
+    };
+    return createEnv({ home, configDir: null, roots: [projects], io: { read: no, list: no } });
+  };
+  test.each([
+    ["EACCES", "нет доступа", "нет доступа"],
+    ["EPERM", "нет доступа", "нет доступа"],
+    ["ENOENT", "папки больше нет", "файла больше нет"],
+    ["EBUSY", "папка занята другой программой", "файл занят другой программой"],
+    ["EIO", "не открывается (EIO)", "не открывается (EIO)"],
+  ])("%s: a folder — «%s», a file — «%s»", (code, folder, file) => {
+    const reader = failing(code);
+    reader.snapshot();
+    expect(reader.dir("user:agents")).toEqual({ status: 404, body: { error: "Папка agents не прочитана", cause: folder } });
+    expect(reader.file("user:agents/reviewer.md")).toEqual({ status: 404, body: { error: "Файл reviewer.md не прочитан", cause: file } });
+  });
+  test("a settings file with no access: the hooks row says so in the same words", () => {
+    const hooksRow = failing("EACCES").snapshot().deps.find((d) => d.id === "hooks");
+    expect(hooksRow).toMatchObject({ state: "broken", cause: "~/.claude/settings.json не прочитан: нет доступа" });
+  });
+});
+
 describe("snapshot — the sources and STATUS's states on the measured shapes", () => {
   const snap = env.snapshot();
   const dep = (id: string) => snap.deps.find((d) => d.id === id);
@@ -548,7 +575,7 @@ describe("snapshot — the other states", () => {
 
   test("a repo without SKILL.md: fsloop «сломан», naming where", () => {
     const dep = variant(({ repo }) => rmSync(join(repo, "skills", "fsloop", "SKILL.md")));
-    expect(dep("fsloop")).toMatchObject({ state: "broken", cause: "~/.claude: нет SKILL.md в skills/fsloop", step: "запустите node install.mjs в репозитории fsloop" });
+    expect(dep("fsloop")).toMatchObject({ state: "broken", cause: "~/.claude: нет SKILL.md в skills/fsloop", step: "запустите `node install.mjs` в репозитории fsloop" });
   });
 
   test("mattpocock-skills disabled in the settings: «не установлен», red", () => {
@@ -576,6 +603,15 @@ describe("snapshot — the other states", () => {
   test("p3-review-critic-craft#craft-6: the skill at its release and the project copies behind it, recorded in no project lock: the step names the copy they are copied from", () => {
     const dep = variant(({ home }) => writeFileSync(join(home, ".impeccable", "update-check.json"), JSON.stringify({ latestVersion: "4.7.0" })));
     expect(dep("impeccable")?.step).toBe("скопируйте навык из `~/.claude/skills/impeccable` поверх копий проектов");
+  });
+
+  test("u29: no settings file registers a hook — «нет ни одного», never «установлен», with the command that sets fsloop's own", () => {
+    const dep = variant(({ claude, account, projects }) => {
+      const settings = [join(claude, "settings.json"), join(claude, "settings.local.json"), join(account, "settings.json"), ...readdirSync(projects).map((p) => join(projects, p, ".claude", "settings.json"))];
+      for (const path of settings) writeFileSync(path, "{}");
+    });
+    expect(dep.snap.hooks).toEqual([]);
+    expect(dep("hooks")).toMatchObject({ state: "noHooks", cause: null, step: "запустите `node install.mjs` в репозитории fsloop", at: "hooks", places: [], checks: [] });
   });
 
   test("every hook script in place: «Хуки настроек» «установлен»", () => {

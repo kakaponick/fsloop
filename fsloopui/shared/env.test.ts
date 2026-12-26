@@ -34,6 +34,10 @@ describe("ENV_STATE", () => {
     expect(ENV_STATE.scriptMissing.full).toBe("сбой — скрипта нет на месте, и на своих событиях хук завершается ошибкой");
     expect(depLine({ state: "scriptMissing", version: null, cause: "1 скрипт не найден" })).toBe("сбой · 1 скрипт не найден");
   });
+  test("u29: no hook in any settings file is amber «нет ни одного», reading with «Хуки настроек», and says what is left unprotected", () => {
+    expect(ENV_STATE.noHooks).toMatchObject({ compact: "нет ни одного", tone: "warning", rank: 2, full: "нет ни одного — сессии входа, которые сохранили прогоны, ничто не защищает" });
+    expect(waits("noHooks")).toBe(true);
+  });
   test("the limits the server reads under and the page states: 256 KB of a file, 500 entries of a folder", () => {
     expect([TEXT_MAX, DIR_MAX]).toEqual([262_144, 500]);
   });

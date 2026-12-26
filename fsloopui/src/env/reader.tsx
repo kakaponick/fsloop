@@ -1,26 +1,29 @@
 // The environment's reader (surfaces/env.md → BLOCKS → Reader): what the open address is, outcome first (`ux 9`). Its
 // title in lg, then one fact list — for a dependency's copy what its state means with the step that clears it (the
-// state word is the status row's), where a launch finds it and its checks, then
-// the path, each link hop, the version where its status row no longer says it, what was masked; behind «Подробнее»
-// where the version is recorded, what the folder holds, when it changed, what was hidden — then the document: a folder's SKILL.md or README, an opened markdown file as running text, any other text
-// as one mono block that scrolls sideways. A binary, a cut, a refused or a missing file says so in its place. The
-// registry (`at=hooks`) lists every hook a settings file registers, grouped by that file, each script linked to its
-// node in the tree. A new read of the environment reads the open address again and replaces it where it stands. What
-// the address is — a folder or a file — comes from its folder's listing, which the page holds for the tree, so it is
+// state word is the status row's), where a launch finds it, each place a link to its copy, and the checks that failed;
+// then the path, each link hop, the version where its status row no longer says it, what was masked; behind
+// «Подробнее» where the version is recorded, what the folder holds, when it changed, what was hidden — then the
+// document: a folder's SKILL.md or README, an opened markdown file as running text, any other text as one mono block
+// that scrolls sideways. A binary, a cut, a refused or a missing file says so in its place. The registry (`at=hooks`)
+// lists every hook a settings file registers, grouped by that file, each script linked to its node in the tree. A new
+// read of the environment reads the open address again and changes its values where they stand: the rows are the ones
+// the address opened with. What the address is — a folder or a file — comes from its folder's listing, which the page holds for the tree, so it is
 // asked for once (p2-assess-craft-env#craft-6).
 import { CopyIcon } from "lucide-react";
-import { Fragment, useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Link } from "react-router-dom";
-import { depLine, DEPS, ENV_STATE, statusFold, TEXT_MAX, waits, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvSnapshot } from "../../shared/env.ts";
+import { depLine, DEPS, ENV_STATE, TEXT_MAX, waits, type DepId, type EnvDep, type EnvDir, type EnvEntry, type EnvFile, type EnvHook, type EnvPlace, type EnvSnapshot, type EnvSource } from "../../shared/env.ts";
 import type { Tone } from "../../shared/states.ts";
 import { mskDateTime, mskTime } from "../../shared/text.ts";
 import { useApi, type EnvRead } from "@/api";
 import { cn } from "@/lib/utils";
-import { Button, copyLabel, copyText, Dash, Dot, FactList, flatItem, FlatList, GroupHeading, Hint, LINK_LOOK, ListRow, Loading, PartFailed, RunningText, ScrollBox, type Fact } from "@/ui";
+import { Button, copyLabel, copyText, Dash, Dot, FactList, flatItem, FlatList, GroupHeading, Hint, LINK_LOOK, ListRow, Loading, PartFailed, RunningText, ScrollBox, useFold, type Fact, type FactListProps } from "@/ui";
+import { useNow } from "../app/clock.tsx";
 import { envPath } from "../app/routes.ts";
 import type { EnvFolders } from "./state.tsx";
 import { opensAsDir } from "./tree.tsx";
 import {
+  addressOf,
   binaryText,
   bytes,
   checksPassed,
@@ -30,16 +33,18 @@ import {
   EMPTY_FOLDER,
   FACT,
   hiddenText,
+  HOOK_GONE,
   hookEvents,
   hops,
   HOOKS_CAPTION,
   HOOKS_TITLE,
+  isPath,
   maskedText,
   NO_HOOKS,
   NOUN_HOOK,
   PROGRAM_GLOSSARY,
+  projectCopies,
   refusedText,
-  SCRIPT_FOUND,
   SCRIPT_MISSING,
   splitAt,
   stateMeaning,
@@ -49,13 +54,27 @@ import {
 export interface EnvReaderProps {
   at: string;
   snap: EnvSnapshot;
+  /** The parts the page holds folded into «Установлены»: their status line says no version, so the reader does. */
+  folded: readonly DepId[];
   /** Moves with every read of the environment: the open address is read again. */
   version: number;
   /** The page's folders: the open address's entry is read from its folder's listing there. */
   folders: EnvFolders;
-  now: number;
   /** The title, where focus lands once a node is chosen in the narrow tree. */
   titleRef?: Ref<HTMLHeadingElement>;
+}
+
+/** A row the reader can draw. `holds` — it has something to say now, so a reader opened now draws it. */
+interface ReaderRow extends Fact {
+  key: string;
+  holds: boolean;
+}
+
+/** The rows the reader opened with, whatever a new read of the environment makes of them: the document under them never
+ * moves by a row that came or went (Strict 1; p3-assess-craft-env#craft-1). Their values are live. */
+function useKept(rows: readonly ReaderRow[]): Fact[] {
+  const [kept] = useState(() => new Set(rows.filter((r) => r.holds).map((r) => r.key)));
+  return rows.filter((r) => kept.has(r.key));
 }
 
 const MAIN_DOCS = ["SKILL.md", "README.md"];
@@ -67,9 +86,36 @@ type Read =
   | { kind: "missing"; error: string; cause: string | null }
   | { kind: "failed"; cause: string };
 
-export function EnvReader({ at, snap, version, folders, now, titleRef }: EnvReaderProps) {
-  if (at === "hooks") return <HooksRegistry snap={snap} titleRef={titleRef} />;
-  return <NodeReader at={at} snap={snap} version={version} folders={folders} now={now} titleRef={titleRef} />;
+export function EnvReader(props: EnvReaderProps) {
+  return props.at === "hooks" ? <HooksRegistry snap={props.snap} titleRef={props.titleRef} /> : <NodeReader {...props} />;
+}
+
+/** The reader's fact list in a box that keeps the height it opened with, so a value that shortens under a new read of
+ * the environment — a step cleared, a place gone — pulls nothing up (Strict 1). The operator's own «Подробнее» or a new
+ * width measures it again; a new address opens a box of its own. */
+function HeldFacts(props: FactListProps) {
+  const box = useRef<HTMLDivElement>(null);
+  const [open] = useFold(props.foldKey ?? "facts");
+  useLayoutEffect(() => {
+    const el = box.current;
+    const list = el?.firstElementChild as HTMLElement | null | undefined;
+    if (!el || !list) return;
+    el.style.minHeight = "";
+    let width = -1;
+    // its first call comes before the paint, once the fold has settled
+    const observer = new ResizeObserver(() => {
+      if (list.clientWidth === width) return;
+      width = list.clientWidth;
+      el.style.minHeight = `${list.offsetHeight}px`;
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [open]);
+  return (
+    <div ref={box}>
+      <FactList {...props} />
+    </div>
+  );
 }
 
 function Title({ text, titleRef }: { text: string; titleRef?: Ref<HTMLHeadingElement> }) {
@@ -113,46 +159,110 @@ function SlashPath({ path }: { path: string }) {
   );
 }
 
+/** A path or a command that copies itself: the text where it stands is the control, its glyph after the last character —
+ * the idiom of «Соглашения»' places. */
+function CopyText({ value, what, children }: { value: string; what: string; children: ReactNode }) {
+  return (
+    <Hint label={copyLabel(what)}>
+      <Button
+        size="none"
+        aria-label={`${copyLabel(what)} ${value}`}
+        className="inline max-w-full rounded-sm px-0 text-left align-baseline whitespace-normal text-foreground [&_svg]:ml-1 [&_svg]:inline [&_svg]:size-3 [&_svg]:align-[-0.0625em]"
+        onClick={() => void copyText(value, what)}
+      >
+        {children}
+        <CopyIcon aria-hidden="true" className="text-muted-foreground" />
+      </Button>
+    </Hint>
+  );
+}
+
+/** The code of a step or of an empty state: a command copies itself, a path reads as one; neither breaks inside. */
+const stepCode = (body: string) => {
+  const code = <code className="font-mono text-xs whitespace-nowrap">{body}</code>;
+  return isPath(body) ? (
+    code
+  ) : (
+    <CopyText value={body} what={COPY.command}>
+      {code}
+    </CopyText>
+  );
+};
+
 /** «Состояние»: the state's dot, what the state means and the step that clears it — its word is the status row's
  * above, or «Установлены»'s (p2-assess-craft-env#craft-5) —, as running text, so a command the step names reads in
  * mono (craft-3; common.md → «An error names what failed and its way out»). */
 function StateValue({ dep }: { dep: EnvDep }) {
   return (
     <div className={MARKED}>
-      {marked(
-        ENV_STATE[dep.state].tone,
-        <RunningText text={[stateMeaning(dep.state), dep.step].filter(Boolean).join(" · ")} measure={false} className="text-sm" renderCode={(body) => <code className="font-mono text-xs whitespace-nowrap">{body}</code>} />,
-        "div",
-      )}
+      {marked(ENV_STATE[dep.state].tone, <RunningText text={[stateMeaning(dep.state), dep.step].filter(Boolean).join(" · ")} measure={false} className="text-sm" renderCode={stepCode} />, "div")}
     </div>
   );
 }
 
-/** A place's «навык 4.7.0 · программа 0.1.16»: each scale with its version one run the line never splits, the line
- * breaking only at « · » between them (p3-review-critic-craft#craft-5). */
-const versionRuns = (version: string) =>
-  version.split(" · ").map((part, i) => (
-    <Fragment key={part}>
-      {i > 0 && " · "}
-      <span data-slot="place-version" className="whitespace-nowrap">
-        {part}
-      </span>
-    </Fragment>
-  ));
+/** A fact of a place's line with the « · » before it, one run the line never splits: the line breaks before the
+ * separator, so none ends on it (p3-review-critic-craft#craft-5, p3-verdict craft-verdict-2). */
+const run = (slot: string, text: ReactNode, first = false) => (
+  <>
+    {" "}
+    <span data-slot={slot} className="whitespace-nowrap">
+      {!first && <span className="text-ink-2">· </span>}
+      {text}
+    </span>
+  </>
+);
+
+/** A place a launch finds: whose it is, where, on which versions, in what state. Each project of a folded place opens
+ * its own copy, any other place the copy at its path; the copy that is open is no link to itself. */
+function Place({ place: p, at, sources }: { place: EnvPlace; at: string | null; sources: readonly EnvSource[] }) {
+  const copies = projectCopies(p, sources);
+  const copy = p.path === null || copies.length ? null : addressOf(p.path, sources);
+  const link = (to: string | null, children: ReactNode) =>
+    to && to !== at ? (
+      <Link to={envPath(to)} className={LINK_LOOK}>
+        {children}
+      </Link>
+    ) : (
+      children
+    );
+  return (
+    <>
+      {copies.length
+        ? copies.map(({ name, at: to }, i) => (
+            <Fragment key={name}>
+              {i > 0 && ", "}
+              {link(to, name)}
+            </Fragment>
+          ))
+        : p.who}
+      {" — "}
+      {p.path ? link(copy, <SlashPath path={p.path} />) : ENV_STATE[p.state].compact}
+      {p.version && (
+        <span className="text-ink-2">
+          {p.version.split(" · ").map((part, i) => (
+            <Fragment key={part}>{run("place-version", part, i === 0)}</Fragment>
+          ))}
+        </span>
+      )}
+      {p.path && p.state !== "installed" && run("place-state", ENV_STATE[p.state].compact)}
+      {p.chain.length > 1 && <span className="text-muted-foreground">{run("place-hops", hops(p.chain.length))}</span>}
+    </>
+  );
+}
 
 /** The outcome rows of a dependency's copy, each fact once (`ux 2`): what its state means with the step that clears
- * it (its cause is the fact of the rows below), where a launch finds it, and the checks whose fact no other row shows
- * — none at all when every failed check stands in another row, where a count would only ask «which?» (craft-6). */
-function outcomeFacts(dep: EnvDep): Fact[] {
+ * it (its cause is the fact of the rows below), where a launch finds it, and the checks that failed and stand in no
+ * other row — a reader opened with none draws no «Проверки»: a count of passed checks only asks «which?» (craft-6). */
+function outcomeRows(dep: EnvDep, at: string, sources: readonly EnvSource[]): ReaderRow[] {
   const failed = dep.checks.filter((c) => !c.ok && !c.shownIn);
-  const shownElsewhere = dep.checks.some((c) => !c.ok && c.shownIn);
   const passed = dep.checks.filter((c) => c.ok).length;
   // a failed check leads with the dot of what it holds up; on a copy still «установлен», the amber of «устарел»
   const tone = waits(dep.state) ? ENV_STATE[dep.state].tone : ENV_STATE.outdated.tone;
-  const facts: Fact[] = [
-    { key: "state", label: FACT.state, outcome: true, value: <StateValue dep={dep} /> },
+  return [
+    { key: "state", holds: true, label: FACT.state, outcome: true, value: <StateValue dep={dep} /> },
     {
       key: "places",
+      holds: true,
       label: FACT.places,
       // impeccable's places say its program's version beside the skill's: the label says what «программа» is (craft-1)
       glossary: dep.id === "impeccable" ? PROGRAM_GLOSSARY : undefined,
@@ -161,22 +271,7 @@ function outcomeFacts(dep: EnvDep): Fact[] {
         <ul role="list" className="m-0 flex list-none flex-col p-0">
           {dep.places.map((p) => (
             <li key={`${p.who}|${p.path}`} className={MARKED}>
-              {marked(
-                p.state !== "installed" ? ENV_STATE[p.state].tone : null,
-                <>
-                  {p.who} — {p.path ? <SlashPath path={p.path} /> : ENV_STATE[p.state].compact}
-                  {p.version && <span className="text-ink-2"> {versionRuns(p.version)}</span>}
-                  {p.path && p.state !== "installed" && (
-                    <>
-                      <span className="text-ink-2"> · </span>
-                      <span data-slot="place-state" className="whitespace-nowrap">
-                        {ENV_STATE[p.state].compact}
-                      </span>
-                    </>
-                  )}
-                  {p.chain.length > 1 && <span className="text-muted-foreground"> · {hops(p.chain.length)}</span>}
-                </>,
-              )}
+              {marked(p.state !== "installed" ? ENV_STATE[p.state].tone : null, <Place place={p} at={at} sources={sources} />)}
             </li>
           ))}
         </ul>
@@ -184,10 +279,9 @@ function outcomeFacts(dep: EnvDep): Fact[] {
         <Dash />
       ),
     },
-  ];
-  if (failed.length || !shownElsewhere)
-    facts.push({
+    {
       key: "checks",
+      holds: failed.length > 0,
       label: FACT.checks,
       outcome: true,
       value: !dep.checks.length ? (
@@ -209,23 +303,8 @@ function outcomeFacts(dep: EnvDep): Fact[] {
       ) : (
         <span className="text-ink-2">{checksPassed(passed, dep.checks.length)}</span>
       ),
-    });
-  return facts;
-}
-
-function PathValue({ path }: { path: string }) {
-  return (
-    <span className="inline-flex max-w-full min-w-0 items-center gap-1">
-      <span className="min-w-0">
-        <SlashPath path={path} />
-      </span>
-      <Hint label={copyLabel(COPY.path)}>
-        <Button size="icon-xs" aria-label={copyLabel(COPY.path)} onClick={() => void copyText(path, COPY.path)}>
-          <CopyIcon />
-        </Button>
-      </Hint>
-    </span>
-  );
+    },
+  ];
 }
 
 const time = (iso: string, now: number) => <span title={mskDateTime(iso)}>{mskTime(iso, now)}</span>;
@@ -236,7 +315,11 @@ function placeOf(at: string): { parent: string | null; name: string } {
   return { parent: parsed && parsed.rel.length > 1 ? at.slice(0, at.lastIndexOf("/")) : null, name: parsed?.rel[parsed.rel.length - 1] ?? at };
 }
 
-function NodeReader({ at, snap, version, folders, now, titleRef }: Omit<EnvReaderProps, "at"> & { at: string }) {
+/** An address's entry in its folder's last listing; one gone from it, as the tree's row still draws it. */
+const entryIn = ({ latest, dirs }: EnvFolders, parent: string | null, name: string): EnvEntry | null =>
+  parent === null ? null : (latest[parent]?.entries.find((e) => e.name === name) ?? dirs[parent]?.entries.find((e) => e.name === name) ?? null);
+
+function NodeReader({ at, version, folders, ...page }: EnvReaderProps) {
   const api = useApi();
   const [read, setRead] = useState<{ at: string; read: Read } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -250,8 +333,7 @@ function NodeReader({ at, snap, version, folders, now, titleRef }: Omit<EnvReade
     const { parent, name } = placeOf(at);
     (async (): Promise<Read> => {
       // its folder's listing — the tree reads it anyway, and a read in flight is shared — says what the address is
-      const up = parent ? (held.current.dirs[parent] ?? (await held.current.load(parent).catch(() => null))) : null;
-      const entry = up?.entries.find((e) => e.name === name) ?? null;
+      const entry = entryIn(held.current, parent, name) ?? (parent && !(parent in held.current.dirs) ? ((await held.current.load(parent).catch(() => null))?.entries.find((e) => e.name === name) ?? null) : null);
       const asDir = parent === null || (entry ? opensAsDir(entry) : null);
       let dirError: { error: string; cause: string | null } | null = null;
       if (asDir !== false) {
@@ -278,23 +360,47 @@ function NodeReader({ at, snap, version, folders, now, titleRef }: Omit<EnvReade
     };
   }, [api, at, version, attempt]);
 
-  const { parent, name } = placeOf(at);
   // a new address shows the spinner; a re-read of the same one keeps what it shows until the answer
   if (!read || read.at !== at) return <Loading className="min-h-40" />;
-  const r = read.read;
-  const dep = snap.deps.find((d) => d.at === at) ?? null;
+  // keyed by what is open: a new address, or a folder that is a file now, opens with rows of its own
+  return <Opened key={`${read.read.kind}|${at}`} at={at} r={read.read} folders={folders} onRetry={() => setAttempt((n) => n + 1)} {...page} />;
+}
+
+/** What the open address holds: its title, its rows — the ones it opened with (`useKept`) — and its document. */
+function Opened({ at, r, snap, folded, folders, titleRef, onRetry }: Omit<EnvReaderProps, "version"> & { r: Read; onRetry: () => void }) {
+  const now = useNow();
+  const { parent, name } = placeOf(at);
+  // the part this copy is of, held as it opened: a copy a launch stops finding here still says so
+  const [part] = useState(() => snap.deps.find((d) => d.at === at)?.id);
+  const dep = snap.deps.find((d) => d.id === part);
   const path = displayPath(at, snap.sources);
+  const file = r.kind === "file" ? r.file : null;
+  const dir = r.kind === "dir" ? r.dir : null;
   // the listing the page holds now, where the folder was read again since
-  const entry = r.kind === "dir" || r.kind === "file" ? ((parent ? folders.dirs[parent]?.entries.find((e) => e.name === name) : undefined) ?? r.entry) : null;
-  const facts: Fact[] = [...(dep ? outcomeFacts(dep) : [])];
-  // the facts the operator decides by least, behind «Подробнее», so the document starts in the first viewport (craft-4)
-  const more: Fact[] = [];
-  if (path) facts.push({ key: "path", label: FACT.path, value: <PathValue path={path} /> });
-  if (entry?.kind === "link")
-    facts.push({
+  const entry = r.kind === "dir" || r.kind === "file" ? (entryIn(folders, parent, name) ?? r.entry) : null;
+  const doc = r.kind === "dir" && r.doc?.read.ok ? { name: r.doc.name, masked: r.doc.read.value.masked } : null;
+  const masked = file?.masked ?? doc?.masked ?? 0;
+  const mtime = file ? file.mtime : entry?.mtime;
+  const inside = dir?.entries.filter(opensAsDir).length ?? 0;
+  const facts = useKept([
+    ...(dep ? outcomeRows(dep, at, snap.sources) : []),
+    {
+      key: "path",
+      holds: path !== null,
+      label: FACT.path,
+      value: path ? (
+        <CopyText value={path} what={COPY.path}>
+          <SlashPath path={path} />
+        </CopyText>
+      ) : (
+        <Dash />
+      ),
+    },
+    {
       key: "link",
+      holds: entry?.kind === "link",
       label: FACT.link,
-      value: (
+      value: entry?.chain.length ? (
         <span className="flex min-w-0 flex-col">
           {entry.chain.map((hop, i) => (
             <span key={`${i}-${hop}`} className="font-mono text-xs">
@@ -302,31 +408,32 @@ function NodeReader({ at, snap, version, folders, now, titleRef }: Omit<EnvReade
             </span>
           ))}
         </span>
+      ) : (
+        <Dash />
       ),
-    });
-  // a status row holds its version; a row folded into «Установлены» does not, so the reader says it (craft-2)
-  if (dep?.version && statusFold(snap.deps).includes(dep.id)) facts.push({ key: "version", label: FACT.version, value: dep.version });
-  if (dep?.recordedIn) more.push({ key: "recorded", label: FACT.recorded, value: <SlashPath path={dep.recordedIn} /> });
-  if (r.kind === "dir") {
-    const folders = r.dir.entries.filter(opensAsDir).length;
-    more.push({ key: "contents", label: FACT.contents, value: contentsText(r.dir.entries.length - folders + r.dir.more, folders) });
-    if (r.dir.hiddenDot) more.push({ key: "hidden", label: FACT.hidden, value: hiddenText(r.dir.hiddenDot) });
-  }
-  if (r.kind === "file") more.push({ key: "size", label: FACT.size, value: bytes(r.file.size) });
-  const mtime = r.kind === "file" ? r.file.mtime : entry?.mtime;
-  if (mtime) more.push({ key: "modified", label: FACT.modified, value: time(mtime, now) });
-  if (r.kind === "file" && r.file.masked) facts.push({ key: "masked", label: FACT.masked, value: maskedText(r.file.masked) });
-  if (r.kind === "dir" && r.doc?.read.ok && r.doc.read.value.masked) facts.push({ key: "masked", label: FACT.masked, value: maskedText(r.doc.read.value.masked, r.doc.name) });
+    },
+    // a status row holds its version; a row folded into «Установлены» does not, so the reader says it (craft-2)
+    { key: "version", holds: Boolean(dep?.version && folded.includes(dep.id)), label: FACT.version, value: dep?.version ?? <Dash /> },
+    { key: "masked", holds: masked > 0, label: FACT.masked, value: masked ? maskedText(masked, doc?.name) : <Dash /> },
+  ]);
+  // the facts the operator decides by least, behind «Подробнее», so the document starts in the first viewport (craft-4)
+  const more = useKept([
+    { key: "recorded", holds: Boolean(dep?.recordedIn), label: FACT.recorded, value: dep?.recordedIn ? <SlashPath path={dep.recordedIn} /> : <Dash /> },
+    { key: "contents", holds: dir !== null, label: FACT.contents, value: dir && contentsText(dir.entries.length - inside + dir.more, inside) },
+    { key: "hidden", holds: Boolean(dir?.hiddenDot), label: FACT.hidden, value: dir?.hiddenDot ? hiddenText(dir.hiddenDot) : <Dash /> },
+    { key: "size", holds: file !== null, label: FACT.size, value: file && bytes(file.size) },
+    { key: "modified", holds: Boolean(mtime), label: FACT.modified, value: mtime ? time(mtime, now) : <Dash /> },
+  ]);
 
   return (
     <article data-slot="env-reader" aria-label={name} className="flex min-w-0 flex-col gap-4 pt-4">
       <Title text={name} titleRef={titleRef} />
-      {(r.kind === "dir" || r.kind === "file") && <FactList facts={facts} more={more} foldKey="env" label={name} />}
+      {(r.kind === "dir" || r.kind === "file") && <HeldFacts facts={facts} more={more} foldKey="env" label={name} />}
       {r.kind === "dir" && (r.doc ? <Document name={r.doc.name} read={r.doc.read} /> : !r.dir.entries.length && <p className="m-0 text-sm text-ink-2">{EMPTY_FOLDER}</p>)}
       {r.kind === "file" && <FileText name={name} file={r.file} />}
       {r.kind === "refused" && (
         <>
-          {dep && <FactList facts={facts} label={name} />}
+          {dep && <HeldFacts facts={facts} label={name} />}
           <p data-slot="env-refused" className="m-0 max-w-measure text-sm text-foreground">
             {refusedText(name, r.cause)}
           </p>
@@ -338,7 +445,7 @@ function NodeReader({ at, snap, version, folders, now, titleRef }: Omit<EnvReade
           {r.cause && <span className="text-ink-2"> — {r.cause}</span>}
         </p>
       )}
-      {r.kind === "failed" && <PartFailed what={name} cause={r.cause} onRetry={() => setAttempt((n) => n + 1)} />}
+      {r.kind === "failed" && <PartFailed what={name} cause={r.cause} onRetry={onRetry} />}
     </article>
   );
 }
@@ -355,7 +462,8 @@ function markdown(text: string): string {
   return m ? `\`\`\`yaml\n${m[1]}\n\`\`\`\n\n${text.slice(m[0].length)}` : text;
 }
 
-function FileText({ name, file }: { name: string; file: EnvFile }) {
+/** A file's text, parsed again only when the file is another read: not on the clock, nor as the tree's folders arrive. */
+const FileText = memo(function FileText({ name, file }: { name: string; file: EnvFile }) {
   if (file.binary) return <p className="m-0 text-sm text-ink-2">{binaryText(file.size)}</p>;
   return (
     <div className="flex min-w-0 flex-col gap-2">
@@ -369,44 +477,62 @@ function FileText({ name, file }: { name: string; file: EnvFile }) {
       )}
     </div>
   );
+});
+
+interface HookRow extends Omit<EnvHook, "event"> {
+  key: string;
+  events: string[];
 }
 
-/** The hooks every settings file registers, one row per script and matcher, grouped by the file. */
+/** The registered hooks, one row per settings file, script and matcher, its events together. */
+function hookRows(hooks: readonly EnvHook[]): Map<string, HookRow> {
+  const rows = new Map<string, HookRow>();
+  for (const { event, ...hook } of hooks) {
+    const key = `${hook.settings}|${hook.script}|${hook.matcher}`;
+    const row = rows.get(key);
+    if (!row) rows.set(key, { ...hook, key, events: [event] });
+    else if (!row.events.includes(event)) row.events.push(event);
+  }
+  return rows;
+}
+
+/** The hooks every settings file registers, grouped by the file: the rows it opened with, a hook taken out of its file
+ * since saying so where it stood (craft-1). */
 function HooksRegistry({ snap, titleRef }: { snap: EnvSnapshot; titleRef?: Ref<HTMLHeadingElement> }) {
   const dep = snap.deps.find((d) => d.id === "hooks") ?? null;
-  const groups = new Map<string, { script: string; matcher: string | null; events: string[]; exists: boolean; at: string | null }[]>();
-  for (const h of snap.hooks) {
-    let rows = groups.get(h.settings);
-    if (!rows) groups.set(h.settings, (rows = []));
-    const row = rows.find((r) => r.script === h.script && r.matcher === h.matcher);
-    if (row) {
-      if (!row.events.includes(h.event)) row.events.push(h.event);
-    } else rows.push({ script: h.script, matcher: h.matcher, events: [h.event], exists: h.exists, at: h.at });
-  }
+  const facts = useKept(dep ? outcomeRows(dep, "hooks", snap.sources).filter((f) => f.key !== "places") : []);
+  const live = hookRows(snap.hooks);
+  const [opened] = useState(live);
+  // opened with none, it has no row to hold
+  const rows = [...(opened.size ? opened : live).values()];
+  // a settings file that was not read may register some: its failed check says so, never «нет хуков»
+  const none = rows.length === 0 && dep?.state !== "broken";
   return (
     <article data-slot="env-reader" aria-label={HOOKS_TITLE} className="flex min-w-0 flex-col gap-4 pt-4">
       <Title text={HOOKS_TITLE} titleRef={titleRef} />
       <p data-slot="env-hooks-caption" className="-mt-2 m-0 max-w-measure text-xs text-muted-foreground">
         {HOOKS_CAPTION}
       </p>
-      {dep && <FactList facts={outcomeFacts(dep).filter((f) => f.key !== "places")} label={HOOKS_TITLE} />}
-      {groups.size === 0 ? (
-        <p className="m-0 text-sm text-ink-2">{NO_HOOKS}</p>
-      ) : (
+      {/* with no hook the empty state says what the state means and its step, once (`ux 2`) */}
+      {dep && !none && <HeldFacts facts={facts} label={HOOKS_TITLE} />}
+      {none && (
+        <div data-slot="env-no-hooks">
+          <RunningText text={NO_HOOKS} className="text-sm text-ink-2" renderCode={stepCode} />
+        </div>
+      )}
+      {rows.length > 0 && (
         <FlatList label={HOOKS_TITLE}>
-          {[...groups].map(([settings, rows]) => (
+          {[...new Set(rows.map((row) => row.settings))].map((settings) => (
             <Fragment key={settings}>
-              <GroupHeading label={<span className="font-mono">{settings}</span>} count={rows.length} noun={NOUN_HOOK} />
-              {rows.map((row) => {
-                const fact = row.exists ? SCRIPT_FOUND : SCRIPT_MISSING;
-                const name = { text: <span className="font-mono font-normal">{row.script}</span>, title: row.script };
-                const second = hookEvents(row.events, row.matcher);
-                const key = `${settings}|${row.script}|${row.matcher}`;
-                return row.at ? (
-                  <ListRow key={key} {...flatItem(key)} name={name} fact={fact} second={second} render={<Link to={envPath(row.at)} />} />
-                ) : (
-                  <ListRow key={key} {...flatItem(key)} name={name} fact={<span className={cn(!row.exists && "text-foreground")}>{fact}</span>} second={second} tone={row.exists ? undefined : "warning"} />
-                );
+              <GroupHeading label={<span className="font-mono">{settings}</span>} count={rows.filter((row) => row.settings === settings && live.has(row.key)).length} noun={NOUN_HOOK} />
+              {rows.filter((row) => row.settings === settings).map((held) => {
+                const row = live.get(held.key);
+                const { key, script, matcher, events } = row ?? held;
+                const missing = row !== undefined && !row.exists;
+                // a script in its place says nothing: only what is not so stands at the row's right
+                const fact = !row ? HOOK_GONE : missing ? <span className="text-foreground">{SCRIPT_MISSING}</span> : undefined;
+                const name = { text: <span className="font-mono font-normal">{script}</span>, title: script };
+                return <ListRow key={key} {...flatItem(key)} name={name} fact={fact} second={hookEvents(events, matcher)} tone={missing ? "warning" : undefined} render={row?.at ? <Link to={envPath(row.at)} /> : undefined} />;
               })}
             </Fragment>
           ))}
@@ -436,7 +562,8 @@ export function DepValue({ dep, line }: { dep: EnvDep; line: string }) {
 }
 
 /** The «Установлены» line's value (p1-assess-craft-env#cand-5): each folded row's name, a link to its copy in ink-2,
- * its whole «state · version · cause» in its title; one line, cut at its end. */
+ * its whole «state · version · cause» in its title; one line, cut at its end. A part no longer «установлен» while the
+ * line holds says its state beside its name, «ui-sdk — сломан» (design-2). */
 export function FoldedDeps({ deps }: { deps: readonly EnvDep[] }) {
   return (
     <span className="block min-w-0 truncate text-ink-2">
@@ -451,6 +578,7 @@ export function FoldedDeps({ deps }: { deps: readonly EnvDep[] }) {
             ) : (
               <span title={depLine(dep)}>{DEP_LABEL[dep.id]}</span>
             )}
+            {dep.state !== "installed" && <span className={cn(waits(dep.state) && "text-foreground")}> — {ENV_STATE[dep.state].compact}</span>}
           </span>
         </Fragment>
       ))}

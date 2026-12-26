@@ -67,7 +67,7 @@ const BINARY_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".
 /** What clears a state that waits, where the server knows it (p1-review-critic-craft#craft-8): the reader's «Состояние»
  * carries it after the state. */
 export const STEP = {
-  installFsloop: "запустите node install.mjs в репозитории fsloop",
+  installFsloop: "запустите `node install.mjs` в репозитории fsloop",
   ownFsloop: "уберите копии fsloop из проектов",
   installImpeccable: "установите навык impeccable",
   reinstall: "установите навык заново",
@@ -110,6 +110,16 @@ export const CAUSE = {
   cycle: "ссылка ведёт в папку, которая её содержит",
   hops: `цепочка ссылок длиннее ${HOPS_MAX} шагов`,
 } as const;
+
+/** Why the disk did not give a file or a folder, in plain words: the error's own message carries the machine's path and
+ * its code, so only a code no word stands for is named. */
+function whyNot(e: unknown, what: "file" | "dir"): string {
+  const code = (e as NodeJS.ErrnoException | null)?.code;
+  if (code === "EACCES" || code === "EPERM") return "нет доступа";
+  if (code === "ENOENT" || code === "ENOTDIR") return what === "file" ? "файла больше нет" : "папки больше нет";
+  if (code === "EBUSY") return what === "file" ? "файл занят другой программой" : "папка занята другой программой";
+  return `не открывается${code ? ` (${code})` : ""}`;
+}
 
 /** Why a file of this name is never read; null when it may be. A request's own segment never starts with «.», but a
  * link's target may be named so. */
@@ -237,7 +247,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     } catch (e) {
       const code = (e as NodeJS.ErrnoException | null)?.code;
       if (code === "ENOENT" || code === "ENOTDIR") return { value: null, failed: null };
-      return { value: null, failed: code === "EACCES" || code === "EPERM" ? "нет прав на чтение" : `не открывается${code ? ` (${code})` : ""}` };
+      return { value: null, failed: whyNot(e, "file") };
     }
     try {
       return { value: JSON.parse(text), failed: null };
@@ -468,7 +478,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     try {
       all = io.list(walked.path);
     } catch (e) {
-      return refuse(404, `Папка ${name} не прочитана`, e instanceof Error ? e.message : String(e));
+      return refuse(404, `Папка ${name} не прочитана`, whyNot(e, "dir"));
     }
     const visited = [...walked.visited, walked.path];
     const shown = all.filter((d) => !d.name.startsWith("."));
@@ -516,7 +526,7 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     try {
       bytes = io.read(real, Math.min(st.size, TEXT_MAX + READ_PAST));
     } catch (e) {
-      return refuse(404, `Файл ${name} не прочитан`, e instanceof Error ? e.message : String(e));
+      return refuse(404, `Файл ${name} не прочитан`, whyNot(e, "file"));
     }
     if (bytes.subarray(0, SNIFF).includes(0)) return { status: 200, body: { ...base, text: null, binary: true } };
     // masked past the cap, then cut at it: a secret the cap cuts leaves as its mask, never as a prefix (cand-2)
@@ -1012,7 +1022,8 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
   }
 
   /** «Хуки настроек»: a settings file that cannot be read hides its hooks, so it is «сломан» and named first; a
-   * registered script that is gone is «устарел» in the state that says the hook fails on its events. */
+   * registered script that is gone is «сбой», the state that says the hook fails on its events; no hook in any file is
+   * «нет ни одного», never «установлен» (rules/ui → Conventions 4), with the command that sets fsloop's own. */
   function hooksDep(hooks: Hook[], unread: Unread[]): EnvDep {
     const missing = [...new Set(hooks.filter((h) => !h.exists).map((h) => h.script))];
     const bySettings = [...new Set(hooks.map((h) => h.settings))];
@@ -1020,10 +1031,10 @@ export function createEnv({ home, configDir = null, roots, io = nodeIo, now = Da
     const unreadCause = unread.length ? `${unread[0].settings} не прочитан: ${unread[0].cause}` : null;
     return {
       id: "hooks",
-      state: unread.length ? "broken" : n ? "scriptMissing" : "installed",
+      state: unread.length ? "broken" : n ? "scriptMissing" : hooks.length ? "installed" : "noHooks",
       version: null,
       cause: unreadCause ?? (n ? `${n} ${plural(n, ["скрипт не найден", "скрипта не найдены", "скриптов не найдены"])}` : null),
-      step: unread.length ? STEP.settings : n ? scriptStep(n) : null,
+      step: unread.length ? STEP.settings : n ? scriptStep(n) : hooks.length ? null : STEP.installFsloop,
       recordedIn: null,
       at: "hooks",
       places: [

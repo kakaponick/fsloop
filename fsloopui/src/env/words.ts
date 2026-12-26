@@ -1,6 +1,6 @@
 // «Окружение агента»'s own words (common.md → Design conventions «Where a view keeps its words»). The states' words
 // are the shared map's (`shared/env.ts`); everything else the page says is here, built once and tested.
-import { DIR_MAX, ENV_STATE, type EnvSource, type EnvState, type SourceKind } from "../../shared/env.ts";
+import { DIR_MAX, ENV_STATE, type EnvPlace, type EnvSource, type EnvState, type SourceKind } from "../../shared/env.ts";
 import { count, plural, type Forms } from "../../shared/text.ts";
 import type { GlossaryEntry } from "../ui/tooltip.tsx";
 
@@ -11,7 +11,7 @@ export const TREE_LABEL = "Папки окружения";
 export const STATUS_LABEL = "Что нужно fsloop";
 /** The status line that folds the rows «установлен» while something waits (p1-assess-craft-env#cand-5). */
 export const INSTALLED_ROW = "Установлены";
-/** What the status bar counts: the tree's top rows (p1-assess-craft-env#craft-8). */
+/** The status bar's noun; the bar says no count, the tree shows its roots. */
 export const NOUN_ROOT: Forms = ["корневая папка", "корневые папки", "корневых папок"];
 /** What a node chosen in the wide tree announces: the reader now holds it (p1-assess-craft-env#craft-11). */
 export const opened = (name: string): string => `Открыто: ${name}`;
@@ -37,13 +37,17 @@ export const sourceTitle = (s: Pick<EnvSource, "kind" | "configEnv" | "path">): 
 export const EMPTY_FOLDER = "Папка пуста";
 export const PICK_NODE = "Выберите папку или файл в дереве";
 
+/** Why a folder the disk no longer holds did not read. */
+export const FOLDER_GONE = "папки больше нет";
+/** The way out of a folder that did not read: opened again, it is read again. */
+export const OPEN_AGAIN = "откройте ещё раз";
 /** What the tree announces as a folder opens, closes, loads or fails to load; null — nothing (code-41). */
 export function treeAnnouncement(type: string, label: string): string | null {
-  const said: Record<string, string> = { expanded: `${label}: открыта`, collapsed: `${label}: закрыта`, loading: `${label}: загрузка…`, "load-failed": `Папка ${label} не прочитана — откройте ещё раз` };
+  const said: Record<string, string> = { expanded: `${label}: открыта`, collapsed: `${label}: закрыта`, loading: `${label}: загрузка…`, "load-failed": `Папка ${label} не прочитана — ${OPEN_AGAIN}` };
   return said[type] ?? null;
 }
 
-/** A branch that did not load: «Папка не прочитана: <причина>»; expanding it again retries. */
+/** A branch that did not load: «Папка не прочитана: <причина>», whole in its row's title; `OPEN_AGAIN` follows it. */
 export const folderFailed = (cause: string): string => `Папка не прочитана: ${cause}`;
 const ENTRY: Forms = ["запись", "записи", "записей"];
 /** Entries past the folder's cap, the server's own: «и ещё 1322 записи — показаны первые 500». */
@@ -109,17 +113,28 @@ export function contentsText(files: number, folders: number): string {
 }
 
 export const HOOKS_TITLE = "Хуки настроек";
-export const SCRIPT_FOUND = "есть";
 export const SCRIPT_MISSING = "не найден";
+/** A hook taken out of its settings file while the registry stands open: the word of the step that asks for it. */
+export const HOOK_GONE = "убран";
 export const NOUN_HOOK: Forms = ["хук", "хука", "хуков"];
-/** A hook row's second line: «PostToolUse · инструменты Edit|Write», or «Stop · любой инструмент» with no matcher. */
-export const hookEvents = (events: readonly string[], matcher: string | null): string => `${events.join(", ")} · ${matcher ? `инструменты ${matcher}` : "любой инструмент"}`;
+/** The events that run round a tool: their matcher names tools; any other event's names its own condition. */
+const TOOL_EVENT = /ToolUse|^Permission/;
+/** A hook row's second line: «PostToolUse · инструменты Edit|Write», «SessionStart · только startup», or, with no
+ * matcher, the event alone — «Stop» has no tools for «любой инструмент» to name. */
+export const hookEvents = (events: readonly string[], matcher: string | null): string =>
+  [events.join(", "), matcher && `${events.every((e) => TOOL_EVENT.test(e)) ? "инструменты" : "только"} ${matcher}`].filter(Boolean).join(" · ");
 /** p1-assess-craft-env#cand-7: says these hooks are the settings files', not the tree's `hooks` folders. */
 export const HOOKS_CAPTION = "Скрипты, которые Claude Code запускает на событиях агента, — по файлам настроек, где они записаны, а не по папкам hooks";
-export const NO_HOOKS = "Ни один файл настроек не записывает хуков: fsloop без своего spike-guard не защищает .claude/fsloop/spike";
+/** No hook registered: what stays unprotected, the command that sets fsloop's own hook and the file it goes to
+ * (p3-assess-craft-env#craft-3; install.mjs writes it there). Running text, its command and paths as code. */
+export const NO_HOOKS =
+  "Ни в одном файле настроек нет хуков, и команда агента может случайно скопировать или удалить сессии входа в сервисы, которые прогоны сохранили в `.claude/fsloop/spike` проекта. " +
+  "Запустите `node install.mjs` в репозитории fsloop: он запишет хук, который это запрещает, в `~/.claude/settings.json`.";
 
-/** The row menu's words: «Скопировать путь», «… путь, куда ведёт ссылка», «… адрес в fsloopUI». */
-export const COPY = { path: "путь", target: "путь, куда ведёт ссылка", address: "адрес в fsloopUI" } as const;
+/** What a copy takes: «Скопировать путь», «… команду», «… путь, куда ведёт ссылка», «… адрес в fsloopUI». */
+export const COPY = { path: "путь", command: "команду", target: "путь, куда ведёт ссылка", address: "адрес в fsloopUI" } as const;
+/** A code span that is a place on disk, not a command. */
+export const isPath = (code: string): boolean => /^[~./<]/.test(code);
 
 /** The narrow tree's trigger: the open path, «~/.claude / skills / impeccable». */
 export function openPath(at: string | null, sources: readonly EnvSource[]): string {
@@ -128,6 +143,8 @@ export function openPath(at: string | null, sources: readonly EnvSource[]): stri
   const r = resolveAt(at, sources);
   return r ? [r.source.label, r.folder, ...r.rest].join(" / ") : at;
 }
+/** The trigger's whole name: what it opens, then the path it shows. */
+export const openName = (at: string | null, sources: readonly EnvSource[]): string => (at === null ? TREE_LABEL : `${TREE_LABEL}: ${openPath(at, sources)}`);
 
 /** An address's source, the name its top folder shows («skills» for the repo's `repo-skills`) and the rest of its
  * path; null for the registry, a malformed address or a source the snapshot lacks. */
@@ -150,4 +167,26 @@ export function splitAt(at: string): { source: string; rel: string[] } | null {
 export function displayPath(at: string, sources: readonly EnvSource[]): string | null {
   const r = resolveAt(at, sources);
   return r ? [r.source.path, r.folder, ...r.rest].join("/") : null;
+}
+
+/** `displayPath` back: the address of a path on disk; null where no source's folder holds it. */
+export function addressOf(path: string, sources: readonly EnvSource[]): string | null {
+  for (const s of sources)
+    for (const f of s.folders) {
+      const top = `${s.path}/${f.label}`;
+      if (path === top || path.startsWith(`${top}/`)) return `${s.id}:${f.key}${path.slice(top.length)}`;
+    }
+  return null;
+}
+
+/** Where the server folds the projects that hold a copy at the same place in each: «<проект>/.claude/skills/impeccable». */
+const ANY_PROJECT = "<проект>";
+/** The projects of such a folded place, each with its own copy's address; none — the place is one copy, at its path. */
+export function projectCopies(place: Pick<EnvPlace, "who" | "path">, sources: readonly EnvSource[]): { name: string; at: string | null }[] {
+  const { who, path } = place;
+  if (!path?.startsWith(ANY_PROJECT)) return [];
+  return who.split(", ").map((name) => {
+    const project = sources.find((s) => s.kind === "project" && s.label === name);
+    return { name, at: project ? addressOf(path.replace(ANY_PROJECT, project.path), sources) : null };
+  });
 }
