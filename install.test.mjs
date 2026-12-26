@@ -118,6 +118,16 @@ describe("install", () => {
     assert.match(r.stdout, /still name \.spike\/[\s\S]*CLAUDE\.md/);
   });
 
+  test("shell-text.mjs is a leftover only where no hook of the project reads it", () => {
+    const repo = repoAt("hooks");
+    const hooks = join(repo, ".claude", "hooks");
+    mkdirSync(hooks, { recursive: true });
+    writeFileSync(join(hooks, "shell-text.mjs"), "");
+    assert.match(install(repo).stdout, /keeps its own fsloop[\s\S]*shell-text\.mjs/);
+    writeFileSync(join(hooks, "trunk-guard.mjs"), 'import { verbOf } from "./shell-text.mjs";\n');
+    assert.doesNotMatch(install(repo).stdout, /keeps its own fsloop/);
+  });
+
   test("an old .spike moves to .claude/fsloop/spike whole", () => {
     const repo = repoAt("old");
     mkdirSync(join(repo, ".spike", "sessions", "acc1"), { recursive: true });

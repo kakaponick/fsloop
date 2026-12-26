@@ -47,7 +47,7 @@ What the config leaves out, or all of it when there is none, comes from the proj
    - the shared catalogs several units would write and the guard that trips when each grows, plus the unguarded ones: the schema and its migrations folder, any registry the project keeps by hand, the package manifest and its lockfile;
    - the law (below) by absolute path, with its precedence quoted from `law/ui.md` → Precedence, and the strict rules of `CLAUDE.md` and the rule files it names, by name alone, each with the law file it refines (their text reaches every launch with `CLAUDE.md`);
    - the role map, from the config file or the project's UI rules, a role none of them fills marked `—`;
-   - the rest of the config file, verbatim;
+   - the rest of the config file, verbatim, except `## Accounts` and `## Deploy check`, which their agents read there;
    - what `.claude/fsloop/spike/` holds, from its `README.md`, and that a path through a junction (`.claude/fsloop/spike/toolkits/<topic>/out/`) lands in the main `.claude/fsloop/spike/` and is free to write;
    - the known flaky files, from the `flaky` verdicts in earlier runs' suite logs under `.claude/fsloop/runs/*/logs/`, and in the run folders of older versions, `.claude/fsloop/<run id>/` — eight hex digits, never `spike/` (none → none known).
 
