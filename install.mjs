@@ -140,11 +140,14 @@ function setUpRepo(repo) {
   if (existsSync(join(local, "fsloop.md")) && !existsSync(join(local, "fsloop", "config.md")))
     console.log("move the config file: git mv .claude/fsloop.md .claude/fsloop/config.md — fsloop reads it only there");
 
+  // Projects took shell-text.mjs for hooks of their own: it is a leftover only where spike-guard alone reads it.
+  const hooks = join(local, "hooks");
+  const shared = existsSync(hooks) && readdirSync(hooks).some((f) => f.endsWith(".mjs") && !/^(spike-guard|shell-text)\./.test(f) && readFileSync(join(hooks, f), "utf8").includes("shell-text.mjs"));
   const copies = [
     join(local, "skills", "fsloop"),
     join(local, "skills", "fsloop-audit"),
     ...agents.map((name) => join(local, "agents", name)),
-    ...["spike-guard.mjs", "shell-text.mjs"].map((name) => join(local, "hooks", name)),
+    ...["spike-guard.mjs", ...(shared ? [] : ["shell-text.mjs"])].map((name) => join(hooks, name)),
   ].filter((p) => existsSync(p));
   const projectSettings = join(local, "settings.json");
   if (existsSync(projectSettings) && readFileSync(projectSettings, "utf8").includes(".claude/hooks/spike-guard.mjs")) copies.push(`${projectSettings} → its spike-guard hook`);
